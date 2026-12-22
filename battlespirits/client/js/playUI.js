@@ -189,7 +189,7 @@ export function initPlayTab({ db, deckStore, startersData }) {
   function spawnGhosts(ghosts) {
     for (const g of ghosts) {
       document.body.appendChild(g);
-      setTimeout(() => g.remove(), 520);
+      setTimeout(() => g.remove(), 620);
     }
   }
 
@@ -1434,8 +1434,11 @@ export function initPlayTab({ db, deckStore, startersData }) {
     // ---- 全屏戰場佈局（學官方教學 App 佈局模式，CSS 自製不用官方素材）----
     // 四角：左上對手 Trash/Deck、右上對手 Reserve/Life、左下我方 Log/Life/Reserve、
     // 右下我方 Deck/Trash；中央透視梯形場地上下兩半；手牌底部扇形。
-    const crystalsHtml = (p) => `<span class="bf-crystals">${lifeCrystals(p.life).map((on) =>
-      `<span class="bf-crystal${on ? '' : ' bf-crystal--empty'}"></span>`).join('')}</span>`;
+    const crystalsHtml = (p, owner) => {
+      const hit = fx && fx.diff.lifeDelta[owner === 'me' ? ctx.viewer : (ctx.viewer === 0 ? 1 : 0)] < 0;
+      return `<span class="bf-crystals">${lifeCrystals(p.life).map((on, i) =>
+        `<span class="bf-crystal${on ? '' : ' bf-crystal--empty'}${hit && i === p.life ? ' bf-crystal--shatter' : ''}"></span>`).join('')}</span>`;
+    };
     const reserveHtml = (p, owner) => `
       <div class="bf-zone bf-reserve" title="可用核心 Reserve：出牌從這裡付">
         <span class="bf-label">Reserve 可用核心</span>
@@ -1448,7 +1451,7 @@ export function initPlayTab({ db, deckStore, startersData }) {
     const lifeHtml = (p, owner) => `
       <div class="bf-zone bf-life" title="生命 Life（被打掉就輸）">
         <span class="bf-label">Life 生命 <strong class="${fx && fx.diff.lifeDelta[owner === 'me' ? ctx.viewer : (ctx.viewer === 0 ? 1 : 0)] < 0 ? 'life-value--hit' : ''}">${p.life}</strong></span>
-        ${crystalsHtml(p)}
+        ${crystalsHtml(p, owner)}
       </div>`;
     const deckTrashHtml = (p, owner) => `
       <div class="bf-zone bf-deck" title="牌庫 Deck"><span class="bf-label">Deck 牌庫</span><strong>🂠 ${p.deckCount}</strong></div>
@@ -1514,6 +1517,7 @@ export function initPlayTab({ db, deckStore, startersData }) {
         </div>
         <div class="bf-corner bf-corner--br">${deckTrashHtml(me, 'me')}</div>
 
+        <div class="bf-topstack">
         <div class="bf-topcenter">
           <div class="bf-turn-chip">第 ${state.turnNumber} 回合・${STEP_PLAIN_LABELS[state.step] || STEP_LABELS[state.step]}・${state.activePlayerIndex === ctx.viewer ? '你的回合' : '對手回合'}${ctx.aiDifficultyLabel ? `・電腦：${ctx.aiDifficultyLabel}` : ''}${roomCode ? `・房號 ${roomCode}` : ''}</div>
           ${prompt ? `<div class="action-prompt bf-prompt" role="status">${prompt}</div>` : ''}
@@ -1631,6 +1635,7 @@ export function initPlayTab({ db, deckStore, startersData }) {
             ).join('')}
           </div>
         ` : ''}
+        </div>
         </div>
 
         ${handSheetHtml}

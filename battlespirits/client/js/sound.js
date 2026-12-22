@@ -266,9 +266,12 @@ export const SOUND_RECIPES = {
     tone(ctx, { freq: 740, type: 'sine', dur: 0.07, delay: 0.03, gain: 0.05 });
   },
   summon(ctx) {
-    tone(ctx, { freq: 220, freqEnd: 440, type: 'triangle', dur: 0.20, gain: 0.22 });
-    tone(ctx, { freq: 880, type: 'sine', dur: 0.22, delay: 0.08, gain: 0.10 });
-    noise(ctx, { dur: 0.10, gain: 0.06, filterType: 'lowpass', freq: 600 });
+    // 飛入呼嘯 + 落地低鳴 + 閃光高音
+    noise(ctx, { dur: 0.18, gain: 0.08, freq: 500, freqEnd: 2400, q: 0.7 });
+    tone(ctx, { freq: 220, freqEnd: 440, type: 'triangle', dur: 0.20, delay: 0.05, gain: 0.22 });
+    tone(ctx, { freq: 98, freqEnd: 55, type: 'sine', dur: 0.22, delay: 0.16, gain: 0.20 });
+    tone(ctx, { freq: 880, type: 'sine', dur: 0.22, delay: 0.13, gain: 0.10 });
+    tone(ctx, { freq: 1760, type: 'sine', dur: 0.16, delay: 0.20, gain: 0.05 });
   },
   magic(ctx) {
     [880, 1174.66, 1567.98].forEach((f, i) =>
@@ -279,8 +282,11 @@ export const SOUND_RECIPES = {
     noise(ctx, { dur: 0.05, gain: 0.05, freq: 1800, q: 1.2 });
   },
   attack(ctx) {
-    tone(ctx, { freq: 170, freqEnd: 65, type: 'sawtooth', dur: 0.17, gain: 0.14 });
-    noise(ctx, { dur: 0.15, gain: 0.13, freq: 2400, freqEnd: 500, q: 0.7 });
+    // 蓄力低鳴 → 衝刺揮擊 → 命中悶響
+    tone(ctx, { freq: 90, freqEnd: 160, type: 'sawtooth', dur: 0.10, gain: 0.07 });
+    noise(ctx, { dur: 0.16, delay: 0.08, gain: 0.16, freq: 3200, freqEnd: 420, q: 0.7 });
+    tone(ctx, { freq: 170, freqEnd: 60, type: 'sawtooth', dur: 0.18, delay: 0.08, gain: 0.15 });
+    noise(ctx, { dur: 0.09, delay: 0.22, gain: 0.10, filterType: 'lowpass', freq: 700, freqEnd: 200 });
   },
   block(ctx) {
     tone(ctx, { freq: 150, type: 'square', dur: 0.09, gain: 0.12 });
@@ -288,13 +294,20 @@ export const SOUND_RECIPES = {
     noise(ctx, { dur: 0.06, delay: 0.07, gain: 0.07, freq: 2100, q: 3 });
   },
   destroy(ctx) {
-    noise(ctx, { dur: 0.35, gain: 0.22, filterType: 'lowpass', freq: 1100, freqEnd: 180 });
-    tone(ctx, { freq: 115, freqEnd: 42, type: 'sine', dur: 0.34, gain: 0.24 });
+    // 碎裂：高頻脆響連發 + 爆裂低頻
+    noise(ctx, { dur: 0.07, gain: 0.14, freq: 4200, q: 1.4 });
+    noise(ctx, { dur: 0.09, delay: 0.05, gain: 0.12, freq: 3000, q: 1.2 });
+    noise(ctx, { dur: 0.38, delay: 0.03, gain: 0.22, filterType: 'lowpass', freq: 1100, freqEnd: 160 });
+    tone(ctx, { freq: 115, freqEnd: 40, type: 'sine', dur: 0.36, delay: 0.03, gain: 0.24 });
   },
   life(ctx) {
+    // 水晶碎裂：玻璃脆響 + 下行警示音
+    noise(ctx, { dur: 0.06, gain: 0.13, freq: 5200, q: 2 });
+    noise(ctx, { dur: 0.10, delay: 0.04, gain: 0.10, freq: 3600, q: 1.6 });
+    tone(ctx, { freq: 2093, freqEnd: 1568, type: 'sine', dur: 0.14, gain: 0.06 });
     [392, 311.13, 233.08].forEach((f, i) =>
-      tone(ctx, { freq: f, type: 'square', dur: 0.13, delay: i * 0.09, gain: 0.07 }));
-    noise(ctx, { dur: 0.18, gain: 0.08, filterType: 'lowpass', freq: 800, freqEnd: 250 });
+      tone(ctx, { freq: f, type: 'square', dur: 0.13, delay: 0.06 + i * 0.09, gain: 0.07 }));
+    noise(ctx, { dur: 0.18, delay: 0.05, gain: 0.08, filterType: 'lowpass', freq: 800, freqEnd: 250 });
   },
   flash(ctx) {
     tone(ctx, { freq: 1567.98, freqEnd: 2093, type: 'sine', dur: 0.13, gain: 0.11 });

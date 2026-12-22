@@ -978,7 +978,7 @@ export class Game {
     const oppIdx = this.opponentIndex(playerIdx);
     const sideIdx = action.side === 'opponent' ? oppIdx : playerIdx;
     let pool = this._p(sideIdx).field.filter((c) => this._matchesSpec(c, action));
-    if (action.type === 'destroy' || action.type === 'bounce' || action.type === 'bottomDeck') {
+    if (['destroy', 'bounce', 'bottomDeck', 'topDeck'].includes(action.type)) {
       pool = pool.filter((c) => ['spirit', 'ultimate', 'brave', 'nexus'].includes(this.db.getCard(c.cardId).type));
     } else {
       pool = pool.filter((c) => Game.COMBAT_TYPES.includes(this.db.getCard(c.cardId).type));
@@ -1239,7 +1239,7 @@ export class Game {
       pool = pool.filter((c) => [...Game.COMBAT_TYPES, 'nexus'].includes(this.db.getCard(c.cardId).type));
       return pool.map((c) => ({ key: c.uid, uid: c.uid, cardId: c.cardId, bp: this.effectiveBp(c), ownerIdx: sideIdx }));
     }
-    if (['destroy', 'bounce', 'bottomDeck'].includes(action.type)) {
+    if (['destroy', 'bounce', 'bottomDeck', 'topDeck'].includes(action.type)) {
       pool = pool.filter((c) => ['spirit', 'ultimate', 'brave', 'nexus'].includes(this.db.getCard(c.cardId).type));
     } else {
       pool = pool.filter((c) => Game.COMBAT_TYPES.includes(this.db.getCard(c.cardId).type));
@@ -1249,7 +1249,7 @@ export class Game {
     return pool.map((c) => ({ key: c.uid, uid: c.uid, cardId: c.cardId, bp: this.effectiveBp(c), ownerIdx: sideIdx }));
   }
 
-  static CHOICE_ACTIONS = ['destroy', 'exhaust', 'refresh', 'bounce', 'bottomDeck', 'bpModify', 'coreRemove', 'unblockable', 'trashToHand', 'summonFree', 'summonPaid', 'discardOwnHand', 'coreToOwnSpirit', 'deployFree', 'coreFromTrash', 'coreFromReserve', 'bpSet', 'forcedAttack', 'effectLoss', 'symbolSet', 'combatLock'];
+  static CHOICE_ACTIONS = ['destroy', 'exhaust', 'refresh', 'bounce', 'bottomDeck', 'topDeck', 'bpModify', 'coreRemove', 'unblockable', 'trashToHand', 'summonFree', 'summonPaid', 'discardOwnHand', 'coreToOwnSpirit', 'deployFree', 'coreFromTrash', 'coreFromReserve', 'bpSet', 'forcedAttack', 'effectLoss', 'symbolSet', 'combatLock'];
 
   _maybePauseForChoice(playerIdx, sourceInst, clause, action) {
     if (!this.humanPlayers.includes(playerIdx)) return false;
@@ -1385,6 +1385,12 @@ export class Game {
         this._destroy(ownerIdx, target.uid, 'effect');
         break;
       case 'exhaust':
+        if (action.side === 'opponent' && this._allClauses(target).some(({ clause: tc }) =>
+          this._clauseLvActive(tc, target)
+          && tc.actions.some((a) => a.type === 'protection' && a.noExhaust))) {
+          logEffect({ target: target.cardId, blockedByProtection: true });
+          return;
+        }
         target.exhausted = true;
         logEffect({ target: target.cardId });
         this._fireEventClauses(this.opponentIndex(ownerIdx), /相手のスピリットが疲労したとき/, { exhaustedInst: target });
@@ -1395,7 +1401,8 @@ export class Game {
         logEffect({ target: target.cardId });
         break;
       case 'bounce':
-      case 'bottomDeck': {
+      case 'bottomDeck':
+      case 'topDeck': {
         // 批次5：離場時留場條款可擋下回手/回牌庫
         if (this._trySurvive(ownerIdx, target, 'effect')) {
           logEffect({ target: target.cardId, survived: true });
@@ -1408,6 +1415,7 @@ export class Game {
         this._returnSoulCore(owner, target);
         this._releaseBraves(ownerIdx, target);
         if (action.type === 'bounce') owner.hand.push(target.cardId);
+        else if (action.type === 'topDeck') owner.deck.unshift(target.cardId);
         else owner.deck.push(target.cardId);
         logEffect({ target: target.cardId });
         break;
@@ -1521,6 +1529,7 @@ export class Game {
       case 'destroy':
       case 'bounce':
       case 'bottomDeck':
+      case 'topDeck':
         if (action.side === 'own') return -threat; // 破壞自己挑損失最小
         if (this._hasProtection(inst)) return -100; // 有保護，打了也沒用
         return threat + (isCombatant ? 4 : 0);
@@ -1698,6 +1707,13 @@ export class Game {
         }
         break;
       case 'coreToLife':
+        if (action.soulCore && sourceInst?.soulCore) {
+          sourceInst.soulCore = false;
+          p.life += 1;
+          logEffect({ count: 1 });
+          break;
+        }
+        if (action.soulSwap) { logEffect({ count: 0 }); break; }
         if (action.toTotal != null) {
           const gain = Math.max(0, action.toTotal - p.life);
           p.life += gain;
@@ -2057,6 +2073,71 @@ export class Game {
           logEffect({});
         }
         break;
+      case 'exileTrash': {
+        const target = action.side === 'opponent' ? opp : p;
+        const exiled = target.cardTrash.splice(0, action.all ? target.cardTrash.length : (action.count || 1));
+        target.exileZone = [...(target.exileZone || []), ...exiled];
+        logEffect({ count: exiled.length });
+        break;
+      }
+      case 'setFromZone': {
+        const zone = action.from === 'trash' ? p.cardTrash : p.hand;
+        const idx = zone.findIndex((id) => {
+          const card = this.db.getCard(id);
+          if (!this._matchesSpec({ cardId: id, cores: [] }, action)) return false;
+          if (action.kind === 'mirage') return /ミラージュ/.test(card.text || '');
+          return parseCardEffects(card).some((c) => c.kind === 'burst');
+        });
+        if (idx !== -1) {
+          const [cardId] = zone.splice(idx, 1);
+          if (action.kind === 'mirage') {
+            if (!p.mirageZone.length) p.mirageZone.push({ uid: nextUid(), cardId });
+            else zone.splice(idx, 0, cardId);
+          } else if (!p.burstZone.length) {
+            p.burstZone.push({ uid: nextUid(), cardId });
+          } else {
+            zone.splice(idx, 0, cardId);
+          }
+          logEffect({ target: cardId });
+        }
+        break;
+      }
+      case 'combineEffect': {
+        // 效果合體：自己場上 Brave（精靈狀態）合體到最強的自己精靈
+        const braveInst = p.field.find((c) => this.db.getCard(c.cardId).type === 'brave');
+        const host = [...p.field]
+          .filter((c) => c !== braveInst && Game.COMBAT_TYPES.includes(this.db.getCard(c.cardId).type)
+            && this.db.getCard(c.cardId).type !== 'brave')
+          .sort((a, b) => this.effectiveBp(b) - this.effectiveBp(a))[0];
+        if (braveInst && host) {
+          p.field.splice(p.field.indexOf(braveInst), 1);
+          host.cores.push(...braveInst.cores);
+          host.bravedWith = host.bravedWith || [];
+          host.bravedWith.push({ uid: braveInst.uid, cardId: braveInst.cardId });
+          logEffect({ target: host.cardId });
+        }
+        break;
+      }
+      case 'contractKourinEffect': {
+        // 契約煌臨：手牌契約卡疊到自己最強精靈（簡化：不付煌臨費用，條件由條款本身保證）
+        const host = [...p.field]
+          .filter((c) => Game.COMBAT_TYPES.includes(this.db.getCard(c.cardId).type))
+          .sort((a, b) => this.effectiveBp(b) - this.effectiveBp(a))[0];
+        const idx = p.hand.findIndex((id) => {
+          const card = this.db.getCard(id);
+          return card.contractCard || /契約煌臨/.test(card.text || '');
+        });
+        if (host && idx !== -1) {
+          const [cardId] = p.hand.splice(idx, 1);
+          host.kourinStack = [...(host.kourinStack || []), cardId];
+          host.cardId = cardId;
+          host.awakened = false;
+          if (p.reserve >= 1) { p.reserve -= 1; host.cores.push(1); }
+          logEffect({ target: cardId });
+          this._fireEffects(playerIdx, host, ['kourin', 'summonOrKourin', 'kourinOrAttack']);
+        }
+        break;
+      }
       default:
         break; // 連續型/靜態標記，即時檢查
     }

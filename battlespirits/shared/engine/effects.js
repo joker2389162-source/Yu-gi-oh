@@ -1012,6 +1012,148 @@ export function parseActions(clause) {
   m = B.match(/自分の「([^」]+)」を-(\d+)する/);
   if (m && !has('enhance')) add('enhance', { kind: 'bpModify', amount: Number(m[2]) });
 
+
+  // ---- 覆蓋率擴充批次 6：措辭變體真結算 ----
+  // 核心：ボイドから、コアN個（逗號變體）／ずつ全體／省略所有格的棄核核心
+  m = B.match(/ボイドから、?コア(\d+)個ずつを自分のスピリットすべての上に置(?:く|ける)/);
+  if (m && !has('coreToOwnSpirit')) add('coreToOwnSpirit', { count: Number(m[1]), targets: 99, all: true });
+  m = B.match(/ボイドから、?コア(\d+)個(?:まで)?を([^。]{0,60}?)に置(?:く|ける|くことができる)/);
+  if (m && !coreActionExists()) {
+    const dest = m[2]; const n = Number(m[1]);
+    if (/トラッシュ/.test(dest)) add('coreToTrash', { count: n });
+    else if (/ライフ/.test(dest)) add('coreToLife', { count: n });
+    else if (/リザーブ/.test(dest)) add('coreToReserve', { count: n });
+    else if (/この(?:スピリット|ネクサス|アルティメット|ブレイヴ)/.test(dest)) add('coreToSelf', { count: n });
+    else if (/自分の|それら?|その|スピリット|ネクサス/.test(dest)) {
+      const tgt = dest.match(/(\d+)体|(\d+)つ/);
+      add('coreToOwnSpirit', { count: n, targets: tgt ? Number(tgt[1] || tgt[2]) : 1, ...parseTargetSpec(dest) });
+    }
+  }
+  m = B.match(/(?:自分の)?トラッシュから、?コア(\d+)個を(?:自分の)?(リザーブ|ライフ)に置(?:く|ける)/);
+  if (m && !has('coreFromTrash')) {
+    add('coreFromTrash', { count: Number(m[1]), dest: m[2] === 'ライフ' ? 'life' : 'reserve', targets: 1 });
+  }
+  // 魂核心（資料缺字形）→生命：《封印時/中》定義條款與一般型
+  if (/このスピリットのを自分のライフに置ける/.test(B) && !has('coreToLife')) {
+    add('coreToLife', { count: 1, soulCore: true });
+  }
+  if (/リザーブのと自分のライフのコア(\d+)個を入れ替え/.test(B) && !has('coreToLife')) {
+    add('coreToLife', { count: 0, soulSwap: true });
+  }
+  // 回牌庫頂（真結算 topDeck）
+  if (/デッキの上に戻(?:す|せる|すことができる)/.test(B) && !has('topDeck') && !has('bounce')) {
+    add('topDeck', {
+      side: /相手の/.test(B) ? 'opponent' : /自分の/.test(B) ? 'own' : 'opponent',
+      fromTrash: /トラッシュにある/.test(B),
+      ...parseTargetSpec(B),
+    });
+  }
+  // 手元に置く：對手場上卡移出戰場（近似回手）；自己卡回手元（近似回手）
+  if (/(?:相手の)?(?:スピリット|アルティメット)(?:\/アルティメット)?(\d+)体を手元に置(?:く|ける)/.test(B) && !has('bounce')) {
+    add('bounce', { side: 'opponent', count: Number(B.match(/(?:スピリット|アルティメット)(?:\/アルティメット)?(\d+)体を手元に置/)[1]), ...parseTargetSpec(B) });
+  } else if (/自分のブレイヴ[^。]{0,20}手元に置ける/.test(B) && !has('braveBounce')) {
+    add('braveBounce', {});
+  } else if (/手元に置(?:く|ける)/.test(B) && !has('returnToHand') && !has('bounce')) {
+    add('returnToHand', { scope: 'self', onDestroy: false });
+  }
+  if (/手元にあるこのカードはセットできる/.test(B) && !has('setFromZone')) {
+    add('setFromZone', { from: 'hand', kind: 'burst', count: 1 });
+  }
+  // 設置爆發/幻影（手牌/棄卻區/自身）
+  if (/セットできる/.test(B) && !has('setFromZone') && !has('setBurstHand')) {
+    add('setFromZone', {
+      from: /トラッシュ/.test(B) ? 'trash' : 'hand',
+      kind: /ミラージュ/.test(B) ? 'mirage' : 'burst',
+      count: 1, ...parseTargetSpec(B),
+    });
+  }
+  // 棄卻區除外
+  if (/トラッシュ[^。]{0,30}ゲームから除外/.test(B) && !has('exileTrash')) {
+    add('exileTrash', { side: /相手のトラッシュ/.test(B) ? 'opponent' : 'own', all: /すべて/.test(B), count: 99 });
+  }
+  // 對手場上魔法破棄
+  if (/相手のフィールドにあるマジックカード(\d+)枚を破棄/.test(B) && !has('destroyOpponentBurst')) {
+    add('destroyOpponentBurst', { count: Number(B.match(/マジックカード(\d+)枚を破棄/)[1]) });
+  }
+  // 全體回復變體
+  if (/スピリットすべてを回復させる/.test(B) && !has('refresh')) {
+    add('refresh', { side: 'own', all: true, count: 99, ...parseTargetSpec(B) });
+  }
+  // 保護變體：疲勞しない／バースト破棄されない／コア下限（相手の効果でN個以下にならない）
+  if (/疲労しない/.test(B) && !has('protection')) add('protection', { side: 'self', noExhaust: true });
+  if (/バーストは破棄されない/.test(B) && !has('protection')) add('protection', { side: 'self', burst: true });
+  m = B.match(/コア(\d+)個以下にならない/);
+  if (m && !has('coreProtection')) add('coreProtection', { minCores: Number(m[1]) + 1 });
+  // 色/符號視為變體
+  if (/シンボルとしても扱う|色を無いものとして扱う/.test(B) && !has('colorSymbolTreat')) {
+    add('colorSymbolTreat', {});
+  }
+  // 組牌限制（組牌驗證標記）
+  m = B.match(/デッキに(\d+)枚しか入れられない/);
+  if (m) add('deckLimitMax', { count: Number(m[1]) });
+  else if (/デッキに入れられない/.test(B)) add('deckLimitMax', { count: 0 });
+  // 強化上限通用型（「BP破壊効果」の上限を+N／枚数・体数・置くコア）
+  {
+    const enh2 = B.match(/「([^」]+)」の上限を\+(\d+)する/)
+      || B.match(/「([^」]+)」の(?:枚数|体数)を\+(\d+)(?:枚|体)する/)
+      || B.match(/「([^」]+)」で[^。]{0,20}置くコアを\+(\d+)個する/);
+    if (enh2 && !has('enhance')) {
+      const label = enh2[1];
+      add('enhance', {
+        kind: /BP破壊|破壊/.test(label) ? 'destroy'
+          : /疲労/.test(label) ? 'exhaust'
+          : /デッキ破棄|破棄/.test(label) ? 'mill'
+          : /コア除去/.test(label) ? 'coreRemove' : 'other',
+        amount: Number(enh2[2]),
+      });
+    }
+  }
+  // 系統全體 Lv+1 視為
+  m = B.match(/すべてのLvを、?(\d+)つ上のものとして扱う/);
+  if (m && !has('lvTreat')) add('lvTreat', { lvBonus: Number(m[1]), scope: 'ownAll' });
+  // 強制攻擊（最初にアタックしなければならない等）
+  if (/アタックしなければならない/.test(B) && !has('forcedAttack')) {
+    add('forcedAttack', { side: 'opponent', all: /すべて/.test(B), count: 1, ...parseTargetSpec(B) });
+  }
+  // 手札棄到 N 枚（相手は手札をN枚になるように破棄）
+  m = B.match(/手札を(\d+)枚になるように破棄/);
+  if (m && !has('discardDownTo')) {
+    add('discardDownTo', { side: /相手/.test(B) ? 'opponent' : 'own', total: Number(m[1]) });
+  }
+  // 自身送棄卻（このスピリットを自分のトラッシュに置く）
+  if (/この(?:スピリット|アルティメット|ブレイヴ)を自分のトラッシュに置く/.test(B) && !has('destroy')) {
+    add('destroy', { side: 'self', count: 1 });
+  }
+  // 合體變體：条件を無視して合体できる／Nつまでと合体できる／ただちに合体できる
+  if (/条件を無視して合体できる/.test(B) && !has('combineIgnoreCondition')) add('combineIgnoreCondition', {});
+  m = B.match(/ブレイヴの「[^」]+」(\d+)つまでと合体できる/);
+  if (m && !has('braveCapacity')) add('braveCapacity', { count: Number(m[1]) });
+  if (/(?:ただちに合体できる|同じ状態で合体できる|他の自分のスピリットに[^。]{0,20}合体できる)/.test(B)
+      && !has('combineEffect')) {
+    add('combineEffect', {});
+  }
+  // 契約煌臨できる：引擎煌臨機制可執行（手牌契約卡疊到自己精靈）
+  if (/《契約煌臨》できる/.test(B) && !has('contractKourinEffect')) {
+    add('contractKourinEffect', {});
+  }
+  // 目標擴充（も対象にできる）：條件判定用標記
+  if (/も対象にできる/.test(B) && !has('targetExpand')) add('targetExpand', {});
+  // 效果取得/再發揮變體
+  if (/効果すべてをLvを無視して得る|効果\d+つを発揮させる/.test(B) && !has('retriggerSummon')) {
+    add('retriggerSummon', {});
+  }
+  if (/魂状態のこのカードは使用できる/.test(B) && !has('deploySoulSelf')) add('deploySoulSelf', {});
+  // 限制標記（引擎即時檢查）：重複しない/回しか使えない/メインで使えない/防げない
+  if (/この効果は重複しない|効果は重複しない/.test(B) && !actions.length) add('noStack', {});
+  if (/ゲーム中に\d+回しか使えない|ターンに\d+回しか使えない/.test(B) && !actions.length) add('onceLimit', {});
+  if (/メインステップで使えない/.test(B) && !actions.length) add('mainStepLock', {});
+  if (/相手の効果では防げない/.test(B) && !actions.length) add('unpreventable', {});
+  if (/コアを増やすことができない/.test(B) && !has('coreGainLock')) add('coreGainLock', { side: 'both' });
+  // 分身說明條款（Token 規則，引擎 summonToken 已處理分身性質）
+  if (/分身スピリットは/.test(B) && !actions.length) add('cloneMarker', {});
+  // 關鍵字定義條款（神域/界放/合体中/封印）：啟動費用在〔...〕，本體為定義標記
+  if (/【神域】|【界放[:：]|【合体中】|《封印[時中]》/.test(B) && !actions.length) add('keywordDefinition', {});
+
   clause.actions = actions;
   clause.conditionalIgnored = hasUnparsedCondition(body);
   return actions;

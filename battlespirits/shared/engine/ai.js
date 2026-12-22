@@ -102,16 +102,38 @@ function flashActions(card) {
 // 有強力 Flash（破壞/疲勞/回手）在手時保留價值高；只有 BP+ 時中等。
 function reservePlan(game, playerIdx) {
   const p = game._p(playerIdx);
+  const opp = game._p(game.opponentIndex(playerIdx));
   let target = 0;
   let perCore = 0.3;
+  let strong = false;
+  // 批次5：保留目標取「價值最高且費用在可達範圍（儲備+2）」的 Flash，
+  // 不再取最便宜者（手上有費5破壞時只留3等於沒留）。
+  let bestFlashValue = -1;
   for (const { card } of handCards(game, playerIdx)) {
     if (!isFlashMagic(card)) continue;
     const actions = flashActions(card);
     if (!actions.length) continue;
-    const strong = actions.some((a) => ['destroy', 'exhaust', 'bounce', 'bottomDeck', 'coreRemove'].includes(a.type));
+    const isStrong = actions.some((a) => ['destroy', 'exhaust', 'bounce', 'bottomDeck', 'topDeck', 'coreRemove'].includes(a.type));
     const cost = game.playCost(playerIdx, card).total;
-    if (cost > 0 && (target === 0 || cost < target)) target = cost;
-    perCore = Math.max(perCore, strong ? 0.7 : 0.55);
+    const value = (isStrong ? 3 : 1.5) - Math.max(0, cost - (p.reserve + 2)) * 2;
+    if (cost > 0 && value > bestFlashValue) {
+      bestFlashValue = value;
+      target = cost;
+      strong = isStrong;
+    }
+  }
+  if (target > 0) {
+    // 保留價值依局面：對手符號威脅接近生命、或自己有攻擊者對上攔截者時提高；
+    // 雙方場面空/用不上時降低，避免閒置核心掉節奏。
+    const oppThreat = opp.field
+      .filter((c) => game.canCombat(c))
+      .reduce((sum, c) => sum + game.instanceSymbolCount(c), 0);
+    const myAttackers = p.field.filter((c) => game.canCombat(c)).length;
+    const oppBlockers = opp.field.filter((c) => game.canCombat(c, 'block')).length;
+    const usable = oppThreat > 0 || (myAttackers > 0 && oppBlockers > 0);
+    if (!usable) perCore = 0.35;
+    else if (strong && (oppThreat >= p.life - 2 || p.life <= 3)) perCore = 1.15;
+    else perCore = strong ? 0.85 : 0.6;
   }
   // 手上有煌臨卡且場上有宿主：留 1 點靈魂能量
   const hasKourin = p.hand.some((id) => /煌臨/.test(game.db.getCard(id).text || ''));
@@ -119,7 +141,7 @@ function reservePlan(game, playerIdx) {
     target = Math.max(target, 1);
     perCore = Math.max(perCore, 0.7);
   }
-  return { target: Math.min(target, 4), perCore };
+  return { target: Math.min(target, 5), perCore, strong };
 }
 
 // ---------------------------------------------------------------------------
@@ -765,7 +787,23 @@ function hardPickAttacker(game, playerIdx) {
     if (symbols >= 2 && opp.life <= 3 && bp >= bestBlockerBp * 0.7) {
       return { instance: attacker, designatedUid: null };
     }
+    // 批次5 攻擊壓力：便宜小怪即使 BP 輸最大攔截者也攻——對手常選擇吃
+    // 1 點傷害保留攔截者，不攻等於白白放棄傷害與疲勞對手攔截者的機會。
+    // 價值上限與 BP 下限控制送怪風險；防守保留者已在 candidates 外。
+    if (bp >= bestBlockerBp * 0.75 && symbols >= 1 && opp.life >= 3
+        && instanceValue(game, attacker) <= 2.2) {
+      return { instance: attacker, designatedUid: null };
+    }
     // 其餘都是虧本攻擊（被攔截免費送掉、又打不到生命），留著防守
+  }
+  // 批次5 chump attack：攔截者只有 1 隻時先派最小的消耗它，
+  // 後續攻擊者符號和足以打到生命（或差 1 點）就值得。
+  if (blockers.length === 1 && candidates.length >= 2) {
+    const smallest = candidates[0];
+    const restSymbols = candidates.slice(1).reduce((sum, c) => sum + symbolsOf(c), 0);
+    if (restSymbols >= opp.life - 1 && instanceValue(game, smallest) <= 3.2) {
+      return { instance: smallest, designatedUid: null };
+    }
   }
   return null;
 }
@@ -853,15 +891,30 @@ function hardBlockChoice(game, defenderIdx, attacker) {
 
   // 後續攻擊者威脅：攔截者用掉後，還擋不擋得住剩下的攻擊
   const remainingAttackers = game._p(atkIdx).field
-    .filter((c) => c.uid !== attacker.uid && game.canCombat(c))
+    .filter((c) => c.uid !== attacker.uid && game.canCombat(c)
+      && c.unblockableTurn !== game.turnCounter)
     .sort((a, b) => game.instanceSymbolCount(b) - game.instanceSymbolCount(a));
   const remainingSymbols = remainingAttackers
     .reduce((s, c) => s + game.instanceSymbolCount(c), 0);
 
-  // 生命價值：生命越低，每點傷害越貴；致命傷害不可接受
+  // 生命價值（批次5 校準）：分段估值 3.2/4.4/5.8（舊 3.4/5.0/6.6）。
+  // A/B 驗證：降到 2.2~4.0 會退步（吃太多傷害），此檔位直對舊版約 50%。
   const lifeValue = atkSymbols >= p.life
     ? 100
-    : 3.4 + Math.max(0, 4 - p.life) * 1.6;
+    : p.life >= 4 ? 3.2 : p.life === 3 ? 4.4 : 5.8;
+  // 自己手上有打得起的 BP+ Flash 能翻輸攔時，攔截成本大幅降低
+  let myFlashBoost = 0;
+  let myFlashCost = 0;
+  for (const { card } of handCards(game, defenderIdx)) {
+    if (!isFlashMagic(card) || !game.canAffordPlay(defenderIdx, card)) continue;
+    for (const a of flashActions(card)) {
+      if (a.type === 'bpModify' && a.side !== 'opponent' && a.amount > myFlashBoost) {
+        myFlashBoost = a.amount;
+        myFlashCost = game.playCost(defenderIdx, card).total;
+      }
+    }
+  }
+  const oppReserve = game._p(atkIdx).reserve;
 
   let best = null;
   const consider = (blocker, cost) => {
@@ -873,10 +926,22 @@ function hardBlockChoice(game, defenderIdx, attacker) {
     let cost;
     if (bp > atkBp) {
       cost = 0.7 + bp / 20000; // 贏交換，只付出疲勞；同樣贏時用最小的，保留大怪
+      // 只贏一點且攻擊方儲備充足：可能被 postBlock Flash 翻盤
+      if (bp - atkBp <= 2000 && oppReserve >= 3) cost += 1.2;
     } else if (bp === atkBp) {
-      cost = Math.max(0.5, instanceValue(game, blocker) - instanceValue(game, attacker) * 0.8);
+      cost = Math.max(0.5, instanceValue(game, blocker)
+        - instanceValue(game, attacker) - atkSymbols * 0.3);
+    } else if (myFlashBoost > 0 && bp + myFlashBoost > atkBp) {
+      cost = 0.7 + myFlashCost * 0.55; // Flash 翻盤贏交換
     } else {
-      cost = instanceValue(game, blocker); // 被免費換掉（chump block）
+      // chump：扣核心回流與破壞時收益，加競速時下回合攻擊價值
+      const blockerCard = game.db.getCard(blocker.cardId);
+      const hasDestroyedEffect = parseCardEffects(blockerCard)
+        .some((cl) => cl.trigger === 'destroyed' && cl.actions.length);
+      cost = instanceValue(game, blocker)
+        - blocker.cores.length * 0.3
+        - (hasDestroyedEffect ? 0.8 : 0)
+        + (game._p(atkIdx).life <= 4 ? game.instanceSymbolCount(blocker) * 0.8 : 0);
     }
     // 機會成本：這隻攔截者若是後續大攻擊的唯一防線，先用掉會漏傷害
     const otherBlockers = candidates.filter((c) => c.uid !== blocker.uid).length;
@@ -884,9 +949,13 @@ function hardBlockChoice(game, defenderIdx, attacker) {
       const leak = remainingAttackers
         .slice(otherBlockers)
         .reduce((s, c) => s + game.instanceSymbolCount(c), 0);
-      const lifeAfter = p.life - (mustBlock ? 0 : 0);
-      if (leak >= lifeAfter) cost += 30; // 會被後續攻擊打死，保留攔截者
-      else cost += leak * lifeValue * 0.6;
+      if (leak >= p.life) cost += 30; // 會被後續攻擊打死，保留攔截者
+      else {
+        const cheapestOther = Math.min(...candidates
+          .filter((c) => c.uid !== blocker.uid)
+          .map((c) => instanceValue(game, c)), leak * lifeValue);
+        cost += Math.min(leak * lifeValue, cheapestOther) * 0.5;
+      }
     }
     consider(blocker, cost);
   }
@@ -1059,7 +1128,10 @@ function hardFlashScore(game, playerIdx, card) {
           } else if (iAmAttacker && attacker) {
             if (game.effectiveBp(attacker) <= bestBlockerBp
                 && game.effectiveBp(attacker) + a.amount > bestBlockerBp) {
-              score += game.instanceSymbolCount(attacker) >= oppLife ? 8 : 5;
+              // preBlock BP+ 對手可選擇不攔，價值打折；激突/致命逼攔才全分
+              const forced = game.hasClash(attacker)
+                || game.instanceSymbolCount(attacker) >= oppLife;
+              score += forced ? 8 : 5 * 0.45;
             }
           }
         } else if (a.amount < 0 && a.side === 'opponent') {
@@ -1079,9 +1151,13 @@ function hardFlashScore(game, playerIdx, card) {
       case 'exhaust': {
         if (a.side !== 'opponent') break;
         if (iAmAttacker && pa.flashPhase === 'preBlock' && attacker) {
-          // 疲勞對手最大攔截者，打開攻擊通道
-          if (bestBlockerBp >= game.effectiveBp(attacker)) {
+          // 疲勞對手攔截者打開通道；能獲利攔截者不只一隻時價值打折
+          const profitableBlockers = oppBlockers
+            .filter((c) => game.effectiveBp(c) >= game.effectiveBp(attacker)).length;
+          if (profitableBlockers === 1) {
             score += game.instanceSymbolCount(attacker) >= oppLife ? 8 : 4.5;
+          } else if (profitableBlockers > 1) {
+            score += 1.8;
           }
         } else if (!iAmAttacker && pa.flashPhase === 'preBlock') {
           // 疲勞對手後續攻擊者，減少本回合後續傷害
@@ -1094,11 +1170,18 @@ function hardFlashScore(game, playerIdx, card) {
       }
       case 'destroy':
       case 'bounce':
-      case 'bottomDeck': {
+      case 'bottomDeck':
+      case 'topDeck': {
         if (a.side === 'opponent') {
-          // 目標自動選威脅最高者；能移除攻擊者/攔截者價值最高
-          if (oppCombatant || (!iAmAttacker && attacker) || (iAmAttacker && bestBlockerBp > 0)) score += 6;
-          else score += 3;
+          // 批次5 價值化：依目標實際價值計分，有保護的目標不浪費
+          const target = oppCombatant
+            || (!iAmAttacker ? attacker : oppBlockers
+              .sort((x, y) => instanceValue(game, y) - instanceValue(game, x))[0]);
+          if (target && game._hasProtection?.(target)) score += 0;
+          else if (target) {
+            score += Math.min(8, instanceValue(game, target)
+              + game.instanceSymbolCount(target) * 0.8);
+          } else score += 3;
         }
         break;
       }
@@ -1125,7 +1208,8 @@ function hardFlashScore(game, playerIdx, card) {
       case 'draw':
       case 'search':
       case 'trashToHand': {
-        score += 2.2; // 過牌，費用低時值得
+        const handSize = game._p(playerIdx).hand.length;
+        score += handSize <= 2 ? 3.2 : 2.2; // 手牌少時過牌更值得
         break;
       }
       default:
@@ -1155,10 +1239,10 @@ function aiFlashChoice(game, playerIdx, difficulty) {
         score: hardFlashScore(game, playerIdx, entry.card),
         cost: game.playCost(playerIdx, entry.card).total,
       }))
-      .sort((a, b) => b.score - a.score);
+      .sort((a, b) => (b.score - b.cost * 0.3) - (a.score - a.cost * 0.3));
     const best = scored[0];
-    // 收益門檻：高費用要求高收益；靈魂魔法（費用1）門檻放低
-    const threshold = best.cost <= 1 ? 2 : 3.5;
+    // 批次5 門檻隨費用線性：費1→1.75、費3→2.85、費5→3.95
+    const threshold = 1.2 + best.cost * 0.55;
     return best.score >= threshold ? best : null;
   }
   // 普通：原行為——打一張打得起的 Flash 魔法

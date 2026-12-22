@@ -674,13 +674,23 @@ body.in-battle:has(#tab-play.active) { overflow: hidden; }
   clip-path: polygon(6% 0, 100% 0, 94% 100%, 0 100%);
 }
 
-/* 頂部中央：回合晶片 + 小條行動提示 */
-.bf-topcenter {
+/* 頂部中央堆疊：回合晶片/行動提示/教學提示/對話框同欄流式排列，永不重疊
+   （舊版 topcenter 與 dialogs 各自絕對定位，提示換行或自動訊息出現就互蓋） */
+.bf-topstack {
   position: absolute; top: 6px; left: 50%; transform: translateX(-50%);
-  z-index: 6; width: min(560px, 52vw);
+  z-index: 10; width: min(560px, 52vw);
+  display: flex; flex-direction: column; align-items: center; gap: 6px;
+  pointer-events: none;
+  max-height: calc(100dvh - 12px);
+}
+.bf-topcenter {
+  position: static; width: 100%;
   display: flex; flex-direction: column; align-items: center; gap: 4px;
   pointer-events: none;
 }
+.bf-topstack .tutorial-hint-bar { pointer-events: auto; width: 100%; box-sizing: border-box; }
+/* 教學任務出現時頂部堆疊右移縮窄，避開左中任務框 */
+.battlefield:has(.bf-mission) .bf-topstack { left: 59%; width: min(470px, 44vw); }
 .bf-turn-chip {
   background: rgba(0,0,0,.55); border: 1px solid rgba(255,255,255,.25);
   border-radius: 999px; padding: 3px 14px; font-size: 12px; white-space: nowrap;
@@ -723,11 +733,11 @@ body.in-battle:has(#tab-play.active) { overflow: hidden; }
 .bf-next:not(:disabled) { background: linear-gradient(180deg, #ffb84d, #f57c00); color: #2a1400; }
 .bf-next:disabled { opacity: .45; cursor: not-allowed; }
 
-/* 中央對話框（Flash/攔截/選目標/爆發/選擇）：疊在場地上方，不推擠版面 */
+/* 中央對話框（Flash/攔截/選目標/爆發/選擇）：在頂部堆疊內流式排在提示下方 */
 .bf-dialogs {
-  position: absolute; left: 50%; top: 108px; transform: translateX(-50%);
-  z-index: 10; width: min(540px, 52vw);
+  position: static; width: 100%;
   display: flex; flex-direction: column; gap: 6px; pointer-events: none;
+  overflow-y: auto; min-height: 0;
 }
 .bf-dialogs > * { pointer-events: auto; margin: 0; }
 .battlefield .game-over { display: flex; align-items: center; justify-content: center; gap: 12px; flex-wrap: wrap; }
@@ -739,7 +749,8 @@ body.in-battle:has(#tab-play.active) { overflow: hidden; }
 /* 教學任務：左中浮框，不擋中央場地 */
 .battlefield .bf-mission {
   position: absolute; left: 140px; bottom: 104px; z-index: 10;
-  width: min(330px, 38vw); padding: 10px 12px;
+  width: min(310px, 34vw); padding: 10px 12px;
+  max-height: calc(100dvh - 210px); overflow-y: auto;
 }
 .battlefield .bf-mission .mission-text { font-size: 14px; }
 .battlefield .bf-mission .mission-nav button { min-height: 44px; font-size: 13px; }
@@ -881,7 +892,7 @@ body.in-battle:has(#tab-play.active) { overflow: hidden; }
   .bf-menu { right: 120px; }
   .bf-next { width: 98px; min-height: 52px; font-size: 14px; }
   .battlefield .bf-mission { left: 118px; bottom: 88px; }
-  .bf-dialogs { top: 72px; }
+  .bf-topstack { top: 4px; }
 }
 /* 桌面大螢幕：場地邊距放大，卡上限已由 clamp 控制 */
 @media (min-width: 1100px) and (min-height: 700px) {
@@ -895,7 +906,8 @@ body.in-battle:has(#tab-play.active) { overflow: hidden; }
 /* 直式戰場（使用者選「仍要直式玩」或旋轉提示未擋下時）：重排不重疊。
    根因：橫式絕對定位（四角 124px＋場地左右 132px＋手牌 27dvh）在直式全擠在一起。 */
 @media (orientation: portrait) and (max-width: 900px) {
-  .battlefield--portrait .bf-topcenter { width: calc(100% - 16px); top: 6px; }
+  .battlefield--portrait .bf-topstack { width: calc(100% - 16px); top: 6px; left: 50%; }
+  .battlefield--portrait:has(.bf-mission) .bf-topstack { left: 50%; width: calc(100% - 16px); }
   .battlefield--portrait .bf-prompt { font-size: 14px; padding: 6px 10px; border-radius: 12px; }
   .battlefield--portrait .bf-turn-chip { font-size: 11px; }
   .battlefield--portrait .bf-corner { width: calc(50% - 12px); flex-direction: row; flex-wrap: wrap; gap: 4px; }
@@ -919,7 +931,7 @@ body.in-battle:has(#tab-play.active) { overflow: hidden; }
   .battlefield--portrait .bf-menu-btn { top: auto; right: 8px; bottom: 292px; }
   .battlefield--portrait .bf-menu { top: auto; right: 8px; bottom: 344px; }
   .battlefield--portrait .bf-next { top: auto; right: 8px; bottom: 216px; transform: none; width: 104px; }
-  .battlefield--portrait .bf-dialogs { top: 216px; width: calc(100% - 16px); max-height: 34dvh; overflow-y: auto; }
+  .battlefield--portrait .bf-dialogs { width: 100%; max-height: 34dvh; overflow-y: auto; }
   .battlefield--portrait .bf-mission { left: 8px; right: 8px; width: auto; bottom: 292px; max-height: 30dvh; overflow-y: auto; }
   .battlefield--portrait .hand-sheet { bottom: 292px; width: calc(100% - 16px); }
   .battlefield--portrait .bf-log-drawer { width: min(320px, 86vw); }
@@ -928,24 +940,29 @@ body.in-battle:has(#tab-play.active) { overflow: hidden; }
 .pwa-banner-btn { top: 12px; bottom: auto; z-index: 80; }
 
 /* ---- 對戰動畫（只用 transform/opacity，手機不卡頓；不擋操作） ---- */
+/* 召喚飛入：從手牌方向（下方）飛入場地，落地微彈 */
 @keyframes fx-enter {
-  from { opacity: 0; transform: translateY(12px) scale(.95); }
-  to { opacity: 1; transform: translateY(0) scale(1); }
+  0% { opacity: 0; transform: translateY(52px) scale(.72) rotate(-4deg); filter: brightness(1.7); }
+  60% { opacity: 1; transform: translateY(-6px) scale(1.06) rotate(1deg); filter: brightness(1.25); }
+  100% { opacity: 1; transform: translateY(0) scale(1) rotate(0); filter: none; }
 }
-.field-card--enter { animation: fx-enter .32s ease-out; }
+.field-card--enter { animation: fx-enter .45s cubic-bezier(.2,.9,.3,1.2); z-index: 3; }
 
+/* 攻擊衝刺：蓄力後衝向對方場地，帶速度感陰影 */
 @keyframes fx-attack-up {
-  0% { transform: translateY(0); }
-  35% { transform: translateY(-16px) scale(1.04); }
-  100% { transform: translateY(0); }
+  0% { transform: translateY(0) scale(1); }
+  25% { transform: translateY(8px) scale(.97); }
+  55% { transform: translateY(-38px) scale(1.13); filter: drop-shadow(0 14px 10px rgba(0,0,0,.55)) brightness(1.15); }
+  100% { transform: translateY(0) scale(1); filter: none; }
 }
 @keyframes fx-attack-down {
-  0% { transform: translateY(0); }
-  35% { transform: translateY(16px) scale(1.04); }
-  100% { transform: translateY(0); }
+  0% { transform: translateY(0) scale(1); }
+  25% { transform: translateY(-8px) scale(.97); }
+  55% { transform: translateY(38px) scale(1.13); filter: drop-shadow(0 14px 10px rgba(0,0,0,.55)) brightness(1.15); }
+  100% { transform: translateY(0) scale(1); filter: none; }
 }
-.field-card--attack-up { animation: fx-attack-up .38s ease-in-out; }
-.field-card--attack-down { animation: fx-attack-down .38s ease-in-out; }
+.field-card--attack-up { animation: fx-attack-up .5s ease-in-out; z-index: 4; }
+.field-card--attack-down { animation: fx-attack-down .5s ease-in-out; z-index: 4; }
 
 @keyframes fx-block-shake {
   0%, 100% { transform: translateX(0); }
@@ -956,15 +973,25 @@ body.in-battle:has(#tab-play.active) { overflow: hidden; }
 }
 .field-card--block { animation: fx-block-shake .34s ease-in-out; }
 
-/* 破壞/離場殘影：render 前複製的舊卡，固定定位疊在原處淡出 */
+/* 破壞/離場殘影：閃白→裂紋浮現→碎裂下沉淡出 */
 @keyframes fx-ghost-out {
-  from { opacity: 1; transform: translateY(0) scale(1); }
-  to { opacity: 0; transform: translateY(8px) scale(.92); }
+  0% { opacity: 1; transform: translateY(0) scale(1.04); filter: brightness(2.2) saturate(.4); }
+  30% { opacity: 1; transform: translateY(2px) scale(1) rotate(-1deg); filter: brightness(1.1) grayscale(.5); }
+  100% { opacity: 0; transform: translateY(18px) scale(.84) rotate(3deg); filter: grayscale(1); }
 }
 .fx-ghost {
   position: fixed; z-index: 40; margin: 0; pointer-events: none;
-  animation: fx-ghost-out .48s ease-in forwards;
+  animation: fx-ghost-out .58s ease-in forwards;
 }
+.fx-ghost::after {
+  content: ''; position: absolute; inset: 0; border-radius: 6px;
+  background:
+    linear-gradient(115deg, transparent 46%, rgba(255,255,255,.85) 47%, transparent 49%),
+    linear-gradient(35deg, transparent 58%, rgba(255,255,255,.7) 59%, transparent 61%),
+    linear-gradient(160deg, transparent 30%, rgba(0,0,0,.55) 31%, transparent 33%);
+  animation: fx-cracks .58s ease-out forwards;
+}
+@keyframes fx-cracks { from { opacity: 0; } 35% { opacity: 1; } to { opacity: 0; } }
 
 @keyframes fx-life-hit {
   0% { transform: scale(1); color: inherit; }
@@ -973,6 +1000,13 @@ body.in-battle:has(#tab-play.active) { overflow: hidden; }
 }
 .life-value { display: inline-block; font-weight: 700; }
 .life-value--hit { animation: fx-life-hit .5s ease-out; }
+/* 生命水晶碎裂：剛被打掉的那顆閃白、裂開、縮小變灰 */
+@keyframes fx-crystal-shatter {
+  0% { transform: scale(1.5) rotate(0); filter: brightness(2.6); opacity: 1; }
+  40% { transform: scale(1.25) rotate(-14deg); filter: brightness(1.4) hue-rotate(-30deg); opacity: .9; }
+  100% { transform: scale(.7) rotate(10deg); filter: grayscale(1); opacity: .35; }
+}
+.bf-crystal--shatter { animation: fx-crystal-shatter .65s ease-out; }
 
 @keyframes fx-draw-in {
   from { opacity: 0; transform: translateX(28px) rotate(2deg); }
@@ -993,7 +1027,9 @@ body.in-battle:has(#tab-play.active) { overflow: hidden; }
   .field-card--attack-down,
   .field-card--block,
   .fx-ghost,
+  .fx-ghost::after,
   .life-value--hit,
+  .bf-crystal--shatter,
   .hand-card--drawn,
   .game-over--pop {
     animation: none !important;
