@@ -177,7 +177,12 @@ function clauseCoverage(card) {
 // 5. 永恆預組 AI 互打 30 場全結束、進階機制實際觸發
 {
   const logCount = {};
-  for (let i = 0; i < 30; i++) {
+  const triggerTypes = ['effect', 'brave-combine', 'kourin', 'activate-burst', 'set-mirage', 'manifest'];
+  // 顕現只在紅組且條件較嚴，30 場隨機偶爾未觸發（批次15實測約 1/7 flaky）；
+  // 最多打到 120 場、全部機制都觸發就提早停，斷言強度不變。
+  let gamesPlayed = 0;
+  for (let i = 0; i < 120; i++) {
+    gamesPlayed++;
     const a = eternal[i % 6];
     const b = eternal[(i + 1) % 6];
     const g = new Game([a, b], db); g.start();
@@ -191,12 +196,13 @@ function clauseCoverage(card) {
     }
     assert.notEqual(g.winner, null, `${a.name} vs ${b.name} 對局應能結束`);
     for (const l of g.log) logCount[l.type] = (logCount[l.type] || 0) + 1;
+    if (gamesPlayed >= 30 && triggerTypes.every((t) => logCount[t] > 0)) break;
   }
-  for (const t of ['effect', 'brave-combine', 'kourin', 'activate-burst', 'set-mirage', 'manifest']) {
+  for (const t of triggerTypes) {
     assert.ok(logCount[t] > 0, `永恆預組對局應實際觸發 ${t}（目前 ${logCount[t] || 0}）`);
   }
-  console.log(`   （30 場效果 ${logCount.effect}、Brave合體 ${logCount['brave-combine']}、煌臨 ${logCount.kourin}、爆發 ${logCount['activate-burst']}、ミラージュ設置 ${logCount['set-mirage']}、顕現 ${logCount.manifest}）`);
-  ok('永恆預組 AI 互打 30 場（進階機制有觸發）');
+  console.log(`   （${gamesPlayed} 場效果 ${logCount.effect}、Brave合體 ${logCount['brave-combine']}、煌臨 ${logCount.kourin}、爆發 ${logCount['activate-burst']}、ミラージュ設置 ${logCount['set-mirage']}、顕現 ${logCount.manifest}）`);
+  ok(`永恆預組 AI 互打 ${gamesPlayed} 場（進階機制有觸發）`);
 }
 
 // 6. UI 分組與兩階段載入等待提示（靜態稽核：PvE/雙人/線上共用 starterOptions、牌組匯入、手機 CSS）

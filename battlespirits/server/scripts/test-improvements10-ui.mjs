@@ -278,14 +278,18 @@ function fakeStorage() {
 }
 
 // 8. 大廳聊天真伺服器：訂閱補歷史、廣播含自己、暱稱、限頻、未訂閱擋下
-// LOBBY_CHAT_FILE 指向獨立 tmp 檔，避免跟真實 server/data/lobby-chat.json
-// 共用（批次11 加了檔案持久化後，共用會讓重跑 npm test 時「初始歷史為空」
-// 的假設被前一輪留下的訊息打破）。
+// LOBBY_CHAT_FILE/PUSH_STORE_FILE 指向獨立 tmp 檔，避免跟真實
+// server/data/ 下的大廳歷史、推播訂閱共用（批次11/13 加了檔案持久化後，
+// 共用會讓重跑 npm test 時「初始歷史為空」等假設被前一輪留下的資料打破）。
 {
   const PORT = 18779;
   const lobbyChatDir = mkdtempSync(join(tmpdir(), 'bs-lobby-chat-'));
   const server = spawn(process.execPath, [join(__dirname, '../src/index.js')], {
-    env: { ...process.env, PORT: String(PORT), LOBBY_CHAT_FILE: join(lobbyChatDir, 'lobby-chat.json') },
+    env: {
+      ...process.env, PORT: String(PORT),
+      LOBBY_CHAT_FILE: join(lobbyChatDir, 'lobby-chat.json'),
+      PUSH_STORE_FILE: join(lobbyChatDir, 'push.json'),
+    },
     stdio: 'ignore',
   });
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));

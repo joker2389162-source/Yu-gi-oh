@@ -29,6 +29,11 @@ import { preloadDeckArt, preloadStateArt } from './cardArtPreload.js';
 import { createTournament, loadTournament, saveTournament, clearTournament, loadChampions, recordMatchResult, yourNextMatch, entrantById, ROUND_NAMES, tournamentSummary } from './tournament.js';
 import { loadNotifySettings, saveNotifySettings, requestNotifyPermission, notifyPermission, maybeNotifyDaily } from './dailyNotify.js';
 import { simulateOneGame } from './deckSim.js';
+import {
+  STORY_STAGES, STORY_DIFFICULTY_LABELS, loadStoryProgress, isStoryStageUnlocked,
+  nextStoryStage, storyStageById, storyStageIndex, storySpecialText, storySummary,
+  recordStoryResult, recordStoryAttempt, applyStoryScenario, checkStoryTurnLimit,
+} from './story.js';
 
 // 提示與自動步驟偏好：預設都開（新手打開就知道要做什麼），可關並記住。
 function prefOn(key) { try { return localStorage.getItem(key) !== '0'; } catch { return true; } }
@@ -101,6 +106,7 @@ export function initPlayTab({ db, deckStore, startersData }) {
   );
   let inviteModeChosen = false; // 使用者手動切模式後不再被邀請強制切回連線
   let waitingRoomCode = null; // 已建立房間等待對手（邀請連結複製鈕顯示用）
+  let storySelectedId = null; // 故事模式目前選取關卡（null = 下一關）
   function clearInviteParam() {
     try {
       const url = new URL(location.href);
@@ -385,6 +391,7 @@ export function initPlayTab({ db, deckStore, startersData }) {
           </div>
         </div>
         <div class="tournament-panel" id="tournament-panel">${tournamentHtml()}</div>
+        <div class="story-panel" id="story-panel"></div>
         <div class="mode-tabs">
           <button class="mode-btn active" data-mode="pve">🤖 單機對電腦</button>
           <button class="mode-btn" data-mode="hotseat">👥 本機雙人（同螢幕輪流）</button>
@@ -432,6 +439,82 @@ export function initPlayTab({ db, deckStore, startersData }) {
     root.querySelector('#daily-notify-time')?.addEventListener('change', (e) => {
       saveNotifySettings({ ...loadNotifySettings(), time: e.target.value });
     });
+    // 故事模式（批次15）：原創劇情 10 關依序解鎖，對手預組＋AI 難度
+    // 遞增，特殊條件（起始生命/儲備/回合上限）見 story.js。玩家自選
+    // 出戰牌組（我的卡組或預組皆可），通關記錄存 localStorage。
+    function renderStoryPanel() {
+      const panel = root.querySelector('#story-panel');
+      if (!panel) return;
+      const progress = loadStoryProgress();
+      const sum = storySummary(progress);
+      const next = nextStoryStage(progress);
+      if (!storySelectedId || !storyStageById(storySelectedId)) {
+        storySelectedId = (next || STORY_STAGES[STORY_STAGES.length - 1]).id;
+      }
+      const stage = storyStageById(storySelectedId);
+      const stageIdx = storyStageIndex(stage.id);
+      const unlocked = isStoryStageUnlocked(stage, progress);
+      const cleared = progress.cleared[stage.id];
+      const opponentDeck = startersData.starters.find((x) => x.id === stage.opponentDeckId);
+      const stageButtons = STORY_STAGES.map((st, i) => {
+        const stUnlocked = isStoryStageUnlocked(st, progress);
+        const stCleared = !!progress.cleared[st.id];
+        return `<button type="button" class="story-stage-btn${st.id === stage.id ? ' active' : ''}"
+          data-story-stage="${st.id}" ${stUnlocked ? '' : 'disabled'}
+          aria-pressed="${st.id === stage.id}"
+          title="${stUnlocked ? escHtml(st.title) : '通關前一關後解鎖'}">${stCleared ? '✅' : stUnlocked ? '📖' : '🔒'} ${i + 1}</button>`;
+      }).join('');
+      panel.innerHTML = `
+        <div class="story-head">📖 故事模式《六色燈塔》<span class="story-progress">${escHtml(sum.text)}</span></div>
+        <p class="daily-desc">原創劇情關卡共 ${STORY_STAGES.length} 關，依序解鎖；難度靠 AI 難度、對手預組與特殊條件遞增。通關記錄與稱號（點燈人／六色巡禮者／第七色的見證者）存在這台裝置，成就頁也看得到。</p>
+        <div class="story-stage-row" role="group" aria-label="故事關卡選擇">${stageButtons}</div>
+        <div class="story-detail">
+          <div class="story-chapter">${escHtml(stage.chapter)}</div>
+          <div class="story-title">第 ${stageIdx + 1} 關「${escHtml(stage.title)}」${cleared ? ' ✅ 已通關' : ''}</div>
+          <p class="story-intro">${escHtml(stage.intro)}</p>
+          <p class="hint-small">對手：${escHtml(stage.opponentName)}（${escHtml(opponentDeck?.name || stage.opponentDeckId)}・AI ${STORY_DIFFICULTY_LABELS[stage.difficulty]}）<br>
+          特殊條件：${escHtml(storySpecialText(stage))}<br>
+          攻略提示：${escHtml(stage.hint)}${cleared?.turns ? `<br>上次通關：${cleared.turns} 回合${cleared.deckName ? `・用「${escHtml(cleared.deckName)}」` : ''}` : ''}</p>
+          <div class="daily-row">
+            <label>我的出戰卡組 <select id="story-my-deck">${deckSelectOptions()}</select></label>
+            <button id="story-start-btn" type="button" ${unlocked ? '' : 'disabled'}>${unlocked ? `⚔️ 挑戰第 ${stageIdx + 1} 關` : '🔒 通關前一關後解鎖'}</button>
+          </div>
+          <div id="story-status" class="deck-status"></div>
+        </div>`;
+      panel.querySelectorAll('[data-story-stage]').forEach((btn) => {
+        btn.onclick = () => { storySelectedId = btn.dataset.storyStage; renderStoryPanel(); };
+      });
+      const deckSel = panel.querySelector('#story-my-deck');
+      const statusEl = panel.querySelector('#story-status');
+      const checkStoryStatus = () => {
+        const deckA = resolveDeck(deckSel.value);
+        const block = deckBlockMessage(deckA) || deckBlockMessage(opponentDeck);
+        statusEl.className = 'deck-status ' + (block ? 'bad' : 'ok');
+        statusEl.textContent = block || '✅ 牌組合法，可以開始挑戰';
+        return block;
+      };
+      deckSel.onchange = checkStoryStatus;
+      checkStoryStatus();
+      panel.querySelector('#story-start-btn').onclick = () => {
+        const block = checkStoryStatus();
+        if (block) return alert(block);
+        startStoryStage(stage, resolveDeck(deckSel.value));
+      };
+    }
+    function startStoryStage(stage, deckA) {
+      const deckB = startersData.starters.find((x) => x.id === stage.opponentDeckId);
+      const block = deckBlockMessage(deckA) || deckBlockMessage(deckB);
+      if (block) return alert(block);
+      recordStoryAttempt(stage.id);
+      storySelectedId = stage.id;
+      startLocalMatch({
+        mode: 'pve', recordMode: 'story', deckA, deckB, aiIndex: 1,
+        aiDifficulty: stage.difficulty, tutorial: true,
+        story: { stageId: stage.id },
+      });
+    }
+    renderStoryPanel();
+
     const body = root.querySelector('#mode-body');
     const buttons = root.querySelectorAll('.mode-btn');
 
@@ -999,7 +1082,7 @@ export function initPlayTab({ db, deckStore, startersData }) {
     });
   }
 
-  function startLocalMatch({ mode, recordMode = null, deckA, deckB, aiIndex, aiDifficulty = 'normal', tutorial = false, seed = null, daily = null, chapter2 = false, tournament = null, coop = null }) {
+  function startLocalMatch({ mode, recordMode = null, deckA, deckB, aiIndex, aiDifficulty = 'normal', tutorial = false, seed = null, daily = null, chapter2 = false, tournament = null, coop = null, story = null }) {
     const game = new Game([deckA, deckB], db, {
       seed, // 每日挑戰固定種子洗牌；一般對局 null = 隨機
       humanPlayers: mode === 'pve' ? [0] : [0, 1],
@@ -1010,6 +1093,8 @@ export function initPlayTab({ db, deckStore, startersData }) {
     preloadDeckArt([deckA, deckB], db); // 開局預載雙方牌組卡圖（背景、省流量跳過）
     // 第二章固定情境：覆寫手牌/場面/核心/步驟（牌庫保留預組，抽牌照常）。
     if (chapter2) applyChapter2Scenario(game, db);
+    // 故事模式特殊條件：起始生命/儲備覆寫（回合上限在 renderLocalBoard 判定）。
+    if (story) applyStoryScenario(game, storyStageById(story.stageId));
     const recordId = makeMatchRecordId(recordMode || mode);
     match = {
       kind: 'local', game, mode, aiIndex,
@@ -1023,13 +1108,15 @@ export function initPlayTab({ db, deckStore, startersData }) {
       tournament, // 錦標賽場次（null = 一般對局）；結束時推進對戰表
       coop, // 合作接力（null = 一般對局）；結束時結算團隊分數
       coopNextSession: null,
+      story, // 故事模式關卡（null = 一般對局）；結束時記通關/稱號
+      storyResult: null,
       chapter2, // 第二章任務清單與完成偵測（見 tutorialChapter2.js）
       missionList: chapter2 ? CHAPTER2_MISSIONS : TUTORIAL_MISSIONS,
       surrenderedBy: null,
       // AI 隨機決策與洗牌共用種子亂數流（每日挑戰整場可重現）
       aiRng: seed !== null && seed !== undefined ? game.rng : null,
       // 再來一場：原樣重開同一組設定（每日挑戰同種子＝同手牌重試，練習不計）
-      rematchConfig: { mode, recordMode, deckA, deckB, aiIndex, aiDifficulty, tutorial, seed, daily, chapter2, tournament: null },
+      rematchConfig: { mode, recordMode, deckA, deckB, aiIndex, aiDifficulty, tutorial, seed, daily, chapter2, tournament: null, story },
       deckNames: [deckA?.name || null, deckB?.name || null],
       // 批次9 分析欄位：牌組 id/主色/來源（預組或自組）
       deckIds: [deckA?.id || null, deckB?.id || null],
@@ -1194,6 +1281,16 @@ export function initPlayTab({ db, deckStore, startersData }) {
         saveCoopSession(next);
       }
     }
+    if (lm.story) {
+      lm.storyResult = {
+        won: lm.game.winner === 0,
+        ...recordStoryResult(lm.story.stageId, {
+          won: lm.game.winner === 0,
+          turns: lm.game.turnNumber,
+          deckName: lm.deckNames[0],
+        }),
+      };
+    }
     saveReplay(lm.replay?.finalize({ winner: lm.game.winner, endReason }));
   }
 
@@ -1221,7 +1318,11 @@ export function initPlayTab({ db, deckStore, startersData }) {
   function renderLocalBoard() {
     const lm = match;
     const g = lm.game;
+    // 故事模式回合上限：AI 回合或自動步驟把回合數推過上限時，
+    // 在擷取重播/記錄戰績前判定落敗（引擎本身沒有回合上限）。
+    if (lm.story) checkStoryTurnLimit(g, storyStageById(lm.story.stageId));
     autoAdvanceLocal(lm);
+    if (lm.story) checkStoryTurnLimit(g, storyStageById(lm.story.stageId));
     const viewer = lm.mode === 'pve' ? 0 : controllingIndex(lm);
     const state = g.getState(lm.mode === 'pve' ? 0 : null);
     // 先記重播 frame（含結束盤面）再寫戰績/存重播，順序不能顛倒。
@@ -1326,6 +1427,19 @@ export function initPlayTab({ db, deckStore, startersData }) {
       gameOverExtra = sum.status === 'finished'
         ? `${sum.outcome === 'win' ? '🏆' : sum.outcome === 'draw' ? '🤝' : '💪'} 合作接力結束：${sum.outcomeLabel} ${sum.teamScore} : ${sum.aiScore}（回對戰頁看紀錄）`
         : `🤝 第 ${lm.coop.legIndex + 1} 場結束，團隊 ${sum.teamScore} : ${sum.aiScore} AI——按「再來一場」換下一位玩家打第 2 場`;
+    }
+    if (lm.story && g.winner !== null && lm.storyResult) {
+      const stage = storyStageById(lm.story.stageId);
+      const idx = storyStageIndex(lm.story.stageId);
+      if (lm.storyResult.won) {
+        const next = nextStoryStage(lm.storyResult.progress);
+        const titleText = lm.storyResult.newTitles.length
+          ? `🎖️ 解鎖稱號「${lm.storyResult.newTitles.map((t) => t.title).join('、')}」！` : '';
+        gameOverExtra = `📖 第 ${idx + 1} 關通關（${lm.storyResult.clearedCount}/${STORY_STAGES.length}）${lm.storyResult.firstClear ? '' : '（重打）'}${titleText} ${stage?.outro || ''}`
+          + (next ? ` 按「再來一場」直接挑戰第 ${storyStageIndex(next.id) + 1} 關「${next.title}」。` : ' 🌈 故事模式全通關！');
+      } else {
+        gameOverExtra = `📖 第 ${idx + 1} 關「${stage?.title || ''}」挑戰失敗。提示：${stage?.hint || ''} 按「再來一場」重試本關，或回對戰頁換一副牌組。`;
+      }
     }
     root.innerHTML = boardHtml(state, {
       viewer, mode: lm.mode, selectionMode, tutorialHint: hint, fx, autoMsg: lm.autoMsg || null, hintsOn: hintsOn(), autoStepsOn: autoStepsOn(), mission,
@@ -1576,6 +1690,25 @@ export function initPlayTab({ db, deckStore, startersData }) {
         renderBoard();
       },
       onRematch: () => {
+        // 故事模式通關後「再來一場」直接進下一關（同出戰牌組）；
+        // 落敗或已全通關則重打本關。
+        if (lm.story && lm.storyResult?.won) {
+          const next = nextStoryStage(lm.storyResult.progress);
+          if (next) {
+            const deckB = startersData.starters.find((x) => x.id === next.opponentDeckId);
+            if (deckB && lm.rematchConfig.deckA) {
+              recordStoryAttempt(next.id);
+              storySelectedId = next.id;
+              startLocalMatch({
+                mode: 'pve', recordMode: 'story',
+                deckA: lm.rematchConfig.deckA, deckB, aiIndex: 1,
+                aiDifficulty: next.difficulty, tutorial: true,
+                story: { stageId: next.id },
+              });
+              return;
+            }
+          }
+        }
         if (lm.coopNextSession && lm.coopNextSession.status !== 'finished') {
           const leg = currentLeg(lm.coopNextSession);
           const deckA = resolveDeckSafe(leg?.deckId);

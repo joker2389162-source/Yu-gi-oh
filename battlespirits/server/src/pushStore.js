@@ -9,6 +9,14 @@
 //   開頁時比對伺服器公鑰、不同就自動重新訂閱（見 client/js/pushNotify.js）。
 //   正式長期使用請在平台環境變數設定固定 VAPID 金鑰。
 // - 訂閱儲存：JSON 檔（PUSH_STORE_FILE 可指定），寫檔失敗退回記憶體。
+// - endpoint 安全（批次15）：推播 endpoint 是 client 任意提供的 URL，
+//   伺服器會主動向它 POST（SSRF 面）。正式環境一律拒絕 localhost／
+//   私網／link-local endpoint（https 也不放行）；只有明確的非正式
+//   環境（NODE_ENV=development/test/local）或 PUSH_ALLOW_LOCALHOST=1
+//   才放行本機測試 endpoint。NODE_ENV 未設定視同正式（安全預設，
+//   部署平台不一定有設 NODE_ENV）；PUSH_ALLOW_LOCALHOST=0 可強制關閉。
+//   限制（據實）：只擋字面上的私網主機名/IP，不做 DNS 解析，公開
+//   網域解析到私網（DNS rebinding）不在此層防護範圍。
 // - 排程判定（duePushSubscriptions）為純函式：依各訂閱的時區與提醒
 //   時間，當地時間已到、今天未推、今天未回報完成（client 回報
 //   push_done_today）才到期；伺服器休眠期間不會推播（定時器不跑），
@@ -165,18 +173,99 @@ export function decryptPushPayload(privateKeyRaw, authSecret, body) {
   return plaintext.subarray(0, end - 1).toString('utf-8');
 }
 
-/** 清理/驗證 client 送來的訂閱。回傳乾淨訂閱或 throw。 */
-export function sanitizeSubscription(raw, { notifyTime = '20:00', timezone = PUSH_DEFAULT_TIMEZONE } = {}) {
-  const endpoint = typeof raw?.endpoint === 'string' ? raw.endpoint.trim() : '';
-  if (!endpoint || endpoint.length > 2048) throw new Error('訂閱 endpoint 無效');
+/**
+ * 本機/私網 endpoint 是否放行：PUSH_ALLOW_LOCALHOST=1 明確放行、
+ * =0 明確拒絕；否則只有 NODE_ENV 明確為 development/test/local
+ * 才放行（production 或未設定都拒絕，避免部署平台沒設 NODE_ENV
+ * 時誤開）。allowLocalhost 參數（測試注入）優先於 env。
+ */
+export function pushLocalhostAllowed(env = process.env, allowLocalhost = undefined) {
+  if (allowLocalhost !== undefined) return !!allowLocalhost;
+  const flag = env?.PUSH_ALLOW_LOCALHOST;
+  if (flag === '1' || flag === 'true') return true;
+  if (flag === '0' || flag === 'false') return false;
+  return ['development', 'test', 'local'].includes(String(env?.NODE_ENV || '').toLowerCase());
+}
+
+// IPv4 字面是否為私網/保留位址。URL 解析已把 0x7f000001、2130706433、
+// 0177.0.0.1 等寫法正規化成點分十進位，這裡只需處理正規形。
+function isPrivateIpv4(host) {
+  const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
+  if (!m) return false;
+  const [a, b] = [Number(m[1]), Number(m[2])];
+  if (a > 255 || b > 255 || Number(m[3]) > 255 || Number(m[4]) > 255) return true; // 壞 IP 當危險擋
+  return a === 0 // 0.0.0.0/8（本機網路）
+    || a === 10 // 私網
+    || a === 127 // loopback
+    || (a === 169 && b === 254) // link-local
+    || (a === 172 && b >= 16 && b <= 31) // 私網
+    || (a === 192 && b === 168) // 私網
+    || (a === 100 && b >= 64 && b <= 127) // CGNAT 共享位址
+    || (a === 192 && b === 0) // 192.0.0.0/24 保留
+    || (a === 198 && (b === 18 || b === 19)) // 基準測試保留
+    || a >= 240; // 保留/廣播
+}
+
+// IPv6 字面（URL hostname 帶 []，傳入前已去除）：loopback、ULA、
+// link-local、IPv4-mapped（::ffff:xxxx:xxxx，URL 會正規化成 hex 形）。
+function isPrivateIpv6(host) {
+  const h = host.toLowerCase();
+  if (h === '::1' || h === '::') return true;
+  const mapped = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(h);
+  if (mapped) {
+    const hi = parseInt(mapped[1], 16);
+    const lo = parseInt(mapped[2], 16);
+    return isPrivateIpv4(`${hi >> 8}.${hi & 255}.${lo >> 8}.${lo & 255}`);
+  }
+  if (h.startsWith('::ffff:')) return true; // 其他 mapped 寫法一律擋
+  const first = h.split(':')[0];
+  const firstVal = /^[0-9a-f]{1,4}$/.test(first) ? parseInt(first, 16) : null;
+  if (firstVal === null) return false;
+  return (firstVal & 0xfe00) === 0xfc00 // fc00::/7 ULA
+    || (firstVal & 0xffc0) === 0xfe80; // fe80::/10 link-local
+}
+
+/**
+ * hostname 是否為 localhost／私網／保留位址（字面判定，不解析 DNS）。
+ * 含 *.localhost、*.local（mDNS）、尾點寫法（localhost.）。
+ */
+export function isPrivatePushHostname(hostname) {
+  let host = String(hostname || '').trim().toLowerCase();
+  if (host.startsWith('[') && host.endsWith(']')) host = host.slice(1, -1);
+  host = host.replace(/\.+$/, '');
+  if (!host) return true;
+  if (host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local')) return true;
+  if (host.includes(':')) return isPrivateIpv6(host);
+  return isPrivateIpv4(host);
+}
+
+/** endpoint URL 是否可接受（協定＋私網政策）；回傳 null 可用，否則錯誤訊息。 */
+export function pushEndpointError(endpoint, { env = process.env, allowLocalhost = undefined } = {}) {
   let url;
   try {
-    url = new URL(endpoint);
+    url = new URL(String(endpoint || ''));
   } catch {
-    throw new Error('訂閱 endpoint 無效');
+    return '訂閱 endpoint 無效';
   }
-  const localHttp = url.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(url.hostname);
-  if (url.protocol !== 'https:' && !localHttp) throw new Error('訂閱 endpoint 必須是 https');
+  if (url.username || url.password) return '訂閱 endpoint 無效';
+  const isPrivate = isPrivatePushHostname(url.hostname);
+  if (isPrivate && !pushLocalhostAllowed(env, allowLocalhost)) {
+    return '訂閱 endpoint 不可指向 localhost 或私網位址（正式環境拒絕；本機測試請設 PUSH_ALLOW_LOCALHOST=1 或 NODE_ENV=development）';
+  }
+  if (url.protocol === 'https:') return null;
+  if (url.protocol === 'http:' && isPrivate) return null; // 非正式環境本機測試
+  return '訂閱 endpoint 必須是 https';
+}
+
+/** 清理/驗證 client 送來的訂閱。回傳乾淨訂閱或 throw。 */
+export function sanitizeSubscription(raw, {
+  notifyTime = '20:00', timezone = PUSH_DEFAULT_TIMEZONE,
+  env = process.env, allowLocalhost = undefined,
+} = {}) {
+  const endpoint = typeof raw?.endpoint === 'string' ? raw.endpoint.trim() : '';
+  if (!endpoint || endpoint.length > 2048) throw new Error('訂閱 endpoint 無效');
+  const endpointError = pushEndpointError(endpoint, { env, allowLocalhost });
+  if (endpointError) throw new Error(endpointError);
   const p256dh = base64UrlDecode(raw?.keys?.p256dh);
   const auth = base64UrlDecode(raw?.keys?.auth);
   if (!p256dh || p256dh.length !== 65 || p256dh[0] !== 0x04) throw new Error('訂閱 keys.p256dh 無效');
@@ -239,7 +328,15 @@ export function duePushSubscriptions(subs, nowMs = Date.now()) {
  * 送一則推播。fetchImpl 可注入（測試）。回傳 {ok, status, gone}；
  * gone=true 表示訂閱已失效（404/410），呼叫端應刪除。
  */
-export async function sendPushNotification(sub, payload, { vapid, subject, fetchImpl = fetch, ttlSeconds = 6 * 60 * 60 } = {}) {
+export async function sendPushNotification(sub, payload, {
+  vapid, subject, fetchImpl = fetch, ttlSeconds = 6 * 60 * 60,
+  env = process.env, allowLocalhost = undefined,
+} = {}) {
+  // 縱深防禦：舊版存下的私網訂閱（或手改儲存檔）在正式環境送出前再擋一次；
+  // gone=true 讓排程器順手刪除這筆訂閱，不會每半小時重試打內網。
+  if (pushEndpointError(sub?.endpoint, { env, allowLocalhost })) {
+    return { ok: false, status: 0, gone: true, blocked: true };
+  }
   const body = encryptPushPayload(sub.keys, typeof payload === 'string' ? payload : JSON.stringify(payload));
   const res = await fetchImpl(sub.endpoint, {
     method: 'POST',
@@ -278,7 +375,12 @@ export class PushStore {
       try {
         stored = JSON.parse(readFileSync(this.filePath, 'utf-8'));
         for (const sub of Object.values(stored?.subs || {})) {
-          if (sub?.endpoint && sub?.keys) this.subs.set(endpointKey(sub.endpoint), sub);
+          // 載入時套同一套 endpoint 政策：舊版在正式環境存下的
+          // localhost/私網訂閱直接丟棄，不等排程器逐筆清除。
+          if (sub?.endpoint && sub?.keys
+            && !pushEndpointError(sub.endpoint, { env })) {
+            this.subs.set(endpointKey(sub.endpoint), sub);
+          }
         }
         this.persisted = true;
       } catch { /* 檔案不存在/損壞：從空開始，寫入成功後 persisted 才轉 true */ }

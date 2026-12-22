@@ -1531,3 +1531,31 @@ html[data-colorblind="on"] .color-badges { display: inline-flex; }
 .stats-monthly-preview { margin-top: 10px; overflow-x: auto; }
 .stats-monthly-preview svg { max-width: 100%; height: auto; }
 #bgm-volume { width: 64px; }
+
+/* 批次15：故事模式、牌組範本庫、回放逐手分析 */
+.story-panel { border: 1px solid var(--accent-2); border-radius: 12px; padding: 12px; margin: 12px 0; background: linear-gradient(160deg, rgba(255,184,77,.10), var(--panel)); }
+.story-head { font-weight: 800; display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline; }
+.story-progress { color: var(--accent-2); font-size: 13px; font-weight: 700; }
+.story-stage-row { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+.story-stage-btn { min-width: 52px; min-height: 44px; border-radius: 8px; border: 1px solid var(--border); background: var(--panel-2); color: var(--text); font-weight: 700; cursor: pointer; }
+.story-stage-btn.active { border-color: var(--accent-2); color: var(--accent-2); }
+.story-stage-btn:disabled { opacity: .45; cursor: not-allowed; }
+.story-chapter { color: var(--text-dim); font-size: 12px; font-weight: 700; }
+.story-title { font-size: 16px; font-weight: 800; margin: 2px 0 6px; }
+.story-intro { margin: 6px 0; font-size: 14px; line-height: 1.6; }
+#story-start-btn { background: var(--accent-2); font-weight: 700; min-height: 44px; }
+#story-start-btn:disabled { opacity: .5; cursor: not-allowed; }
+.deck-templates { margin-top: 16px; }
+.deck-templates h4 { margin: 0 0 6px; }
+.template-list { margin: 6px 0; font-size: 13px; }
+.template-list pre { white-space: pre-wrap; overflow-wrap: anywhere; background: var(--panel-2); border: 1px solid var(--border); border-radius: 8px; padding: 8px; max-height: 220px; overflow-y: auto; }
+.replay-analysis { margin-top: 12px; border-top: 1px dashed var(--border); padding-top: 10px; }
+.replay-analysis h5 { margin: 0 0 6px; font-size: 15px; }
+.replay-moments { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 8px; }
+.replay-moment-btn { width: 100%; display: flex; gap: 10px; align-items: flex-start; text-align: left; padding: 10px; border-radius: 10px; border: 1px solid var(--border); background: var(--panel); color: var(--text); cursor: pointer; min-height: 44px; }
+.replay-moment--current .replay-moment-btn { border-color: var(--accent-2); background: rgba(255,184,77,.10); }
+.replay-moment-icon { font-size: 20px; line-height: 1.2; }
+.replay-moment-body { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1 1 auto; }
+.replay-moment-body small { color: var(--text-dim); overflow-wrap: anywhere; }
+.replay-moment-advice { color: var(--text) !important; }
+.replay-moment-step { flex: 0 0 auto; color: var(--accent-2); font-size: 12px; font-weight: 800; white-space: nowrap; }

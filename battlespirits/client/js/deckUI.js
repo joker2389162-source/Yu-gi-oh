@@ -6,6 +6,7 @@ import { exportProfilePayload, mergeRemoteProfile } from './profile.js';
 import { friendlyDeckImportError } from '../../shared/engine/deckCode.js';
 import { cardArtHtml, openCardZoom, attachLongPress } from './cardView.js';
 import { recommendDecks } from './deckRecommend.js';
+import { buildAllTemplateDecks, templateDeckListText } from './deckTemplates.js';
 import { loadMatchRecords, computeMatchStats } from './matchRecords.js';
 import { colorLabel, loadAccessibility } from './accessibility.js';
 import { runDeckSimulation, simSummaryText, DECK_SIM_GAMES } from './deckSim.js';
@@ -62,6 +63,7 @@ export function initDeckTab({ db, deckStore, startersData, setEditingDeckId, get
           <button id="starter-import-btn">複製為我的卡組</button>
         </div>
         <div class="deck-recommend" id="deck-recommend"></div>
+        <div class="deck-templates" id="deck-templates"></div>
       </div>
       <div class="deck-editor-panel">
         <div id="deck-editor"></div>
@@ -225,9 +227,60 @@ export function initDeckTab({ db, deckStore, startersData, setEditingDeckId, get
     });
   }
 
+  // 牌組範本庫（批次15）：六色範本在完整卡池載入後即時組裝，
+  // validateDeck 驗證合法才開放一鍵匯入為我的卡組。
+  let templateCache = null; // { key, builtList }：卡池不變就不重組（renderEditor 常呼叫）
+  function renderTemplates() {
+    const box = root.querySelector('#deck-templates');
+    if (!box) return;
+    const cacheKey = `${db.allCards().length}:${db.isComplete()}`;
+    if (!templateCache || templateCache.key !== cacheKey) {
+      templateCache = { key: cacheKey, builtList: buildAllTemplateDecks(db) };
+    }
+    const builtList = templateCache.builtList;
+    const cards = builtList.map((built) => {
+      const t = built.template;
+      const validation = built.deck ? validateDeck(built.deck, db) : null;
+      const canImport = built.ready && validation?.valid;
+      const summaryLine = built.summary
+        ? `平均費用 ${built.summary.avgCost.toFixed(1)}・精靈 ${built.summary.types.spirit || 0}／據點 ${built.summary.types.nexus || 0}／魔法 ${built.summary.types.magic || 0}・主系統 ${escHtml(built.summary.families[0]?.name || '')} ${built.summary.families[0]?.count || 0} 張`
+        : '';
+      return `<div class="recommend-card template-card">
+        <div class="recommend-head"><strong>${escHtml(t.name)}</strong><span class="recommend-score">${escHtml(t.archetype)}・標準賽 40 張</span></div>
+        <p class="hint-small">${escHtml(t.desc)}</p>
+        <p class="hint-small">🗡️ 打法：${escHtml(t.playstyle)}</p>
+        <p class="hint-small">⚠️ 弱點：${escHtml(t.weakness)}</p>
+        ${summaryLine ? `<p class="hint-small">📈 ${summaryLine}</p>` : ''}
+        ${built.deck ? `<details class="template-list"><summary>卡表預覽（${built.total} 張）</summary><pre>${escHtml(templateDeckListText(built, db))}</pre></details>` : ''}
+        ${validation && !validation.valid ? `<p class="hint-small">❌ 範本目前不合法：${escHtml(validation.errors.join('；'))}</p>` : ''}
+        <button type="button" data-template-import="${escHtml(t.id)}" ${canImport ? '' : 'disabled'}>
+          ${canImport ? '⬇ 一鍵匯入為我的卡組' : `⏳ ${escHtml(built.reason || '範本尚未就緒')}`}
+        </button>
+      </div>`;
+    }).join('');
+    box.innerHTML = `<h4>📚 牌組範本庫（六色熱門構築）</h4>
+      <p class="hint-small">範本依當期標準賽合法卡池即時組裝（主系統＋副系統、曲線配額），不是官方牌表；匯入後可在編輯器自由調整。完整卡池載入完成前範本不組裝，避免用到合法性未判定的卡。</p>
+      ${cards}`;
+    box.querySelectorAll('[data-template-import]').forEach((btn) => {
+      btn.onclick = () => {
+        const built = builtList.find((b) => b.template.id === btn.dataset.templateImport);
+        if (!built?.deck) return;
+        const validation = validateDeck(built.deck, db);
+        if (!validation.valid) return alert('❌ 範本不合法：' + validation.errors.join('；'));
+        const deck = deckStore.cloneFrom(built.deck, built.deck.name);
+        setEditingDeckId(deck.id);
+        renderList();
+        renderEditor();
+        cardsUIRef.render();
+        alert(`✅ 已匯入「${deck.name}」為我的卡組，可在右側編輯或直接到對戰頁使用。`);
+      };
+    });
+  }
+
   function renderEditor() {
     refreshStarterHint();
     renderRecommend();
+    renderTemplates();
     const id = getEditingDeckId();
     if (!id) {
       editorEl.innerHTML = '<p class="hint">從左側選擇或建立一副卡組來編輯。</p>';

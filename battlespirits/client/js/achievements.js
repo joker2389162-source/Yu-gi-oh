@@ -35,6 +35,11 @@ export const ACHIEVEMENTS = [
   { id: 'rank-gold', icon: '🥇', title: '黃金段位', desc: '段位分達 400（黃金）', metric: 'rating', target: 400, unit: '分' },
   { id: 'rank-diamond', icon: '💠', title: '鑽石段位', desc: '段位分達 800（鑽石）', metric: 'rating', target: 800, unit: '分' },
   { id: 'rank-master', icon: '👑', title: '大師段位', desc: '段位分達 1000（大師）', metric: 'rating', target: 1000, unit: '分' },
+  // 故事模式稱號（批次15）：metric storyCleared 由 story.js 進度提供，
+  // 與 story.js 的 STORY_TITLES 對應（點燈人/六色巡禮者/第七色的見證者）。
+  { id: 'story-1', icon: '🕯️', title: '點燈人', desc: '通關故事模式第 1 關', metric: 'storyCleared', target: 1, unit: '關' },
+  { id: 'story-5', icon: '🏮', title: '六色巡禮者', desc: '通關故事模式 5 關', metric: 'storyCleared', target: 5, unit: '關' },
+  { id: 'story-10', icon: '🌈', title: '第七色的見證者', desc: '通關故事模式全部 10 關', metric: 'storyCleared', target: 10, unit: '關' },
 ];
 
 const cleanCount = (v) => (Number.isFinite(v) ? Math.max(0, Math.floor(v)) : 0);
@@ -48,6 +53,7 @@ const cleanCount = (v) => (Number.isFinite(v) ? Math.max(0, Math.floor(v)) : 0);
  */
 export function computeAchievementMetrics({
   records = [], dailyRecords = {}, deckCount = 0, favoriteCount = 0, rating = 0,
+  storyCleared = 0,
 } = {}) {
   const list = (Array.isArray(records) ? records : [])
     .filter((r) => r && (r.result === 'win' || r.result === 'loss'));
@@ -76,6 +82,7 @@ export function computeAchievementMetrics({
     deckCount: cleanCount(deckCount),
     favoriteCount: cleanCount(favoriteCount),
     rating: cleanCount(rating),
+    storyCleared: cleanCount(storyCleared),
   };
 }
 

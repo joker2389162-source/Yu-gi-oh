@@ -35,6 +35,8 @@ import {
 } from './achievements.js';
 import { colorLabel, loadAccessibility } from './accessibility.js';
 import { recordsToCsv, monthlyReport, monthlyReportSvg, downloadTextFile, recordsCsvFilename, monthlyReportFilename } from './statsExport.js';
+import { analyzeReplay, replayAnalysisHtml } from './replayAnalysis.js';
+import { loadStoryProgress, storyClearedCount } from './story.js';
 
 const escHtml = (v) => String(v ?? '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
 
@@ -116,6 +118,7 @@ export function initStatsTab({ db = null } = {}) {
 
   // 重播播放狀態（切分頁重繪時保留位置、停止播放）
   let openReplay = null;
+  let openReplayAnalysis = null; // 逐手分析快取（同一場重播只算一次）
   let frameIdx = 0;
   let playTimer = null;
   let playSpeed = 1;
@@ -164,6 +167,12 @@ export function initStatsTab({ db = null } = {}) {
     if (!box) return;
     if (!openReplay) { box.innerHTML = ''; return; }
     const total = openReplay.frames.length;
+    if (!openReplayAnalysis || openReplayAnalysis._replayId !== openReplay.id
+      || openReplayAnalysis._frameCount !== total) {
+      openReplayAnalysis = analyzeReplay(openReplay, { nameOf });
+      openReplayAnalysis._replayId = openReplay.id;
+      openReplayAnalysis._frameCount = total;
+    }
     frameIdx = Math.min(Math.max(0, frameIdx), total - 1);
     const frame = decodeFrame(openReplay.frames[frameIdx]);
     if (!frame) { box.innerHTML = '<p class="hint-small">這場重播資料已損壞，無法播放。</p>'; return; }
@@ -206,6 +215,7 @@ export function initStatsTab({ db = null } = {}) {
         <div class="replay-log">${logLines.length
           ? logLines.map((l) => `<div>${escHtml(l)}</div>`).join('')
           : '<div class="hint-small">（這一步沒有事件）</div>'}</div>
+        ${replayAnalysisHtml(openReplayAnalysis, { currentFrameIndex: frameIdx })}
         <div class="replay-controls">
           <button id="replay-prev" type="button" class="replay-btn" ${frameIdx === 0 ? 'disabled' : ''}>⏮ 上一步</button>
           <button id="replay-play" type="button" class="replay-btn">${playTimer !== null ? '⏸ 暫停' : '▶ 播放'}</button>
@@ -221,6 +231,9 @@ export function initStatsTab({ db = null } = {}) {
       </div>`;
 
     const goTo = (idx) => { frameIdx = idx; renderViewer(); };
+    box.querySelectorAll('[data-replay-jump]').forEach((btn) => {
+      btn.onclick = () => { stopPlaying(); goTo(Number(btn.dataset.replayJump) || 0); };
+    });
     box.querySelector('#replay-export-code').onclick = async (e) => {
       const btn = e.currentTarget;
       btn.disabled = true;
@@ -243,6 +256,7 @@ export function initStatsTab({ db = null } = {}) {
     box.querySelector('#replay-close').onclick = () => {
       stopPlaying();
       openReplay = null;
+      openReplayAnalysis = null;
       renderViewer();
     };
     box.querySelector('#replay-prev').onclick = () => { stopPlaying(); goTo(frameIdx - 1); };
@@ -338,6 +352,7 @@ export function initStatsTab({ db = null } = {}) {
       deckCount: deckStore.all().length,
       favoriteCount: loadFavoriteCardIdSet().size,
       rating: loadRank().rating,
+      storyCleared: storyClearedCount(loadStoryProgress()),
     });
     lastAchievements = result.achievements;
     const newly = new Set(newlyUnlockedIds(result.achievements, loadSeenAchievements()));
@@ -352,7 +367,7 @@ export function initStatsTab({ db = null } = {}) {
     </div>`).join('');
     return `<div class="achievements-stats">
       <h4>🏅 成就徽章（已解鎖 ${result.unlockedCount} / ${result.total}）</h4>
-      <p class="hint-small">依勝場、連勝、每日挑戰、收藏牌組與段位自動解鎖；用同步碼還原戰績後徽章會跟著回來。${result.nextClosest ? `最接近解鎖：${result.nextClosest.icon} ${escHtml(result.nextClosest.title)}（還差 ${result.nextClosest.remaining} ${result.nextClosest.unit}）。` : '全部成就已解鎖！'}</p>
+      <p class="hint-small">依勝場、連勝、每日挑戰、收藏牌組、段位與故事模式通關自動解鎖；用同步碼還原戰績後徽章會跟著回來。${result.nextClosest ? `最接近解鎖：${result.nextClosest.icon} ${escHtml(result.nextClosest.title)}（還差 ${result.nextClosest.remaining} ${result.nextClosest.unit}）。` : '全部成就已解鎖！'}</p>
       <div class="achievements-grid">${cards}</div>
     </div>`;
   }
