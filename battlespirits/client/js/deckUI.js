@@ -9,6 +9,7 @@ import { recommendDecks } from './deckRecommend.js';
 import { loadMatchRecords, computeMatchStats } from './matchRecords.js';
 import { colorLabel, loadAccessibility } from './accessibility.js';
 import { runDeckSimulation, simSummaryText, DECK_SIM_GAMES } from './deckSim.js';
+import { encodeDeckQr, qrSvgString, decodeDeckQrText, classifyQrText, sortedCardPoolIds, isQrScanSupported, scanQrWithCamera } from './qrShare.js';
 const escHtml = (v) => String(v ?? '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
 
 export function initDeckTab({ db, deckStore, startersData, setEditingDeckId, getEditingDeckId, cardsUIRef }) {
@@ -28,6 +29,7 @@ export function initDeckTab({ db, deckStore, startersData, setEditingDeckId, get
         <div class="deck-backup">
           <h4>牌組代碼／備份</h4>
           <button id="deck-import-code-btn">匯入牌組代碼</button>
+          <button id="deck-scan-qr-btn" type="button">📷 掃描 QR 匯入牌組</button>
           <button id="deck-export-all-btn">匯出全部牌組（檔案）</button>
           <label class="deck-import-file">匯入備份檔 <input id="deck-import-file" type="file" accept=".json" /></label>
         </div>
@@ -133,7 +135,12 @@ export function initDeckTab({ db, deckStore, startersData, setEditingDeckId, get
           prompt('複製這串牌組代碼：', code);
         }
       };
+      const qrBtn = document.createElement('button');
+      qrBtn.textContent = 'QR';
+      qrBtn.title = '顯示牌組 QR，朋友掃描即可匯入';
+      qrBtn.onclick = (e) => { e.stopPropagation(); showDeckQr(deck); };
       item.appendChild(exportBtn);
+      item.appendChild(qrBtn);
       item.appendChild(delBtn);
       listEl.appendChild(item);
     }
@@ -404,6 +411,54 @@ export function initDeckTab({ db, deckStore, startersData, setEditingDeckId, get
     renderEditor();
   };
 
+
+  // ---- 牌組 QR 分享（批次14）：卡池索引壓縮編碼，掃描需 BarcodeDetector ----
+  function qrPoolIds() {
+    return sortedCardPoolIds(db.allCards());
+  }
+  function qrOverlay(html) {
+    document.getElementById('deck-qr-overlay')?.remove();
+    const overlay = document.createElement('div');
+    overlay.id = 'deck-qr-overlay';
+    overlay.className = 'deck-qr-overlay';
+    overlay.innerHTML = `<div class="deck-qr-card">${html}
+      <button type="button" id="deck-qr-close">關閉</button></div>`;
+    document.body.appendChild(overlay);
+    overlay.querySelector('#deck-qr-close').onclick = () => overlay.remove();
+    overlay.addEventListener('click', (e) => { if (e.target === overlay) overlay.remove(); });
+    return overlay;
+  }
+  function showDeckQr(deck) {
+    if (!deck.main.length) return alert('牌組是空的，先加入卡片再產生 QR。');
+    if (!db.isComplete()) {
+      return alert('⏳ QR 用完整卡池索引編碼，完整卡池還在背景載入中，請稍候載入完成再產生；或先用「複製代碼」分享。');
+    }
+    try {
+      const qr = encodeDeckQr(deck, qrPoolIds());
+      qrOverlay(`<h4>📱 「${escHtml(deck.name)}」QR 分享</h4>
+        <div class="deck-qr-svg">${qrSvgString(qr, { scale: 6, title: deck.name })}</div>
+        <p class="hint-small">請朋友在「卡組編輯」按「📷 掃描 QR 匯入牌組」掃這張（需完整卡池載入完成、且瀏覽器支援 BarcodeDetector，如 Android Chrome；iPhone Safari 請改用牌組代碼）。</p>
+        <textarea readonly rows="3" class="deck-qr-text">${escHtml(qr.text)}</textarea>`);
+    } catch (e) {
+      alert('QR 產生失敗：' + e.message + '（可改用「複製代碼」分享）');
+    }
+  }
+  function importScannedText(text) {
+    const kind = classifyQrText(text);
+    if (kind === 'deck-code') {
+      const deck = deckStore.importCode(text.trim());
+      setEditingDeckId(deck.id); renderList(); renderEditor();
+      alert(`已匯入「${deck.name}」（掃到的是牌組代碼）。`);
+      return;
+    }
+    if (kind !== 'deck-qr') throw new Error('掃到的不是本遊戲的牌組 QR／代碼，請確認對方顯示的是牌組 QR。');
+    if (!db.isComplete()) throw new Error('完整卡池還在背景載入中，QR 索引需要完整卡池才能還原，請稍候載入完成再掃。');
+    const parsed = decodeDeckQrText(text.trim(), qrPoolIds());
+    const deck = deckStore.importParsed(parsed);
+    setEditingDeckId(deck.id); renderList(); renderEditor();
+    alert(`已匯入「${deck.name}」（${deck.main.reduce((n, e) => n + e.qty, 0)} 張）。`);
+  }
+
   root.querySelector('#deck-import-code-btn').onclick = () => {
     const code = prompt('貼上牌組代碼（BSDECK1. 開頭）：');
     if (!code) return;
@@ -421,6 +476,34 @@ export function initDeckTab({ db, deckStore, startersData, setEditingDeckId, get
     } catch (e) {
       alert('匯入失敗：' + friendlyDeckImportError(e));
     }
+  };
+
+
+  root.querySelector('#deck-scan-qr-btn').onclick = () => {
+    if (!isQrScanSupported()) {
+      const code = prompt('此瀏覽器不支援相機掃描 QR（需 BarcodeDetector，如 Android Chrome；iPhone Safari 不支援）。\n可改貼上對方分享的 QR 文字（BSDECKQR1. 開頭）或牌組代碼（BSDECK1. 開頭）：');
+      if (!code) return;
+      try { importScannedText(code); } catch (e) { alert('匯入失敗：' + e.message); }
+      return;
+    }
+    const overlay = qrOverlay(`<h4>📷 掃描牌組 QR</h4>
+      <video id="deck-qr-video" class="deck-qr-video" playsinline muted></video>
+      <p class="hint-small" id="deck-qr-scan-status">把鏡頭對準對方的牌組 QR…</p>`);
+    const video = overlay.querySelector('#deck-qr-video');
+    const status = overlay.querySelector('#deck-qr-scan-status');
+    let stop = null;
+    const closeBtn = overlay.querySelector('#deck-qr-close');
+    const origClose = closeBtn.onclick;
+    closeBtn.onclick = () => { stop?.(); origClose(); };
+    stop = scanQrWithCamera(video, {
+      onResult: (text) => {
+        overlay.remove();
+        try { importScannedText(text); } catch (e) { alert('匯入失敗：' + e.message); }
+      },
+      onError: (err) => {
+        status.textContent = '相機掃描失敗：' + err.message + ' 可關閉後改用「匯入牌組代碼」貼上代碼。';
+      },
+    });
   };
 
   root.querySelector('#deck-export-all-btn').onclick = () => {

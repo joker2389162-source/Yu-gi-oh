@@ -281,16 +281,24 @@ const resolve = (g, playerIdx, source, action) =>
 // 9. 打出限制：僅Flash時機 / 無系統 / 主要步驟不可用
 {
   const g = newGame();
-  g._p(0).field.push(inst('holder', 'CB32-X04'));
+  g._p(0).field.push(inst('holder', 'CB32-X04', [1, 1, 1, 1, 1]));
   let guard = 0;
   while (g.currentStep !== 'main' && guard++ < 30) g.nextStep();
-  assert.equal(g._playRestrictionBlocks(1, anySpirit), true, '主要步驟不可使用（僅Flash）');
+  // 批次15：CB32-X04 條件是「具名精靈攻擊中」，主要步驟無攻擊者時
+  // 正確不限制（舊行為無條件封鎖是過度寬鬆）。
+  assert.equal(g._playRestrictionBlocks(1, anySpirit), false, '未攻擊時不限制');
   guard = 0;
   while (g.currentStep !== 'attack' && guard++ < 30) g.nextStep();
-  assert.equal(g._playRestrictionBlocks(1, anySpirit), false, '攻擊步驟可使用');
+  g.pendingAttack = { attackerUid: 'holder', blockerUid: null, flashPhase: 'preBlock' };
+  assert.equal(g._playRestrictionBlocks(1, anySpirit), false, '攻擊步驟Flash時機可使用');
+  assert.equal(actionOf('CB32-X04', 'playRestriction').flashOnly, true, '僅Flash解析');
 
   const g2 = newGame();
-  g2._p(0).field.push(inst('holder', 'CB13-044'));
+  // 批次15：條件「スローネ攻擊中」＋Lv2，補攻擊狀態與核心
+  const holder2 = inst('holder', 'CB13-044', [1, 1, 1, 1, 1]);
+  holder2.exhausted = true; // 攻擊宣告後疲勞，條件判定以此辨識攻擊中
+  g2._p(0).field.push(holder2);
+  g2.pendingAttack = { attackerUid: 'holder', blockerUid: null, flashPhase: 'preBlock' };
   const noMs = db.allCards().find((c) => c.type === 'spirit' && !c.id.startsWith('DEMO')
     && !(c.family || []).includes('MS'));
   assert.equal(g2._playRestrictionBlocks(1, noMs), true, '無MS系統精靈不可使用');

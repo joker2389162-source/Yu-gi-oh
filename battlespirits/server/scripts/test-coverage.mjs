@@ -236,8 +236,10 @@ const findCard = (pred) => db.allCards().find((c) => !c.id.startsWith('DEMO') &&
   const g2 = new Game([starters[0], starters[1]], db); g2.start();
   g2._p(1).field.push(inst('rest', restCard.id, [1, 1, 1, 1, 1]));
   assert.equal(g2.canAffordPlay(0, magic), false, '對手魔法限制生效');
+  // 批次15：條件型無效（合體/戰鬥中）未滿足時正確不生效，選常駐型（trigger null）
   const negCard = findCard((c) => parseCardEffects(c).some((cl) =>
-    cl.actions.some((a) => a.type === 'effectNegation' && a.scope === 'opponentAll')));
+    cl.trigger === null
+    && cl.actions.some((a) => a.type === 'effectNegation' && a.scope === 'opponentAll')));
   assert.ok(negCard, '需要效果無效卡');
   const g3 = new Game([starters[0], starters[1]], db); g3.start();
   g3._p(1).field.push(inst('neg', negCard.id, [1, 1, 1, 1, 1]));

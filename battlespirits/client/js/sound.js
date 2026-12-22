@@ -7,6 +7,9 @@
 // - 音量/靜音記在 localStorage（bs_sound_settings），跨重新整理沿用。
 // - 事件對照（mapLogEntry）、recentLog 去重（diffRecentLog）、批次節流
 //   （selectSoundBatch）都是純函式，可在 Node 測試（test-sound.mjs）。
+// - 批次14：新增 core/levelup/heal/turn/select/error/tournamentWin 音效，
+//   與 WebAudio 合成循環 BGM（原創和弦琶音，不用外部音檔）。BGM 設定
+//   獨立存 bs_bgm_settings，不動既有 bs_sound_settings 形狀（相容舊設定）。
 
 export const SOUND_SETTINGS_KEY = 'bs_sound_settings';
 export const DEFAULT_SOUND_SETTINGS = { muted: false, volume: 0.7 };
@@ -14,9 +17,13 @@ export const DEFAULT_SOUND_SETTINGS = { muted: false, volume: 0.7 };
 // 全部音效事件。draw 抽牌、summon 召喚/配置/煌臨/合體、magic 魔法使用、
 // set 設置（爆發/ミラージュ）、attack 攻擊宣告、block 攔截、destroy 破壞/離場、
 // life 生命減少、flash Flash 使用、burst 爆發發動、win/lose 勝負。
+// 批次14 新增：core 核心放置/移動、levelup Lv 變化、heal 生命回復、
+// turn 回合開始、select UI 選取、error 操作錯誤、tournamentWin 錦標賽奪冠
+// （後三者無對應引擎 log，由 UI 直接 playSound 觸發）。
 export const SOUND_EVENTS = [
   'draw', 'summon', 'magic', 'set', 'attack', 'block',
   'destroy', 'life', 'flash', 'burst', 'win', 'lose',
+  'core', 'levelup', 'heal', 'turn', 'select', 'error', 'tournamentWin',
 ];
 
 export function normalizeSoundSettings(raw) {
@@ -58,8 +65,71 @@ export function setSoundSettings(next) {
   settings = normalizeSoundSettings({ ...settings, ...next });
   saveSettings(settings);
   applyMasterGain();
+  syncBgm(); // 靜音連動：靜音暫停 BGM、解除靜音且 BGM 開啟時續播
   syncControls();
   return getSoundSettings();
+}
+
+// ---------------- BGM 設定（批次14，獨立 key 相容舊設定） ----------------
+export const BGM_SETTINGS_KEY = 'bs_bgm_settings';
+export const DEFAULT_BGM_SETTINGS = { enabled: false, volume: 0.35 };
+
+// 正規化 BGM 設定：接受 { enabled, volume }，也相容 { bgmEnabled, bgmVolume }
+// 寫法；舊使用者沒有此 key → 預設關閉（不擅自出聲）。
+export function normalizeBgmSettings(raw) {
+  const base = { ...DEFAULT_BGM_SETTINGS };
+  if (!raw || typeof raw !== 'object') return base;
+  const enabled = typeof raw.enabled === 'boolean' ? raw.enabled
+    : (typeof raw.bgmEnabled === 'boolean' ? raw.bgmEnabled : undefined);
+  if (enabled !== undefined) base.enabled = enabled;
+  const v = Number(raw.volume !== undefined ? raw.volume : raw.bgmVolume);
+  if (Number.isFinite(v)) base.volume = Math.min(1, Math.max(0, v));
+  return base;
+}
+
+function loadBgmSettings() {
+  try {
+    return normalizeBgmSettings(JSON.parse(localStorage.getItem(BGM_SETTINGS_KEY)));
+  } catch {
+    return { ...DEFAULT_BGM_SETTINGS };
+  }
+}
+
+let bgmSettings;
+try {
+  bgmSettings = typeof localStorage !== 'undefined'
+    ? loadBgmSettings()
+    : { ...DEFAULT_BGM_SETTINGS };
+} catch {
+  bgmSettings = { ...DEFAULT_BGM_SETTINGS };
+}
+
+export function getBgmSettings() {
+  return { ...bgmSettings };
+}
+
+export function setBgmSettings(next) {
+  bgmSettings = normalizeBgmSettings({ ...bgmSettings, ...next });
+  try { localStorage.setItem(BGM_SETTINGS_KEY, JSON.stringify(bgmSettings)); } catch { /* 隱私模式等忽略 */ }
+  applyBgmGain();
+  syncBgm();
+  syncControls();
+  return getBgmSettings();
+}
+
+// 開/關 BGM。首次互動前只記設定、不啟動（自動播放政策）；
+// 解鎖後（unlockAudio）若 enabled 會自動開始。回傳目前 enabled。
+export function setBgmEnabled(on) {
+  return setBgmSettings({ enabled: !!on }).enabled;
+}
+
+export function isBgmEnabled() {
+  return bgmSettings.enabled;
+}
+
+// BGM 音量獨立可調（0–1），與音效音量/靜音疊加（經 masterGain）。
+export function setBgmVolume(volume) {
+  return setBgmSettings({ volume }).volume;
 }
 
 // ---------------- 引擎 log → 音效事件對照 ----------------
@@ -71,12 +141,22 @@ const SUMMON_LOG_TYPES = new Set([
 ]);
 const DESTROY_LOG_TYPES = new Set(['destroy', 'vanish', 'sacrifice']);
 const DRAW_EFFECT_ACTIONS = new Set(['draw', 'drawTo', 'drawPerExhausted', 'search']);
+// 批次14：核心放置/移動類 log 與 effect action。
+const CORE_LOG_TYPES = new Set(['attach-core', 'detach-core', 'move-core', 'tensho']);
+const CORE_EFFECT_ACTIONS = new Set([
+  'coreToReserve', 'coreToSelf', 'coreToOwnSpirit', 'coreFromReserve',
+  'coreFromTrash', 'coreSwapOpponent', 'coreAwaken',
+]);
 
 export function mapLogEntry(entry, viewerIndex = null) {
   if (!entry || typeof entry.type !== 'string') return null;
   switch (entry.type) {
     case 'step':
-      return entry.step === 'draw' ? 'draw' : null;
+      if (entry.step === 'draw') return 'draw';
+      if (entry.step === 'start') return 'turn'; // 回合開始
+      return null;
+    case 'game-start':
+      return 'turn';
     case 'declare-attack':
       return 'attack';
     case 'declare-block':
@@ -104,10 +184,17 @@ export function mapLogEntry(entry, viewerIndex = null) {
       if (DRAW_EFFECT_ACTIONS.has(entry.action)) return 'draw';
       if (entry.action === 'lifeDamage' && entry.count > 0) return 'life';
       if (entry.action === 'summonToken' || entry.action === 'summonFree') return 'summon';
+      // 批次14：生命回復（核心→生命，count>0 才算真的回復）/ Lv 變化 / 核心增減
+      if (entry.action === 'coreToLife') return entry.count > 0 ? 'heal' : null;
+      if (entry.action === 'lvTreat') return 'levelup';
+      if (CORE_EFFECT_ACTIONS.has(entry.action)) {
+        return entry.count === 0 ? null : 'core';
+      }
       return null;
     default:
       if (SUMMON_LOG_TYPES.has(entry.type)) return 'summon';
       if (DESTROY_LOG_TYPES.has(entry.type)) return 'destroy';
+      if (CORE_LOG_TYPES.has(entry.type)) return 'core';
       return null;
   }
 }
@@ -156,8 +243,9 @@ export function diffRecentLog(prevLog, nextLog) {
 // 每批最多播 max 個：先保留高優先事件（勝負/生命/爆發/破壞/攻擊），
 // 低優先（抽牌/設置等）超出就丟棄；最終仍依原始順序播放。
 const SOUND_PRIORITY = {
-  win: 5, lose: 5, life: 4, burst: 4, destroy: 3, attack: 3,
-  block: 2, flash: 2, summon: 2, magic: 1, draw: 1, set: 0,
+  win: 5, lose: 5, tournamentWin: 5, life: 4, burst: 4, destroy: 3, attack: 3,
+  heal: 3, block: 2, flash: 2, summon: 2, levelup: 2, error: 2,
+  magic: 1, draw: 1, core: 1, turn: 1, set: 0, select: 0,
 };
 
 export function selectSoundBatch(names, max = 6) {
@@ -223,8 +311,10 @@ function getNoiseBuffer(ctx) {
 }
 
 // 單一振盪器音：freq→freqEnd 滑音，gain 指數衰減。
-function tone(ctx, { freq, freqEnd = null, type = 'sine', dur = 0.15, delay = 0, gain = 0.2 }) {
-  const t0 = ctx.currentTime + delay;
+// dest 預設 masterGain；BGM 傳自己的 bgmGain（獨立音量、仍受靜音連動）。
+// at 可指定絕對排程時間（BGM lookahead 排程用），預設現在+delay。
+function tone(ctx, { freq, freqEnd = null, type = 'sine', dur = 0.15, delay = 0, gain = 0.2, dest = null, at = null }) {
+  const t0 = at !== null ? at : ctx.currentTime + delay;
   const osc = ctx.createOscillator();
   const g = ctx.createGain();
   osc.type = type;
@@ -233,7 +323,7 @@ function tone(ctx, { freq, freqEnd = null, type = 'sine', dur = 0.15, delay = 0,
   g.gain.setValueAtTime(gain, t0);
   g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
   osc.connect(g);
-  g.connect(masterGain);
+  g.connect(dest || masterGain);
   osc.start(t0);
   osc.stop(t0 + dur + 0.02);
 }
@@ -327,6 +417,48 @@ export const SOUND_RECIPES = {
     [392, 329.63, 261.63, 196].forEach((f, i) =>
       tone(ctx, { freq: f, type: 'sine', dur: 0.26, delay: i * 0.14, gain: 0.14 }));
   },
+  // ---- 批次14 新增 ----
+  core(ctx) {
+    // 核心水晶輕敲：短促玻璃音＋低鳴
+    tone(ctx, { freq: 1567.98, type: 'sine', dur: 0.10, gain: 0.09 });
+    tone(ctx, { freq: 2349.32, type: 'sine', dur: 0.08, delay: 0.02, gain: 0.05 });
+    tone(ctx, { freq: 392, type: 'triangle', dur: 0.10, gain: 0.06 });
+  },
+  levelup(ctx) {
+    // Lv 提升：上行琶音＋閃光
+    [659.25, 880, 1174.66].forEach((f, i) =>
+      tone(ctx, { freq: f, type: 'triangle', dur: 0.16, delay: i * 0.06, gain: 0.11 }));
+    tone(ctx, { freq: 1760, type: 'sine', dur: 0.20, delay: 0.18, gain: 0.07 });
+  },
+  heal(ctx) {
+    // 生命回復：柔和上行雙音（與 life 的碎裂警示相反）
+    tone(ctx, { freq: 523.25, freqEnd: 783.99, type: 'sine', dur: 0.28, gain: 0.10 });
+    tone(ctx, { freq: 1046.5, type: 'sine', dur: 0.24, delay: 0.12, gain: 0.07 });
+    tone(ctx, { freq: 1318.5, type: 'sine', dur: 0.20, delay: 0.22, gain: 0.05 });
+  },
+  turn(ctx) {
+    // 回合開始：輕敲提示（刻意低調，每回合都會播）
+    tone(ctx, { freq: 587.33, type: 'triangle', dur: 0.10, gain: 0.07 });
+    tone(ctx, { freq: 880, type: 'sine', dur: 0.12, delay: 0.07, gain: 0.05 });
+  },
+  select(ctx) {
+    // UI 選取：極短點擊
+    tone(ctx, { freq: 1046.5, type: 'sine', dur: 0.05, gain: 0.06 });
+    noise(ctx, { dur: 0.03, gain: 0.03, freq: 3000, q: 1.5 });
+  },
+  error(ctx) {
+    // 操作錯誤：低沉雙 buzz（不刺耳但明確）
+    tone(ctx, { freq: 196, type: 'square', dur: 0.11, gain: 0.07 });
+    tone(ctx, { freq: 185, type: 'square', dur: 0.13, delay: 0.12, gain: 0.07 });
+  },
+  tournamentWin(ctx) {
+    // 錦標賽奪冠：比一般 win 更長的凱旋琶音＋和弦收尾
+    [523.25, 659.25, 783.99, 1046.5, 783.99, 1046.5].forEach((f, i) =>
+      tone(ctx, { freq: f, type: 'triangle', dur: 0.26, delay: i * 0.13, gain: 0.15 }));
+    [523.25, 659.25, 783.99, 1046.5].forEach((f) =>
+      tone(ctx, { freq: f, type: 'sine', dur: 0.7, delay: 0.82, gain: 0.07 }));
+    noise(ctx, { dur: 0.4, delay: 0.82, gain: 0.04, freq: 6000, q: 0.5 });
+  },
 };
 
 // 播放單一音效。未互動解鎖、靜音、不支援、任何例外 → 靜默回傳 false。
@@ -359,6 +491,100 @@ export function playSoundBatch(names) {
   return batch;
 }
 
+// ---------------- 背景音樂 BGM（批次14） ----------------
+// 原創簡單和弦進行 Am7 → Fmaj7 → Cmaj7 → G6，WebAudio 即時合成琶音＋
+// 低音，不引用外部音檔。每小節 8 個八分音符、84 BPM，四小節循環。
+// 啟動條件：已首次互動解鎖 && BGM enabled && 未靜音 && 音量 > 0；
+// 任一條件不成立就停（靜音連動），條件恢復自動續播（syncBgm）。
+export const BGM_BPM = 84;
+export const BGM_PROGRESSION = [
+  { name: 'Am7', bass: 110.0, tones: [261.63, 329.63, 392.0, 523.25] },
+  { name: 'Fmaj7', bass: 87.31, tones: [220.0, 261.63, 329.63, 440.0] },
+  { name: 'Cmaj7', bass: 130.81, tones: [246.94, 329.63, 392.0, 493.88] },
+  { name: 'G6', bass: 98.0, tones: [246.94, 293.66, 329.63, 392.0] },
+];
+const BGM_ARP_PATTERN = [0, 1, 2, 3, 2, 1, 2, 3]; // 每小節琶音走向（tones 索引）
+
+let bgmGain = null;
+let bgmTimer = null;
+let bgmStep = 0; // 全域步進（小節 = floor(step/8) % 4）
+let bgmNextTime = 0;
+
+export function isBgmPlaying() {
+  return bgmTimer !== null;
+}
+
+function applyBgmGain() {
+  if (!bgmGain || !audioCtx) return;
+  try {
+    bgmGain.gain.setTargetAtTime(bgmSettings.volume * 0.5, audioCtx.currentTime, 0.05);
+  } catch { /* 忽略 */ }
+}
+
+function scheduleBgmStep(ctx, step, at) {
+  const bar = Math.floor(step / 8) % BGM_PROGRESSION.length;
+  const pos = step % 8;
+  const chord = BGM_PROGRESSION[bar];
+  const stepDur = 60 / BGM_BPM / 2;
+  if (pos === 0) {
+    // 小節低音（長音鋪底）
+    tone(ctx, {
+      freq: chord.bass, type: 'triangle', dur: stepDur * 8, gain: 0.16, dest: bgmGain, at,
+    });
+    tone(ctx, {
+      freq: chord.bass * 2, type: 'sine', dur: stepDur * 8, gain: 0.05, dest: bgmGain, at,
+    });
+  }
+  const freq = chord.tones[BGM_ARP_PATTERN[pos]];
+  tone(ctx, {
+    freq, type: 'sine', dur: stepDur * 1.8, gain: pos % 2 === 0 ? 0.11 : 0.08, dest: bgmGain, at,
+  });
+  tone(ctx, {
+    freq: freq * 2, type: 'sine', dur: stepDur, gain: 0.025, dest: bgmGain, at,
+  });
+}
+
+function startBgm() {
+  if (bgmTimer !== null) return;
+  const ctx = ensureContext();
+  if (!ctx || !masterGain) return;
+  try {
+    bgmGain = ctx.createGain();
+    bgmGain.gain.value = bgmSettings.volume * 0.5;
+    bgmGain.connect(masterGain); // 經 masterGain：音效音量/靜音一起作用
+    bgmStep = 0;
+    bgmNextTime = ctx.currentTime + 0.06;
+    const stepDur = 60 / BGM_BPM / 2;
+    const tick = () => {
+      // lookahead 排程：預排未來 0.3 秒的音符，避免 setInterval 抖動斷音
+      while (bgmNextTime < ctx.currentTime + 0.3) {
+        scheduleBgmStep(ctx, bgmStep, bgmNextTime);
+        bgmStep++;
+        bgmNextTime += stepDur;
+      }
+    };
+    tick();
+    bgmTimer = setInterval(tick, 100);
+  } catch {
+    stopBgm();
+  }
+}
+
+function stopBgm() {
+  if (bgmTimer !== null) { clearInterval(bgmTimer); bgmTimer = null; }
+  if (bgmGain) {
+    try { bgmGain.disconnect(); } catch { /* 忽略 */ }
+    bgmGain = null;
+  }
+}
+
+// 依目前條件決定 BGM 播/停（設定變更、解鎖、靜音切換時呼叫）。
+function syncBgm() {
+  const shouldPlay = unlocked && bgmSettings.enabled && !settings.muted && settings.volume > 0;
+  if (shouldPlay) startBgm();
+  else stopBgm();
+}
+
 // ---------------- 解鎖與控制 UI ----------------
 let controlsBound = false;
 
@@ -366,6 +592,7 @@ function unlockAudio() {
   unlocked = true;
   const ctx = ensureContext();
   if (ctx && ctx.state === 'suspended') ctx.resume?.().catch(() => {});
+  syncBgm(); // 首次互動前開啟的 BGM 在解鎖後才開始
 }
 
 function syncControls() {
@@ -379,6 +606,18 @@ function syncControls() {
   }
   if (slider && Number(slider.value) !== Math.round(settings.volume * 100)) {
     slider.value = String(Math.round(settings.volume * 100));
+  }
+  // BGM 控制（批次14）：元素存在才同步，整合者可加
+  // <button id="bgm-toggle-btn"> 與 <input id="bgm-volume" type="range" min="0" max="100">
+  const bgmBtn = document.getElementById('bgm-toggle-btn');
+  const bgmSlider = document.getElementById('bgm-volume');
+  if (bgmBtn) {
+    bgmBtn.textContent = bgmSettings.enabled ? '🎵' : '🎵̸';
+    bgmBtn.setAttribute('aria-pressed', String(bgmSettings.enabled));
+    bgmBtn.title = bgmSettings.enabled ? '背景音樂開啟中（點擊關閉）' : '背景音樂已關閉（點擊開啟）';
+  }
+  if (bgmSlider && Number(bgmSlider.value) !== Math.round(bgmSettings.volume * 100)) {
+    bgmSlider.value = String(Math.round(bgmSettings.volume * 100));
   }
 }
 
@@ -410,5 +649,15 @@ export function initSoundControls() {
     setSoundSettings({ volume, muted: volume <= 0 ? settings.muted : false });
   });
   slider?.addEventListener('change', () => playSound('draw'));
+  const bgmBtn = document.getElementById('bgm-toggle-btn');
+  const bgmSlider = document.getElementById('bgm-volume');
+  bgmBtn?.addEventListener('click', () => {
+    unlockAudio();
+    setBgmEnabled(!bgmSettings.enabled);
+  });
+  bgmSlider?.addEventListener('input', () => {
+    unlockAudio();
+    setBgmVolume(Number(bgmSlider.value) / 100);
+  });
   syncControls();
 }

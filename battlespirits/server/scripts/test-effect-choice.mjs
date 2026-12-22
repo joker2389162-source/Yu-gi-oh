@@ -18,7 +18,7 @@ const ok = (name) => { passed++; console.log('ok -', name); };
 const inst = (uid, cardId, cores = [1, 1, 1]) => ({ uid, cardId, cores, summonedTurn: 0, exhausted: false, blockedThisTurn: false, attackedThisTurn: false, awakened: false, kourinStack: [cardId] });
 const findCard = (pred) => db.allCards().find((c) => !c.id.startsWith('DEMO') && pred(c));
 const summonDestroyCard = () => findCard((c) => c.type === 'spirit'
-  && parseCardEffects(c).some((cl) => cl.trigger === 'summon' && cl.actions.some((a) => a.type === 'destroy' && a.side === 'opponent' && (a.count || 1) === 1)));
+  && parseCardEffects(c).some((cl) => cl.trigger === 'summon' && cl.actions.some((a) => a.type === 'destroy' && a.side === 'opponent' && (a.count || 1) === 1 && a.bpMax == null && a.coreMax == null))); // 批次15：排除BP0條件破壞
 const weakSpirit = () => findCard((c) => c.type === 'spirit' && (c.bp || 0) > 0 && c.bp <= 3000);
 
 // 1. 人類召喚破壞效果：暫停等選目標，選弱的那隻（自動策略會選強的）

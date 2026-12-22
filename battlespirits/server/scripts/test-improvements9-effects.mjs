@@ -175,6 +175,10 @@ const resolve = (g, playerIdx, source, clause, action) =>
   const payer = inst('payer', anySpirit.id, [1, 1, 1, 1]);
   g._p(1).field.push(payer);
   g._p(1).reserve = 10;
+  // 批次15：BS72-X03 是「そうしたとき」延遲條款＋對手儲備>=4條件，
+  // 前段效果未結算時正確不封鎖；結算後才封鎖。
+  assert.equal(g._reservePayLocked(1), false, '延遲條款未觸發不封鎖');
+  g._bumpEvent('effectResolved', 0, 1, 'BS72-X03');
   assert.equal(g._reservePayLocked(1), true, '儲備支付封鎖判定');
   const reserveBefore = g._p(1).reserve;
   const coresBefore = payer.cores.length;
@@ -398,7 +402,8 @@ const resolve = (g, playerIdx, source, clause, action) =>
 // 13. 指定費用效果封鎖 / 時機移轉（關鍵字→攔截時）
 {
   const g = newGame();
-  g._p(0).field.push(inst('holder', 'BS75-AX03'));
+  // 批次15：條款條件「自分の「契約神ケイオス」があるとき」需真判定，補上該卡
+  g._p(0).field.push(inst('holder', 'BS75-AX03'), inst('chaos', 'BS75-CX04'));
   const oppSpirit = inst('opp', anySpirit.id);
   g._p(1).field.push(oppSpirit);
   const clause = clauseWith('BS75-AX03', 'chooseEffectCostLock');

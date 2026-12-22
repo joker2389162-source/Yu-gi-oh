@@ -1520,3 +1520,14 @@ html[data-colorblind="on"] .color-badges { display: inline-flex; }
 .collection-bar { height: 8px; border-radius: 4px; background: var(--panel-2); overflow: hidden; margin-top: 6px; }
 .collection-bar > div { height: 100%; background: var(--accent-2, #2e7d32); }
 
+/* 批次14：合作接力、牌組 QR、戰績匯出、BGM 控制 */
+.deck-qr-overlay { position: fixed; inset: 0; background: rgba(0,0,0,.65); display: flex; align-items: center; justify-content: center; z-index: 200; padding: 16px; }
+.deck-qr-card { background: var(--panel); color: var(--text); border: 1px solid var(--border); border-radius: 14px; padding: 16px; max-width: 420px; width: 100%; max-height: 90vh; overflow-y: auto; text-align: center; }
+.deck-qr-svg svg { width: min(78vw, 320px); height: auto; background: #fff; border-radius: 8px; }
+.deck-qr-text { width: 100%; box-sizing: border-box; margin: 8px 0; font-size: 11px; }
+.deck-qr-video { width: 100%; max-height: 55vh; border-radius: 10px; background: #000; }
+.stats-export { margin: 16px 0; }
+.stats-export-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.stats-monthly-preview { margin-top: 10px; overflow-x: auto; }
+.stats-monthly-preview svg { max-width: 100%; height: auto; }
+#bgm-volume { width: 64px; }

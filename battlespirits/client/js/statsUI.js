@@ -34,6 +34,7 @@ import {
   markAchievementsSeen, clearSeenAchievements,
 } from './achievements.js';
 import { colorLabel, loadAccessibility } from './accessibility.js';
+import { recordsToCsv, monthlyReport, monthlyReportSvg, downloadTextFile, recordsCsvFilename, monthlyReportFilename } from './statsExport.js';
 
 const escHtml = (v) => String(v ?? '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
 
@@ -530,6 +531,50 @@ export function initStatsTab({ db = null } = {}) {
     root.querySelector('#account-sync-download').onclick = () => runAccountSync('download');
   }
 
+
+  // 戰績匯出（批次14）：CSV（Excel 可開）＋月報 SVG 圖，皆本機產生下載。
+  function exportSectionHtml(records) {
+    const now = new Date();
+    const months = [];
+    for (let i = 0; i < 12; i++) {
+      const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+      months.push({ year: d.getFullYear(), month: d.getMonth() + 1 });
+    }
+    return `<div class="stats-export">
+      <h4>📤 匯出戰績</h4>
+      <div class="stats-export-row">
+        <button id="stats-export-csv" type="button" ${records.length ? '' : 'disabled'}>⬇ 下載 CSV（全部 ${records.length} 場）</button>
+        <label>月報月份 <select id="stats-export-month">
+          ${months.map((m) => `<option value="${m.year}-${m.month}">${m.year} 年 ${m.month} 月</option>`).join('')}
+        </select></label>
+        <button id="stats-export-monthly" type="button">⬇ 下載月報圖（SVG）</button>
+        <button id="stats-preview-monthly" type="button">👁 預覽月報</button>
+      </div>
+      <p class="hint-small">CSV 含每場日期/模式/牌組/結果/回合（UTF-8，Excel 直接開）；月報圖是每日場次與勝率長條圖 SVG，可分享或列印。皆在本機產生、不上傳。</p>
+      <div id="stats-monthly-preview" class="stats-monthly-preview"></div>
+    </div>`;
+  }
+  function wireExportSection(records) {
+    const selectedMonth = () => {
+      const v = root.querySelector('#stats-export-month')?.value || '';
+      const [year, month] = v.split('-').map(Number);
+      const now = new Date();
+      return { year: year || now.getFullYear(), month: month || now.getMonth() + 1 };
+    };
+    root.querySelector('#stats-export-csv')?.addEventListener('click', () => {
+      downloadTextFile(recordsCsvFilename(), recordsToCsv(records), 'text/csv;charset=utf-8');
+    });
+    root.querySelector('#stats-export-monthly')?.addEventListener('click', () => {
+      const report = monthlyReport(records, selectedMonth());
+      downloadTextFile(monthlyReportFilename(report), monthlyReportSvg(report), 'image/svg+xml;charset=utf-8');
+    });
+    root.querySelector('#stats-preview-monthly')?.addEventListener('click', () => {
+      const report = monthlyReport(records, selectedMonth());
+      const box = root.querySelector('#stats-monthly-preview');
+      if (box) box.innerHTML = monthlyReportSvg(report);
+    });
+  }
+
   function render() {
     stopPlaying();
     const records = loadMatchRecords();
@@ -544,6 +589,7 @@ export function initStatsTab({ db = null } = {}) {
           ${achievementsSectionHtml(records)}
           ${replayShareSectionHtml()}
           ${accountSectionHtml()}
+          ${exportSectionHtml(records)}
           <p class="stats-empty">還沒有對戰紀錄。打完一場（單機對電腦／本機雙人／連線對戰／教學對局）後，
           勝負會自動記在這裡；中途離開的未結束對局不記錄。換裝置來的話，在上方輸入同步碼下載還原即可。</p>
           <p class="hint-small">紀錄預設只存在這台裝置的瀏覽器（localStorage）；用上方同步碼備份才會上傳。最多保留最近 ${MAX_MATCH_RECORDS} 場。</p>
@@ -552,6 +598,7 @@ export function initStatsTab({ db = null } = {}) {
       wireReplayShareSection();
       wireSeasonSection();
       wireAchievementsSection();
+      wireExportSection(records);
       return;
     }
 
@@ -617,6 +664,7 @@ export function initStatsTab({ db = null } = {}) {
         </table></div>
         <div id="replay-viewer"></div>
 
+        ${exportSectionHtml(records)}
         <button id="stats-clear" type="button" class="stats-clear-btn">清除全部紀錄</button>
       </div>`;
 
@@ -649,6 +697,7 @@ export function initStatsTab({ db = null } = {}) {
     wireReplayShareSection();
     wireSeasonSection();
     wireAchievementsSection();
+    wireExportSection(records);
     if (openReplay) renderViewer();
   }
 

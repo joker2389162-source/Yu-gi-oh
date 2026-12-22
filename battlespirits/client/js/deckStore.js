@@ -102,6 +102,20 @@ export const deckStore = {
     save(cache);
     return deck;
   },
+  // QR 掃描匯入（批次14）：parsed 為 decodeDeckQrPayload 結果（同 decodeDeck 形狀）。
+  importParsed(parsed) {
+    const deck = {
+      id: newId(),
+      name: parsed.name || '匯入的牌組',
+      format: parsed.format || 'standard',
+      main: (parsed.main || []).map((e) => ({ id: e.id, qty: e.qty })),
+      contractCardId: parsed.contractCardId || null,
+      updatedAt: Date.now(),
+    };
+    cache.push(deck);
+    save(cache);
+    return deck;
+  },
   exportAllJson() {
     return JSON.stringify(cache, null, 2);
   },

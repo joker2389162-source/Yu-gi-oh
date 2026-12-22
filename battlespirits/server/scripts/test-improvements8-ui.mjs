@@ -321,7 +321,8 @@ const fakeDb = {
     || pkg.scripts.test.trimEnd().endsWith('test-improvements10-ui.mjs')
     || pkg.scripts.test.trimEnd().endsWith('test-improvements11-effects.mjs')
     || pkg.scripts.test.trimEnd().endsWith('test-improvements11-ui.mjs')
-    || pkg.scripts.test.trimEnd().endsWith('test-improvements13-ui.mjs'), '新測試在鏈尾');
+    || pkg.scripts.test.trimEnd().endsWith('test-improvements13-ui.mjs')
+    || pkg.scripts.test.trimEnd().endsWith('test-improvements14-ui.mjs'), '新測試在鏈尾');
   ok('SW v10/版本號/預快取新模組/測試鏈');
 }
 

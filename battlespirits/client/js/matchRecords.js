@@ -17,12 +17,13 @@ export { DECK_COLORS, DECK_COLOR_LABELS, dominantDeckColor, deckKindOf };
 export const MATCH_RECORDS_KEY = 'bs_match_records_v1';
 export const MAX_MATCH_RECORDS = 200;
 
-export const MATCH_MODES = ['pve', 'hotseat', 'online', 'tutorial'];
+export const MATCH_MODES = ['pve', 'hotseat', 'online', 'tutorial', 'coop'];
 export const MATCH_MODE_LABELS = {
   pve: '單機對電腦',
   hotseat: '本機雙人',
   online: '連線對戰',
   tutorial: '教學對局',
+  coop: '雙人合作 2v2',
 };
 export const AI_DIFFICULTY_LABELS = { easy: '簡單', normal: '普通', hard: '困難' };
 
@@ -97,7 +98,7 @@ export function buildMatchRecord(input = {}) {
       ? null : effectiveMyIndex === firstPlayerIndex,
     turns,
     // AI 難度只在對電腦時有意義（教學固定簡單）；雙人／線上存 null。
-    aiDifficulty: mode === 'pve' || mode === 'tutorial' ? aiDifficulty : null,
+    aiDifficulty: mode === 'pve' || mode === 'tutorial' || mode === 'coop' ? aiDifficulty : null,
     endReason: typeof input.endReason === 'string' && input.endReason ? input.endReason : 'game-end',
   };
 }

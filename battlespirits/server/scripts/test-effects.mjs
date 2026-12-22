@@ -34,7 +34,7 @@ const findCard = (pred) => db.allCards().find((c) => !c.id.startsWith('DEMO') &&
 
 // 2. 召喚時破壞對手精靈（BP條件）
 {
-  const card = findCard((c) => c.type === 'spirit' && parseCardEffects(c).some((cl) => cl.trigger === 'summon' && cl.actions.some((a) => a.type === 'destroy' && a.side === 'opponent')));
+  const card = findCard((c) => c.type === 'spirit' && parseCardEffects(c).some((cl) => cl.trigger === 'summon' && cl.actions.some((a) => a.type === 'destroy' && a.side === 'opponent' && a.bpMax == null && a.coreMax == null))); // 批次15：BP0なら破壊已規格化，選無條件破壞卡
   assert.ok(card);
   const weak = findCard((c) => c.type === 'spirit' && (c.bp || 0) > 0 && c.bp <= 3000);
   const g = new Game([starters[0], starters[1]], db); g.start();

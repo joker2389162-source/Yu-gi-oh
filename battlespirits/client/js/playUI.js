@@ -16,7 +16,8 @@ import { CHAPTER3_LESSONS, loadChapter3Progress, openTutorialChapter3 } from './
 import { loadNickname, saveNickname } from './profile.js';
 import { addMatchRecord, makeMatchRecordId, dominantDeckColor, deckKindOf } from './matchRecords.js';
 import { createReplayRecorder, saveReplay, MAX_REPLAYS } from './replay.js';
-import { playSoundBatch, soundsFromLogEntries, diffRecentLog } from './sound.js';
+import { playSound, playSoundBatch, soundsFromLogEntries, diffRecentLog } from './sound.js';
+import { createCoopSession, currentLeg, recordLegResult, coopSummary, saveCoopHistory, saveCoopSession, loadCoopSession, loadCoopHistory } from './coop.js';
 import { diffBoardStates, fallbackSoundsFromDiff } from './boardFx.js';
 import { EMOTES, CHAT_MAX_LENGTH, shouldShowChat, appendLobbyMessage, LOBBY_CHAT_HISTORY_LIMIT, loadMutedNicknames, saveMutedNicknames, toggleMutedNickname, isLobbyMessageMuted } from '../../shared/engine/chat.js';
 import { colorBadgesHtml } from './accessibility.js';
@@ -243,6 +244,15 @@ export function initPlayTab({ db, deckStore, startersData }) {
   function deckById(id) {
     return startersData.starters.find((x) => x.id === id) || deckStore.all().find((x) => x.id === id) || null;
   }
+  // 合作接力存的是選單值（own:<id> / starter:<id>），對局結束畫面不在
+  // renderSetup 作用域，用這個版本解析下一場牌組。
+  function resolveDeckSafe(value) {
+    if (!value) return null;
+    const [kind, id] = String(value).split(':');
+    if (kind === 'own') return deckStore.get(id);
+    if (kind === 'starter') return startersData.starters.find((s) => s.id === id) || null;
+    return deckById(value);
+  }
   function advanceTournament(t) {
     // 模擬所有「不含你」的待打場次，直到輪到你或產生冠軍。
     let cur = t;
@@ -378,6 +388,7 @@ export function initPlayTab({ db, deckStore, startersData }) {
         <div class="mode-tabs">
           <button class="mode-btn active" data-mode="pve">🤖 單機對電腦</button>
           <button class="mode-btn" data-mode="hotseat">👥 本機雙人（同螢幕輪流）</button>
+          <button class="mode-btn" data-mode="coop">🤝 雙人合作 2v2（接力對 AI）</button>
           <button class="mode-btn" data-mode="online">🌐 連線對戰（自架伺服器）</button>
         </div>
         <div class="tutorial-entry">
@@ -566,6 +577,88 @@ export function initPlayTab({ db, deckStore, startersData }) {
         if (block) return alert(block);
         startLocalMatch({ mode: 'hotseat', deckA: a, deckB: b, aiIndex: null, tutorial: body.querySelector('#hs-tutorial').checked });
       };
+    }
+
+
+    // 雙人合作 2v2 接力（批次14）：兩位玩家各一副牌組依序對 AI 兩副，
+    // 共享團隊分數（勝+3、敗依對手剩餘生命拿安慰分），兩場結算團隊勝負。
+    // 一人也可勾「單人操控兩副」。進行中 session 存 localStorage，重新整理可續打。
+    function startCoopLeg(session) {
+      const leg = currentLeg(session);
+      if (!leg) return;
+      const deckA = resolveDeck(leg.deckId);
+      const deckB = startersData.starters.find((x) => x.id === leg.aiDeckId);
+      const block = deckBlockMessage(deckA) || deckBlockMessage(deckB);
+      if (block) return alert(block);
+      saveCoopSession(session);
+      startLocalMatch({
+        mode: 'pve', recordMode: 'coop', deckA, deckB, aiIndex: 1,
+        aiDifficulty: session.difficulty, tutorial: true,
+        coop: { session, legIndex: leg.index },
+      });
+    }
+
+    function renderCoop() {
+      const saved = loadCoopSession();
+      const history = loadCoopHistory();
+      const savedHtml = saved && saved.status !== 'finished'
+        ? `<div class="deck-status waiting">${escHtml(coopSummary(saved).text).replace(/\n/g, '<br>')}
+             <div><button id="coop-resume" type="button">▶ 繼續下一場</button>
+             <button id="coop-abandon" type="button">放棄這次合作</button></div></div>`
+        : '';
+      const historyHtml = history.length
+        ? `<p class="hint-small">最近合作紀錄：${history.slice(0, 3).map((h) => `${h.outcome === 'win' ? '🏆團隊勝' : h.outcome === 'draw' ? '🤝平手' : '團隊敗'} ${h.teamScore}:${h.aiScore}`).join('｜')}</p>`
+        : '';
+      body.innerHTML = `
+        <p class="hint">雙人合作 2v2 接力：玩家1、玩家2 各用一副牌組，依序對戰 AI 的兩副牌組，共享團隊分數——每場勝方 +3 分，敗方依勝方剩餘生命拿安慰分（剩 1 生命 +2、剩 2 +1），兩場打完比分數定團隊勝負。同螢幕輪流操作；一個人想操控兩副也可以。</p>
+        ${savedHtml}
+        <label>玩家1 名字 <input id="coop-name1" type="text" maxlength="12" value="玩家1" /></label>
+        <label>玩家1 卡組 <select id="coop-deck1">${deckSelectOptions()}</select></label>
+        <label>玩家2 名字 <input id="coop-name2" type="text" maxlength="12" value="玩家2" /></label>
+        <label>玩家2 卡組 <select id="coop-deck2">${deckSelectOptions()}</select></label>
+        <label>AI 第1副 <select id="coop-ai1">${starterOptions('')}</select></label>
+        <label>AI 第2副 <select id="coop-ai2">${starterOptions('')}</select></label>
+        <label>AI 難度 <select id="coop-difficulty">
+          ${AI_DIFFICULTIES.map((d) => `<option value="${d}"${d === storedAiDifficulty() ? ' selected' : ''}>${AI_DIFFICULTY_LABELS[d]}</option>`).join('')}
+        </select></label>
+        <label class="chk"><input type="checkbox" id="coop-solo" /> 單人操控兩副（一個人打兩場）</label>
+        <div id="coop-status" class="deck-status"></div>
+        ${historyHtml}
+        <button id="coop-start" class="begin-battle-btn">🤝 開始合作接力（第 1 場）</button>
+      `;
+      const sel = (id) => body.querySelector(id);
+      function checkStatus() {
+        const decks = [resolveDeck(sel('#coop-deck1').value), resolveDeck(sel('#coop-deck2').value),
+          startersData.starters.find((x) => x.id === sel('#coop-ai1').value),
+          startersData.starters.find((x) => x.id === sel('#coop-ai2').value)];
+        const block = decks.map((d) => deckBlockMessage(d)).find(Boolean);
+        const el = sel('#coop-status');
+        el.className = 'deck-status ' + (block ? 'bad' : 'ok');
+        el.textContent = block || '✅ 四副牌組皆合法，可以開始合作接力';
+        return block;
+      }
+      ['#coop-deck1', '#coop-deck2', '#coop-ai1', '#coop-ai2'].forEach((id) => { sel(id).onchange = checkStatus; });
+      checkStatus();
+      sel('#coop-start').onclick = () => {
+        if (checkStatus()) return alert(checkStatus());
+        const solo = sel('#coop-solo').checked;
+        const session = createCoopSession({
+          players: [
+            { name: sel('#coop-name1').value, deckId: sel('#coop-deck1').value, deckName: resolveDeck(sel('#coop-deck1').value)?.name },
+            { name: sel('#coop-name2').value, deckId: sel('#coop-deck2').value, deckName: resolveDeck(sel('#coop-deck2').value)?.name },
+          ],
+          aiDecks: [
+            { deckId: sel('#coop-ai1').value, deckName: startersData.starters.find((x) => x.id === sel('#coop-ai1').value)?.name },
+            { deckId: sel('#coop-ai2').value, deckName: startersData.starters.find((x) => x.id === sel('#coop-ai2').value)?.name },
+          ],
+          difficulty: sel('#coop-difficulty').value,
+          solo,
+        });
+        storeAiDifficulty(session.difficulty);
+        startCoopLeg(session);
+      };
+      sel('#coop-resume')?.addEventListener('click', () => startCoopLeg(saved));
+      sel('#coop-abandon')?.addEventListener('click', () => { saveCoopSession(null); renderCoop(); });
     }
 
     function renderOnline() {
@@ -867,6 +960,7 @@ export function initPlayTab({ db, deckStore, startersData }) {
         const m = btn.dataset.mode;
         if (m === 'pve') renderPve();
         else if (m === 'hotseat') renderHotseat();
+        else if (m === 'coop') renderCoop();
         else renderOnline();
       };
     });
@@ -905,7 +999,7 @@ export function initPlayTab({ db, deckStore, startersData }) {
     });
   }
 
-  function startLocalMatch({ mode, recordMode = null, deckA, deckB, aiIndex, aiDifficulty = 'normal', tutorial = false, seed = null, daily = null, chapter2 = false, tournament = null }) {
+  function startLocalMatch({ mode, recordMode = null, deckA, deckB, aiIndex, aiDifficulty = 'normal', tutorial = false, seed = null, daily = null, chapter2 = false, tournament = null, coop = null }) {
     const game = new Game([deckA, deckB], db, {
       seed, // 每日挑戰固定種子洗牌；一般對局 null = 隨機
       humanPlayers: mode === 'pve' ? [0] : [0, 1],
@@ -927,6 +1021,8 @@ export function initPlayTab({ db, deckStore, startersData }) {
       daily, // 每日挑戰資訊（null = 一般對局）；結束時記第一場結果/連勝
       dailyRecorded: null,
       tournament, // 錦標賽場次（null = 一般對局）；結束時推進對戰表
+      coop, // 合作接力（null = 一般對局）；結束時結算團隊分數
+      coopNextSession: null,
       chapter2, // 第二章任務清單與完成偵測（見 tutorialChapter2.js）
       missionList: chapter2 ? CHAPTER2_MISSIONS : TUTORIAL_MISSIONS,
       surrenderedBy: null,
@@ -1082,6 +1178,22 @@ export function initPlayTab({ db, deckStore, startersData }) {
         advanceTournament(recordMatchResult(t, lm.tournament.round, lm.tournament.index, winnerId));
       }
     }
+    if (lm.coop) {
+      const next = recordLegResult(lm.coop.session, {
+        winner: lm.game.winner === 0 ? 'human' : 'ai',
+        humanLifeLeft: lm.game.players[0]?.life,
+        aiLifeLeft: lm.game.players[1]?.life,
+        turns: lm.game.turnNumber,
+      });
+      lm.coopNextSession = next;
+      if (next.status === 'finished') {
+        saveCoopHistory(next);
+        saveCoopSession(null);
+        if (next.outcome === 'win') playSound('tournamentWin');
+      } else {
+        saveCoopSession(next);
+      }
+    }
     saveReplay(lm.replay?.finalize({ winner: lm.game.winner, endReason }));
   }
 
@@ -1208,6 +1320,12 @@ export function initPlayTab({ db, deckStore, startersData }) {
       gameOverExtra = t?.championId === 'you' ? '🏆 錦標賽冠軍！已記錄'
         : sum?.eliminated ? `🏟️ 錦標賽止步${ROUND_NAMES[lm.tournament.round]}，回對戰頁可模擬到冠軍`
         : `🏟️ 錦標賽晉級！回對戰頁打${sum?.roundName || '下一輪'}`;
+    }
+    if (lm.coop && g.winner !== null && lm.coopNextSession) {
+      const sum = coopSummary(lm.coopNextSession);
+      gameOverExtra = sum.status === 'finished'
+        ? `${sum.outcome === 'win' ? '🏆' : sum.outcome === 'draw' ? '🤝' : '💪'} 合作接力結束：${sum.outcomeLabel} ${sum.teamScore} : ${sum.aiScore}（回對戰頁看紀錄）`
+        : `🤝 第 ${lm.coop.legIndex + 1} 場結束，團隊 ${sum.teamScore} : ${sum.aiScore} AI——按「再來一場」換下一位玩家打第 2 場`;
     }
     root.innerHTML = boardHtml(state, {
       viewer, mode: lm.mode, selectionMode, tutorialHint: hint, fx, autoMsg: lm.autoMsg || null, hintsOn: hintsOn(), autoStepsOn: autoStepsOn(), mission,
@@ -1457,7 +1575,22 @@ export function initPlayTab({ db, deckStore, startersData }) {
         selectionMode = null;
         renderBoard();
       },
-      onRematch: () => startLocalMatch({ ...lm.rematchConfig }),
+      onRematch: () => {
+        if (lm.coopNextSession && lm.coopNextSession.status !== 'finished') {
+          const leg = currentLeg(lm.coopNextSession);
+          const deckA = resolveDeckSafe(leg?.deckId);
+          const deckB = startersData.starters.find((x) => x.id === leg?.aiDeckId);
+          if (deckA && deckB) {
+            startLocalMatch({
+              mode: 'pve', recordMode: 'coop', deckA, deckB, aiIndex: 1,
+              aiDifficulty: lm.coopNextSession.difficulty, tutorial: true,
+              coop: { session: lm.coopNextSession, legIndex: leg.index },
+            });
+            return;
+          }
+        }
+        startLocalMatch({ ...lm.rematchConfig });
+      },
       onQuit: renderSetup,
     });
   }
