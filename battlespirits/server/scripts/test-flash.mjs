@@ -63,7 +63,7 @@ const flashMagic = () => findCard((c) => c.type === 'magic' && /\[フラッシ�
 {
   const g = new Game([starters[0], starters[1]], db, { humanPlayers: [0, 1] }); g.start();
   const strong = findCard((c) => c.type === 'spirit' && (c.bp || 0) >= 9000 && !/疲労させる/.test(c.text || ''));
-  const weak = findCard((c) => c.type === 'spirit' && (c.bp || 0) > 0 && c.bp <= 3000);
+  const weak = findCard((c) => c.type === 'spirit' && (c.bp || 0) > 0 && c.bp <= 3000 && !/ブロックできない/.test(c.text || ''));
   g._p(0).field.push(inst('atk', strong.id));
   g._p(1).field.push(inst('blk', weak.id, [1]));
   g.stepIndex = 5;

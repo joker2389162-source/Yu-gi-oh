@@ -2,7 +2,9 @@ import { createCardDatabase } from '../../shared/engine/cardDatabase.js';
 
 // 載入策略（手機首次開啟優化）：
 // 1. 先載精簡標準賽包 cards-standard.json（389 張、約 326KB，gzip 約 37KB），
-//    UI 立刻可用：搜尋/組牌/標準賽與預組對戰都不用等完整卡池。
+//    UI 立刻可用：搜尋/組牌/標準賽與標準/示範預組對戰都不用等完整卡池。
+//    永恆賽預組（group=eternal）的卡刻意不放進精簡包（避免精簡包變大拖慢
+//    首次載入），完整卡池載完前 UI 對永恆預組顯示等待提示並擋下開局/匯入。
 // 2. 完整卡池 cards.json（26.75MB）背景載入，完成後合併進同一個 db 並通知 UI 重畫；
 //    在那之前搜尋範圍只有標準賽包，UI 會顯示提示（db.isComplete()）。
 // 3. 所有資料檔走 Cache API 快取（stale-while-revalidate）：第二次開啟直接用快取，

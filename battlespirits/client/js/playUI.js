@@ -1,11 +1,12 @@
 import { Game } from '../../shared/engine/game.js';
 const escHtml = (v) => String(v ?? '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
-import { aiRunMainStep, aiRunCoreStep, aiDecideBlockForOpponent, aiAutoResolveBurst, aiRunFlashWindows } from '../../shared/engine/ai.js';
-import { validateDeck } from '../../shared/engine/format.js';
+import { aiRunMainStep, aiRunCoreStep, aiAutoResolveBurst, aiRunFlashWindows, aiPickAttacker, AI_DIFFICULTIES, AI_DIFFICULTY_LABELS } from '../../shared/engine/ai.js';
+import { validateDeck, FORMATS } from '../../shared/engine/format.js';
 import { STEP_LABELS } from '../../shared/engine/rules.js';
 import { NetClient } from './netClient.js';
 import { cardArtHtml, KEYWORD_LABELS } from './cardView.js';
 import { stepHint, tutorialSeen } from './tutorial.js';
+import { addMatchRecord, makeMatchRecordId } from './matchRecords.js';
 
 function keywordLabel(k) {
   return KEYWORD_LABELS[k] || k;
@@ -33,15 +34,23 @@ function playCostTotal(card, me) {
 }
 let dbRef = null;
 
-const AI_ATTACK_BP_RATIO = 0.6;
-
-function pickAiAttacker(game, aiIdx) {
-  const p = game._p(aiIdx);
-  const defIdx = game.opponentIndex(aiIdx);
-  const defBlockers = game._p(defIdx).field.filter((c) => game.canCombat(c));
-  const bestDefBp = defBlockers.length ? Math.max(...defBlockers.map((c) => game.effectiveBp(c))) : 0;
-  const candidates = p.field.filter((c) => game.canCombat(c));
-  return candidates.find((c) => game.effectiveBp(c) >= bestDefBp * AI_ATTACK_BP_RATIO || defBlockers.length === 0) || null;
+// AI 難度選擇（單機對電腦）：記在 localStorage，下次開啟沿用上次選擇。
+const AI_DIFFICULTY_KEY = 'bs_ai_difficulty';
+const AI_DIFFICULTY_DESCRIPTIONS = {
+  easy: '放水：隨機出牌、少用 Flash、攔截不精準，適合新手練習',
+  normal: '原本強度：正常出牌與攻擊',
+  hard: '規劃折抵、保留 Flash 核心、計算交換與致命，適合挑戰',
+};
+function storedAiDifficulty() {
+  try {
+    const v = localStorage.getItem(AI_DIFFICULTY_KEY);
+    return AI_DIFFICULTIES.includes(v) ? v : 'normal';
+  } catch {
+    return 'normal';
+  }
+}
+function storeAiDifficulty(v) {
+  try { localStorage.setItem(AI_DIFFICULTY_KEY, v); } catch { /* 隱私模式等情況忽略 */ }
 }
 
 export function initPlayTab({ db, deckStore, startersData }) {
@@ -64,9 +73,11 @@ export function initPlayTab({ db, deckStore, startersData }) {
           <button class="mode-btn" data-mode="online">🌐 連線對戰（自架伺服器）</button>
         </div>
         <div class="tutorial-entry">
-          <button id="tutorial-match-btn" type="button">🎮 教學對局（標準預組＋步驟提示）</button>
-          <span class="hint-small">第一次玩建議先按上方分頁列「📖 新手教學」看引導，再打教學對局。</span>
+          <button id="tutorial-match-btn" type="button">🎮 教學對局（簡單 AI＋標準預組＋步驟提示）</button>
+          <span class="hint-small">教學對局固定用簡單 AI 放水，讓你先學流程；第一次玩建議先按上方分頁列「📖 新手教學」看引導，再打教學對局。</span>
         </div>
+        <p class="hint-small">打完的對局會自動記到「📊 戰績」分頁（只存這台裝置、不上傳）；中途離開的未結束對局不記錄。</p>
+        ${db.isComplete() ? '' : '<p class="hint-small eternal-wait-hint">⏳ 完整卡池背景載入中：永恆賽預組（全卡池）需等載入完成才能開局，選了會提示等待、不會缺卡開局；標準賽與示範預組可先玩。</p>'}
         <div id="mode-body"></div>
       </div>
     `;
@@ -78,7 +89,34 @@ export function initPlayTab({ db, deckStore, startersData }) {
       const group = (label, list) => list.length
         ? `<optgroup label="${label}">${list.map((s) => `<option value="${prefix}${s.id}">${escHtml(s.name)}</option>`).join('')}</optgroup>` : '';
       return group('標準賽真實卡預組', startersData.starters.filter((s) => s.group === 'standard'))
-        + group('示範教學預組', startersData.starters.filter((s) => s.group !== 'standard'));
+        + group('永恆賽預組（全卡池・契約/Brave/爆發/煌臨）', startersData.starters.filter((s) => s.group === 'eternal'))
+        + group('示範教學預組', startersData.starters.filter((s) => s.group !== 'standard' && s.group !== 'eternal'));
+    }
+
+    // 兩階段載入：永恆賽預組的卡不在精簡標準包裡，完整卡池背景載入完成前
+    // db 還沒有這些卡。此時選了永恆預組要明確提示等待並擋下開局，
+    // 不能讓 validateDeck 報「未知卡片」或缺卡開局。載入完成後 app.js 會
+    // 重畫對戰設定頁，提示自動消失。賽制跟著牌組走（deck.format），
+    // 選永恆預組即自動以永恆賽驗證，不需另外切換賽制選單。
+    function missingCardIds(deck) {
+      if (!deck) return [];
+      const missing = new Set();
+      for (const e of deck.main || []) if (!db.hasCard(e.id)) missing.add(e.id);
+      if (deck.contractCardId && !db.hasCard(deck.contractCardId)) missing.add(deck.contractCardId);
+      return [...missing];
+    }
+    function waitingMessage(deck) {
+      return `⏳ 「${deck.name}」需要完整卡池（永恆賽全卡池），目前背景載入中（尚缺 ${missingCardIds(deck).length} 種卡），請稍候載入完成再開始；標準賽/示範預組可先玩。`;
+    }
+    function formatLabel(deck) {
+      return FORMATS[deck?.format]?.label || deck?.format || '';
+    }
+    // 回傳 null 表示可開局；否則回傳要顯示的阻擋訊息（等待載入或不合法）。
+    function deckBlockMessage(deck) {
+      if (!deck) return '尚未選擇卡組';
+      if (missingCardIds(deck).length) return waitingMessage(deck);
+      const r = validateDeck(deck, db);
+      return r.valid ? null : '❌ 卡組不合法：' + r.errors.join('；');
     }
 
     function deckSelectOptions() {
@@ -93,33 +131,57 @@ export function initPlayTab({ db, deckStore, startersData }) {
     }
 
     function renderPve() {
+      let aiDifficulty = storedAiDifficulty();
       body.innerHTML = `
-        <p class="hint">選擇你要出戰的卡組（必須合法），電腦對手使用預組之一（標準賽真實卡或示範教學）。</p>
+        <p class="hint">選擇你要出戰的卡組（必須合法），電腦對手使用預組之一（標準賽真實卡、永恆賽全卡池或示範教學）。選永恆賽預組會自動以永恆賽驗證。</p>
         <label>我的卡組 <select id="pve-my-deck">${deckSelectOptions()}</select></label>
         <label>電腦對手卡組
           <select id="pve-ai-deck">${starterOptions('')}</select>
         </label>
+        <div class="difficulty-field">
+          <span class="difficulty-label">電腦難度</span>
+          <div class="difficulty-row" role="group" aria-label="電腦難度">
+            ${AI_DIFFICULTIES.map((d) => `<button type="button" class="difficulty-btn${d === aiDifficulty ? ' active' : ''}" data-difficulty="${d}" aria-pressed="${d === aiDifficulty}">${AI_DIFFICULTY_LABELS[d]}</button>`).join('')}
+          </div>
+          <span class="hint-small" id="pve-difficulty-desc">${AI_DIFFICULTY_DESCRIPTIONS[aiDifficulty]}</span>
+        </div>
         <div id="pve-deck-status" class="deck-status"></div>
         <label class="chk"><input type="checkbox" id="pve-tutorial" ${tutorialSeen() ? '' : 'checked'} /> 顯示教學提示（每步驟告訴你能做什麼）</label>
         <button id="pve-start">開始對局</button>
       `;
+      body.querySelectorAll('.difficulty-btn').forEach((btn) => {
+        btn.onclick = () => {
+          aiDifficulty = btn.dataset.difficulty;
+          storeAiDifficulty(aiDifficulty);
+          body.querySelectorAll('.difficulty-btn').forEach((b) => {
+            const active = b.dataset.difficulty === aiDifficulty;
+            b.classList.toggle('active', active);
+            b.setAttribute('aria-pressed', String(active));
+          });
+          body.querySelector('#pve-difficulty-desc').textContent = AI_DIFFICULTY_DESCRIPTIONS[aiDifficulty];
+        };
+      });
       const myDeckSel = body.querySelector('#pve-my-deck');
+      const aiDeckSel = body.querySelector('#pve-ai-deck');
       const statusEl = body.querySelector('#pve-deck-status');
       function checkStatus() {
-        const deck = resolveDeck(myDeckSel.value);
-        if (!deck) return;
-        const r = validateDeck(deck, db);
-        statusEl.className = 'deck-status ' + (r.valid ? 'ok' : 'bad');
-        statusEl.textContent = r.valid ? '✅ 卡組合法，可以開始' : '❌ 卡組不合法：' + r.errors.join('；');
+        const myDeck = resolveDeck(myDeckSel.value);
+        const aiDeck = startersData.starters.find((s) => s.id === aiDeckSel.value);
+        const block = deckBlockMessage(myDeck) || deckBlockMessage(aiDeck);
+        const waiting = block && block.startsWith('⏳');
+        statusEl.className = 'deck-status ' + (block ? (waiting ? 'waiting' : 'bad') : 'ok');
+        statusEl.textContent = block
+          || `✅ 卡組合法，可以開始（我的：${formatLabel(myDeck)}／電腦：${formatLabel(aiDeck)}${myDeck.format !== aiDeck.format ? '，雙方賽制不同、各自依所屬賽制驗證' : ''}）`;
       }
       myDeckSel.onchange = checkStatus;
+      aiDeckSel.onchange = checkStatus;
       checkStatus();
       body.querySelector('#pve-start').onclick = () => {
         const myDeck = resolveDeck(myDeckSel.value);
-        const aiDeck = startersData.starters.find((s) => s.id === body.querySelector('#pve-ai-deck').value);
-        const r = validateDeck(myDeck, db);
-        if (!r.valid) return alert('卡組不合法，無法開始：\n' + r.errors.join('\n'));
-        startLocalMatch({ mode: 'pve', deckA: myDeck, deckB: aiDeck, aiIndex: 1, tutorial: body.querySelector('#pve-tutorial').checked });
+        const aiDeck = startersData.starters.find((s) => s.id === aiDeckSel.value);
+        const block = deckBlockMessage(myDeck) || deckBlockMessage(aiDeck);
+        if (block) return alert(block);
+        startLocalMatch({ mode: 'pve', deckA: myDeck, deckB: aiDeck, aiIndex: 1, aiDifficulty, tutorial: body.querySelector('#pve-tutorial').checked });
       };
     }
 
@@ -138,10 +200,12 @@ export function initPlayTab({ db, deckStore, startersData }) {
       function checkStatus() {
         const a = resolveDeck(selA.value);
         const b = resolveDeck(selB.value);
-        const ra = a ? validateDeck(a, db) : { valid: false, errors: ['尚未選擇'] };
-        const rb = b ? validateDeck(b, db) : { valid: false, errors: ['尚未選擇'] };
-        statusEl.className = 'deck-status ' + (ra.valid && rb.valid ? 'ok' : 'bad');
-        statusEl.textContent = (ra.valid ? '玩家1 ✅' : '玩家1 ❌ ' + ra.errors.join('；')) + ' ／ ' + (rb.valid ? '玩家2 ✅' : '玩家2 ❌ ' + rb.errors.join('；'));
+        const blockA = deckBlockMessage(a);
+        const blockB = deckBlockMessage(b);
+        const waiting = [blockA, blockB].some((m) => m && m.startsWith('⏳'));
+        statusEl.className = 'deck-status ' + (!blockA && !blockB ? 'ok' : waiting ? 'waiting' : 'bad');
+        statusEl.textContent = (blockA ? '玩家1 ' + blockA : `玩家1 ✅（${formatLabel(a)}）`)
+          + ' ／ ' + (blockB ? '玩家2 ' + blockB : `玩家2 ✅（${formatLabel(b)}）`);
       }
       selA.onchange = checkStatus;
       selB.onchange = checkStatus;
@@ -149,7 +213,8 @@ export function initPlayTab({ db, deckStore, startersData }) {
       body.querySelector('#hs-start').onclick = () => {
         const a = resolveDeck(selA.value);
         const b = resolveDeck(selB.value);
-        if (!validateDeck(a, db).valid || !validateDeck(b, db).valid) return alert('有卡組不合法，無法開始。');
+        const block = deckBlockMessage(a) || deckBlockMessage(b);
+        if (block) return alert(block);
         startLocalMatch({ mode: 'hotseat', deckA: a, deckB: b, aiIndex: null, tutorial: body.querySelector('#hs-tutorial').checked });
       };
     }
@@ -160,6 +225,7 @@ export function initPlayTab({ db, deckStore, startersData }) {
         並填入該伺服器的 WebSocket 位址（例如同機測試用 <code>ws://localhost:8080</code>；若部署到雲端主機，改成你的網址）。</p>
         <label>伺服器位址 <input id="ws-url" type="text" value="${localStorage.getItem('bs_server_url') || 'ws://localhost:8080'}" /></label>
         <label>我的卡組 <select id="online-my-deck">${deckSelectOptions()}</select></label>
+        ${db.isComplete() ? '' : '<p class="hint-small eternal-wait-hint">⏳ 完整卡池背景載入中：永恆賽預組需等載入完成才能用於連線對戰（對手若用全卡池卡，畫面也要等載入完成才顯示得出來）。</p>'}
         <div class="online-actions">
           <button id="online-create">建立房間</button>
           <span>或</span>
@@ -181,10 +247,18 @@ export function initPlayTab({ db, deckStore, startersData }) {
           statusEl.textContent = '重連失敗：' + e.message;
         }
       });
+      function checkOnlineStatus() {
+        const deck = resolveDeck(myDeckSel.value);
+        const block = deckBlockMessage(deck);
+        statusEl.className = 'deck-status ' + (block ? (block.startsWith('⏳') ? 'waiting' : 'bad') : 'ok');
+        statusEl.textContent = block || `✅ 卡組合法（${formatLabel(deck)}），可以建立/加入房間`;
+      }
+      myDeckSel.onchange = checkOnlineStatus;
+      checkOnlineStatus();
       body.querySelector('#online-create').onclick = async () => {
         const deck = resolveDeck(myDeckSel.value);
-        const r = validateDeck(deck, db);
-        if (!r.valid) return alert('卡組不合法：' + r.errors.join('；'));
+        const block = deckBlockMessage(deck);
+        if (block) return alert(block);
         statusEl.textContent = '連線中...';
         try {
           await startOnlineMatch({ url: body.querySelector('#ws-url').value, deck, join: null, statusEl });
@@ -194,8 +268,8 @@ export function initPlayTab({ db, deckStore, startersData }) {
       };
       body.querySelector('#online-join').onclick = async () => {
         const deck = resolveDeck(myDeckSel.value);
-        const r = validateDeck(deck, db);
-        if (!r.valid) return alert('卡組不合法：' + r.errors.join('；'));
+        const block = deckBlockMessage(deck);
+        if (block) return alert(block);
         const code = body.querySelector('#online-code').value.trim().toUpperCase();
         if (!code) return alert('請輸入房號');
         statusEl.textContent = '連線中...';
@@ -228,13 +302,27 @@ export function initPlayTab({ db, deckStore, startersData }) {
     const std = startersData.starters.filter((x) => x.group === 'standard');
     const deckA = std.find((x) => x.id === 'STD-RED') || std[0];
     const deckB = std.find((x) => x.id === 'STD-BLUE') || std[1] || std[0];
-    startLocalMatch({ mode: 'pve', deckA, deckB, aiIndex: 1, tutorial: true });
+    // 教學對局預設簡單 AI：對象是第一次玩的人，先學流程不被打爆；
+    // 想挑戰再到單機對電腦選普通/困難（教學不覆寫使用者記住的難度選擇）。
+    startLocalMatch({ mode: 'pve', recordMode: 'tutorial', deckA, deckB, aiIndex: 1, aiDifficulty: 'easy', tutorial: true });
   }
 
-  function startLocalMatch({ mode, deckA, deckB, aiIndex, tutorial = false }) {
-    const game = new Game([deckA, deckB], db, { humanPlayers: mode === 'pve' ? [0] : [0, 1] });
+  function startLocalMatch({ mode, recordMode = null, deckA, deckB, aiIndex, aiDifficulty = 'normal', tutorial = false }) {
+    const game = new Game([deckA, deckB], db, {
+      humanPlayers: mode === 'pve' ? [0] : [0, 1],
+      // 難度只給 AI 玩家；本機雙人雙方真人、不設定（效果選目標維持原行為）
+      aiDifficulties: mode === 'pve' ? { [aiIndex]: aiDifficulty } : {},
+    });
     game.start();
-    match = { kind: 'local', game, mode, aiIndex, tutorial };
+    match = {
+      kind: 'local', game, mode, aiIndex,
+      aiDifficulty: mode === 'pve' ? aiDifficulty : null, tutorial,
+      // 戰績紀錄：recordMode 區分教學對局與一般單機；recordId+recorded 防重複記錄
+      recordMode: recordMode || mode,
+      recordId: makeMatchRecordId(recordMode || mode),
+      recorded: false,
+      deckNames: [deckA?.name || null, deckB?.name || null],
+    };
     selectionMode = null;
     runAiUntilBlocked();
     renderBoard();
@@ -245,8 +333,8 @@ export function initPlayTab({ db, deckStore, startersData }) {
   function driveAiFlash() {
     const lm = match;
     if (!lm || lm.mode !== 'pve') return;
-    aiRunFlashWindows(lm.game, [lm.aiIndex]);
-    aiAutoResolveBurst(lm.game, lm.aiIndex);
+    aiRunFlashWindows(lm.game, [lm.aiIndex], lm.aiDifficulty);
+    aiAutoResolveBurst(lm.game, lm.aiIndex, lm.aiDifficulty);
   }
 
   // 只要輪到 AI 而且沒有卡在「等人類選攔截」的狀態，就一直自動跑下去。
@@ -268,14 +356,14 @@ export function initPlayTab({ db, deckStore, startersData }) {
         aiRunCoreStep(g, lm.aiIndex);
         g.nextStep();
       } else if (g.currentStep === 'main' || g.currentStep === 'main2') {
-        aiRunMainStep(g, lm.aiIndex);
+        aiRunMainStep(g, lm.aiIndex, lm.aiDifficulty);
         g.nextStep();
       } else if (g.currentStep === 'attack') {
-        const attacker = pickAiAttacker(g, lm.aiIndex);
-        if (!attacker) {
+        const pick = aiPickAttacker(g, lm.aiIndex, lm.aiDifficulty);
+        if (!pick) {
           g.nextStep();
         } else {
-          g.declareAttack(lm.aiIndex, attacker.uid);
+          g.declareAttack(lm.aiIndex, pick.instance.uid, pick.designatedUid || null);
           const defenderIdx = g.opponentIndex(lm.aiIndex);
           if (defenderIdx === lm.aiIndex) continue; // 不會發生（防呆）
           if (defenderIdx !== lm.aiIndex) {
@@ -305,9 +393,27 @@ export function initPlayTab({ db, deckStore, startersData }) {
     else renderLocalBoard();
   }
 
+  // 對局結束時寫入本機戰績（只寫一次：recorded 旗標 + 紀錄 id 去重雙重防護）。
+  // 中途按「離開對局」不會走到這裡（winner 仍為 null），未結束不記錄。
+  function recordLocalIfEnded(lm) {
+    if (lm.recorded || lm.game.winner === null) return;
+    lm.recorded = true;
+    addMatchRecord({
+      id: lm.recordId,
+      mode: lm.recordMode,
+      winnerIndex: lm.game.winner,
+      myIndex: lm.mode === 'pve' ? 0 : null,
+      deckNames: lm.deckNames,
+      turns: lm.game.turnNumber,
+      aiDifficulty: lm.aiDifficulty,
+      endReason: 'game-end',
+    });
+  }
+
   function renderLocalBoard() {
     const lm = match;
     const g = lm.game;
+    recordLocalIfEnded(lm);
     const viewer = lm.mode === 'pve' ? 0 : controllingIndex(lm);
     const state = g.getState(lm.mode === 'pve' ? 0 : null);
 
@@ -336,7 +442,11 @@ export function initPlayTab({ db, deckStore, startersData }) {
       hasAffordableHand: state.players[viewer].hand.some((id) => id && playCostTotal(db.getCard(id), state.players[viewer]) <= state.players[viewer].reserve),
       hasAttacker: state.players[viewer].field.some((c) => ['spirit', 'ultimate', 'brave'].includes(db.getCard(c.cardId).type) && !c.exhausted),
     }) : null;
-    root.innerHTML = boardHtml(state, { viewer, mode: lm.mode, selectionMode, tutorialHint: hint, ...viewFlags });
+    root.innerHTML = boardHtml(state, {
+      viewer, mode: lm.mode, selectionMode, tutorialHint: hint,
+      aiDifficultyLabel: lm.mode === 'pve' ? AI_DIFFICULTY_LABELS[lm.aiDifficulty] : null,
+      ...viewFlags,
+    });
     wireBoardControls({
       ...viewFlags,
       onPlay: (handIndex) => {
@@ -675,9 +785,32 @@ export function initPlayTab({ db, deckStore, startersData }) {
     net.lastState = null;
     net.playerIndex = resume?.playerIndex ?? (join ? 1 : 0);
     net.intentionalClose = false;
+    // 戰績紀錄識別：recordId 跟著 session 存，斷線重連／重開頁面回到同一場
+    // 都用同一個 id，addMatchRecord 以 id 去重，不會重複記錄同一場。
+    // 對手牌組名伺服器沒有傳，紀錄裡存 null（戰績頁顯示「未知」）。
+    net.recordId = resume?.recordId || makeMatchRecordId('online');
+    net.myDeckName = deck?.name || resume?.myDeckName || null;
+    net.recorded = false;
     const saveSession = (code, token, playerIndex) => {
       net.token = token;
-      localStorage.setItem('bs_online_session', JSON.stringify({ url, code, token, playerIndex }));
+      localStorage.setItem('bs_online_session', JSON.stringify({
+        url, code, token, playerIndex, recordId: net.recordId, myDeckName: net.myDeckName,
+      }));
+    };
+    const recordOnline = (winnerIndex, endReason) => {
+      if (net.recorded) return;
+      net.recorded = true;
+      const deckNames = [null, null];
+      deckNames[net.playerIndex] = net.myDeckName;
+      addMatchRecord({
+        id: net.recordId,
+        mode: 'online',
+        winnerIndex,
+        myIndex: net.playerIndex,
+        deckNames,
+        turns: net.lastState?.turnNumber ?? null,
+        endReason,
+      });
     };
     await net.connect();
     net.on('error', (m) => alert('伺服器錯誤：' + m.message));
@@ -708,6 +841,13 @@ export function initPlayTab({ db, deckStore, startersData }) {
     });
     net.on('opponent_left', () => {
       localStorage.removeItem('bs_online_session');
+      // 對局已開始才算勝負：對手離開＝棄權，本機玩家獲勝；
+      // 若勝負已判定（state 先到）則記實際勝者，recorded/id 去重防重複。
+      // 尚未開局（等待加入時對手離開）lastState 為 null，不記錄。
+      if (net.lastState) {
+        if (net.lastState.winner !== null) recordOnline(net.lastState.winner, 'game-end');
+        else recordOnline(net.playerIndex, 'opponent-left');
+      }
       alert('對手已離開，對局結束。');
       renderSetup();
     });
@@ -726,6 +866,7 @@ export function initPlayTab({ db, deckStore, startersData }) {
     });
     net.on('state', (m) => {
       net.lastState = m.state;
+      if (m.state.winner !== null) recordOnline(m.state.winner, 'game-end');
       match = { kind: 'online', net };
       selectionMode = null;
       renderBoard();
@@ -766,7 +907,7 @@ export function initPlayTab({ db, deckStore, startersData }) {
       <div class="board">
         <div class="board-topbar">
           <button id="quit-btn">← 離開對局</button>
-          <div class="turn-indicator">第 ${state.turnNumber} 回合・${STEP_LABELS[state.step]}・輪到 ${state.activePlayerIndex === ctx.viewer ? '你' : '對手'}</div>
+          <div class="turn-indicator">第 ${state.turnNumber} 回合・${STEP_LABELS[state.step]}・輪到 ${state.activePlayerIndex === ctx.viewer ? '你' : '對手'}${ctx.aiDifficultyLabel ? `・電腦難度：${ctx.aiDifficultyLabel}` : ''}</div>
           ${roomCode ? `<div class="room-code">房號：${roomCode}</div>` : ''}
           <button id="next-step-btn" ${ctx.canAdvance ? '' : 'disabled'}>推進到下一步驟 ▶</button>
         </div>

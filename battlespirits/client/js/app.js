@@ -3,6 +3,7 @@ import { deckStore } from './deckStore.js';
 import { initCardsTab } from './cardsUI.js';
 import { initDeckTab } from './deckUI.js';
 import { initPlayTab } from './playUI.js';
+import { initStatsTab } from './statsUI.js';
 import { openTutorial, tutorialSeen } from './tutorial.js';
 
 const tabButtons = document.querySelectorAll('.tab-btn');
@@ -14,6 +15,7 @@ function switchTab(name) {
 }
 
 let playUIRef = null;
+let statsUIRef = null;
 let cardsUIRef = null;
 let deckUIRef = null;
 tabButtons.forEach((btn) => {
@@ -25,6 +27,8 @@ tabButtons.forEach((btn) => {
     // 的契約卡）需要用最新的 editingDeckId 才能正確運作，不然按鈕還是綁著
     // 上一次 render 當下（可能是「尚未選擇卡組」）的舊狀態。
     if (btn.dataset.tab === 'cards' && cardsUIRef) cardsUIRef.render();
+    // 切到「戰績」時重讀 localStorage，剛打完的對局才會立刻出現。
+    if (btn.dataset.tab === 'stats' && statsUIRef) statsUIRef.render();
   });
 });
 
@@ -44,7 +48,7 @@ async function main() {
     if (db.isComplete()) {
       statusEl.remove();
     } else {
-      statusEl.textContent = '標準賽卡包已載入，可先搜尋/組牌/對戰；完整卡池背景載入中…';
+      statusEl.textContent = '標準賽卡包已載入，可先搜尋/組牌/對戰；完整卡池背景載入中（永恆賽預組需等完整卡池）…';
     }
 
     let editingDeckId = null;
@@ -66,6 +70,7 @@ async function main() {
       cardsUIRef,
     });
     playUIRef = initPlayTab({ db, deckStore, startersData });
+    statsUIRef = initStatsTab();
 
     const startTutorial = () => {
       switchTab('play');

@@ -1,5 +1,53 @@
-// 簡易規則式 AI（非搜尋樹、非機率計算），用來讓「單機對電腦」可以真的玩起來。
-// 之後要做更強的 AI，可以在不改變 Game 介面的前提下，替換這個檔案的策略邏輯。
+// 規則式 AI（非搜尋樹），三級難度：
+//  - easy（簡單）：隨機次優選擇、少用 Flash、攔截/爆發常放水，但所有操作仍合法、
+//    不會卡死（激突必攔、攻擊放棄有記憶避免無限迴圈）。
+//  - normal（普通）：原本的 AI 行為不變（先打最貴的、能打就打、能發就發）。
+//  - hard（困難）：費用曲線/折抵規劃（先鋪同色便宜卡再召大卡）、保留核心給
+//    Flash 並判斷使用時機、攻擊/攔截交換計算（BP 交換、符號傷害、致命判斷、
+//    不做虧本攻擊、保留攔截者防反打）、主要步驟二補場＋貼核心升級、
+//    效果目標依威脅度選擇（見 game.js 的 _aiCandidateScore）。
+//
+// difficulty 參數形式：
+//  - 字串 'easy' | 'normal' | 'hard'：套用到該函式的行動玩家。
+//  - 物件 { 0: 'hard', 1: 'easy' }：AI 對 AI 時逐玩家指定。
+//  - 物件 { level: 'easy', rng: fn }：測試用，可注入亂數來源。
+// 未指定時預設 normal，既有呼叫端（simulate/stress/舊測試）行為不變。
+// 線上模式雙方都是真人、不呼叫本檔；本機雙人也不呼叫。
+
+import { parseCardEffects } from './effects.js';
+
+export const AI_DIFFICULTIES = ['easy', 'normal', 'hard'];
+export const AI_DIFFICULTY_LABELS = { easy: '簡單', normal: '普通', hard: '困難' };
+
+export function normalizeDifficulty(difficulty, playerIdx) {
+  if (typeof difficulty === 'string') {
+    return AI_DIFFICULTIES.includes(difficulty) ? difficulty : 'normal';
+  }
+  if (difficulty && typeof difficulty === 'object') {
+    const v = playerIdx != null && difficulty[playerIdx] !== undefined
+      ? difficulty[playerIdx]
+      : difficulty.level;
+    return AI_DIFFICULTIES.includes(v) ? v : 'normal';
+  }
+  return 'normal';
+}
+
+function rngFor(difficulty) {
+  return (difficulty && typeof difficulty === 'object' && typeof difficulty.rng === 'function')
+    ? difficulty.rng
+    : Math.random;
+}
+
+// 把難度同步到 game，讓引擎的效果自動選目標（game.js）知道這位玩家是
+// 困難（依威脅度）還是簡單（隨機次優）。只同步明確指定的玩家；
+// 真人玩家不在 aiDifficulties 裡，維持原本的選目標行為。
+function syncDifficulty(game, playerIdx, difficulty) {
+  if (playerIdx == null) return;
+  if (difficulty && typeof difficulty === 'object'
+      && difficulty[playerIdx] === undefined && difficulty.level === undefined) return;
+  game.aiDifficulties = game.aiDifficulties || {};
+  game.aiDifficulties[playerIdx] = normalizeDifficulty(difficulty, playerIdx);
+}
 
 function affordableHandCards(game, playerIdx) {
   const p = game._p(playerIdx);
@@ -10,15 +58,79 @@ function affordableHandCards(game, playerIdx) {
     .filter(({ card }) => game.canAffordPlay(playerIdx, card));
 }
 
-// 主要步驟：盡量打出手牌（先打生物/據點/Brave，優先打得起的最貴卡，最後用
-// 剩餘核心打魔法），並在還沒設置過爆發卡時，若手上有爆發卡就設置一張。
-export function aiRunMainStep(game, playerIdx) {
-  const actions = [];
-  if (game.winner !== null || game.pendingEffectChoice) return actions;
-  // 魂狀態復活：優先契約煌臨到最強精靈，否則重新召喚
+function handCards(game, playerIdx) {
+  return game._p(playerIdx).hand
+    .map((cardId, handIndex) => ({ cardId, handIndex, card: game.db.getCard(cardId) }));
+}
+
+// 場上卡片的綜合價值（BP＋符號＋費用），供困難 AI 做交換計算。
+function instanceValue(game, inst) {
+  const card = game.db.getCard(inst.cardId);
+  return game.effectiveBp(inst) / 1000
+    + game.instanceSymbolCount(inst) * 1.3
+    + (card.cost || 0) * 0.3
+    + (inst.bravedWith?.length || 0) * 1.5
+    + ((inst.kourinStack?.length || 1) > 1 ? 0.8 : 0);
+}
+
+// 手牌卡片打出後的預期價值（召喚規劃用）。
+function cardValue(game, card) {
+  const clauses = parseCardEffects(card);
+  const hasUsefulEffect = clauses.some((c) => c.actions.length > 0);
+  if (card.type === 'nexus') return 2.1 + (hasUsefulEffect ? 0.8 : 0);
+  const lv1Bp = card.bpLevels?.length
+    ? (card.bpLevels.find((l) => l.bp != null)?.bp ?? card.bp ?? 0)
+    : (card.bp || 0);
+  let v = lv1Bp / 1000 + game.symbolCount(card) * 1.3 + (hasUsefulEffect ? 0.7 : 0);
+  if (card.type === 'brave') v += 1.1; // 合體價值
+  if (card.type === 'ultimate') v += 1.0;
+  if (card.contractCard) v += 0.6; // 魂狀態保險
+  return v;
+}
+
+function isFlashMagic(card) {
+  return card.type === 'magic' && /フラッシュ/.test(card.text || '');
+}
+
+function flashActions(card) {
+  return parseCardEffects(card)
+    .filter((c) => c.kind === 'magicFlash')
+    .flatMap((c) => c.actions);
+}
+
+// 困難 AI 要保留多少儲備核心給 Flash／煌臨，以及每點保留核心的價值。
+// 有強力 Flash（破壞/疲勞/回手）在手時保留價值高；只有 BP+ 時中等。
+function reservePlan(game, playerIdx) {
+  const p = game._p(playerIdx);
+  let target = 0;
+  let perCore = 0.3;
+  for (const { card } of handCards(game, playerIdx)) {
+    if (!isFlashMagic(card)) continue;
+    const actions = flashActions(card);
+    if (!actions.length) continue;
+    const strong = actions.some((a) => ['destroy', 'exhaust', 'bounce', 'bottomDeck', 'coreRemove'].includes(a.type));
+    const cost = game.playCost(playerIdx, card).total;
+    if (cost > 0 && (target === 0 || cost < target)) target = cost;
+    perCore = Math.max(perCore, strong ? 0.7 : 0.55);
+  }
+  // 手上有煌臨卡且場上有宿主：留 1 點靈魂能量
+  const hasKourin = p.hand.some((id) => /煌臨/.test(game.db.getCard(id).text || ''));
+  if (hasKourin && p.field.length) {
+    target = Math.max(target, 1);
+    perCore = Math.max(perCore, 0.7);
+  }
+  return { target: Math.min(target, 4), perCore };
+}
+
+// ---------------------------------------------------------------------------
+// 主要步驟共用片段（魂狀態/ミラージュ/顕現、Brave 合體、煌臨、爆發設置）
+// ---------------------------------------------------------------------------
+
+function aiSoulMirageManifest(game, playerIdx, diff, rng, actions) {
   try {
     const p0 = game._p(playerIdx);
     for (const soul of [...p0.soulStateZone]) {
+      if (diff === 'easy' && rng() < 0.3) continue; // 簡單：有時忘記復活
       const targets = [...p0.field].sort((a, b) => game.effectiveBp(b) - game.effectiveBp(a));
       let done = false;
       for (const target of targets) {
@@ -29,7 +141,6 @@ export function aiRunMainStep(game, playerIdx) {
       }
       if (done) actions.push({ action: 'soul-revive', cardId: soul.cardId });
     }
-    // ミラージュ設置與顕現召喚
     let guardM = 0;
     while (guardM++ < 5) {
       const hand = game._p(playerIdx).hand;
@@ -39,61 +150,176 @@ export function aiRunMainStep(game, playerIdx) {
       if (manifestIdx !== -1) {
         try { game.manifestSummon(playerIdx, manifestIdx); actions.push({ action: 'manifest' }); continue; } catch { break; }
       }
-      if (mirageIdx !== -1) {
+      if (mirageIdx !== -1 && diff !== 'easy') {
+        // 困難：設置ミラージュ前先確認不會吃掉 Flash 保留核心
+        if (diff === 'hard') {
+          const cost = game.mirageCost(game.db.getCard(hand[mirageIdx]));
+          if (game._p(playerIdx).reserve - cost < reservePlan(game, playerIdx).target) break;
+        }
         try { game.setMirage(playerIdx, mirageIdx); actions.push({ action: 'set-mirage' }); continue; } catch { break; }
       }
       break;
     }
   } catch { /* 新機制失敗不影響主要步驟 */ }
+}
+
+function aiBraveCombine(game, playerIdx, diff, rng, actions) {
+  for (const braveInst of [...game._p(playerIdx).field]) {
+    const braveCard = game.db.getCard(braveInst.cardId);
+    if (braveCard.type !== 'brave') continue;
+    if (diff === 'easy' && rng() < 0.4) continue; // 簡單：有時忘記合體
+    let hosts = game._p(playerIdx).field
+      .filter((c) => c.uid !== braveInst.uid && game.canBrave(braveCard, c) && game._braveCapacity(c, braveCard));
+    if (!hosts.length) continue;
+    if (diff === 'easy') {
+      hosts = [hosts[Math.floor(rng() * hosts.length)]];
+    } else if (diff === 'hard') {
+      // 困難：合體到「合體後剛好能壓過對手最大攔截者」的宿主；沒有就合最強的
+      const oppIdx = game.opponentIndex(playerIdx);
+      const blockers = game._p(oppIdx).field.filter((c) => game.canCombat(c, 'block'));
+      const bestBlockerBp = blockers.length ? Math.max(...blockers.map((c) => game.effectiveBp(c))) : 0;
+      const braveBp = braveCard.bp || 0;
+      hosts.sort((a, b) => {
+        const crossA = game.effectiveBp(a) <= bestBlockerBp && game.effectiveBp(a) + braveBp > bestBlockerBp ? 1 : 0;
+        const crossB = game.effectiveBp(b) <= bestBlockerBp && game.effectiveBp(b) + braveBp > bestBlockerBp ? 1 : 0;
+        return crossB - crossA || game.effectiveBp(b) - game.effectiveBp(a);
+      });
+    } else {
+      hosts.sort((a, b) => game.effectiveBp(b) - game.effectiveBp(a));
+    }
+    try {
+      game.combineBrave(playerIdx, braveInst.uid, hosts[0].uid);
+      actions.push({ action: 'brave-combine', cardId: braveInst.cardId });
+    } catch { /* 合體失敗就維持精靈狀態 */ }
+    if (game.pendingEffectChoice) return;
+  }
+}
+
+function aiKourin(game, playerIdx, diff, rng, actions) {
+  try {
+    const pNow = game._p(playerIdx);
+    if (diff === 'easy' && rng() < 0.5) return; // 簡單：有時不用煌臨
+    const kourinCards = handCards(game, playerIdx)
+      .filter(({ card }) => /煌臨/.test(card.text || ''));
+    if (!kourinCards.length || pNow.reserve < 1) return;
+    // 普通：第一張；困難：價值最高的煌臨卡；簡單：隨機
+    const ordered = diff === 'hard'
+      ? [...kourinCards].sort((a, b) => cardValue(game, b.card) - cardValue(game, a.card))
+      : diff === 'easy'
+        ? [kourinCards[Math.floor(rng() * kourinCards.length)]]
+        : [kourinCards[0]];
+    for (const { handIndex } of ordered) {
+      const hosts = [...game._p(playerIdx).field]
+        .sort((a, b) => game.effectiveBp(b) - game.effectiveBp(a));
+      let done = false;
+      for (const host of hosts) {
+        try {
+          game.kourinPlace(playerIdx, handIndex, host.uid);
+          actions.push({ action: 'kourin', cardId: host.cardId });
+          done = true;
+          break;
+        } catch { /* 換下一個目標 */ }
+      }
+      if (done) break;
+    }
+  } catch { /* 煌臨失敗不影響回合 */ }
+}
+
+function burstSetScore(game, card) {
+  const clauses = parseCardEffects(card).filter((c) => c.kind === 'burst');
+  let score = 1;
+  for (const clause of clauses) {
+    if (/このカードをコストを支払わずに召喚/.test(clause.body)) score += cardValue(game, card); // 免費召喚自己
+    for (const a of clause.actions) {
+      if (['destroy', 'bounce', 'bottomDeck'].includes(a.type)) score += 3;
+      else if (['exhaust', 'coreRemove', 'draw', 'summonFree', 'trashToHand'].includes(a.type)) score += 2;
+      else if (a.type === 'bpModify') score += 1;
+    }
+  }
+  return score;
+}
+
+function aiSetBurst(game, playerIdx, diff, rng, actions) {
+  if (game.burstSetThisTurn >= 1) return;
+  if (diff === 'easy' && rng() < 0.5) return; // 簡單：有時忘記設置爆發
+  const candidates = handCards(game, playerIdx)
+    .filter(({ card }) => card.burst || parseCardEffects(card).some((c) => c.kind === 'burst'));
+  if (!candidates.length) return;
+  const choice = diff === 'hard'
+    ? [...candidates].sort((a, b) => burstSetScore(game, b.card) - burstSetScore(game, a.card))[0]
+    : candidates[0];
+  try {
+    game.setBurst(playerIdx, choice.handIndex);
+    actions.push({ action: 'set-burst', cardId: choice.cardId });
+  } catch { /* 設置失敗就跳過 */ }
+}
+
+// ---------------------------------------------------------------------------
+// 主要步驟：普通（原行為）/ 簡單（隨機次優）
+// ---------------------------------------------------------------------------
+
+function aiMainStepBasic(game, playerIdx, diff, rng) {
+  const actions = [];
+  aiSoulMirageManifest(game, playerIdx, diff, rng, actions);
   const failed = new Set();
+  let played = 0;
   let guard = 0;
   while (guard++ < 20) {
     const playable = affordableHandCards(game, playerIdx)
       .filter(({ card, cardId }) => ['spirit', 'nexus', 'brave'].includes(card.type) && !failed.has(cardId))
       .sort((a, b) => b.card.cost - a.card.cost);
     if (playable.length === 0) break;
-    const choice = playable[0];
+    if (diff === 'easy' && played >= 1 && rng() < 0.2) break; // 簡單：有時提早收手
+    // 普通：打得起的最貴卡；簡單：隨機挑一張（次優）
+    const choice = diff === 'easy'
+      ? playable[Math.floor(rng() * playable.length)]
+      : playable[0];
     try {
       game.playCard(playerIdx, choice.handIndex);
     } catch {
       failed.add(choice.cardId); // 打不出去就換下一張，不要讓 AI 回合崩潰
       continue;
     }
+    played++;
     actions.push({ action: 'play', cardId: choice.cardId });
-    aiAutoResolveBurst(game, playerIdx);
+    aiAutoResolveBurst(game, playerIdx, diff);
+    if (game.pendingEffectChoice) return actions;
   }
 
-  // 究極卡：跟精靈一樣走一般召喚程序，只是可能要滿足召喚條件（見 game.js 的
-  // _checkSummonCondition）。條件不符時 playCard 會丟例外，這裡直接跳過該張卡。
   guard = 0;
   while (guard++ < 10) {
     const p = game._p(playerIdx);
     const candidates = affordableHandCards(game, playerIdx)
       .filter(({ card, cardId }) => card.type === 'ultimate' && !failed.has(cardId));
     if (candidates.length === 0) break;
-    const choice = candidates[0];
+    const choice = diff === 'easy'
+      ? candidates[Math.floor(rng() * candidates.length)]
+      : candidates[0];
     let sacrificeUids = [];
     if (choice.card.summonCondition?.type === 'sacrifice') {
       const need = choice.card.summonCondition.value;
-      if (p.field.length < need) break; // 場上卡片不夠犧牲，跳過本輪
+      if (p.field.length < need) break;
       sacrificeUids = [...p.field].sort((a, b) => game.effectiveBp(a) - game.effectiveBp(b)).slice(0, need).map((c) => c.uid);
     }
     try {
       game.playCard(playerIdx, choice.handIndex, { sacrificeUids });
       actions.push({ action: 'play-ultimate', cardId: choice.cardId });
-      aiAutoResolveBurst(game, playerIdx);
+      aiAutoResolveBurst(game, playerIdx, diff);
     } catch {
       failed.add(choice.cardId);
     }
+    if (game.pendingEffectChoice) return actions;
   }
 
-  // 剩餘核心打魔法卡（效果腳本尚未實作，打出只會進棄卻區，先保留原行為）
   guard = 0;
   while (guard++ < 20) {
     const playableMagic = affordableHandCards(game, playerIdx)
       .filter(({ card, cardId }) => card.type === 'magic' && !failed.has(cardId));
     if (playableMagic.length === 0) break;
-    const choice = playableMagic[0];
+    if (diff === 'easy' && rng() < 0.3) break; // 簡單：有時留著魔法不用
+    const choice = diff === 'easy'
+      ? playableMagic[Math.floor(rng() * playableMagic.length)]
+      : playableMagic[0];
     try {
       game.playCard(playerIdx, choice.handIndex);
     } catch {
@@ -101,91 +327,579 @@ export function aiRunMainStep(game, playerIdx) {
       continue;
     }
     actions.push({ action: 'play-magic', cardId: choice.cardId });
-  }
-
-  // Brave 合體到最強的合法宿主
-  for (const braveInst of [...game._p(playerIdx).field]) {
-    const braveCard = game.db.getCard(braveInst.cardId);
-    if (braveCard.type !== 'brave') continue;
-    const hosts = game._p(playerIdx).field
-      .filter((c) => c.uid !== braveInst.uid && game.canBrave(braveCard, c) && game._braveCapacity(c, braveCard))
-      .sort((a, b) => game.effectiveBp(b) - game.effectiveBp(a));
-    if (!hosts.length) continue;
-    try {
-      game.combineBrave(playerIdx, braveInst.uid, hosts[0].uid);
-      actions.push({ action: 'brave-combine', cardId: braveInst.cardId });
-    } catch { /* 合體失敗就維持精靈狀態 */ }
     if (game.pendingEffectChoice) return actions;
   }
 
-  // 煌臨：手牌有煌臨卡且場上有合法目標時疊放（每回合最多一次嘗試）
-  try {
-    const pNow = game._p(playerIdx);
-    const kourinIdx = pNow.hand.findIndex((cardId) => /煌臨/.test(game.db.getCard(cardId).text || ''));
-    if (kourinIdx !== -1 && pNow.reserve >= 1) {
-      const hosts = [...pNow.field].sort((a, b) => game.effectiveBp(b) - game.effectiveBp(a));
-      for (const host of hosts) {
-        try {
-          game.kourinPlace(playerIdx, kourinIdx, host.uid);
-          actions.push({ action: 'kourin', cardId: host.cardId });
-          break;
-        } catch { /* 換下一個目標 */ }
-      }
-    }
-  } catch { /* 煌臨失敗不影響回合 */ }
+  aiBraveCombine(game, playerIdx, diff, rng, actions);
   if (game.pendingEffectChoice) return actions;
-
-  if (game.burstSetThisTurn < 1) {
-    const p = game._p(playerIdx);
-    const burstIdx = p.hand.findIndex((cardId) => game.db.getCard(cardId).burst);
-    if (burstIdx !== -1) {
-      const cardId = p.hand[burstIdx];
-      game.setBurst(playerIdx, burstIdx);
-      actions.push({ action: 'set-burst', cardId });
-    }
-  }
-
+  aiKourin(game, playerIdx, diff, rng, actions);
+  if (game.pendingEffectChoice) return actions;
+  aiSetBurst(game, playerIdx, diff, rng, actions);
   return actions;
 }
 
-// 攻擊步驟：所有能攻擊（復甦狀態的精靈／究極／Brave，召喚當回合也可以）、
-// 且戰力沒有明顯劣勢的場上卡片都拿去攻擊。
-export function aiRunAttackStep(game, playerIdx) {
-  const actions = [];
-  if (game.winner !== null || game.pendingEffectChoice) return actions;
-  const p = game._p(playerIdx);
-  const defIdx = game.opponentIndex(playerIdx);
-  const defBlockers = game._p(defIdx).field.filter((c) => game.canCombat(c));
-  const bestOpponentBlockerBp = defBlockers.length
-    ? Math.max(...defBlockers.map((c) => game.effectiveBp(c)))
-    : 0;
+// ---------------------------------------------------------------------------
+// 主要步驟：困難（費用曲線/折抵規劃＋保留 Flash 核心＋補場升級）
+// ---------------------------------------------------------------------------
 
-  for (const attacker of [...p.field]) {
-    if (game.winner !== null) break; // 致命一擊後不要再宣告攻擊
-    if (!game.canCombat(attacker)) continue;
-    const bp = game.effectiveBp(attacker);
-    // 太弱、會被輕鬆換掉又打不穿場面的卡就先留著防守
-    if (bp < bestOpponentBlockerBp * 0.6 && defBlockers.length > 0) continue;
+// 規劃召喚順序：在目前儲備與場上顏色下，搜尋「總價值＋保留核心價值」最高的
+// 召喚組合與順序。先召同色便宜卡能增加後續大卡的折抵，搜尋會自動找到這種順序。
+function planSummons(game, playerIdx, candidates, reserve) {
+  const p = game._p(playerIdx);
+  const baseColors = {};
+  for (const inst of p.field) {
+    for (const color of game.instanceColors(inst)) {
+      baseColors[color] = (baseColors[color] || 0) + 1;
+    }
+  }
+  const items = [...candidates]
+    .sort((a, b) => cardValue(game, b.card) - cardValue(game, a.card))
+    .slice(0, 8).map(({ cardId, card }) => ({
+    cardId,
+    card,
+    value: cardValue(game, card),
+    minCores: game.playCost(playerIdx, card).minCores,
+  }));
+  const costOf = (item, colors) => {
+    let alleviation = 0;
+    if (item.card.costAlleviationColor) {
+      alleviation = Math.min(
+        colors[item.card.costAlleviationColor] || 0,
+        item.card.costAlleviationCount ?? 1,
+      );
+    }
+    return Math.max(0, item.card.cost - alleviation) + item.minCores;
+  };
+  const memo = new Map();
+  function search(remaining, cores, colors) {
+    const leftoverBonus = Math.min(cores, reserve.target) * reserve.perCore
+      + Math.max(0, cores - reserve.target) * 0.25;
+    let best = { score: leftoverBonus, chosen: [], leftover: cores };
+    if (!remaining.length) return best;
+    const key = remaining.map((i) => i.cardId).sort().join(',')
+      + '|' + cores + '|' + Object.entries(colors).sort().map(([c, n]) => c + Math.min(n, 6)).join(',');
+    if (memo.has(key)) return memo.get(key);
+    for (let i = 0; i < remaining.length; i++) {
+      const item = remaining[i];
+      const cost = costOf(item, colors);
+      if (cost > cores) continue;
+      const nextColors = { ...colors };
+      for (const color of item.card.colors || []) nextColors[color] = (nextColors[color] || 0) + 1;
+      const rest = remaining.filter((_, j) => j !== i);
+      const sub = search(rest, cores - cost, nextColors);
+      const score = item.value + sub.score;
+      if (score > best.score) {
+        best = { score, chosen: [item, ...sub.chosen], leftover: sub.leftover };
+      }
+    }
+    memo.set(key, best);
+    return best;
+  }
+  return search(items, p.reserve, baseColors);
+}
+
+// 場上可回收的核心：高於維持最低 Lv 的部分。回收會降 BP，挑損失最小的。
+function detachableCores(game, playerIdx) {
+  const p = game._p(playerIdx);
+  const sources = [];
+  for (const inst of p.field) {
+    const card = game.db.getCard(inst.cardId);
+    const min = game._minCoresRequired(card);
+    const excess = inst.cores.length - min;
+    if (excess <= 0) continue;
+    // 回收後 BP（依 bpLevels 門檻估算）
+    let bpAfter = card.bp || 0;
+    if (Array.isArray(card.bpLevels) && card.bpLevels.length) {
+      for (const level of card.bpLevels) {
+        if (level.bp !== null && min >= level.cores) bpAfter = level.bp;
+      }
+    } else {
+      bpAfter = (card.bp || 0) + min * 1000;
+    }
+    sources.push({ inst, excess, bpLoss: Math.max(0, game.effectiveBp(inst) - bpAfter) });
+  }
+  return sources.sort((a, b) => a.bpLoss - b.bpLoss);
+}
+
+// 困難：差一點核心就能召大卡時，從場上回收多餘核心湊費用。
+function tryDetachForSummon(game, playerIdx, failed, actions) {
+  const p = game._p(playerIdx);
+  const targets = handCards(game, playerIdx)
+    .filter(({ card, cardId }) => ['spirit', 'nexus', 'brave', 'ultimate'].includes(card.type) && !failed.has(cardId))
+    .map(({ cardId, card }) => ({ cardId, card, shortfall: game.playCost(playerIdx, card).total - p.reserve }))
+    .filter(({ card, shortfall }) => shortfall >= 1 && shortfall <= 2 && cardValue(game, card) >= 4)
+    .sort((a, b) => cardValue(game, b.card) - cardValue(game, a.card));
+  if (!targets.length) return false;
+  const need = targets[0].shortfall;
+  const sources = detachableCores(game, playerIdx)
+    .filter((s) => s.bpLoss <= 2000); // 降太多 BP 就不值得
+  if (sources.reduce((sum, s) => sum + s.excess, 0) < need) return false;
+  let remaining = need;
+  for (const source of sources) {
+    if (remaining <= 0) break;
+    const take = Math.min(source.excess, remaining);
     try {
-      game.declareAttack(playerIdx, attacker.uid);
+      game.detachCore(playerIdx, source.inst.uid, take);
+      actions.push({ action: 'detach-core', cardId: source.inst.cardId, amount: take });
+      remaining -= take;
+    } catch { return false; }
+  }
+  return remaining <= 0;
+}
+
+// 困難：用多餘核心貼到場上卡升級 BP（跨門檻才貼，不浪費保留核心）。
+// 主要步驟一若升級能讓攻擊者壓過對手最大攔截者，允許動用保留核心。
+function hardAttachCores(game, playerIdx, actions) {
+  const p = game._p(playerIdx);
+  const isMain1 = game.currentStep === 'main';
+  const oppIdx = game.opponentIndex(playerIdx);
+  const blockers = game._p(oppIdx).field.filter((c) => game.canCombat(c, 'block'));
+  const bestBlockerBp = blockers.length ? Math.max(...blockers.map((c) => game.effectiveBp(c))) : 0;
+  let guard = 0;
+  while (guard++ < 6) {
+    const floor = reservePlan(game, playerIdx).target;
+    const spare = p.reserve - floor;
+    let best = null;
+    for (const inst of p.field) {
+      const card = game.db.getCard(inst.cardId);
+      if (!Array.isArray(card.bpLevels) || !card.bpLevels.length) continue;
+      const next = card.bpLevels.find((l) => l.cores > inst.cores.length);
+      if (!next) continue;
+      const need = next.cores - inst.cores.length;
+      const gain = next.bp !== null ? next.bp - game.effectiveBp(inst) : 2500; // 據點 Lv2 效果價值
+      if (gain < 1500) continue;
+      const crossesBlocker = isMain1 && game.canCombat(inst)
+        && game.effectiveBp(inst) <= bestBlockerBp
+        && game.effectiveBp(inst) + gain > bestBlockerBp;
+      const affordable = need <= spare || (crossesBlocker && need <= p.reserve);
+      if (!affordable) continue;
+      const score = gain / need + (crossesBlocker ? 4000 : 0);
+      if (!best || score > best.score) best = { inst, need, gain, score };
+    }
+    if (!best) break;
+    try {
+      game.attachCore(playerIdx, best.inst.uid, best.need);
+      actions.push({ action: 'attach-core', cardId: best.inst.cardId, amount: best.need });
+    } catch { break; }
+  }
+}
+
+function aiMainStepHard(game, playerIdx, rng) {
+  const actions = [];
+  const isMain2 = game.currentStep === 'main2';
+  aiSoulMirageManifest(game, playerIdx, 'hard', rng, actions);
+  if (game.pendingEffectChoice) return actions;
+  const failed = new Set();
+
+  // 召喚規劃：每打出一張就依最新場面（效果抽牌/核心變化）重新規劃
+  let guard = 0;
+  let detachTried = 0;
+  while (guard++ < 20) {
+    const candidates = handCards(game, playerIdx)
+      .filter(({ card, cardId }) => ['spirit', 'nexus', 'brave'].includes(card.type) && !failed.has(cardId));
+    if (!candidates.length) break;
+    const plan = planSummons(game, playerIdx, candidates, reservePlan(game, playerIdx));
+    if (!plan.chosen.length) {
+      if (detachTried < 2 && tryDetachForSummon(game, playerIdx, failed, actions)) {
+        detachTried++;
+        continue;
+      }
+      break;
+    }
+    const nextCardId = plan.chosen[0].cardId;
+    const handIndex = game._p(playerIdx).hand.indexOf(nextCardId);
+    if (handIndex === -1) { failed.add(nextCardId); continue; }
+    try {
+      game.playCard(playerIdx, handIndex);
     } catch {
+      failed.add(nextCardId);
       continue;
     }
-    actions.push({ action: 'attack', uid: attacker.uid });
-    if (game.pendingEffectChoice) break; // 等人類選目標，之後由 UI 續跑
-    aiRunFlashWindows(game, [playerIdx, defIdx].filter((i) => !game.humanPlayers.includes(i)));
-    if (game.pendingAttack) break; // 等人類 Flash/攔截決定，之後由 UI 續跑
-    aiAutoResolveBurst(game, defIdx);
-    aiAutoResolveBurst(game, playerIdx);
+    actions.push({ action: 'play', cardId: nextCardId });
+    aiAutoResolveBurst(game, playerIdx, 'hard');
+    if (game.pendingEffectChoice) return actions;
+  }
+
+  // 究極：犧牲價值明顯低於究極價值時才召
+  guard = 0;
+  while (guard++ < 5) {
+    const p = game._p(playerIdx);
+    const candidates = affordableHandCards(game, playerIdx)
+      .filter(({ card, cardId }) => card.type === 'ultimate' && !failed.has(cardId))
+      .sort((a, b) => cardValue(game, b.card) - cardValue(game, a.card));
+    if (!candidates.length) break;
+    const choice = candidates[0];
+    let sacrificeUids = [];
+    if (choice.card.summonCondition?.type === 'sacrifice') {
+      const need = choice.card.summonCondition.value;
+      if (p.field.length < need) break;
+      const victims = [...p.field]
+        .sort((a, b) => instanceValue(game, a) - instanceValue(game, b))
+        .slice(0, need);
+      const sacrificeValue = victims.reduce((s, v) => s + instanceValue(game, v), 0);
+      if (cardValue(game, choice.card) < sacrificeValue + 1) break; // 虧本犧牲不做
+      sacrificeUids = victims.map((c) => c.uid);
+    }
+    try {
+      game.playCard(playerIdx, choice.handIndex, { sacrificeUids });
+      actions.push({ action: 'play-ultimate', cardId: choice.cardId });
+      aiAutoResolveBurst(game, playerIdx, 'hard');
+    } catch {
+      failed.add(choice.cardId);
+    }
+    if (game.pendingEffectChoice) return actions;
+  }
+
+  // 主要步驟魔法：只打有 [メイン] 條款且效果有用的；Flash 魔法留到 Flash 時機
+  // （不像普通 AI 在主要步驟就把 Flash 魔法打掉）。打完仍要保留 Flash 核心，
+  // 除非效果是抽牌/破壞等高價值且費用低。
+  guard = 0;
+  while (guard++ < 10) {
+    const p = game._p(playerIdx);
+    const reserve = reservePlan(game, playerIdx);
+    const candidates = affordableHandCards(game, playerIdx)
+      .filter(({ card, cardId }) => card.type === 'magic' && !failed.has(cardId))
+      .map((entry) => {
+        const mainClauses = parseCardEffects(entry.card).filter((c) => c.kind === 'magicMain');
+        const mainActions = mainClauses.flatMap((c) => c.actions);
+        const cost = game.playCost(playerIdx, entry.card).total;
+        let score = 0;
+        for (const a of mainActions) {
+          if (['draw', 'search', 'trashToHand', 'summonFree'].includes(a.type)) score += 2.5;
+          else if (['destroy', 'bounce', 'exhaust'].includes(a.type)) score += 3;
+          else if (a.type === 'unblockable') score += 2;
+          else if (a.type === 'bpModify') score += 1;
+          else score += 0.8;
+        }
+        // 同時是 Flash 魔法時，留著的機會成本更高
+        if (isFlashMagic(entry.card)) score -= 1.2;
+        return { ...entry, score, cost };
+      })
+      .filter(({ score, cost }) => score >= 2 && p.reserve - cost >= Math.min(reserve.target, cost <= 1 ? 0 : reserve.target))
+      .sort((a, b) => b.score - a.score);
+    if (!candidates.length) break;
+    const choice = candidates[0];
+    try {
+      game.playCard(playerIdx, choice.handIndex);
+    } catch {
+      failed.add(choice.cardId);
+      continue;
+    }
+    actions.push({ action: 'play-magic', cardId: choice.cardId });
+    if (game.pendingEffectChoice) return actions;
+  }
+
+  aiBraveCombine(game, playerIdx, 'hard', rng, actions);
+  if (game.pendingEffectChoice) return actions;
+  aiKourin(game, playerIdx, 'hard', rng, actions);
+  if (game.pendingEffectChoice) return actions;
+  aiSetBurst(game, playerIdx, 'hard', rng, actions);
+
+  // 補場升級：主要步驟二把多餘核心貼上去升級攔截者；主要步驟一則只在
+  // 能壓過對手攔截者或核心明顯過剩時貼（保留 Flash 核心優先）。
+  hardAttachCores(game, playerIdx, actions);
+  if (isMain2) {
+    // 主要步驟二若還有打得起的精靈但剛才因保留核心沒召、且對手下回合
+    // 威脅不高，補召一隻當攔截者（補場）。
+    const p = game._p(playerIdx);
+    const oppIdx = game.opponentIndex(playerIdx);
+    const oppThreat = game._p(oppIdx).field
+      .filter((c) => ['spirit', 'ultimate', 'brave'].includes(game.db.getCard(c.cardId).type))
+      .reduce((s, c) => s + game.instanceSymbolCount(c), 0);
+    if (p.life > oppThreat) {
+      const extra = affordableHandCards(game, playerIdx)
+        .filter(({ card, cardId }) => ['spirit', 'brave'].includes(card.type) && !failed.has(cardId))
+        .sort((a, b) => cardValue(game, b.card) - cardValue(game, a.card))[0];
+      if (extra && p.reserve - game.playCost(playerIdx, extra.card).total >= reservePlan(game, playerIdx).target) {
+        try {
+          game.playCard(playerIdx, extra.handIndex);
+          actions.push({ action: 'play-main2', cardId: extra.cardId });
+          aiAutoResolveBurst(game, playerIdx, 'hard');
+        } catch { /* 補場失敗不影響回合 */ }
+      }
+    }
   }
   return actions;
+}
+
+export function aiRunMainStep(game, playerIdx, difficulty = 'normal') {
+  if (game.winner !== null || game.pendingEffectChoice) return [];
+  syncDifficulty(game, playerIdx, difficulty);
+  const diff = normalizeDifficulty(difficulty, playerIdx);
+  const rng = rngFor(difficulty);
+  return diff === 'hard'
+    ? aiMainStepHard(game, playerIdx, rng)
+    : aiMainStepBasic(game, playerIdx, diff, rng);
+}
+
+// ---------------------------------------------------------------------------
+// 攻擊步驟
+// ---------------------------------------------------------------------------
+
+// 簡單 AI「放棄攻擊」的記憶：避免 UI 逐隻詢問時同一個攻擊者被反覆抽中卡住。
+const easyDeclined = new WeakMap();
+function easyDeclinedSet(game, playerIdx) {
+  let entry = easyDeclined.get(game);
+  const key = `${game.turnCounter}:${playerIdx}`;
+  if (!entry || entry.key !== key) {
+    entry = { key, uids: new Set() };
+    easyDeclined.set(game, entry);
+  }
+  return entry.uids;
+}
+
+function hardPickAttacker(game, playerIdx) {
+  const p = game._p(playerIdx);
+  const oppIdx = game.opponentIndex(playerIdx);
+  const opp = game._p(oppIdx);
+  const attackers = p.field.filter((c) => game.canCombat(c));
+  if (!attackers.length) return null;
+  const blockers = opp.field.filter((c) => game.canCombat(c, 'block'));
+  const bestBlockerBp = blockers.length ? Math.max(...blockers.map((c) => game.effectiveBp(c))) : 0;
+  const symbolsOf = (inst) => game.instanceSymbolCount(inst);
+
+  // 致命判斷：未被攔截的符號傷害總和 >= 對手生命就全軍壓上
+  const unblockable = attackers.filter((c) => c.unblockableTurn === game.turnCounter);
+  const blockable = attackers.filter((c) => c.unblockableTurn !== game.turnCounter)
+    .sort((a, b) => symbolsOf(b) - symbolsOf(a));
+  const unblockedSymbols = unblockable.reduce((s, c) => s + symbolsOf(c), 0)
+    + blockable.slice(blockers.length).reduce((s, c) => s + symbolsOf(c), 0);
+  const lethal = unblockedSymbols >= opp.life && opp.life > 0;
+  if (lethal) {
+    // 先派符號多/激突的逼對手攔截，消耗攔截者
+    const ordered = [...attackers].sort((a, b) =>
+      symbolsOf(b) - symbolsOf(a) || game.effectiveBp(b) - game.effectiveBp(a));
+    return { instance: ordered[0], designatedUid: null, lethal: true };
+  }
+
+  // 防守保留：對手下回合（全員復甦）的符號威脅若接近自己生命，
+  // 留下足夠的小怪當攔截者，不全軍出擊被反打致命。
+  const oppAttackers = opp.field
+    .filter((c) => ['spirit', 'ultimate', 'brave'].includes(game.db.getCard(c.cardId).type))
+    .sort((a, b) => symbolsOf(b) - symbolsOf(a));
+  const oppThreatSymbols = oppAttackers.reduce((s, c) => s + symbolsOf(c), 0);
+  const retained = new Set();
+  if (oppThreatSymbols >= p.life - 1 && p.life <= 4) {
+    // 需要留幾隻攔截者，才能讓未攔截傷害 < 生命
+    let needed = 0;
+    let remainingThreat = oppThreatSymbols;
+    for (const oa of oppAttackers) {
+      if (remainingThreat < p.life) break;
+      remainingThreat -= symbolsOf(oa);
+      needed++;
+    }
+    // 留最小的當攔截者（擋傷害即可），大怪照常攻擊
+    const smallest = [...attackers].sort((a, b) => game.effectiveBp(a) - game.effectiveBp(b));
+    for (let i = 0; i < Math.min(needed, smallest.length); i++) retained.add(smallest[i].uid);
+    // 若全部都要留、且對手場上沒有攔截者，至少派一隻打傷害
+    if (retained.size >= attackers.length && blockers.length === 0) {
+      retained.delete(smallest[smallest.length - 1].uid);
+    }
+  }
+
+  // Flash 支援：手上有打得起的 BP+ Flash 時，攻擊門檻可放寬到含加成
+  let flashBoost = 0;
+  let flashExhaust = false;
+  for (const { card } of handCards(game, playerIdx)) {
+    if (!isFlashMagic(card) || !game.canAffordPlay(playerIdx, card)) continue;
+    for (const a of flashActions(card)) {
+      if (a.type === 'bpModify' && a.side !== 'opponent' && a.amount > 0) {
+        flashBoost = Math.max(flashBoost, a.amount);
+      }
+      if (a.type === 'exhaust' && a.side === 'opponent') flashExhaust = true;
+    }
+  }
+
+  // 攻擊順序：先派較小的合格攻擊者消耗對手攔截者，大怪留到後面
+  // 面對較少攔截者（或直接打生命）。
+  const candidates = attackers
+    .filter((c) => !retained.has(c.uid))
+    .sort((a, b) => game.effectiveBp(a) - game.effectiveBp(b));
+
+  for (const attacker of candidates) {
+    const bp = game.effectiveBp(attacker);
+    const symbols = symbolsOf(attacker);
+    const card = game.db.getCard(attacker.cardId);
+
+    // 指定攻擊：能免費換掉對手高威脅的疲勞精靈時優先
+    if (/指定してアタック/.test(card.text || '')) {
+      const targets = opp.field
+        .filter((c) => ['spirit', 'ultimate', 'brave'].includes(game.db.getCard(c.cardId).type)
+          && game.effectiveBp(c) < bp
+          && instanceValue(game, c) >= instanceValue(game, attacker) - 0.5
+          && (c.exhausted || symbolsOf(c) >= 2 || game.effectiveBp(c) >= 6000))
+        .sort((a, b) => instanceValue(game, b) - instanceValue(game, a));
+      if (targets.length) return { instance: attacker, designatedUid: targets[0].uid };
+    }
+
+    if (attacker.unblockableTurn === game.turnCounter) {
+      return { instance: attacker, designatedUid: null };
+    }
+    if (!blockers.length) return { instance: attacker, designatedUid: null };
+    // BP 壓過最大攔截者：攔了贏交換、不攔打生命，必攻
+    if (bp > bestBlockerBp) return { instance: attacker, designatedUid: null };
+    // 激突：強制攔截。BP 相等同歸於盡只在自己比較便宜時做
+    if (game.hasClash(attacker) && bp === bestBlockerBp) {
+      const bestBlocker = blockers.find((c) => game.effectiveBp(c) === bestBlockerBp);
+      if (bestBlocker && instanceValue(game, attacker) <= instanceValue(game, bestBlocker)) {
+        return { instance: attacker, designatedUid: null };
+      }
+    }
+    // BP 相等：便宜換貴、或對手生命告急逼攔截時才攻
+    if (bp === bestBlockerBp) {
+      const bestBlocker = blockers.find((c) => game.effectiveBp(c) === bestBlockerBp);
+      if ((bestBlocker && (card.cost || 0) < (game.db.getCard(bestBlocker.cardId).cost || 0))
+          || opp.life <= symbols + 1) {
+        return { instance: attacker, designatedUid: null };
+      }
+      continue;
+    }
+    // 有 Flash BP+ 能翻盤、或 Flash 疲勞最大攔截者時攻（Flash 時機再實際使用）
+    if (flashBoost > 0 && bp + flashBoost > bestBlockerBp) {
+      return { instance: attacker, designatedUid: null };
+    }
+    if (flashExhaust && blockers.length === 1) {
+      return { instance: attacker, designatedUid: null };
+    }
+    // 雙符號且對手生命低：逼對手用攔截者換，或吃 2 點傷害
+    if (symbols >= 2 && opp.life <= 3 && bp >= bestBlockerBp * 0.7) {
+      return { instance: attacker, designatedUid: null };
+    }
+    // 其餘都是虧本攻擊（被攔截免費送掉、又打不到生命），留著防守
+  }
+  return null;
+}
+
+// 挑下一隻攻擊者。回傳 { instance, designatedUid } 或 null（結束攻擊步驟）。
+// UI 逐隻宣告攻擊時也用這個函式，確保三級難度在單機介面一致生效。
+export function aiPickAttacker(game, playerIdx, difficulty = 'normal') {
+  if (game.winner !== null || game.pendingEffectChoice || game.pendingAttack) return null;
+  syncDifficulty(game, playerIdx, difficulty);
+  const diff = normalizeDifficulty(difficulty, playerIdx);
+  const rng = rngFor(difficulty);
+  const p = game._p(playerIdx);
+  const candidates = p.field.filter((c) => game.canCombat(c));
+  if (!candidates.length) return null;
+
+  // 批次5：被強制攻擊指定的精靈必須先攻擊（所有難度一致）
+  const forced = candidates.filter((c) => c.forcedAttackTurn === game.turnCounter);
+  if (forced.length) {
+    forced.sort((a, b) => game.effectiveBp(b) - game.effectiveBp(a));
+    return { instance: forced[0], designatedUid: null };
+  }
+
+  if (diff === 'hard') return hardPickAttacker(game, playerIdx);
+
+  if (diff === 'easy') {
+    const declined = easyDeclinedSet(game, playerIdx);
+    const shuffled = [...candidates].sort(() => rng() - 0.5);
+    for (const attacker of shuffled) {
+      if (declined.has(attacker.uid)) continue;
+      // 簡單：約三成機會放棄這隻的攻擊（記住，不反覆詢問）
+      if (rng() < 0.3) { declined.add(attacker.uid); continue; }
+      return { instance: attacker, designatedUid: null };
+    }
+    return null;
+  }
+
+  // 普通：原行為——BP 不低於對手最大攔截者 0.6 倍就攻
+  const defIdx = game.opponentIndex(playerIdx);
+  const defBlockers = game._p(defIdx).field.filter((c) => game.canCombat(c, 'block'));
+  const bestDefBp = defBlockers.length
+    ? Math.max(...defBlockers.map((c) => game.effectiveBp(c)))
+    : 0;
+  const attacker = candidates.find((c) =>
+    game.effectiveBp(c) >= bestDefBp * 0.6 || defBlockers.length === 0);
+  return attacker ? { instance: attacker, designatedUid: null } : null;
+}
+
+export function aiRunAttackStep(game, playerIdx, difficulty = 'normal') {
+  const actions = [];
+  if (game.winner !== null || game.pendingEffectChoice) return actions;
+  syncDifficulty(game, playerIdx, difficulty);
+  const defIdx = game.opponentIndex(playerIdx);
+  let guard = 0;
+  while (guard++ < 20) {
+    if (game.winner !== null || game.pendingAttack || game.pendingEffectChoice) break;
+    const pick = aiPickAttacker(game, playerIdx, difficulty);
+    if (!pick) break;
+    try {
+      game.declareAttack(playerIdx, pick.instance.uid, pick.designatedUid || null);
+    } catch {
+      break;
+    }
+    actions.push({ action: 'attack', uid: pick.instance.uid, designatedUid: pick.designatedUid || null });
+    if (game.pendingEffectChoice) break; // 等人類選目標，之後由 UI 續跑
+    aiRunFlashWindows(game, [playerIdx, defIdx].filter((i) => !game.humanPlayers.includes(i)), difficulty);
+    if (game.pendingAttack) break; // 等人類 Flash/攔截決定，之後由 UI 續跑
+    aiAutoResolveBurst(game, defIdx, difficulty);
+    aiAutoResolveBurst(game, playerIdx, difficulty);
+  }
+  return actions;
+}
+
+// ---------------------------------------------------------------------------
+// 攔截決策
+// ---------------------------------------------------------------------------
+
+function hardBlockChoice(game, defenderIdx, attacker) {
+  const p = game._p(defenderIdx);
+  const atkIdx = game.opponentIndex(defenderIdx);
+  const atkBp = game.effectiveBp(attacker);
+  const atkSymbols = game.instanceSymbolCount(attacker);
+  const mustBlock = game.hasClash(attacker);
+  const candidates = p.field.filter((c) => game.canCombat(c, 'block'));
+  if (!candidates.length) return null;
+
+  // 後續攻擊者威脅：攔截者用掉後，還擋不擋得住剩下的攻擊
+  const remainingAttackers = game._p(atkIdx).field
+    .filter((c) => c.uid !== attacker.uid && game.canCombat(c))
+    .sort((a, b) => game.instanceSymbolCount(b) - game.instanceSymbolCount(a));
+  const remainingSymbols = remainingAttackers
+    .reduce((s, c) => s + game.instanceSymbolCount(c), 0);
+
+  // 生命價值：生命越低，每點傷害越貴；致命傷害不可接受
+  const lifeValue = atkSymbols >= p.life
+    ? 100
+    : 3.4 + Math.max(0, 4 - p.life) * 1.6;
+
+  let best = null;
+  const consider = (blocker, cost) => {
+    if (!best || cost < best.cost) best = { blocker, cost };
+  };
+  if (!mustBlock) consider(null, atkSymbols * lifeValue);
+  for (const blocker of candidates) {
+    const bp = game.effectiveBp(blocker);
+    let cost;
+    if (bp > atkBp) {
+      cost = 0.7 + bp / 20000; // 贏交換，只付出疲勞；同樣贏時用最小的，保留大怪
+    } else if (bp === atkBp) {
+      cost = Math.max(0.5, instanceValue(game, blocker) - instanceValue(game, attacker) * 0.8);
+    } else {
+      cost = instanceValue(game, blocker); // 被免費換掉（chump block）
+    }
+    // 機會成本：這隻攔截者若是後續大攻擊的唯一防線，先用掉會漏傷害
+    const otherBlockers = candidates.filter((c) => c.uid !== blocker.uid).length;
+    if (remainingSymbols > 0 && otherBlockers < remainingAttackers.length) {
+      const leak = remainingAttackers
+        .slice(otherBlockers)
+        .reduce((s, c) => s + game.instanceSymbolCount(c), 0);
+      const lifeAfter = p.life - (mustBlock ? 0 : 0);
+      if (leak >= lifeAfter) cost += 30; // 會被後續攻擊打死，保留攔截者
+      else cost += leak * lifeValue * 0.6;
+    }
+    consider(blocker, cost);
+  }
+  return best ? best.blocker : null;
 }
 
 // 當 AI 是防守方時，決定要不要攔截（pendingAttack 存在時呼叫）。
-// 官方規則：任何復甦狀態的精靈／究極／Brave 都能攔截，攔截後疲勞。
-export function aiDecideBlockForOpponent(game, defenderIdx) {
+export function aiDecideBlockForOpponent(game, defenderIdx, difficulty = 'normal') {
   if (!game.pendingAttack || game.winner !== null || game.pendingEffectChoice) return null;
   if (game.pendingAttack.flashPhase && game.pendingAttack.flashPhase !== 'block') return null;
+  syncDifficulty(game, defenderIdx, difficulty);
+  const diff = normalizeDifficulty(difficulty, defenderIdx);
+  const rng = rngFor(difficulty);
   const atkIdx = game.opponentIndex(defenderIdx);
   const attacker = game._p(atkIdx).field.find((c) => c.uid === game.pendingAttack.attackerUid);
   if (!attacker) { // 攻擊者已在效果結算中離場，直接結算結束戰鬥
@@ -193,57 +907,269 @@ export function aiDecideBlockForOpponent(game, defenderIdx) {
     return { blockerUid: null, result };
   }
   const atkBp = game.effectiveBp(attacker);
-  const atkSymbols = game.symbolCount(game.db.getCard(attacker.cardId));
+  const atkSymbols = game.instanceSymbolCount(attacker);
   const p = game._p(defenderIdx);
 
   if (attacker.unblockableTurn === game.turnCounter) {
     const result = game.declareBlock(defenderIdx, null);
     return { blockerUid: null, result };
   }
-  const candidates = p.field.filter((c) => game.canCombat(c));
-  // 優先用「剛好打得贏」的最小攔截者，保留大怪；打不贏時，若這一擊會致命
-  // 或傷害>=2，就用最大的怪去換掉（同歸於盡也比掉生命好）。
-  const winners = candidates
-    .filter((c) => game.effectiveBp(c) >= atkBp)
-    .sort((a, b) => game.effectiveBp(a) - game.effectiveBp(b));
-  let chosen = winners[0] || null;
+  const candidates = p.field.filter((c) => game.canCombat(c, 'block'));
   const mustBlock = game.hasClash(attacker);
-  if (!chosen && candidates.length && (mustBlock || p.life <= atkSymbols || atkSymbols >= 2)) {
-    chosen = [...candidates].sort((a, b) => game.effectiveBp(b) - game.effectiveBp(a))[0];
+  let chosen = null;
+
+  if (diff === 'hard') {
+    chosen = hardBlockChoice(game, defenderIdx, attacker);
+  } else if (diff === 'easy') {
+    // 簡單：常不攔截、或隨機挑攔截者（不做最佳攔截）；激突必須攔時隨機挑
+    if (mustBlock && candidates.length) {
+      chosen = candidates[Math.floor(rng() * candidates.length)];
+    } else if (candidates.length && rng() >= 0.35) {
+      chosen = candidates[Math.floor(rng() * candidates.length)];
+    } else {
+      chosen = null;
+    }
+    // 致命一擊時多半還是會擋（避免簡單 AI 莫名其妙直接輸掉）
+    if (!chosen && candidates.length && p.life <= atkSymbols && rng() < 0.8) {
+      chosen = [...candidates].sort((a, b) => game.effectiveBp(b) - game.effectiveBp(a))[0];
+    }
+  } else {
+    // 普通：原行為——優先用「剛好打得贏」的最小攔截者；打不贏時，
+    // 若這一擊會致命或傷害>=2，就用最大的怪去換掉。
+    const winners = candidates
+      .filter((c) => game.effectiveBp(c) >= atkBp)
+      .sort((a, b) => game.effectiveBp(a) - game.effectiveBp(b));
+    chosen = winners[0] || null;
+    if (!chosen && candidates.length && (mustBlock || p.life <= atkSymbols || atkSymbols >= 2)) {
+      chosen = [...candidates].sort((a, b) => game.effectiveBp(b) - game.effectiveBp(a))[0];
+    }
   }
 
-  const result = game.declareBlock(defenderIdx, chosen ? chosen.uid : null);
-  return { blockerUid: chosen ? chosen.uid : null, result };
+  // 指定攻擊：只能由被指定的精靈應戰（或不攔截讓指定目標直接戰鬥）
+  if (game.pendingAttack.designatedUid) {
+    const designated = candidates.find((c) => c.uid === game.pendingAttack.designatedUid);
+    chosen = designated || null;
+  }
+
+  // 宣告攔截時攻擊者的「被攔截時」效果可能先把攔截者破壞/回手，
+  // 讓 declareBlock 拋錯；依序換其他攔截者，最後不攔截，確保不卡死。
+  const attempts = chosen
+    ? [chosen, ...candidates.filter((c) => c.uid !== chosen.uid), null]
+    : mustBlock
+      ? [...candidates, null]
+      : [null];
+  let lastError = null;
+  for (const attempt of attempts) {
+    if (!game.pendingAttack || game.winner !== null) break;
+    if (game.pendingEffectChoice) break;
+    try {
+      const result = game.declareBlock(defenderIdx, attempt ? attempt.uid : null);
+      return { blockerUid: attempt ? attempt.uid : null, result };
+    } catch (e) {
+      lastError = e;
+      if (!/找不到攔截者|不被攔截|疲勞狀態|指定攻擊|激突/.test(e.message)) throw e;
+      // 激突必須攔截：不攔截的嘗試失敗就繼續換攔截者（attempts 已含全部候選）
+      continue;
+    }
+  }
+  if (lastError && game.pendingAttack && !game.pendingEffectChoice) throw lastError;
+  return { blockerUid: null, result: null };
 }
 
-// 爆發觸發時，AI 一律選擇發動（示範策略：能發就發）。
-export function aiDecideBurstActivation(game, playerIdx, availableUids) {
+// ---------------------------------------------------------------------------
+// 爆發發動決策
+// ---------------------------------------------------------------------------
+
+export function aiDecideBurstActivation(game, playerIdx, availableUids, difficulty = 'normal') {
+  syncDifficulty(game, playerIdx, difficulty);
+  const diff = normalizeDifficulty(difficulty, playerIdx);
+  const rng = rngFor(difficulty);
   const activated = [];
   for (const uid of availableUids || []) {
-    game.activateBurst(playerIdx, uid);
-    activated.push(uid);
+    const burstInst = game._p(playerIdx).burstZone.find((b) => b.uid === uid);
+    if (!burstInst) continue;
+    if (diff === 'easy' && rng() < 0.5) continue; // 簡單：有時不發動
+    if (diff === 'hard') {
+      // 困難：效果有實質收益才發動；解析不到收益的留著等下次觸發
+      const card = game.db.getCard(burstInst.cardId);
+      if (burstSetScore(game, card) <= 1) continue;
+    }
+    try {
+      game.activateBurst(playerIdx, uid);
+      activated.push(uid);
+    } catch { /* 發動失敗就跳過 */ }
+  }
+  // 決定不發動的爆發不要讓 hint 卡著（卡片仍留在爆發區，下次觸發再判斷）
+  if (game.pendingBurstHint && game.pendingBurstHint.ownerIdx === playerIdx) {
+    game.pendingBurstHint = null;
   }
   return activated;
 }
 
-// 若 game.pendingBurstHint 屬於這個 AI，自動發動（能發就發的簡單策略）。
-export function aiAutoResolveBurst(game, aiIdx) {
+export function aiAutoResolveBurst(game, aiIdx, difficulty = 'normal') {
   if (game.pendingBurstHint && game.pendingBurstHint.ownerIdx === aiIdx) {
-    return aiDecideBurstActivation(game, aiIdx, [...game.pendingBurstHint.uids]);
+    return aiDecideBurstActivation(game, aiIdx, [...game.pendingBurstHint.uids], difficulty);
   }
   return [];
 }
 
-// Core步驟本身只是從虛空補1核心（引擎自動處理），搬動能量是主要步驟的動作，
-// 所以這裡不再做事；保留函式讓呼叫端不用改。
 export function aiRunCoreStep() {
   return null;
 }
 
-// Flash 優先權推進：輪到 AI 時打一張打得起的 Flash 魔法，否則放棄；
+// ---------------------------------------------------------------------------
+// Flash 時機
+// ---------------------------------------------------------------------------
+
+// 困難 AI 評估一張 Flash 魔法在當前戰鬥脈絡的收益；分數夠高才使用，
+// 不像普通 AI 一有優先權就把 Flash 打掉。
+function hardFlashScore(game, playerIdx, card) {
+  const pa = game.pendingAttack;
+  if (!pa) return 0;
+  const atkIdx = game.activePlayerIndex;
+  const defIdx = game.opponentIndex(atkIdx);
+  const attacker = game._p(atkIdx).field.find((c) => c.uid === pa.attackerUid);
+  const blocker = pa.blockerUid
+    ? game._p(defIdx).field.find((c) => c.uid === pa.blockerUid)
+    : null;
+  const iAmAttacker = playerIdx === atkIdx;
+  const myCombatant = iAmAttacker ? attacker : blocker;
+  const oppCombatant = iAmAttacker ? blocker : attacker;
+  const oppBlockers = game._p(defIdx).field.filter((c) => game.canCombat(c, 'block'));
+  const bestBlockerBp = oppBlockers.length
+    ? Math.max(...oppBlockers.map((c) => game.effectiveBp(c)))
+    : 0;
+  const myLife = game._p(playerIdx).life;
+  const oppLife = game._p(game.opponentIndex(playerIdx)).life;
+
+  let score = 0;
+  for (const a of flashActions(card)) {
+    switch (a.type) {
+      case 'bpModify': {
+        if (a.amount > 0 && a.side !== 'opponent') {
+          if (pa.flashPhase === 'postBlock' && myCombatant && oppCombatant) {
+            const mine = game.effectiveBp(myCombatant);
+            const theirs = game.effectiveBp(oppCombatant);
+            if (mine <= theirs && mine + a.amount > theirs) score += 6; // 翻盤贏交換
+            else if (mine === theirs) score += 3;
+          } else if (!iAmAttacker && attacker) {
+            // 防守：讓最大攔截者壓過攻擊者
+            if (bestBlockerBp <= game.effectiveBp(attacker)
+                && bestBlockerBp + a.amount > game.effectiveBp(attacker)) score += 5;
+          } else if (iAmAttacker && attacker) {
+            if (game.effectiveBp(attacker) <= bestBlockerBp
+                && game.effectiveBp(attacker) + a.amount > bestBlockerBp) {
+              score += game.instanceSymbolCount(attacker) >= oppLife ? 8 : 5;
+            }
+          }
+        } else if (a.amount < 0 && a.side === 'opponent') {
+          if (pa.flashPhase === 'postBlock' && myCombatant && oppCombatant) {
+            const mine = game.effectiveBp(myCombatant);
+            const theirs = game.effectiveBp(oppCombatant);
+            if (mine <= theirs && mine > theirs + a.amount) score += 6;
+            if (theirs + a.amount <= 0) score += 4; // 直接破壞
+          } else if (!iAmAttacker && attacker) {
+            if (bestBlockerBp > 0 && bestBlockerBp <= game.effectiveBp(attacker)
+                && bestBlockerBp > game.effectiveBp(attacker) + a.amount) score += 5;
+            if (game.effectiveBp(attacker) + a.amount <= 0) score += 6;
+          }
+        }
+        break;
+      }
+      case 'exhaust': {
+        if (a.side !== 'opponent') break;
+        if (iAmAttacker && pa.flashPhase === 'preBlock' && attacker) {
+          // 疲勞對手最大攔截者，打開攻擊通道
+          if (bestBlockerBp >= game.effectiveBp(attacker)) {
+            score += game.instanceSymbolCount(attacker) >= oppLife ? 8 : 4.5;
+          }
+        } else if (!iAmAttacker && pa.flashPhase === 'preBlock') {
+          // 疲勞對手後續攻擊者，減少本回合後續傷害
+          const others = game._p(atkIdx).field.filter((c) =>
+            c.uid !== pa.attackerUid && game.canCombat(c));
+          if (others.length && myLife <= 3) score += 3.5;
+          else if (others.length) score += 1.5;
+        }
+        break;
+      }
+      case 'destroy':
+      case 'bounce':
+      case 'bottomDeck': {
+        if (a.side === 'opponent') {
+          // 目標自動選威脅最高者；能移除攻擊者/攔截者價值最高
+          if (oppCombatant || (!iAmAttacker && attacker) || (iAmAttacker && bestBlockerBp > 0)) score += 6;
+          else score += 3;
+        }
+        break;
+      }
+      case 'refresh': {
+        // 回復自己的精靈：攻擊方可再攻一次、防守方可再攔一次
+        const exhaustedMine = game._p(playerIdx).field.filter((c) => c.exhausted
+          && ['spirit', 'ultimate', 'brave'].includes(game.db.getCard(c.cardId).type));
+        if (exhaustedMine.length) {
+          const best = Math.max(...exhaustedMine.map((c) => game.instanceSymbolCount(c)));
+          score += iAmAttacker ? 2 + best * 1.5 : 3;
+        }
+        break;
+      }
+      case 'coreRemove': {
+        if (a.side === 'opponent') score += 3.5;
+        break;
+      }
+      case 'unblockable': {
+        if (iAmAttacker && attacker && pa.flashPhase === 'preBlock') {
+          score += game.instanceSymbolCount(attacker) >= oppLife ? 8 : 4;
+        }
+        break;
+      }
+      case 'draw':
+      case 'search':
+      case 'trashToHand': {
+        score += 2.2; // 過牌，費用低時值得
+        break;
+      }
+      default:
+        score += 0.8;
+    }
+  }
+  return score;
+}
+
+function aiFlashChoice(game, playerIdx, difficulty) {
+  const diff = normalizeDifficulty(difficulty, playerIdx);
+  const rng = rngFor(difficulty);
+  const hand = game._p(playerIdx).hand;
+  const candidates = hand
+    .map((cardId, handIndex) => ({ cardId, handIndex, card: game.db.getCard(cardId) }))
+    .filter(({ card }) => isFlashMagic(card) && game.canAffordPlay(playerIdx, card));
+  if (!candidates.length) return null;
+
+  if (diff === 'easy') {
+    if (rng() < 0.7) return null; // 簡單：少用 Flash
+    return candidates[Math.floor(rng() * candidates.length)];
+  }
+  if (diff === 'hard') {
+    const scored = candidates
+      .map((entry) => ({
+        ...entry,
+        score: hardFlashScore(game, playerIdx, entry.card),
+        cost: game.playCost(playerIdx, entry.card).total,
+      }))
+      .sort((a, b) => b.score - a.score);
+    const best = scored[0];
+    // 收益門檻：高費用要求高收益；靈魂魔法（費用1）門檻放低
+    const threshold = best.cost <= 1 ? 2 : 3.5;
+    return best.score >= threshold ? best : null;
+  }
+  // 普通：原行為——打一張打得起的 Flash 魔法
+  return candidates[0];
+}
+
+// Flash 優先權推進：輪到 AI 時依難度決定打 Flash 或放棄；
 // 攔截宣告階段由 AI 防守時直接決定攔截。輪到人類就停下等 UI。
-export function aiRunFlashWindows(game, aiPlayers) {
+export function aiRunFlashWindows(game, aiPlayers, difficulty = 'normal') {
   const ais = Array.isArray(aiPlayers) ? aiPlayers : [aiPlayers];
+  for (const idx of ais) syncDifficulty(game, idx, difficulty);
   let guard = 0;
   while (game.pendingAttack && game.winner === null && !game.pendingEffectChoice && guard++ < 30) {
     const pa = game.pendingAttack;
@@ -252,14 +1178,14 @@ export function aiRunFlashWindows(game, aiPlayers) {
       const idx = pa.flashPriority;
       let played = false;
       try {
-        const hand = game._p(idx).hand;
-        const flashIdx = hand.findIndex((cardId) => {
-          const card = game.db.getCard(cardId);
-          return card.type === 'magic' && /フラッシュ/.test(card.text || '') && game.canAffordPlay(idx, card);
-        });
-        if (flashIdx !== -1) {
-          game.playCard(idx, flashIdx);
-          played = true;
+        const choice = aiFlashChoice(game, idx, difficulty);
+        if (choice) {
+          // 手牌索引可能因效果抽牌變動，重新定位
+          const handIndex = game._p(idx).hand.indexOf(choice.cardId);
+          if (handIndex !== -1) {
+            game.playCard(idx, handIndex);
+            played = true;
+          }
         }
       } catch { /* 打不出去就放棄優先權 */ }
       if (!played) {
@@ -270,7 +1196,7 @@ export function aiRunFlashWindows(game, aiPlayers) {
     if (pa.flashPhase === 'block') {
       const defIdx = game.opponentIndex(game.activePlayerIndex);
       if (!ais.includes(defIdx)) return;
-      aiDecideBlockForOpponent(game, defIdx);
+      aiDecideBlockForOpponent(game, defIdx, difficulty);
       continue;
     }
     return;

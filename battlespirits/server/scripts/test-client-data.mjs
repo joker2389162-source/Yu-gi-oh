@@ -5,6 +5,7 @@ import { dirname, join } from 'node:path';
 import assert from 'node:assert/strict';
 
 import { createCardDatabase } from '../../shared/engine/cardDatabase.js';
+import { validateDeck } from '../../shared/engine/format.js';
 import { buildStandardPack, STANDARD_SETS } from '../../tools/build-client-data.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -40,6 +41,7 @@ const ok = (name) => { passed++; console.log('ok -', name); };
     for (const c of inFull) assert.ok(db.hasCard(c.id), `精簡包缺標準賽卡 ${c.id}`);
   }
   for (const s of startersData.starters) {
+    if (s.group === 'eternal') continue; // 永恆預組刻意不進精簡包，見下方專屬測試
     for (const e of s.main) assert.ok(db.hasCard(e.id), `精簡包缺預組卡 ${e.id}（${s.id}）`);
     if (s.contractCardId) assert.ok(db.hasCard(s.contractCardId));
   }
@@ -71,6 +73,31 @@ const ok = (name) => { passed++; console.log('ok -', name); };
   assert.equal(db.isComplete(), true);
   assert.ok(db.hasCard('BS04-010'), '合併後應有舊系列卡');
   ok('背景合併完整卡池：張數正確、參照不變、complete 標記');
+}
+
+// 4. 永恆賽預組不進精簡包（取捨：不擴大精簡包拖慢首次載入，改等完整卡池+UI 提示等待）
+{
+  const pack = load('cards-standard.json');
+  const packIds = new Set(pack.cards.map((c) => c.id));
+  const eternal = startersData.starters.filter((s) => s.group === 'eternal');
+  assert.equal(eternal.length, 6, '應有 6 副永恆賽預組');
+  assert.ok(pack.cards.length <= 400, `精簡包不應因永恆預組變大（目前 ${pack.cards.length} 張）`);
+  const db = createCardDatabase({ cardsData: pack, setsData, banlistData, symbolsData });
+  assert.equal(db.isComplete(), false);
+  for (const s of eternal) {
+    const missing = s.main.filter((e) => !packIds.has(e.id));
+    assert.ok(missing.length > 0, `${s.id} 的卡不應全在精簡包裡（否則等待提示路徑不存在）`);
+    assert.ok(s.main.some((e) => !db.hasCard(e.id)), `${s.id} 在精簡包階段應有缺卡，UI 才能提示等待`);
+  }
+  // 完整卡池合併後永恆預組齊全且通過永恆賽驗證
+  db.addCards(cardsData.cards, { markComplete: true });
+  assert.equal(db.isComplete(), true);
+  for (const s of eternal) {
+    for (const e of s.main) assert.ok(db.hasCard(e.id), `完整卡池應有永恆預組卡 ${e.id}`);
+    const r = validateDeck(s, db);
+    assert.ok(r.valid, `${s.name} 完整卡池載入後應合法: ${r.errors.join('；')}`);
+  }
+  ok('永恆預組不進精簡包、等完整卡池後齊全合法');
 }
 
 console.log(`test-client-data: ${passed} passed`);

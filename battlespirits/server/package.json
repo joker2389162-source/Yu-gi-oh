@@ -8,7 +8,7 @@
   "scripts": {
     "start": "node src/index.js",
     "simulate": "node scripts/simulate.mjs",
-    "test": "node scripts/test-core-rules.mjs && node scripts/test-effects.mjs && node scripts/test-effect-choice.mjs && node scripts/test-brave-kourin.mjs && node scripts/test-coverage.mjs && node scripts/test-reconnect.mjs && node scripts/test-flash.mjs && node scripts/test-soul.mjs && node scripts/test-starters.mjs && node scripts/test-client-data.mjs && node scripts/test-tutorial.mjs"
+    "test": "node scripts/test-core-rules.mjs && node scripts/test-effects.mjs && node scripts/test-effect-choice.mjs && node scripts/test-brave-kourin.mjs && node scripts/test-coverage.mjs && node scripts/test-reconnect.mjs && node scripts/test-flash.mjs && node scripts/test-soul.mjs && node scripts/test-starters.mjs && node scripts/test-client-data.mjs && node scripts/test-tutorial.mjs && node scripts/test-ai-difficulty.mjs && node scripts/test-match-records.mjs"
   },
   "dependencies": {
     "ws": "^8.18.0"

@@ -25,10 +25,12 @@ export function initDeckTab({ db, deckStore, startersData, setEditingDeckId, get
           <h4>從現行預組匯入</h4>
           <select id="starter-select">
             ${[['標準賽真實卡預組', startersData.starters.filter((s) => s.group === 'standard')],
-               ['示範教學預組', startersData.starters.filter((s) => s.group !== 'standard')]]
+               ['永恆賽預組（全卡池・契約/Brave/爆發/煌臨）', startersData.starters.filter((s) => s.group === 'eternal')],
+               ['示範教學預組', startersData.starters.filter((s) => s.group !== 'standard' && s.group !== 'eternal')]]
               .filter(([, list]) => list.length)
               .map(([label, list]) => `<optgroup label="${label}">${list.map((s) => `<option value="${s.id}">${escHtml(s.name)}</option>`).join('')}</optgroup>`).join('')}
           </select>
+          <p class="hint-small eternal-wait-hint" id="starter-wait-hint"></p>
           <button id="starter-import-btn">複製為我的卡組</button>
         </div>
       </div>
@@ -40,6 +42,32 @@ export function initDeckTab({ db, deckStore, startersData, setEditingDeckId, get
 
   const listEl = root.querySelector('#deck-list');
   const editorEl = root.querySelector('#deck-editor');
+
+  // 兩階段載入：永恆賽預組的卡不在精簡標準包裡，完整卡池載入完成前
+  // 不能匯入（匯入了編輯器也顯示不出卡名/合法性）。提示等待並擋下，
+  // 載入完成後 app.js 呼叫 renderEditor 會順便刷新這行提示。
+  // 匯入時賽制跟著預組走：永恆預組複製出來自動是永恆賽（cloneFrom 複製 format）。
+  function missingCardIds(deck) {
+    if (!deck) return [];
+    const missing = new Set();
+    for (const e of deck.main || []) if (!db.hasCard(e.id)) missing.add(e.id);
+    if (deck.contractCardId && !db.hasCard(deck.contractCardId)) missing.add(deck.contractCardId);
+    return [...missing];
+  }
+  function selectedStarter() {
+    return startersData.starters.find((s) => s.id === root.querySelector('#starter-select').value);
+  }
+  function refreshStarterHint() {
+    const hintEl = root.querySelector('#starter-wait-hint');
+    if (!hintEl) return;
+    const starter = selectedStarter();
+    const missing = missingCardIds(starter);
+    hintEl.textContent = missing.length
+      ? `⏳ 「${starter.name}」需要完整卡池（永恆賽全卡池），目前背景載入中（尚缺 ${missing.length} 種卡），載入完成後即可匯入；標準賽/示範預組可先匯入。`
+      : starter?.group === 'eternal'
+        ? '永恆賽預組：匯入後自動設為永恆賽，含契約卡/Brave/爆發/煌臨等進階機制。'
+        : '';
+  }
 
   function renderList() {
     listEl.innerHTML = '';
@@ -86,6 +114,7 @@ export function initDeckTab({ db, deckStore, startersData, setEditingDeckId, get
   }
 
   function renderEditor() {
+    refreshStarterHint();
     const id = getEditingDeckId();
     if (!id) {
       editorEl.innerHTML = '<p class="hint">從左側選擇或建立一副卡組來編輯。</p>';
@@ -107,6 +136,7 @@ export function initDeckTab({ db, deckStore, startersData, setEditingDeckId, get
         </select>
       </div>
       <p class="deck-desc">${FORMATS[deck.format]?.desc || ''}</p>
+      ${missingCardIds(deck).length ? `<div class="deck-status waiting">⏳ 完整卡池背景載入中：這副牌組有 ${missingCardIds(deck).length} 種卡尚未載入，暫時顯示不出卡名、合法性也還不能判定；載入完成後會自動更新，不會缺卡開局。</div>` : ''}
       <div class="deck-status ${result.valid ? 'ok' : 'bad'}">
         ${result.valid ? `✅ 合法卡組（主卡組${total}張）` : `❌ 不合法（主卡組${total}張）`}
         ${result.errors.map((e) => `<div class="err">・${e}</div>`).join('')}
@@ -203,9 +233,15 @@ export function initDeckTab({ db, deckStore, startersData, setEditingDeckId, get
     renderEditor();
   };
 
+  root.querySelector('#starter-select').onchange = refreshStarterHint;
   root.querySelector('#starter-import-btn').onclick = () => {
-    const starterId = root.querySelector('#starter-select').value;
-    const starter = startersData.starters.find((s) => s.id === starterId);
+    const starter = selectedStarter();
+    if (!starter) return;
+    const missing = missingCardIds(starter);
+    if (missing.length) {
+      refreshStarterHint();
+      return alert(`⏳ 「${starter.name}」需要完整卡池（永恆賽全卡池），目前背景載入中（尚缺 ${missing.length} 種卡），請稍候載入完成再匯入。`);
+    }
     const deck = deckStore.cloneFrom(starter, `${starter.name}（複製）`);
     setEditingDeckId(deck.id);
     renderList();

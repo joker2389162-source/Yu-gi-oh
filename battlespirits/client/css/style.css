@@ -111,6 +111,8 @@ body {
 .deck-status { padding: 8px; border-radius: 6px; font-size: 13px; margin-bottom: 10px; }
 .deck-status.ok { background: rgba(76,175,125,.15); color: var(--ok); }
 .deck-status.bad { background: rgba(224,96,90,.15); color: var(--bad); }
+.deck-status.waiting { background: rgba(255,184,77,.15); color: var(--accent-2); }
+.eternal-wait-hint { color: var(--accent-2); }
 .deck-status .err { font-size: 12px; }
 .deck-status .warn { font-size: 12px; color: var(--accent-2); }
 .contract-slot { background: var(--panel); border: 1px solid var(--accent-2); border-radius: 6px; padding: 8px 10px; font-size: 13px; margin-bottom: 10px; }
@@ -125,6 +127,20 @@ body {
 .play-setup label { display: block; margin: 8px 0; font-size: 13px; color: var(--text-dim); }
 .play-setup select, .play-setup input[type="text"] { display: block; margin-top: 4px; padding: 6px; background: var(--panel-2); color: var(--text); border: 1px solid var(--border); border-radius: 6px; width: 100%; max-width: 420px; }
 .play-setup button { margin-top: 10px; padding: 8px 16px; border-radius: 6px; border: none; background: var(--accent); color: #0b1220; cursor: pointer; }
+/* AI 難度選擇：三顆等寬大按鈕，選中的亮起 */
+.difficulty-field { margin: 10px 0; max-width: 420px; }
+.difficulty-label { display: block; font-size: 13px; color: var(--text-dim); margin-bottom: 4px; }
+.difficulty-row { display: flex; gap: 8px; }
+.play-setup .difficulty-btn {
+  flex: 1; margin-top: 0; min-height: 44px; padding: 10px 8px;
+  font-size: 15px; font-weight: 600;
+  background: var(--panel-2); color: var(--text-dim);
+  border: 1px solid var(--border); border-radius: 8px;
+}
+.play-setup .difficulty-btn.active {
+  background: var(--accent); color: #0b1220; border-color: var(--accent);
+}
+.difficulty-field .hint-small { display: block; margin-top: 6px; }
 .online-actions { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
 .online-actions input { width: auto !important; }
 code { background: var(--panel-2); padding: 1px 5px; border-radius: 4px; }
@@ -222,6 +238,11 @@ code { background: var(--panel-2); padding: 1px 5px; border-radius: 4px; }
   .deck-editor-head { flex-direction: column; gap: 6px; }
   .deck-editor-head input, .deck-editor-head select { width: 100%; }
   .new-deck-form, .starter-import { max-width: none; }
+  /* 預組選單（含永恆賽分組）在手機上字放大、夠高好按；等待提示可讀 */
+  .starter-import select, .new-deck-form select { min-height: 40px; font-size: 14px; width: 100%; }
+  .starter-import button { min-height: 40px; }
+  .eternal-wait-hint { font-size: 13px; line-height: 1.5; }
+  .deck-status.waiting { font-size: 13px; line-height: 1.5; }
 
   /* 卡組內卡片列：原本 5 欄 grid 在窄螢幕會被壓爛，改成可換行的彈性排列 */
   .deck-card-row {
@@ -237,6 +258,11 @@ code { background: var(--panel-2); padding: 1px 5px; border-radius: 4px; }
   /* ---- 對戰設定 ---- */
   .play-setup select, .play-setup input[type="text"] { max-width: none; font-size: 14px; min-height: 40px; }
   .play-setup button { min-height: 42px; padding: 10px 16px; width: 100%; }
+  /* 難度按鈕在手機上維持三顆並排（不要被上面 width:100% 撐成直排），
+     每顆至少 52px 高好按、字體放大可讀 */
+  .difficulty-field { max-width: none; }
+  .play-setup .difficulty-btn { width: auto; min-height: 52px; font-size: 16px; padding: 12px 4px; }
+  .difficulty-field .hint-small { font-size: 13px; }
   .online-actions { flex-wrap: wrap; }
   .online-actions input { flex: 1 1 auto !important; min-height: 40px; }
   .mode-tabs { display: flex; overflow-x: auto; -webkit-overflow-scrolling: touch; }
@@ -371,4 +397,43 @@ code { background: var(--panel-2); padding: 1px 5px; border-radius: 4px; }
   .tutorial-entry button { width: 100%; min-height: 46px; }
   .tutorial-hint-bar { font-size: 13px; padding: 8px 10px; }
   .tutorial-hint-bar button { min-width: 40px; min-height: 40px; }
+}
+
+/* ---- 戰績（本機紀錄統計） ---- */
+.stats-wrap { max-width: 880px; }
+.stats-wrap h3 { margin: 4px 0 12px; }
+.stats-wrap h4 { margin: 18px 0 8px; }
+.stats-empty {
+  background: var(--panel); border: 1px dashed var(--border); border-radius: 8px;
+  padding: 18px 16px; color: var(--text-dim); font-size: 14px; line-height: 1.6;
+}
+.stats-summary { display: flex; gap: 10px; flex-wrap: wrap; }
+.stats-card {
+  flex: 1 1 120px; background: var(--panel); border: 1px solid var(--border);
+  border-radius: 8px; padding: 12px; display: flex; flex-direction: column; align-items: center; gap: 2px;
+}
+.stats-num { font-size: 26px; font-weight: 700; }
+.stats-label { font-size: 12px; color: var(--text-dim); }
+.stats-table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.stats-table { width: 100%; border-collapse: collapse; font-size: 13px; background: var(--panel); border-radius: 8px; }
+.stats-table th, .stats-table td { padding: 8px 10px; text-align: right; border-bottom: 1px solid var(--border); white-space: nowrap; }
+.stats-table th:first-child, .stats-table td:first-child { text-align: left; }
+.stats-table thead th { color: var(--text-dim); font-weight: 600; }
+.stats-table tbody tr:last-child td { border-bottom: none; }
+.stats-table .stats-name { white-space: normal; overflow-wrap: anywhere; min-width: 120px; }
+.stats-win { color: var(--ok); font-weight: 700; }
+.stats-loss { color: var(--bad); }
+.stats-clear-btn {
+  margin-top: 20px; min-height: 44px; padding: 10px 18px; border-radius: 8px;
+  border: 1px solid var(--bad); background: none; color: var(--bad); cursor: pointer; font-size: 14px;
+}
+@media (max-width: 760px) {
+  .stats-summary { gap: 8px; }
+  .stats-card { flex: 1 1 40%; padding: 10px 6px; }
+  .stats-num { font-size: 22px; }
+  .stats-table { font-size: 12px; }
+  .stats-table th, .stats-table td { padding: 8px 6px; }
+  .stats-table .stats-name { min-width: 96px; }
+  .stats-table .stats-date { white-space: normal; }
+  .stats-clear-btn { width: 100%; min-height: 48px; font-size: 15px; }
 }

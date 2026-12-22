@@ -1,9 +1,12 @@
 // 產生 client 首次載入用的精簡標準賽卡包 shared/data/cards-standard.json。
 //
 // 背景：cards.json 全卡池 26.75MB（pretty-print），手機首次開啟要等整包下載+解析
-// 才能用。client 改為先載這份精簡包（標準賽新系列 + 示範卡 + 預組用到的卡，
+// 才能用。client 改為先載這份精簡包（標準賽新系列 + 示範卡 + 標準/示範預組用到的卡，
 // 約 0.4MB）就能搜尋/組牌/打標準賽與預組，完整卡池在背景載入後合併進同一個 db
 // （見 client/js/dataLoader.js 與 cardDatabase.addCards）。
+// 永恆賽預組（group=eternal）的卡刻意不納入精簡包：6 副約 110 種全卡池卡會讓
+// 精簡包明顯變大、拖慢首次載入；改由 UI 在完整卡池載完前提示等待（playUI/deckUI
+// 的 missingCardIds 檢查），載完後永恆預組自動可用。
 //
 // 精簡方式（無損，cardDatabase 載入時還原預設值）：
 // - minify（cards.json 是 pretty-print，光空白就佔約 5.8MB）
@@ -41,6 +44,7 @@ export function slimCard(c) {
 export function buildStandardPack(cards, starters) {
   const starterIds = new Set();
   for (const s of starters.starters || []) {
+    if (s.group === 'eternal') continue; // 永恆預組等完整卡池，不進精簡包（見檔頭取捨說明）
     for (const e of s.main || []) starterIds.add(typeof e === 'string' ? e : e.id);
     if (s.contractCardId) starterIds.add(s.contractCardId);
   }
