@@ -1,3 +1,4 @@
+import { savedOrDefaultServerUrl } from './serverUrl.js';
 import { Game } from '../../shared/engine/game.js';
 const escHtml = (v) => String(v ?? '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
 import { aiRunMainStep, aiRunCoreStep, aiAutoResolveBurst, aiRunFlashWindows, aiPickAttacker, AI_DIFFICULTIES, AI_DIFFICULTY_LABELS } from '../../shared/engine/ai.js';
@@ -315,9 +316,9 @@ export function initPlayTab({ db, deckStore, startersData }) {
 
     function renderOnline() {
       body.innerHTML = `
-        <p class="hint">連線對戰需要你自己啟動 <code>battlespirits/server</code>（<code>npm install && npm start</code>），
-        並填入該伺服器的 WebSocket 位址（例如同機測試用 <code>ws://localhost:8080</code>；若部署到雲端主機，改成你的網址）。</p>
-        <label>伺服器位址 <input id="ws-url" type="text" value="${localStorage.getItem('bs_server_url') || 'ws://localhost:8080'}" /></label>
+        <p class="hint">伺服器位址預設自動使用本站同源位址（部署版不用改）；自架測試時可改成你的
+        WebSocket 位址（例如同機 <code>ws://localhost:8080</code>），改過的值會記住。</p>
+        <label>伺服器位址 <input id="ws-url" type="text" value="${savedOrDefaultServerUrl()}" /></label>
         <label>我的卡組 <select id="online-my-deck">${deckSelectOptions()}</select></label>
         ${db.isComplete() ? '' : '<p class="hint-small eternal-wait-hint">⏳ 完整卡池背景載入中：永恆賽預組需等載入完成才能用於連線對戰（對手若用全卡池卡，畫面也要等載入完成才顯示得出來）。</p>'}
         <div class="online-actions">

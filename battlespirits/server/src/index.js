@@ -32,9 +32,11 @@
 // client 只是把使用者操作送過來、然後畫出伺服器回傳的狀態。
 
 import { WebSocketServer } from 'ws';
-import { readFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { createReadStream, readFileSync, statSync } from 'node:fs';
+import { createGzip } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
-import { dirname, join } from 'node:path';
+import { dirname, extname, join, normalize, sep } from 'node:path';
 import { randomBytes } from 'node:crypto';
 
 import { createCardDatabase } from '../../shared/engine/cardDatabase.js';
@@ -299,8 +301,100 @@ async function handleDeckSync(ws, msg) {
 
 // maxPayload 1MB：同步 payload 上限 512KB 在 handleDeckSync 內優雅拒絕，
 // 這裡是傳輸層硬上限，防超大訊息吃記憶體（對局訊息遠小於此）。
-const wss = new WebSocketServer({ port: PORT, maxPayload: 1024 * 1024 });
-console.log(`Battle Spirits 連線對戰伺服器已啟動，監聽 port ${PORT}`);
+// ---- 靜態前端 + 健康檢查（與 WebSocket 同 port，Render 單一服務部署）----
+// 只公開 client/ 與 shared/（前端相對路徑 ../shared/... 需要），
+// server 原始碼、tools/、README 等一律不 serve。
+const projectRoot = join(__dirname, '../..');
+const STATIC_ROOTS = ['client', 'shared'];
+const MIME = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.webmanifest': 'application/manifest+json; charset=utf-8',
+  '.png': 'image/png',
+  '.webp': 'image/webp',
+  '.jpg': 'image/jpeg',
+  '.svg': 'image/svg+xml',
+  '.ico': 'image/x-icon',
+};
+const GZIP_EXTS = new Set(['.html', '.js', '.css', '.json', '.webmanifest', '.svg']);
+
+function serveStatic(req, res) {
+  let pathname;
+  try {
+    pathname = decodeURIComponent(new URL(req.url, 'http://localhost').pathname);
+  } catch {
+    res.writeHead(400).end('Bad Request');
+    return;
+  }
+  if (pathname === '/healthz') {
+    res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' });
+    res.end('ok');
+    return;
+  }
+  if (pathname === '/' || pathname === '/client' || pathname === '/client/') {
+    res.writeHead(302, { Location: '/client/index.html' });
+    res.end();
+    return;
+  }
+  const rel = normalize(pathname).replace(/^[/\\]+/, '');
+  const top = rel.split(sep)[0];
+  if (!STATIC_ROOTS.includes(top)) {
+    res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }).end('Not Found');
+    return;
+  }
+  const filePath = join(projectRoot, rel);
+  // 路徑穿越防護：解析後必須仍在允許的目錄內
+  if (!filePath.startsWith(join(projectRoot, top) + sep)) {
+    res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }).end('Not Found');
+    return;
+  }
+  let stat;
+  try {
+    stat = statSync(filePath);
+  } catch {
+    res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }).end('Not Found');
+    return;
+  }
+  if (!stat.isFile()) {
+    res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }).end('Not Found');
+    return;
+  }
+  const ext = extname(filePath).toLowerCase();
+  const headers = {
+    'Content-Type': MIME[ext] || 'application/octet-stream',
+    // HTML 與 service worker 不快取，確保新版即時生效；其餘短快取
+    'Cache-Control': (ext === '.html' || filePath.endsWith('sw.js'))
+      ? 'no-cache'
+      : ext === '.png' || ext === '.webp' ? 'public, max-age=604800' : 'public, max-age=3600',
+  };
+  const acceptGzip = /\bgzip\b/.test(req.headers['accept-encoding'] || '');
+  if (acceptGzip && GZIP_EXTS.has(ext) && stat.size > 1024) {
+    headers['Content-Encoding'] = 'gzip';
+    headers.Vary = 'Accept-Encoding';
+    res.writeHead(200, headers);
+    if (req.method === 'HEAD') { res.end(); return; }
+    createReadStream(filePath).pipe(createGzip()).pipe(res);
+    return;
+  }
+  headers['Content-Length'] = stat.size;
+  res.writeHead(200, headers);
+  if (req.method === 'HEAD') { res.end(); return; }
+  createReadStream(filePath).pipe(res); // 串流傳輸，cards.json 26MB 不全載入記憶體
+}
+
+const httpServer = createServer((req, res) => {
+  if (req.method !== 'GET' && req.method !== 'HEAD') {
+    res.writeHead(405).end('Method Not Allowed');
+    return;
+  }
+  serveStatic(req, res);
+});
+const wss = new WebSocketServer({ server: httpServer, maxPayload: 1024 * 1024 });
+httpServer.listen(PORT, '0.0.0.0', () => {
+  console.log(`Battle Spirits 伺服器已啟動（靜態前端 + WebSocket 同 port），監聽 0.0.0.0:${PORT}`);
+});
 
 wss.on('connection', (ws, req) => {
   ws.roomCode = null;

@@ -429,3 +429,27 @@ Battle Spirits 為 BANDAI 的商標與著作。本專案為原創「地基」開
 - **PWA 安裝與離線**：`client/manifest.webmanifest`＋`client/sw.js`，預快取 app shell 與精簡標準賽卡包，離線可開、可組牌、可打 AI（標準/示範預組）；完整卡池與翻譯覆寫仍由 dataLoader 的 Cache API 管理、SW 放行不衝突。卡圖為官方跨來源圖片不快取，離線退回佔位卡框；連線對戰/雲端同步需要網路。新版以提示按鈕讓使用者選擇更新時機（對局中不強制換版）。需 https 或 localhost 才能安裝/離線。
 - **線上聊天與表情**：對戰中可傳訊息（上限 200 字、每 10 秒最多 5 則）與 8 種預設表情（好牌/謝謝/GG/認輸等），server 只轉發同房對手、不保存、斷線重連不重播；可勾選靜音對手（client 端不顯示，對手不會知道）。顯示一律 HTML 跳脫防 XSS。
 - 測試新增配對/大廳/聊天 9 項、牌組分析 5 項、PWA 3 項，`battlespirits/server` 的 `npm test` 共 148 項。
+
+## 2026-12-22 部署到 Render（免費方案）
+
+單一 Node 服務同時提供靜態前端與 WebSocket（同 port，讀 `PORT` 環境變數、綁
+`0.0.0.0`），只公開 `client/` 與 `shared/`，附 `/healthz` 健康檢查。部署後
+手機/電腦開同一個網址即可玩，連線伺服器位址會自動用同源 `wss://`，不用手填。
+
+手動建立（推薦，因為遊戲在功能分支上）：Render 後台 → New → Web Service →
+連 GitHub repo `joker2389162-source/Yu-gi-oh`，欄位填：
+
+- Branch：`claude/battle-spirits-card-game-wod0mj`
+- Root Directory：`battlespirits/server`
+- Build Command：`npm install`
+- Start Command：`npm start`
+- Instance Type：Free
+- Health Check Path：`/healthz`（進階設定，可選）
+
+或用 repo 根目錄的 `render.yaml` Blueprint 一鍵建立；注意 Blueprint 預設讀
+預設分支（main）的設定檔，若 `render.yaml` 只在功能分支上，請用上面的手動方式
+並選對分支。
+
+免費方案限制：閒置約 15 分鐘休眠，下次開啟等約 30~60 秒喚醒；對局房間與
+配對佇列在記憶體，休眠/重啟後消失；牌組雲端同步的檔案在免費方案不持久，
+重啟可能遺失（本機 localStorage 牌組與戰績不受影響，重要牌組請另存牌組代碼）。

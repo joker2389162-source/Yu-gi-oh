@@ -1,3 +1,4 @@
+import { savedOrDefaultServerUrl } from './serverUrl.js';
 import { validateDeck, FORMATS } from '../../shared/engine/format.js';
 import { analyzeDeck, COLOR_LABELS, TYPE_LABELS } from '../../shared/engine/deckAnalysis.js';
 import { generateSyncCode, validateSyncCode, uploadDecks, downloadDecks } from './deckSyncClient.js';
@@ -343,7 +344,7 @@ export function initDeckTab({ db, deckStore, startersData, setEditingDeckId, get
   const syncStatus = root.querySelector('#deck-sync-status');
   const syncButtons = ['#deck-sync-generate-btn', '#deck-sync-upload-btn', '#deck-sync-download-btn']
     .map((sel) => root.querySelector(sel));
-  const serverUrl = () => localStorage.getItem('bs_server_url') || 'ws://localhost:8080';
+  const serverUrl = () => savedOrDefaultServerUrl();
   root.querySelector('#deck-sync-server').textContent =
     `同步伺服器：${serverUrl()}（沿用線上對戰位址，在對戰頁修改）`;
 
