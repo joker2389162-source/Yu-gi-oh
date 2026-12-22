@@ -163,3 +163,24 @@ export function nextMission(ctx, seenIds = []) {
   }
   return null;
 }
+
+// 對手思考中指示：輪到對手行動、且不需要我做決定時顯示。
+// 我要做決定（攔截/Flash 優先權/效果選目標/爆發）時不顯示，避免跟
+// 「輪到你」的提示打架；對局結束也不顯示。
+// state: getState 快照形狀 { winner, activePlayerIndex, pendingAttack,
+//   pendingEffectChoice, pendingBurstHint }
+export function opponentThinking(state, viewer) {
+  if (!state || (state.winner !== null && state.winner !== undefined)) return false;
+  if (viewer !== 0 && viewer !== 1) return false;
+  if (state.pendingEffectChoice) return state.pendingEffectChoice.playerIdx !== viewer;
+  if (state.pendingBurstHint && state.pendingBurstHint.ownerIdx === viewer) return false;
+  const pa = state.pendingAttack;
+  if (pa) {
+    if (pa.flashPhase === 'preBlock' || pa.flashPhase === 'postBlock') {
+      return pa.flashPriority !== viewer; // 等對手決定 Flash
+    }
+    // 攔截決定：防守方是我 → 輪到我；防守方是對手 → 對手思考中
+    return state.activePlayerIndex === viewer;
+  }
+  return state.activePlayerIndex !== viewer;
+}

@@ -61,7 +61,7 @@ export function initCardsTab({ db, setsData, getEditingDeckId, deckStore, refres
       <label class="chk"><input type="checkbox" id="card-collab-filter" /> 只看合作卡</label>
       <label class="chk"><input type="checkbox" id="card-awoken-filter" /> 顯示轉醒背面卡（僅供查閱，不能直接加入卡組）</label>
     </div>
-    <p class="hint" id="card-count-hint">目前為系統示範卡池（含1組虛構合作卡示範、轉醒／煌臨／究極系統示範卡）。要加入卡組請先到「卡組編輯」分頁建立/選擇一副卡組。</p>
+    <p class="hint" id="card-count-hint">點卡快速加入目前編輯的卡組，長按（或右鍵）放大看效果。要加入卡組請先到「卡組編輯」分頁建立/選擇一副卡組。</p>
     <div id="card-grid" class="bs-card-grid"></div>
     <div id="card-load-more-wrap" style="text-align:center;margin:16px 0;"></div>
   `;
@@ -80,6 +80,22 @@ export function initCardsTab({ db, setsData, getEditingDeckId, deckStore, refres
 
   // 卡池已成長到上萬張，一次把符合條件的卡全部畫成DOM節點＋外部卡圖請求會非常卡，
   // 所以改成每次只畫一批（PAGE_SIZE），捲到底再用「顯示更多」按鈕載入下一批。
+  // 快速加入回饋：短暫浮動提示「已加入 ×N」，不用跳 alert 打斷連續點卡組牌。
+  let toastEl = null;
+  let toastTimer = null;
+  function showAddToast(text) {
+    if (!toastEl) {
+      toastEl = document.createElement('div');
+      toastEl.className = 'add-card-toast';
+      toastEl.setAttribute('role', 'status');
+      document.body.appendChild(toastEl);
+    }
+    toastEl.textContent = text;
+    toastEl.classList.add('add-card-toast--show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => toastEl.classList.remove('add-card-toast--show'), 1400);
+  }
+
   const PAGE_SIZE = 60;
   let shownCount = PAGE_SIZE;
   let debounceTimer = null;
@@ -125,7 +141,10 @@ export function initCardsTab({ db, setsData, getEditingDeckId, deckStore, refres
 
     const visible = list.slice(0, shownCount);
     countHint.textContent =
-      `符合條件共 ${list.length} 張，目前顯示 ${visible.length} 張。要加入卡組請先到「卡組編輯」分頁建立/選擇一副卡組。` +
+      `符合條件共 ${list.length} 張，目前顯示 ${visible.length} 張。` +
+      (editingId
+        ? '點卡快速加入卡組，長按（或右鍵）放大看效果。'
+        : '要加入卡組請先到「卡組編輯」分頁建立/選擇一副卡組（點卡可先放大看效果）。') +
       (db.isComplete() ? '' : '（完整卡池背景載入中，目前僅標準賽卡包）');
 
     grid.innerHTML = '';
@@ -133,15 +152,18 @@ export function initCardsTab({ db, setsData, getEditingDeckId, deckStore, refres
       const deck = editingId ? deckStore.get(editingId) : null;
       const entry = deck ? deck.main.find((e) => e.id === card.id) : null;
       const el = renderCardCard(card, {
+        quickAdd: !!editingId, // 點卡快速加入；長按/右鍵放大（cardView 處理）
         showQty: entry ? entry.qty : editingId ? 0 : null,
         isContractSelected: deck ? deck.contractCardId === card.id : false,
         onAdd: editingId
           ? () => {
               deckStore.addCard(editingId, card.id, 1);
+              const qty = deckStore.get(editingId)?.main.find((e) => e.id === card.id)?.qty || 1;
+              showAddToast(`＋ 已加入「${card.nameZh || card.name}」×${qty}`);
               const scrollY = window.scrollY;
               renderNow();
               window.scrollTo(0, scrollY);
-              refreshDeckUI();
+              refreshDeckUI(); // 牌組分析/費用曲線即時更新
             }
           : () => alert('請先到「卡組編輯」分頁建立或選擇一副要編輯的卡組。'),
         onAddContract: editingId

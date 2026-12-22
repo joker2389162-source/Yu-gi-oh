@@ -2,6 +2,8 @@ import { savedOrDefaultServerUrl } from './serverUrl.js';
 import { validateDeck, FORMATS } from '../../shared/engine/format.js';
 import { analyzeDeck, COLOR_LABELS, TYPE_LABELS } from '../../shared/engine/deckAnalysis.js';
 import { generateSyncCode, validateSyncCode, uploadDecks, downloadDecks } from './deckSyncClient.js';
+import { friendlyDeckImportError } from '../../shared/engine/deckCode.js';
+import { cardArtHtml, openCardZoom, attachLongPress } from './cardView.js';
 const escHtml = (v) => String(v ?? '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
 
 export function initDeckTab({ db, deckStore, startersData, setEditingDeckId, getEditingDeckId, cardsUIRef }) {
@@ -154,8 +156,8 @@ export function initDeckTab({ db, deckStore, startersData, setEditingDeckId, get
       .map(([c, need]) => `${COLOR_LABELS[c]}色：需折抵 ${need} 張／來源 ${a.alleviation.sources[c] || 0} 張`)
       .join('；') || '無折抵需求';
     const tipIcon = { bad: '🔴', warn: '🟡', info: '🔵', ok: '🟢' };
-    return `<div class="deck-analysis">
-      <div class="analysis-title">📈 牌組分析（平均費用 ${a.avgCost.toFixed(1)}・低費≤3 共 ${a.lowCost} 張・高費≥6 共 ${a.highCost} 張）</div>
+    return `<div class="deck-analysis" aria-live="polite">
+      <div class="analysis-title">📈 牌組分析（即時更新・平均費用 ${a.avgCost.toFixed(1)}・低費≤3 共 ${a.lowCost} 張・高費≥6 共 ${a.highCost} 張）</div>
       <div class="curve-chart">${bars}</div>
       <div class="analysis-line">顏色：${colorLine}</div>
       <div class="analysis-line">種類：${typeLine}</div>
@@ -249,10 +251,18 @@ export function initDeckTab({ db, deckStore, startersData, setEditingDeckId, get
       const row = document.createElement('div');
       row.className = 'deck-card-row';
       row.innerHTML = `
-        <span class="dc-name">${card.nameZh || card.name}</span>
+        <span class="dc-thumb" title="點卡圖放大看效果">${cardArtHtml(card, { small: true })}</span>
+        <span class="dc-name">${escHtml(card.nameZh || card.name)}</span>
         <span class="dc-meta">費${card.cost}${card.bp != null ? ` BP${card.bp}` : ''}</span>
-        <span class="dc-qty">${entry.qty}</span>
+        <span class="dc-qty">×${entry.qty}</span>
       `;
+      // 卡圖小圖/卡名：點一下或長按放大看效果（加減按鈕不受影響）
+      const thumb = row.querySelector('.dc-thumb');
+      const nameEl = row.querySelector('.dc-name');
+      for (const el of [thumb, nameEl]) {
+        el.addEventListener('click', () => openCardZoom(card));
+        attachLongPress(el, () => openCardZoom(card));
+      }
       const minus = document.createElement('button');
       minus.textContent = '－';
       minus.onclick = () => {
@@ -309,9 +319,14 @@ export function initDeckTab({ db, deckStore, startersData, setEditingDeckId, get
       setEditingDeckId(deck.id);
       renderList();
       renderEditor();
-      alert(`已匯入「${deck.name}」。`);
+      // 代碼本身合法但卡號查不到：先匯入再白話提醒（可能是完整卡池還在
+      // 背景載入，或代碼來自不同版本），不要整副擋下。
+      const unknown = deck.main.filter((e) => !db.hasCard(e.id));
+      alert(`已匯入「${deck.name}」。` + (unknown.length
+        ? `\n\n⚠️ 其中 ${unknown.length} 種卡目前查不到（${unknown.slice(0, 5).map((e) => e.id).join('、')}${unknown.length > 5 ? '…' : ''}）：若完整卡池還在背景載入，等載入完成會自動顯示；若載入後仍查不到，可能是代碼來自不同版本，請向分享者確認。`
+        : ''));
     } catch (e) {
-      alert('匯入失敗：' + e.message);
+      alert('匯入失敗：' + friendlyDeckImportError(e));
     }
   };
 
@@ -332,7 +347,7 @@ export function initDeckTab({ db, deckStore, startersData, setEditingDeckId, get
       renderList();
       alert(`已匯入 ${added} 副牌組。`);
     } catch (err) {
-      alert('匯入失敗：' + err.message);
+      alert('匯入失敗：這不是有效的牌組備份檔。請選擇先前用「匯出全部牌組（檔案）」下載的 .json 檔；若你拿到的是 BSDECK1. 開頭的牌組代碼，請改用上方「匯入牌組代碼」。');
     }
     e.target.value = '';
   };

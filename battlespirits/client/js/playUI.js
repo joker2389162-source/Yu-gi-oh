@@ -4,7 +4,8 @@ const escHtml = (v) => String(v ?? '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp
 import { aiRunMainStep, aiRunCoreStep, aiAutoResolveBurst, aiRunFlashWindows, aiPickAttacker, AI_DIFFICULTIES, AI_DIFFICULTY_LABELS } from '../../shared/engine/ai.js';
 import { validateDeck, FORMATS } from '../../shared/engine/format.js';
 import { STEP_LABELS } from '../../shared/engine/rules.js';
-import { NetClient } from './netClient.js';
+import { NetClient, reconnectBanner } from './netClient.js';
+import { dateKeyOf, dailyPlan, loadDailyRecords, recordDailyResult, dailySummary, DAILY_DIFFICULTY_LABELS } from './dailyChallenge.js';
 import { cardArtHtml, KEYWORD_LABELS } from './cardView.js';
 import { stepHint, tutorialSeen } from './tutorial.js';
 import { addMatchRecord, makeMatchRecordId } from './matchRecords.js';
@@ -12,7 +13,7 @@ import { createReplayRecorder, saveReplay, MAX_REPLAYS } from './replay.js';
 import { playSoundBatch, soundsFromLogEntries, diffRecentLog } from './sound.js';
 import { diffBoardStates, fallbackSoundsFromDiff } from './boardFx.js';
 import { EMOTES, CHAT_MAX_LENGTH, shouldShowChat } from '../../shared/engine/chat.js';
-import { actionPrompt, handCardStatus, nextStepLabel, shouldAutoAdvance, AUTO_STEP_MESSAGES, STEP_PLAIN_LABELS, combatSummary, nextMission, TUTORIAL_MISSIONS } from './boardUx.js';
+import { actionPrompt, handCardStatus, nextStepLabel, shouldAutoAdvance, AUTO_STEP_MESSAGES, STEP_PLAIN_LABELS, combatSummary, nextMission, TUTORIAL_MISSIONS, opponentThinking } from './boardUx.js';
 import { fanTransform, fanOverlap, lifeCrystals, shouldShowRotateOverlay, isPortraitViewport, logLine } from './battlefield.js';
 
 // 提示與自動步驟偏好：預設都開（新手打開就知道要做什麼），可關並記住。
@@ -202,9 +203,29 @@ export function initPlayTab({ db, deckStore, startersData }) {
     selectionMode = null;
     fxReset();
     fxBaselinePending = false;
+    // 每日挑戰：日期 hash 固定種子，指定預組/難度每日輪替；同日第一場
+    // 完成才記錄勝負與連勝（localStorage），重打是練習不覆寫。
+    const dailyTodayKey = dateKeyOf();
+    const daily = dailyPlan(dailyTodayKey, startersData.starters);
+    const dailySum = dailySummary(loadDailyRecords(), dailyTodayKey);
+    const dailyStatusText = dailySum.todayStatus === 'win'
+      ? '✅ 今日已完成：勝利'
+      : dailySum.todayStatus === 'loss'
+        ? '❌ 今日已完成：敗北'
+        : '⏳ 今日尚未完成';
     root.innerHTML = `
       <div class="play-setup">
         <h3>開始對戰</h3>
+        <div class="daily-challenge">
+          <div class="daily-head">📅 每日挑戰 <span class="daily-date">${dailyTodayKey}</span>
+            <span class="daily-streak">${dailySum.streak > 0 ? `🔥 連勝 ${dailySum.streak} 天` : '連勝 0 天'}${dailySum.bestStreak > 1 ? `（最佳 ${dailySum.bestStreak} 天）` : ''}</span>
+          </div>
+          <p class="daily-desc">今日指定：你用「${escHtml(daily.myDeck?.name || '—')}」對 AI「${escHtml(daily.aiDeck?.name || '—')}」（難度：${DAILY_DIFFICULTY_LABELS[daily.difficulty]}）。洗牌由日期種子固定，今天重開手牌都一樣；每天第一場完成才計勝負與連勝。</p>
+          <div class="daily-row">
+            <span class="daily-status daily-status--${dailySum.todayStatus}">${dailyStatusText}</span>
+            <button id="daily-start-btn" type="button">${dailySum.today ? '🔁 再練一場（不計連勝）' : '⚔️ 開始今日挑戰'}</button>
+          </div>
+        </div>
         <div class="mode-tabs">
           <button class="mode-btn active" data-mode="pve">🤖 單機對電腦</button>
           <button class="mode-btn" data-mode="hotseat">👥 本機雙人（同螢幕輪流）</button>
@@ -220,6 +241,19 @@ export function initPlayTab({ db, deckStore, startersData }) {
       </div>
     `;
     root.querySelector('#tutorial-match-btn').onclick = () => startTutorialMatch();
+    root.querySelector('#daily-start-btn').onclick = () => {
+      if (!daily.myDeck || !daily.aiDeck) return alert('每日挑戰預組尚未載入，請稍候再試。');
+      const block = deckBlockMessage(daily.myDeck) || deckBlockMessage(daily.aiDeck);
+      if (block) return alert(block);
+      startLocalMatch({
+        mode: 'pve', deckA: daily.myDeck, deckB: daily.aiDeck, aiIndex: 1,
+        aiDifficulty: daily.difficulty, tutorial: true, seed: daily.seed,
+        daily: {
+          dateKey: daily.dateKey, myDeckId: daily.myDeck.id, myDeckName: daily.myDeck.name,
+          aiDeckId: daily.aiDeck.id, aiDeckName: daily.aiDeck.name, difficulty: daily.difficulty,
+        },
+      });
+    };
     const body = root.querySelector('#mode-body');
     const buttons = root.querySelectorAll('.mode-btn');
 
@@ -531,8 +565,9 @@ export function initPlayTab({ db, deckStore, startersData }) {
     startLocalMatch({ mode: 'pve', recordMode: 'tutorial', deckA, deckB, aiIndex: 1, aiDifficulty: 'easy', tutorial: true });
   }
 
-  function startLocalMatch({ mode, recordMode = null, deckA, deckB, aiIndex, aiDifficulty = 'normal', tutorial = false }) {
+  function startLocalMatch({ mode, recordMode = null, deckA, deckB, aiIndex, aiDifficulty = 'normal', tutorial = false, seed = null, daily = null }) {
     const game = new Game([deckA, deckB], db, {
+      seed, // 每日挑戰固定種子洗牌；一般對局 null = 隨機
       humanPlayers: mode === 'pve' ? [0] : [0, 1],
       // 難度只給 AI 玩家；本機雙人雙方真人、不設定（效果選目標維持原行為）
       aiDifficulties: mode === 'pve' ? { [aiIndex]: aiDifficulty } : {},
@@ -546,6 +581,13 @@ export function initPlayTab({ db, deckStore, startersData }) {
       recordMode: recordMode || mode,
       recordId,
       recorded: false,
+      daily, // 每日挑戰資訊（null = 一般對局）；結束時記第一場結果/連勝
+      dailyRecorded: null,
+      surrenderedBy: null,
+      // AI 隨機決策與洗牌共用種子亂數流（每日挑戰整場可重現）
+      aiRng: seed !== null && seed !== undefined ? game.rng : null,
+      // 再來一場：原樣重開同一組設定（每日挑戰同種子＝同手牌重試，練習不計）
+      rematchConfig: { mode, recordMode, deckA, deckB, aiIndex, aiDifficulty, tutorial, seed, daily },
       deckNames: [deckA?.name || null, deckB?.name || null],
       // 重播記錄：與戰績同 id；只存盤面快照（手牌只記張數）＋完整 log，
       // 對局結束才存檔，中途離開不存（與戰績同一規則）。
@@ -568,11 +610,16 @@ export function initPlayTab({ db, deckStore, startersData }) {
 
   // Flash 窗口推進：AI 有優先權就自動打 Flash/放棄，AI 防守就決定攔截；
   // 輪到人類就停下等 UI 操作。
+  // AI 難度參數：每日挑戰把種子亂數流傳給 AI，隨機決策也可重現。
+  function aiDiffArg(lm) {
+    return lm.aiRng ? { level: lm.aiDifficulty, rng: lm.aiRng } : lm.aiDifficulty;
+  }
+
   function driveAiFlash() {
     const lm = match;
     if (!lm || lm.mode !== 'pve') return;
-    aiRunFlashWindows(lm.game, [lm.aiIndex], lm.aiDifficulty);
-    aiAutoResolveBurst(lm.game, lm.aiIndex, lm.aiDifficulty);
+    aiRunFlashWindows(lm.game, [lm.aiIndex], aiDiffArg(lm));
+    aiAutoResolveBurst(lm.game, lm.aiIndex, aiDiffArg(lm));
   }
 
   // 重播 frame：AI 一次跑完整回合若只在 render 時記錄，重播會整回合跳一格；
@@ -601,10 +648,10 @@ export function initPlayTab({ db, deckStore, startersData }) {
         aiRunCoreStep(g, lm.aiIndex);
         g.nextStep();
       } else if (g.currentStep === 'main' || g.currentStep === 'main2') {
-        aiRunMainStep(g, lm.aiIndex, lm.aiDifficulty);
+        aiRunMainStep(g, lm.aiIndex, aiDiffArg(lm));
         g.nextStep();
       } else if (g.currentStep === 'attack') {
-        const pick = aiPickAttacker(g, lm.aiIndex, lm.aiDifficulty);
+        const pick = aiPickAttacker(g, lm.aiIndex, aiDiffArg(lm));
         if (!pick) {
           g.nextStep();
         } else {
@@ -647,6 +694,7 @@ export function initPlayTab({ db, deckStore, startersData }) {
   function recordLocalIfEnded(lm) {
     if (lm.recorded || lm.game.winner === null) return;
     lm.recorded = true;
+    const endReason = lm.surrenderedBy !== null && lm.surrenderedBy !== undefined ? 'surrender' : 'game-end';
     addMatchRecord({
       id: lm.recordId,
       mode: lm.recordMode,
@@ -655,9 +703,21 @@ export function initPlayTab({ db, deckStore, startersData }) {
       deckNames: lm.deckNames,
       turns: lm.game.turnNumber,
       aiDifficulty: lm.aiDifficulty,
-      endReason: 'game-end',
+      endReason,
     });
-    saveReplay(lm.replay?.finalize({ winner: lm.game.winner, endReason: 'game-end' }));
+    // 每日挑戰：每天只記第一場完成結果，連勝在戰績頁/對戰頁入口顯示。
+    if (lm.daily) {
+      const { recorded } = recordDailyResult({
+        dateKey: lm.daily.dateKey,
+        result: lm.game.winner === 0 ? 'win' : 'loss',
+        myDeckId: lm.daily.myDeckId, myDeckName: lm.daily.myDeckName,
+        aiDeckId: lm.daily.aiDeckId, aiDeckName: lm.daily.aiDeckName,
+        difficulty: lm.daily.difficulty,
+        turns: lm.game.turnNumber,
+      });
+      lm.dailyRecorded = recorded;
+    }
+    saveReplay(lm.replay?.finalize({ winner: lm.game.winner, endReason }));
   }
 
   // 自動步驟：開始/補核心/抽牌/回復自動推進到出牌階段，並留下白話說明。
@@ -750,8 +810,18 @@ export function initPlayTab({ db, deckStore, startersData }) {
         }
       }
     }
+    // 每日挑戰結束訊息：今日是否計入、目前連勝。
+    let gameOverExtra = null;
+    if (lm.daily && g.winner !== null) {
+      const sum = dailySummary(loadDailyRecords(), lm.daily.dateKey);
+      gameOverExtra = lm.dailyRecorded
+        ? `📅 每日挑戰今日${g.winner === 0 ? '勝利' : '敗北'}已記錄${sum.streak > 0 ? `・🔥 連勝 ${sum.streak} 天` : ''}`
+        : '📅 每日挑戰練習場（今日結果已記錄，這場不計連勝）';
+    }
     root.innerHTML = boardHtml(state, {
       viewer, mode: lm.mode, selectionMode, tutorialHint: hint, fx, autoMsg: lm.autoMsg || null, hintsOn: hintsOn(), autoStepsOn: autoStepsOn(), mission,
+      opponentThinking: lm.mode === 'pve' && opponentThinking(state, viewer),
+      gameOverExtra, rematchState: 'local',
       aiDifficultyLabel: lm.mode === 'pve' ? AI_DIFFICULTY_LABELS[lm.aiDifficulty] : null,
       ...viewFlags,
     });
@@ -985,6 +1055,17 @@ export function initPlayTab({ db, deckStore, startersData }) {
         renderBoard();
       },
       onCloseTutorialHint: () => { lm.tutorial = false; renderBoard(); },
+      onSurrender: () => {
+        try {
+          g.surrender(viewer);
+        } catch (e) {
+          return alert(e.message);
+        }
+        lm.surrenderedBy = viewer;
+        selectionMode = null;
+        renderBoard();
+      },
+      onRematch: () => startLocalMatch({ ...lm.rematchConfig }),
       onQuit: renderSetup,
     });
   }
@@ -993,7 +1074,8 @@ export function initPlayTab({ db, deckStore, startersData }) {
     const net = match.net;
     const state = net.lastState;
     if (!state) {
-      root.innerHTML = '<p class="hint">等待對局開始...</p>';
+      const banner = reconnectBanner(net.connStatus, net.connDetail);
+      root.innerHTML = `${banner ? `<div class="conn-banner conn-banner--${banner.kind}" role="status">${escHtml(banner.text)}</div>` : ''}<p class="hint">等待對局開始...</p>`;
       return;
     }
     const viewer = net.playerIndex;
@@ -1013,7 +1095,13 @@ export function initPlayTab({ db, deckStore, startersData }) {
     fxPrevRecentLog = state.recentLog || [];
     const fx = computeFx(state, viewer, newEntries, viewer);
     const ghosts = captureGhosts(fx.diff.goneFieldUids);
-    root.innerHTML = boardHtml(state, { viewer, mode: 'online', selectionMode, fx, autoMsg: net.autoMsg || null, hintsOn: hintsOn(), autoStepsOn: autoStepsOn(), ...viewFlags }, net.roomCode) + chatPanelHtml(net, viewer);
+    root.innerHTML = boardHtml(state, {
+      viewer, mode: 'online', selectionMode, fx, autoMsg: net.autoMsg || null, hintsOn: hintsOn(), autoStepsOn: autoStepsOn(),
+      connBanner: reconnectBanner(net.connStatus, net.connDetail),
+      opponentThinking: opponentThinking(state, viewer),
+      rematchState: net.rematchState || 'idle',
+      ...viewFlags,
+    }, net.roomCode) + chatPanelHtml(net, viewer);
     spawnGhosts(ghosts);
     wireChatPanel(net, viewer);
     playSoundBatch(fx.sounds);
@@ -1088,6 +1176,17 @@ export function initPlayTab({ db, deckStore, startersData }) {
       onNextStep: () => {
         selectionMode = null;
         net.action('next-step');
+      },
+      onSurrender: () => net.surrender(),
+      onRematch: () => {
+        net.rematchState = 'waiting'; // server 回 rematch_waiting/started 再校正
+        net.rematch();
+        renderBoard();
+      },
+      onRematchDecline: () => {
+        net.rematchState = 'idle';
+        net.rematchDecline();
+        renderBoard();
       },
       onQuit: () => {
         net.intentionalClose = true;
@@ -1175,6 +1274,9 @@ export function initPlayTab({ db, deckStore, startersData }) {
     net.recordId = resume?.recordId || makeMatchRecordId('online');
     net.myDeckName = deck?.name || resume?.myDeckName || null;
     net.recorded = false;
+    net.connStatus = null; // 連線狀態橫幅：reconnecting/reconnected/failed/opponent-*
+    net.connDetail = {};
+    net.rematchState = 'idle'; // idle|waiting|requested|declined
     net.chatLog = []; // 只存本場訊息（上限 50），重連不重播舊訊息
     net.chatDraft = '';
     net.chatMuted = localStorage.getItem('bs_chat_muted') === '1';
@@ -1199,6 +1301,22 @@ export function initPlayTab({ db, deckStore, startersData }) {
       localStorage.setItem('bs_online_session', JSON.stringify({
         url, code, token, playerIndex, recordId: net.recordId, myDeckName: net.myDeckName,
       }));
+    };
+    // 連線狀態橫幅：更新狀態＋（對局中）重畫盤面讓橫幅即時出現/消失；
+    // 還在設定頁等待時同步寫進 statusEl。ok 類橫幅可自動消失。
+    let connClearTimer = null;
+    const setConn = (status, detail = {}, { clearAfterMs = 0 } = {}) => {
+      net.connStatus = status;
+      net.connDetail = detail;
+      clearTimeout(connClearTimer);
+      if (clearAfterMs > 0) {
+        connClearTimer = setTimeout(() => {
+          if (net.connStatus === status) setConn(null);
+        }, clearAfterMs);
+      }
+      const banner = reconnectBanner(status, detail);
+      if (banner && statusEl) statusEl.textContent = banner.text;
+      if (match?.kind === 'online' && match.net === net && net.lastState) renderBoard();
     };
     const recordOnline = (winnerIndex, endReason) => {
       if (net.recorded) return;
@@ -1239,7 +1357,7 @@ export function initPlayTab({ db, deckStore, startersData }) {
       syncReplayMeta();
       if (net.replay.frames.length) net.replay.partial = true; // 斷線期間事件可能缺漏
       fxBaselinePending = true; // 重連後第一份 state 不重播斷線期間的舊事件
-      statusEl.textContent = '已重連，回到對局。';
+      setConn('reconnected', {}, { clearAfterMs: 4000 });
     });
     let queueTimer = null;
     const stopQueueUi = () => {
@@ -1289,10 +1407,42 @@ export function initPlayTab({ db, deckStore, startersData }) {
       statusEl.textContent = '對手已加入，遊戲開始！';
     });
     net.on('opponent_disconnected', (m) => {
-      alert(`對手斷線了，等待重連中（約 ${Math.round((m.graceMs || 600000) / 60000)} 分鐘內可回來）。`);
+      setConn('opponent-disconnected', { graceMs: m.graceMs });
     });
     net.on('opponent_reconnected', () => {
-      alert('對手已重連，繼續對局。');
+      setConn('opponent-reconnected', {}, { clearAfterMs: 4000 });
+    });
+    // 再戰一場協定：waiting=我已邀請、requested=對手邀請我、declined=被婉拒、
+    // started=雙方同意開新局（server 交換先後攻，playerIndex/token 更新）。
+    net.on('rematch_waiting', () => {
+      net.rematchState = 'waiting';
+      if (match?.kind === 'online' && match.net === net) renderBoard();
+    });
+    net.on('rematch_requested', () => {
+      net.rematchState = 'requested';
+      if (match?.kind === 'online' && match.net === net) renderBoard();
+    });
+    net.on('rematch_declined', () => {
+      net.rematchState = 'declined';
+      if (match?.kind === 'online' && match.net === net) renderBoard();
+    });
+    net.on('rematch_started', (m) => {
+      net.roomCode = m.code;
+      net.playerIndex = m.playerIndex;
+      saveSession(m.code, m.token, m.playerIndex);
+      // 新的一場：戰績/重播重新計，舊場已在結束時記錄完畢。
+      net.recordId = makeMatchRecordId('online');
+      net.recorded = false;
+      net.rematchState = 'idle';
+      net.lastAutoKey = null;
+      net.replay = createReplayRecorder({
+        id: net.recordId, mode: 'online', myIndex: net.playerIndex, deckNames: [null, null],
+      });
+      syncReplayMeta();
+      fxBaselinePending = true; // 新局第一份 state 只當音效/動畫基準
+      setConn(null);
+      if (statusEl) statusEl.textContent = '🔁 再戰一場，遊戲開始！';
+      // 不在此重畫：緊接著的 state 才是新局盤面（避免舊盤面左右翻轉閃爍）
     });
     net.on('opponent_left', () => {
       localStorage.removeItem('bs_online_session');
@@ -1308,16 +1458,18 @@ export function initPlayTab({ db, deckStore, startersData }) {
     });
     net.on('close', async () => {
       if (net.intentionalClose || !net.token) return;
-      // 自動重連：最多 5 次，間隔遞增
+      // 自動重連：最多 5 次，間隔遞增；橫幅即時顯示第幾次嘗試。
       for (let attempt = 1; attempt <= 5; attempt++) {
+        setConn('reconnecting', { attempt, maxAttempts: 5 });
         await new Promise((r) => setTimeout(r, attempt * 2000));
+        if (net.intentionalClose) return;
         try {
           await net.connect();
           net.rejoinRoom(net.roomCode, net.token);
-          return;
+          return; // 成功後由 rejoined 事件切成「已重連」橫幅
         } catch { /* 繼續重試 */ }
       }
-      alert('連線中斷且自動重連失敗。可從連線對戰頁面按「回到上一場連線對局」再試。');
+      setConn('failed');
     });
     net.on('state', (m) => {
       if (fxBaselinePending) {
@@ -1326,7 +1478,10 @@ export function initPlayTab({ db, deckStore, startersData }) {
       }
       net.lastState = m.state;
       net.replay?.captureOnline(m.state); // 先記 frame（含結束盤面）再存檔
-      if (m.state.winner !== null) recordOnline(m.state.winner, 'game-end');
+      if (m.state.winner !== null) {
+        const surrendered = (m.state.recentLog || []).some((e) => e.type === 'surrender');
+        recordOnline(m.state.winner, surrendered ? 'surrender' : 'game-end');
+      }
       match = { kind: 'online', net };
       selectionMode = null;
       // 線上自動步驟：輪到我且在自動步驟就送 next-step（每步只送一次）。
@@ -1503,6 +1658,7 @@ export function initPlayTab({ db, deckStore, startersData }) {
 
     return `
       <div class="battlefield${isPortrait ? ' battlefield--portrait' : ''}" data-orientation="${isPortrait ? 'portrait' : 'landscape'}">
+        ${ctx.connBanner ? `<div class="conn-banner conn-banner--${ctx.connBanner.kind}" role="status" aria-live="polite">${escHtml(ctx.connBanner.text)}</div>` : ''}
         <div class="bf-field" aria-label="戰場">
           <div class="bf-emblem" aria-hidden="true">BS</div>
           <div class="bf-half bf-half--opp"><div class="field">${renderField(opp, 'opp')}</div></div>
@@ -1520,6 +1676,7 @@ export function initPlayTab({ db, deckStore, startersData }) {
         <div class="bf-topstack">
         <div class="bf-topcenter">
           <div class="bf-turn-chip">第 ${state.turnNumber} 回合・${STEP_PLAIN_LABELS[state.step] || STEP_LABELS[state.step]}・${state.activePlayerIndex === ctx.viewer ? '你的回合' : '對手回合'}${ctx.aiDifficultyLabel ? `・電腦：${ctx.aiDifficultyLabel}` : ''}${roomCode ? `・房號 ${roomCode}` : ''}</div>
+          ${ctx.opponentThinking ? '<div class="opp-thinking" role="status">⏳ 對手思考中<span class="opp-thinking-dots" aria-hidden="true"><span>.</span><span>.</span><span>.</span></span></div>' : ''}
           ${prompt ? `<div class="action-prompt bf-prompt" role="status">${prompt}</div>` : ''}
           ${ctx.autoMsg ? `<div class="auto-step-msg bf-automsg">${escHtml(ctx.autoMsg)}</div>` : ''}
           ${summary && !state.pendingAttack ? `<div class="combat-summary bf-summary">${escHtml(summary)}</div>` : ''}
@@ -1528,6 +1685,7 @@ export function initPlayTab({ db, deckStore, startersData }) {
         <button type="button" id="bf-menu-btn" class="bf-menu-btn" aria-label="選單">☰</button>
         ${menuOpen ? `<div class="bf-menu" role="menu">
           <button id="quit-btn">← 離開對局</button>
+          ${state.winner === null ? '<button id="surrender-btn" class="bf-menu-surrender">🏳️ 投降</button>' : ''}
           <label class="board-toggle"><input type="checkbox" id="hints-toggle" ${ctx.hintsOn === false ? '' : 'checked'} /> 行動提示</label>
           <label class="board-toggle"><input type="checkbox" id="auto-steps-toggle" ${ctx.autoStepsOn === false ? '' : 'checked'} /> 自動步驟</label>
           ${roomCode ? `<div class="room-code">房號：${roomCode}</div>` : ''}
@@ -1547,7 +1705,16 @@ export function initPlayTab({ db, deckStore, startersData }) {
         </div>` : ''}
 
         <div class="bf-dialogs">
-        ${state.winner !== null ? `<div class="game-over${fx?.diff.winnerChanged ? ' game-over--pop' : ''}">🏆 對局結束，${state.winner === ctx.viewer ? '你' : '對手'}獲勝！<button id="quit-btn-2" type="button">回到對戰選單</button></div>` : ''}
+        ${state.winner !== null ? `<div class="game-over${fx?.diff.winnerChanged ? ' game-over--pop' : ''}">
+          <span>🏆 對局結束，${state.winner === ctx.viewer ? '你' : '對手'}獲勝！</span>
+          ${ctx.gameOverExtra ? `<span class="game-over-extra">${escHtml(ctx.gameOverExtra)}</span>` : ''}
+          ${ctx.rematchState === 'local' ? '<button id="rematch-btn" type="button">🔁 再來一場</button>' : ''}
+          ${ctx.mode === 'online' && (ctx.rematchState === 'idle' || !ctx.rematchState) ? '<button id="rematch-btn" type="button">🔁 再戰一場</button>' : ''}
+          ${ctx.mode === 'online' && ctx.rematchState === 'waiting' ? '<span class="rematch-status">⏳ 已邀請再戰，等待對手同意…</span><button id="rematch-decline-btn" type="button">取消邀請</button>' : ''}
+          ${ctx.mode === 'online' && ctx.rematchState === 'requested' ? '<span class="rematch-status">🔁 對手邀請再戰一場！</span><button id="rematch-btn" type="button">接受再戰</button><button id="rematch-decline-btn" type="button">婉拒</button>' : ''}
+          ${ctx.mode === 'online' && ctx.rematchState === 'declined' ? '<span class="rematch-status">對手婉拒了再戰。</span><button id="rematch-btn" type="button">再邀請一次</button>' : ''}
+          <button id="quit-btn-2" type="button">回到對戰選單</button>
+        </div>` : ''}
         ${ctx.tutorialHint && !ctx.mission && ctx.tutorialHint !== prompt ? `<div class="tutorial-hint-bar"><span>${ctx.tutorialHint}</span><button id="tutorial-hint-close" type="button" title="關閉提示">✕</button></div>` : ''}
 
         ${state.pendingAttack && ['preBlock', 'postBlock'].includes(state.pendingAttack.flashPhase) ? `
@@ -1685,6 +1852,15 @@ export function initPlayTab({ db, deckStore, startersData }) {
     });
     root.querySelector('#next-step-btn')?.addEventListener('click', cb.onNextStep);
     root.querySelector('#quit-btn-2')?.addEventListener('click', () => cb.onQuit());
+    root.querySelector('#surrender-btn')?.addEventListener('click', () => {
+      // 投降加確認：防誤觸，投降後對手直接獲勝、本場記敗場。
+      if (confirm('確定要投降嗎？投降後對手直接獲勝，本場會記錄為敗場。')) {
+        menuOpen = false;
+        cb.onSurrender?.();
+      }
+    });
+    root.querySelector('#rematch-btn')?.addEventListener('click', () => cb.onRematch?.());
+    root.querySelector('#rematch-decline-btn')?.addEventListener('click', () => cb.onRematchDecline?.());
     root.querySelector('#bf-log-btn')?.addEventListener('click', () => { logOpen = !logOpen; renderBoard(); });
     root.querySelector('#bf-log-close')?.addEventListener('click', () => { logOpen = false; renderBoard(); });
     root.querySelector('#bf-menu-btn')?.addEventListener('click', () => { menuOpen = !menuOpen; renderBoard(); });

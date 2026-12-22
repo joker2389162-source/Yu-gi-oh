@@ -129,9 +129,61 @@ export function openCardZoom(card) {
   document.body.appendChild(overlay);
 }
 
+// 長按偵測（牌組編輯手感）：按住 500ms 觸發 onLongPress（放大看效果），
+// 短按不觸發、交給 click 處理（快速加入）。移動超過門檻視為捲動、取消長按，
+// 避免在手機上捲搜尋結果時一直跳放大。回傳 detach 函式。
+// 只用 addEventListener/setTimeout，Node 測試可用假 element 驗證。
+export const LONG_PRESS_MS = 500;
+export function attachLongPress(el, onLongPress, { ms = LONG_PRESS_MS, moveTolerancePx = 12 } = {}) {
+  if (!el || typeof el.addEventListener !== 'function') return () => {};
+  let timer = null;
+  let startX = 0;
+  let startY = 0;
+  const cancel = () => {
+    if (timer !== null) clearTimeout(timer);
+    timer = null;
+  };
+  const onDown = (ev) => {
+    // 只認主按鍵/觸控；右鍵走 contextmenu 放大，不啟動長按計時。
+    if (ev.button !== undefined && ev.button !== 0) return;
+    startX = ev.clientX || 0;
+    startY = ev.clientY || 0;
+    cancel();
+    timer = setTimeout(() => {
+      timer = null;
+      onLongPress(ev);
+    }, ms);
+  };
+  const onMove = (ev) => {
+    if (timer === null) return;
+    const dx = (ev.clientX || 0) - startX;
+    const dy = (ev.clientY || 0) - startY;
+    if (dx * dx + dy * dy > moveTolerancePx * moveTolerancePx) cancel();
+  };
+  el.addEventListener('pointerdown', onDown);
+  el.addEventListener('pointermove', onMove);
+  el.addEventListener('pointerup', cancel);
+  el.addEventListener('pointercancel', cancel);
+  el.addEventListener('pointerleave', cancel);
+  return () => {
+    cancel();
+    if (typeof el.removeEventListener === 'function') {
+      el.removeEventListener('pointerdown', onDown);
+      el.removeEventListener('pointermove', onMove);
+      el.removeEventListener('pointerup', cancel);
+      el.removeEventListener('pointercancel', cancel);
+      el.removeEventListener('pointerleave', cancel);
+    }
+  };
+}
+
 // 搜尋/資料庫格子：以完整卡面為主（63/88、contain 不裁切），
-// 中文名小字在卡下、費用徽章疊卡角、效果點卡放大看。
-export function renderCardCard(card, { onAdd, showQty, onAddContract, isContractSelected } = {}) {
+// 中文名小字在卡下、費用徽章疊卡角。手感：點卡快速加入目前編輯的卡組，
+// 長按 500ms 或右鍵放大看中文效果；沒在編輯卡組（onAdd 為空）或轉醒背面卡
+// 點卡就是放大。下方「＋ 加入卡組」按鈕保留，給習慣按按鈕的人。
+export function renderCardCard(card, { onAdd, showQty, onAddContract, isContractSelected, quickAdd = false } = {}) {
+  // quickAdd：正在編輯卡組時點卡快速加入；沒選卡組時點卡放大（加入按鈕仍在，
+  // 按下去會提示先選卡組）。
   const el = document.createElement('div');
   el.className = 'bs-card bs-card--tile';
   if (card.collab) el.classList.add('bs-card--collab');
@@ -145,7 +197,7 @@ export function renderCardCard(card, { onAdd, showQty, onAddContract, isContract
     card.uTrigger ? '<span class="tag tag--ultimate">U觸發</span>' : '',
   ].filter(Boolean).join(' ');
   el.innerHTML = `
-    <button type="button" class="bs-card-art-btn" title="點卡放大看中文效果" aria-label="${escHtml(cardDisplayName(card))}，點卡放大看效果">
+    <button type="button" class="bs-card-art-btn" title="${quickAdd && onAdd && !card.awokenForm ? '點卡快速加入卡組；長按或右鍵放大看效果' : '點卡放大看中文效果'}" aria-label="${escHtml(cardDisplayName(card))}，${quickAdd && onAdd && !card.awokenForm ? '點卡加入卡組，長按看效果' : '點卡放大看效果'}">
       ${cardArtHtml(card)}
       <span class="bs-card-cost bs-card-cost--overlay">${card.cost}</span>
       ${showQty ? `<span class="bs-card-qty">×${showQty}</span>` : ''}
@@ -154,7 +206,27 @@ export function renderCardCard(card, { onAdd, showQty, onAddContract, isContract
     <div class="bs-card-meta">${TYPE_LABELS[card.type] || card.type} ・ ${(card.colors || []).map((c) => COLOR_LABELS[c] || c).join('/') || '無色'}${card.bp != null ? ` ・ BP ${card.bp}` : ''}${tags ? ` ${tags}` : ''}</div>
     <div class="bs-card-id">${escHtml(card.id)}</div>
   `;
-  el.querySelector('.bs-card-art-btn').addEventListener('click', () => openCardZoom(card));
+  const artBtn = el.querySelector('.bs-card-art-btn');
+  // 長按觸發放大後，手指放開還會補送一個 click，要吞掉避免又快速加入一張。
+  let suppressNextClick = false;
+  const zoom = () => openCardZoom(card);
+  attachLongPress(artBtn, () => {
+    suppressNextClick = true;
+    zoom();
+  });
+  artBtn.addEventListener('contextmenu', (ev) => {
+    ev.preventDefault(); // 右鍵放大，不跳瀏覽器選單
+    suppressNextClick = true;
+    zoom();
+  });
+  artBtn.addEventListener('click', () => {
+    if (suppressNextClick) {
+      suppressNextClick = false;
+      return;
+    }
+    if (quickAdd && onAdd && !card.awokenForm) onAdd(card); // 點卡快速加入
+    else openCardZoom(card);
+  });
   if (card.awokenForm) {
     const note = document.createElement('p');
     note.className = 'hint-small';

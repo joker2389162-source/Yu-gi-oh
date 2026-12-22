@@ -8,7 +8,8 @@
 //     { type:'queue_join', deck }                         隨機配對：依 deck.format 進佇列，同賽制兩人自動開局
 //     { type:'queue_leave' }                              離開配對佇列
 //     { type:'lobby_subscribe' } / { type:'lobby_unsubscribe' }  訂閱大廳資訊（節流廣播）
-//     { type:'action', name, payload }                    遊戲內操作，見 ACTION_HANDLERS
+//     { type:'action', name, payload }                    遊戲內操作，見 ACTION_HANDLERS（含 surrender 投降）
+//     { type:'rematch' } / { type:'rematch_decline' }     對局結束後再戰一場：雙方都同意才開新局
 //     { type:'chat', text } / { type:'emote', emoteId }     聊天/預設表情（同房轉發、限長限頻）
 //     { type:'deck_sync_upload', reqId, code, payload }   牌組雲端同步上傳（合併進雲端）
 //     { type:'deck_sync_download', reqId, code }          牌組雲端同步下載
@@ -26,6 +27,8 @@
 //     { type:'state', state }                              個人化的對局快照（會隱藏對手手牌）
 //     { type:'error', message }
 //     { type:'opponent_left' }
+//     { type:'rematch_waiting' } / { type:'rematch_requested', from }  再戰邀請狀態
+//     { type:'rematch_declined' } / { type:'rematch_started', code, playerIndex, token }
 //     { type:'chat', from, text }
 //
 // 本伺服器是「權威端」：所有規則判定都在這裡用 shared/engine 執行，
@@ -151,6 +154,7 @@ class Room {
     this.tokens = [null, null]; // 重連 token（每位玩家一組，勿外流）
     this.disconnectTimers = [null, null];
     this.game = null;
+    this.rematchVotes = [false, false]; // 再戰一場：雙方都同意才開新局
     this.isPublic = false; // 房號房預設私人，房主主動勾選才公開到大廳
     this.format = null;
     this.createdAt = Date.now();
@@ -176,6 +180,12 @@ function send(ws, msg) {
 }
 
 function assertCanAct(game, idx, name, payload = {}) {
+  // 投降：對局未結束時任何時機都可投降（效果選目標等待中也行），
+  // 不受回合/步驟限制；已結束則擋下。UI 端另有確認對話框防誤觸。
+  if (name === 'surrender') {
+    if (game.winner !== null) throw new Error('對局已經結束');
+    return;
+  }
   const active = game.activePlayerIndex;
   // 效果選目標等待中：只有選擇者能送出選擇，其他動作一律擋下
   if (game.pendingEffectChoice) {
@@ -256,6 +266,7 @@ const ACTION_HANDLERS = {
   'combine-brave': (game, idx, payload) => game.combineBrave(idx, payload.braveUid, payload.hostUid),
   'separate-brave': (game, idx, payload) => game.separateBrave(idx, payload.hostUid, payload.braveCardId || null),
   'next-step': (game) => game.nextStep(),
+  surrender: (game, idx) => game.surrender(idx),
   'choose-effect': (game, idx, payload) => game.chooseEffectTarget(idx, payload.targetKey),
   'skip-effect': (game, idx) => game.skipEffectChoice(idx),
 };
@@ -556,6 +567,10 @@ wss.on('connection', (ws, req) => {
         const other = room.sockets[idx === 0 ? 1 : 0];
         if (other) send(other, { type: 'opponent_reconnected' });
         if (room.game) room.broadcastState();
+        // 對局已結束且對手已邀請再戰：重連回來要補送邀請，不然按鈕狀態遺失。
+        if (room.game && room.game.winner !== null && room.rematchVotes[idx === 0 ? 1 : 0]) {
+          send(ws, { type: 'rematch_requested', from: idx === 0 ? 1 : 0 });
+        }
         return;
       }
 
@@ -569,6 +584,47 @@ wss.on('connection', (ws, req) => {
         }
         ws.roomCode = null;
         ws.playerIndex = null;
+        scheduleLobbyBroadcast();
+        return;
+      }
+
+      if (msg.type === 'rematch' || msg.type === 'rematch_decline') {
+        const room = rooms.get(ws.roomCode);
+        if (!room || !room.game) throw new Error('不在對局中，無法再戰');
+        const idx = ws.playerIndex;
+        const otherIdx = idx === 0 ? 1 : 0;
+        if (msg.type === 'rematch_decline') {
+          room.rematchVotes = [false, false];
+          const other = room.sockets[otherIdx];
+          if (other) send(other, { type: 'rematch_declined' });
+          return;
+        }
+        if (room.game.winner === null) throw new Error('對局尚未結束，不能再戰一場');
+        room.rematchVotes[idx] = true;
+        if (!room.rematchVotes[otherIdx]) {
+          // 還沒湊齊雙方同意：通知對手有人邀請，自己進等待狀態。
+          send(ws, { type: 'rematch_waiting' });
+          const other = room.sockets[otherIdx];
+          if (other) send(other, { type: 'rematch_requested', from: idx });
+          return;
+        }
+        // 雙方同意：同房同牌組開新局，交換先後攻（sockets/decks/tokens 一起換，
+        // 重連 token 跟著人走；client 收到 rematch_started 後更新 playerIndex/session）。
+        room.rematchVotes = [false, false];
+        room.sockets.reverse();
+        room.decks.reverse();
+        room.tokens.reverse();
+        room.disconnectTimers.reverse();
+        for (let i = 0; i < 2; i++) {
+          const sock = room.sockets[i];
+          if (sock) {
+            sock.playerIndex = i;
+            send(sock, { type: 'rematch_started', code: room.code, playerIndex: i, token: room.tokens[i] });
+          }
+        }
+        room.game = new Game(room.decks, db, { humanPlayers: [0, 1] });
+        room.game.start();
+        room.broadcastState();
         scheduleLobbyBroadcast();
         return;
       }

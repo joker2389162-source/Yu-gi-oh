@@ -408,7 +408,8 @@ export function describeLogEntry(entry, { nameOf = (id) => id, uidName = () => n
     case 'contract-soul-state': return `${pre}${card(entry.cardId)} 進入魂狀態`;
     case 'encore-return': return `${pre}${card(entry.cardId)} Encore 回場`;
     case 'magic-return': return `${pre}魔法 ${card(entry.cardId)} 回手牌`;
-    case 'game-end': return `🏆 對局結束：${who(entry.winner)} 獲勝${entry.reason ? `（${entry.reason}）` : ''}`;
+    case 'surrender': return `${pre}🏳️ 投降`;
+    case 'game-end': return `🏆 對局結束：${who(entry.winner)} 獲勝${entry.reason === 'surrender' ? '（對手投降）' : entry.reason ? `（${entry.reason}）` : ''}`;
     default: return `${pre}${entry.type}${entry.cardId ? ' ' + card(entry.cardId) : ''}`;
   }
 }

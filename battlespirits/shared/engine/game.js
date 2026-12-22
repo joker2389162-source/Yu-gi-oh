@@ -62,13 +62,38 @@ import { parseCardEffects, burstEventFor, parseCombineCondition, parseKourinCond
 // 腳本，所以「Lv變動時重算」這件事目前無從測試）。
 // ============================================================================
 
-function shuffle(arr) {
+function shuffle(arr, rng = Math.random) {
   const a = arr.slice();
   for (let i = a.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
+    const j = Math.floor(rng() * (i + 1));
     [a[i], a[j]] = [a[j], a[i]];
   }
   return a;
+}
+
+// 種子亂數（每日挑戰固定洗牌用）：seed 可傳數字或字串（字串先 FNV-1a hash），
+// 之後 mulberry32 產生 0..1 亂數流。未傳 seed 時 this.rng = Math.random，
+// 既有對局行為完全不變。client/js/dailyChallenge.js 有同一演算法的副本。
+function seededRng(seed) {
+  let a;
+  if (typeof seed === 'number' && Number.isFinite(seed)) {
+    a = seed >>> 0;
+  } else {
+    a = 0x811c9dc5;
+    const str = String(seed);
+    for (let i = 0; i < str.length; i++) {
+      a ^= str.charCodeAt(i);
+      a = Math.imul(a, 0x01000193);
+    }
+    a >>>= 0;
+  }
+  return function next() {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
 }
 
 let uidCounter = 1;
@@ -78,6 +103,10 @@ function nextUid() {
 
 export class Game {
   constructor(deckDefs, db, { seed, humanPlayers = [], aiDifficulties = {} } = {}) {
+    // 亂數來源：有 seed（每日挑戰）時洗牌與引擎內隨機挑選都走同一條
+    // 確定性亂數流，同一天重開手牌一致；沒 seed 維持 Math.random。
+    // AI（ai.js）的隨機決策由呼叫端把 game.rng 以 { level, rng } 傳入共用。
+    this.rng = seed === undefined || seed === null ? Math.random : seededRng(seed);
     this.humanPlayers = humanPlayers; // 效果選目標暫停等輸入的玩家（AI 不在內）
     // AI 難度（{ playerIdx: 'easy'|'normal'|'hard' }），只影響效果自動選目標：
     // 困難依威脅度挑、簡單隨機次優。真人/線上對戰不設定，維持原行為。
@@ -120,7 +149,7 @@ export class Game {
     return {
       index: idx,
       name: deckDef.playerName || `玩家${idx + 1}`,
-      deck: shuffle(deckCardIds),
+      deck: shuffle(deckCardIds, this.rng),
       setAsideContractCardId,
       hand: [],
       field: [], // { uid, cardId, cores:[], summonedTurn, blockedThisTurn, awakened, kourinStack }
@@ -1661,9 +1690,9 @@ export class Game {
         // 困難 AI：依威脅度/收益挑目標（見 _aiCandidateScore）
         sorted = [...candidates].sort((a, b) =>
           this._aiCandidateScore(playerIdx, action, b) - this._aiCandidateScore(playerIdx, action, a));
-      } else if (aiDifficulty === 'easy' && Math.random() < 0.6) {
+      } else if (aiDifficulty === 'easy' && this.rng() < 0.6) {
         // 簡單 AI：多半隨機挑目標（次優），其餘時候維持原本挑法
-        sorted = shuffle(candidates);
+        sorted = shuffle(candidates, this.rng);
       } else {
         // 普通 AI／真人全體效果／線上：原行為——挑 BP 最高（破壞自己時挑最低）
         sorted = [...candidates].sort((a, b) => {
@@ -1765,8 +1794,8 @@ export class Game {
           .filter(({ card }) => this._matchesSpec({ cardId: card.id, cores: [] }, action))
           .sort((a, b) => b.card.cost - a.card.cost);
         // 簡單 AI 搜尋時有時隨機拿一張（次優）；普通/困難拿費用最高的
-        const pick = this.aiDifficulties?.[playerIdx] === 'easy' && candidates.length > 1 && Math.random() < 0.6
-          ? candidates[Math.floor(Math.random() * candidates.length)]
+        const pick = this.aiDifficulties?.[playerIdx] === 'easy' && candidates.length > 1 && this.rng() < 0.6
+          ? candidates[Math.floor(this.rng() * candidates.length)]
           : candidates[0];
         if (pick) {
           p.deck.splice(pick.i, 1);
@@ -3406,6 +3435,15 @@ export class Game {
     if (this.winner !== null) return; // 已結束就不再重複判定／記錄
     this.winner = winnerIdx;
     this.log.push({ type: 'game-end', winner: winnerIdx, reason });
+  }
+
+  // 投降：任一玩家在對局未結束時可投降，對手直接獲勝。
+  // UI 端要先跳確認（防誤觸）；線上由 server 驗證後呼叫。
+  surrender(playerIdx) {
+    if (this.winner !== null) throw new Error('對局已經結束');
+    if (playerIdx !== 0 && playerIdx !== 1) throw new Error('玩家編號錯誤');
+    this.log.push({ type: 'surrender', player: playerIdx });
+    this._endGame(this.opponentIndex(playerIdx), 'surrender');
   }
 
   // ---- 給 UI／AI 用的唯讀狀態快照 ----

@@ -11,6 +11,9 @@ import {
   loadReplay, replayIdSet, clearReplays, decodeFrame, describeLogEntry,
   MAX_REPLAYS,
 } from './replay.js';
+import {
+  dateKeyOf, loadDailyRecords, clearDailyRecords, dailySummary, DAILY_DIFFICULTY_LABELS,
+} from './dailyChallenge.js';
 
 const escHtml = (v) => String(v ?? '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
 
@@ -24,7 +27,9 @@ function formatDate(iso) {
 function resultText(r) {
   if (r.mode === 'hotseat') return `玩家${r.winnerIndex + 1} 勝`;
   const base = r.result === 'win' ? '🏆 勝' : '敗';
-  return r.endReason === 'opponent-left' ? `${base}（對手離開）` : base;
+  if (r.endReason === 'opponent-left') return `${base}（對手離開）`;
+  if (r.endReason === 'surrender') return r.result === 'win' ? `${base}（對手投降）` : `${base}（投降）`;
+  return base;
 }
 
 function bucketRow(label, b, extra = '') {
@@ -187,6 +192,30 @@ export function initStatsTab({ db = null } = {}) {
     renderViewer();
   }
 
+  // 每日挑戰區塊：今日狀態、連勝、累計、最近 7 天（資料來自 dailyChallenge）。
+  function dailySectionHtml() {
+    const sum = dailySummary(loadDailyRecords(), dateKeyOf());
+    const todayText = sum.todayStatus === 'win'
+      ? `✅ 今日已完成：勝利${sum.today?.aiDeckName ? `（vs ${escHtml(sum.today.aiDeckName)}${sum.today.difficulty ? `・${DAILY_DIFFICULTY_LABELS[sum.today.difficulty]}` : ''}）` : ''}`
+      : sum.todayStatus === 'loss'
+        ? `❌ 今日已完成：敗北${sum.today?.aiDeckName ? `（vs ${escHtml(sum.today.aiDeckName)}${sum.today.difficulty ? `・${DAILY_DIFFICULTY_LABELS[sum.today.difficulty]}` : ''}）` : ''}`
+        : '⏳ 今日尚未完成（到「⚔️ 對戰」分頁開始今日挑戰）';
+    const dots = sum.recent7.map((d) => {
+      const mark = d.result === 'win' ? '🏆' : d.result === 'loss' ? '✖' : '·';
+      const cls = d.result === 'win' ? 'daily-dot--win' : d.result === 'loss' ? 'daily-dot--loss' : 'daily-dot--none';
+      return `<span class="daily-dot ${cls}${d.isToday ? ' daily-dot--today' : ''}" title="${d.dateKey}${d.isToday ? '（今天）' : ''}：${d.result === 'win' ? '勝' : d.result === 'loss' ? '敗' : '未完成'}">${mark}<small>${d.dateKey.slice(5).replace('-', '/')}</small></span>`;
+    }).join('');
+    return `<div class="daily-stats">
+      <h4>📅 每日挑戰</h4>
+      <div class="daily-stats-row">
+        <span class="daily-status daily-status--${sum.todayStatus}">${todayText}</span>
+        <span class="daily-streak">${sum.streak > 0 ? `🔥 連勝 ${sum.streak} 天` : '連勝 0 天'}${sum.bestStreak > 1 ? `（最佳 ${sum.bestStreak} 天）` : ''}</span>
+      </div>
+      <p class="hint-small">累計完成 ${sum.totalDays} 天（${sum.wins} 勝 ${sum.losses} 敗）。每天第一場完成才計勝負與連勝，中斷一天或敗北連勝歸零。</p>
+      <div class="daily-dots" aria-label="最近 7 天每日挑戰">${dots}</div>
+    </div>`;
+  }
+
   function render() {
     stopPlaying();
     const records = loadMatchRecords();
@@ -196,6 +225,7 @@ export function initStatsTab({ db = null } = {}) {
       root.innerHTML = `
         <div class="stats-wrap">
           <h3>📊 戰績</h3>
+          ${dailySectionHtml()}
           <p class="stats-empty">還沒有對戰紀錄。打完一場（單機對電腦／本機雙人／連線對戰／教學對局）後，
           勝負會自動記在這裡；中途離開的未結束對局不記錄。</p>
           <p class="hint-small">紀錄只存在這台裝置的瀏覽器（localStorage），不會上傳到任何伺服器；最多保留最近 ${MAX_MATCH_RECORDS} 場。</p>
@@ -208,6 +238,7 @@ export function initStatsTab({ db = null } = {}) {
     root.innerHTML = `
       <div class="stats-wrap">
         <h3>📊 戰績</h3>
+        ${dailySectionHtml()}
         <div class="stats-summary">
           <div class="stats-card"><span class="stats-num">${s.total}</span><span class="stats-label">總場次</span></div>
           <div class="stats-card"><span class="stats-num">${s.wins}</span><span class="stats-label">勝場</span></div>
@@ -273,12 +304,13 @@ export function initStatsTab({ db = null } = {}) {
     });
 
     root.querySelector('#stats-clear')?.addEventListener('click', () => {
-      if (!confirm(`確定清除全部 ${records.length} 場對戰紀錄與重播？此動作無法復原。`)) return;
-      if (!confirm('再次確認：真的要把本機戰績與重播全部刪掉嗎？')) return;
+      if (!confirm(`確定清除全部 ${records.length} 場對戰紀錄、重播與每日挑戰紀錄（含連勝）？此動作無法復原。`)) return;
+      if (!confirm('再次確認：真的要把本機戰績、重播與每日挑戰全部刪掉嗎？')) return;
       stopPlaying();
       openReplay = null;
       clearMatchRecords();
       clearReplays();
+      clearDailyRecords();
       render();
     });
 

@@ -1,10 +1,35 @@
 // 連線對戰的 client 端。純轉發使用者操作到自架的 WebSocket 伺服器，
 // 畫面呈現用的狀態一律以伺服器回傳的 state 為準（伺服器是權威端）。
+//
+// 連線狀態橫幅（批次6）：斷線/重連/對手斷線不再只跳 alert，改成盤面上方
+// 持續顯示的狀態橫幅，文字由 reconnectBanner 純函式產生（可單元測試）。
+// status: 'reconnecting' | 'reconnected' | 'failed' |
+//         'opponent-disconnected' | 'opponent-reconnected' | null
+export function reconnectBanner(status, detail = {}) {
+  switch (status) {
+    case 'reconnecting': {
+      const attempt = detail.attempt ? `（第 ${detail.attempt}/${detail.maxAttempts || 5} 次）` : '';
+      return { kind: 'warn', text: `🔌 連線中斷，自動重連中${attempt}…對局會保留，請不要關閉頁面。` };
+    }
+    case 'reconnected':
+      return { kind: 'ok', text: '✅ 已重連，回到對局。' };
+    case 'failed':
+      return { kind: 'bad', text: '❌ 連線中斷且自動重連失敗。請確認網路後，回對戰選單按「回到上一場連線對局」再試；對局在伺服器保留約 10 分鐘。' };
+    case 'opponent-disconnected': {
+      const mins = Math.max(1, Math.round((detail.graceMs || 600000) / 60000));
+      return { kind: 'warn', text: `⏳ 對手斷線了，等待對手重連中（約 ${mins} 分鐘內可回來，逾時判對手棄權）。` };
+    }
+    case 'opponent-reconnected':
+      return { kind: 'ok', text: '✅ 對手已重連，繼續對局。' };
+    default:
+      return null;
+  }
+}
 export class NetClient {
   constructor(url) {
     this.url = url;
     this.ws = null;
-    this.handlers = { state: [], error: [], room_created: [], joined: [], rejoined: [], opponent_joined: [], opponent_left: [], opponent_disconnected: [], opponent_reconnected: [], chat: [], emote: [], queue_joined: [], queue_left: [], match_found: [], lobby_info: [], open: [], close: [] };
+    this.handlers = { state: [], error: [], room_created: [], joined: [], rejoined: [], opponent_joined: [], opponent_left: [], opponent_disconnected: [], opponent_reconnected: [], rematch_waiting: [], rematch_requested: [], rematch_declined: [], rematch_started: [], chat: [], emote: [], queue_joined: [], queue_left: [], match_found: [], lobby_info: [], open: [], close: [] };
   }
 
   on(type, cb) {
@@ -82,5 +107,19 @@ export class NetClient {
 
   emote(emoteId) {
     this.send({ type: 'emote', emoteId });
+  }
+
+  // 投降（server 驗證對局未結束後判對手獲勝）。UI 端要先跳確認。
+  surrender() {
+    this.action('surrender');
+  }
+
+  // 再戰一場：對局結束後雙方都送 rematch 才開新局（server 交換先後攻）。
+  rematch() {
+    this.send({ type: 'rematch' });
+  }
+
+  rematchDecline() {
+    try { this.send({ type: 'rematch_decline' }); } catch { /* ignore */ }
   }
 }

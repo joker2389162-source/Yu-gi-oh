@@ -1228,3 +1228,89 @@ body.in-battle:has(#tab-play.active) { overflow: hidden; }
   .fc-name, .hc-name { font-size: 14px; font-weight: 600; }
 }
 
+
+/* ---- 改進批次6：每日挑戰 / 牌組手感 / 線上橫幅 ---- */
+/* 每日挑戰入口（對戰頁）與戰績頁區塊 */
+.daily-challenge {
+  border: 1px solid var(--accent-2); border-radius: 10px;
+  background: linear-gradient(160deg, rgba(255, 184, 77, 0.14), var(--panel));
+  padding: 12px 14px; margin: 10px 0 14px;
+}
+.daily-head { font-size: 17px; font-weight: 800; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.daily-date { color: var(--text-dim); font-size: 13px; font-weight: 600; }
+.daily-streak { color: var(--accent-2); font-size: 14px; }
+.daily-desc { margin: 6px 0; font-size: 13px; color: var(--text-dim); line-height: 1.55; }
+.daily-row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.daily-row button { margin-top: 0; background: var(--accent-2); font-weight: 700; min-height: 44px; }
+.daily-status { font-weight: 700; font-size: 14px; }
+.daily-status--win { color: var(--ok); }
+.daily-status--loss { color: var(--bad); }
+.daily-status--pending { color: var(--accent-2); }
+.daily-stats { border: 1px solid var(--border); border-radius: 10px; background: var(--panel); padding: 10px 14px; margin-bottom: 14px; }
+.daily-stats h4 { margin: 2px 0 8px; }
+.daily-stats-row { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; }
+.daily-dots { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
+.daily-dot {
+  display: inline-flex; flex-direction: column; align-items: center; gap: 1px;
+  min-width: 44px; padding: 5px 4px; border-radius: 8px; background: var(--panel-2);
+  border: 1px solid var(--border); font-size: 14px;
+}
+.daily-dot small { font-size: 10px; color: var(--text-dim); }
+.daily-dot--win { border-color: var(--ok); }
+.daily-dot--loss { border-color: var(--bad); opacity: 0.75; }
+.daily-dot--today { outline: 2px solid var(--accent-2); }
+
+/* 搜尋點卡快速加入回饋 toast */
+.add-card-toast {
+  position: fixed; left: 50%; bottom: 24px; transform: translate(-50%, 16px);
+  background: var(--panel-2); color: var(--text); border: 1px solid var(--ok);
+  border-radius: 999px; padding: 9px 18px; font-size: 14px; font-weight: 700;
+  opacity: 0; pointer-events: none; transition: opacity 0.18s, transform 0.18s; z-index: 300;
+  max-width: 92vw; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.add-card-toast--show { opacity: 1; transform: translate(-50%, 0); }
+/* 長按放大時不要選字/跳出系統選單 */
+.bs-card-art-btn, .dc-thumb, .dc-name { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+
+/* 牌組清單卡圖小圖（點/長按放大） */
+.deck-card-row { grid-template-columns: auto 1fr auto auto auto auto; }
+.dc-thumb { display: inline-flex; cursor: zoom-in; }
+.dc-thumb .bs-card-art { width: 34px; height: 48px; object-fit: contain; border-radius: 4px; background: #101216; margin: 0; }
+.dc-name { cursor: zoom-in; }
+.curve-bar { transition: height 0.25s ease; } /* 費用曲線即時更新的過渡 */
+@media (max-width: 759.98px) {
+  .deck-card-row > *:first-child { flex: 0 0 auto; } /* 小圖不再獨占一行 */
+  .deck-card-row .dc-name { flex: 1 1 auto; }
+  .daily-row button { width: 100%; }
+}
+
+/* 連線狀態橫幅（重連中/已重連/失敗/對手斷線） */
+.conn-banner {
+  position: absolute; top: 8px; left: 50%; transform: translateX(-50%);
+  z-index: 60; max-width: min(92vw, 640px); text-align: center;
+  padding: 9px 16px; border-radius: 999px; font-size: 14px; font-weight: 700;
+  background: rgba(20, 23, 28, 0.92); border: 1px solid var(--border); color: var(--text);
+}
+.conn-banner--warn { border-color: var(--accent-2); color: var(--accent-2); }
+.conn-banner--ok { border-color: var(--ok); color: var(--ok); }
+.conn-banner--bad { border-color: var(--bad); color: var(--bad); border-radius: 12px; }
+.battlefield .conn-banner { top: 52px; } /* 避開頂部回合 chip/選單 */
+/* 設定頁等待畫面的橫幅不是絕對定位 */
+.play-setup .conn-banner, main > .conn-banner { position: static; transform: none; margin: 8px auto; }
+
+/* 對手思考中指示 */
+.opp-thinking {
+  align-self: center; padding: 3px 12px; border-radius: 999px;
+  background: rgba(20, 23, 28, 0.78); border: 1px solid var(--border);
+  color: var(--accent-2); font-size: 13px; font-weight: 700;
+}
+.opp-thinking-dots span { animation: opp-thinking-blink 1.2s infinite; }
+.opp-thinking-dots span:nth-child(2) { animation-delay: 0.2s; }
+.opp-thinking-dots span:nth-child(3) { animation-delay: 0.4s; }
+@keyframes opp-thinking-blink { 0%, 60%, 100% { opacity: 0.25; } 30% { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .opp-thinking-dots span { animation: none; } }
+
+/* 投降/再戰 */
+.bf-menu .bf-menu-surrender { color: var(--bad); }
+.game-over-extra { display: block; width: 100%; font-size: 13px; font-weight: 600; }
+.rematch-status { font-size: 14px; }

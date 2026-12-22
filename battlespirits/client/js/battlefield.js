@@ -65,6 +65,7 @@ const LOG_TYPE_LABELS = {
   awaken: '轉醒',
   'contract-to-hand': '契約卡入手',
   'game-end': '對局結束',
+  surrender: '投降',
   draw: '抽牌',
   'life-damage': '生命傷害',
 };
