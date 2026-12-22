@@ -11,6 +11,10 @@ import { createCardDatabase } from '../../shared/engine/cardDatabase.js';
 //    背景再抓新版更新快取，下次開啟生效。Cache API 需要 secure context
 //    （https 或 localhost），不支援時自動退回一般 fetch。
 // 精簡包不存在（舊部署）時退回原本一次載完整卡池的行為。
+// 4. 中文翻譯覆寫 text-zh-overrides.json（約 2.2MB，gzip 約 326KB）背景載入，
+//    不擋首次 UI；載完套用到 db 並通知 UI 重畫（onTextZhOverridesLoaded）。
+//    精簡包與完整卡池內的 textZh 都是未修正版，覆寫在 cardDatabase 載入時蓋過，
+//    所以精簡包不需為翻譯重跑產生器。覆寫載入失敗時退回原 textZh，功能不受影響。
 const CACHE_NAME = 'bs-data-v1';
 
 async function fetchJson(url) {
@@ -42,7 +46,7 @@ async function fetchJsonCached(url) {
   }
 }
 
-export async function loadDatabase({ onFullPoolLoaded } = {}) {
+export async function loadDatabase({ onFullPoolLoaded, onTextZhOverridesLoaded } = {}) {
   const [setsData, banlistData, startersData, symbolsData] = await Promise.all([
     fetchJsonCached('../shared/data/sets.json'),
     fetchJsonCached('../shared/data/banlist.json'),
@@ -58,12 +62,22 @@ export async function loadDatabase({ onFullPoolLoaded } = {}) {
   }
 
   if (!standardData) {
-    const cardsData = await fetchJsonCached('../shared/data/cards.json');
-    const db = createCardDatabase({ cardsData, setsData, banlistData, symbolsData, complete: true });
+    const [cardsData, textZhOverridesData] = await Promise.all([
+      fetchJsonCached('../shared/data/cards.json'),
+      fetchJsonCached('../shared/data/text-zh-overrides.json').catch(() => null),
+    ]);
+    const db = createCardDatabase({ cardsData, setsData, banlistData, symbolsData, textZhOverridesData, complete: true });
     return { db, startersData, setsData };
   }
 
   const db = createCardDatabase({ cardsData: standardData, setsData, banlistData, symbolsData });
+  fetchJsonCached('../shared/data/text-zh-overrides.json')
+    .then((textZhOverridesData) => {
+      if (db.applyTextZhOverrides(textZhOverridesData) > 0 && onTextZhOverridesLoaded) {
+        onTextZhOverridesLoaded(db);
+      }
+    })
+    .catch((err) => console.warn('中文翻譯覆寫背景載入失敗，暫用原 textZh', err));
   fetchJsonCached('../shared/data/cards.json')
     .then((cardsData) => {
       db.addCards(cardsData.cards, { markComplete: true });

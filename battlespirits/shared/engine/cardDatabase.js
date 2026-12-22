@@ -2,8 +2,21 @@
 // 刻意不直接 import JSON（Node ESM 的 JSON import 語法在不同版本差異大，
 // 瀏覽器端則要用 fetch），改用依賴注入方式讓 server/client 各自載入資料後傳入。
 
-export function createCardDatabase({ cardsData, setsData, banlistData, symbolsData, complete: initiallyComplete = false }) {
+export function createCardDatabase({ cardsData, setsData, banlistData, symbolsData, textZhOverridesData, complete: initiallyComplete = false }) {
   const cardsById = new Map();
+  // 中文翻譯覆寫（shared/data/text-zh-overrides.json，tools/build-translation.mjs 產生）：
+  // cards.json 的 textZh 仍含專有名詞假名，覆寫在載入時蓋過 textZh；
+  // 日文 text 欄位不動，效果解析器不受影響。接受 { overrides: {id: textZh} } 或純 map。
+  let textZhOverrides = normalizeTextZhOverrides(textZhOverridesData);
+  function normalizeTextZhOverrides(data) {
+    if (!data) return null;
+    return data.overrides || data;
+  }
+  function applyTextZhOverride(c) {
+    if (textZhOverrides && Object.prototype.hasOwnProperty.call(textZhOverrides, c.id)) {
+      c.textZh = textZhOverrides[c.id];
+    }
+  }
   // client 首次載入先用精簡標準賽包（cards-standard.json，見 tools/build-client-data.mjs），
   // 完整卡池背景載入後用 addCards 合併進同一個 db，UI 不用重建。
   const allCardsList = [];
@@ -27,11 +40,28 @@ export function createCardDatabase({ cardsData, setsData, banlistData, symbolsDa
       // 背景合併完整卡池時，精簡包已有的卡用完整資料覆寫同一個物件，
       // 已經拿著參照的 UI/引擎不用換物件。
       Object.assign(existing, c);
+      // 完整資料的 textZh 是未修正版，合併後重新套翻譯覆寫蓋回去。
+      applyTextZhOverride(existing);
       return existing;
     }
+    applyTextZhOverride(c);
     cardsById.set(c.id, c);
     allCardsList.push(c);
     return c;
+  }
+
+  // client 背景載入覆寫檔後呼叫：更新已載入卡片的 textZh，之後 addCards 的卡也會套用。
+  // 回傳實際變更張數。
+  function applyTextZhOverrides(data) {
+    textZhOverrides = normalizeTextZhOverrides(data);
+    if (!textZhOverrides) return 0;
+    let changed = 0;
+    for (const c of allCardsList) {
+      const before = c.textZh;
+      applyTextZhOverride(c);
+      if (c.textZh !== before) changed += 1;
+    }
+    return changed;
   }
 
   for (const c of cardsData.cards) registerCard(c);
@@ -131,5 +161,5 @@ export function createCardDatabase({ cardsData, setsData, banlistData, symbolsDa
     return 3;
   }
 
-  return { getCard, allCards, getSet, isCardLegal, maxCopiesFor, banEntry, addCards, hasCard, isComplete };
+  return { getCard, allCards, getSet, isCardLegal, maxCopiesFor, banEntry, addCards, hasCard, isComplete, applyTextZhOverrides };
 }

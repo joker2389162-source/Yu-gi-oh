@@ -5,6 +5,11 @@ import { initDeckTab } from './deckUI.js';
 import { initPlayTab } from './playUI.js';
 import { initStatsTab } from './statsUI.js';
 import { openTutorial, tutorialSeen } from './tutorial.js';
+import { initSoundControls } from './sound.js';
+
+// 音效控制（頂欄靜音/音量）與首次互動解鎖 AudioContext，
+// 在資料載入前就綁好，使用者第一下點擊就能解鎖。
+initSoundControls();
 
 const tabButtons = document.querySelectorAll('.tab-btn');
 const tabPanels = document.querySelectorAll('.tab-panel');
@@ -44,6 +49,12 @@ async function main() {
         if (deckUIRef) deckUIRef.renderEditor();
         if (playUIRef && !playUIRef.hasMatch()) playUIRef.renderSetup();
       },
+      // 翻譯覆寫背景載完後重畫卡文（不刪載入狀態提示，完整卡池可能還沒到）。
+      onTextZhOverridesLoaded: () => {
+        if (cardsUIRef) cardsUIRef.refreshPool();
+        if (deckUIRef) deckUIRef.renderEditor();
+        if (playUIRef && !playUIRef.hasMatch()) playUIRef.renderSetup();
+      },
     });
     if (db.isComplete()) {
       statusEl.remove();
@@ -70,7 +81,7 @@ async function main() {
       cardsUIRef,
     });
     playUIRef = initPlayTab({ db, deckStore, startersData });
-    statsUIRef = initStatsTab();
+    statsUIRef = initStatsTab({ db }); // 重播用 cardId 查卡名
 
     const startTutorial = () => {
       switchTab('play');

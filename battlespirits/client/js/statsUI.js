@@ -1,9 +1,16 @@
-// 「戰績」分頁：本機對戰紀錄統計。資料只存在這台裝置的 localStorage
-// （bs_match_records_v1），不上傳；清除按鈕會把全部紀錄刪掉。
+// 「戰績」分頁：本機對戰紀錄統計＋對戰重播。資料只存在這台裝置的
+// localStorage（戰績 bs_match_records_v1、重播 bs_match_replays_v1），
+// 不上傳；清除按鈕會把戰績與重播全部刪掉。
+// 重播只保留最近 MAX_REPLAYS 場（容量淘汰只刪重播、不影響戰績），
+// 舊紀錄／已被淘汰的場次顯示「無重播」。
 import {
   loadMatchRecords, clearMatchRecords, computeMatchStats, formatWinRate,
   MATCH_MODES, MATCH_MODE_LABELS, AI_DIFFICULTY_LABELS, MAX_MATCH_RECORDS,
 } from './matchRecords.js';
+import {
+  loadReplay, replayIdSet, clearReplays, decodeFrame, describeLogEntry,
+  MAX_REPLAYS,
+} from './replay.js';
 
 const escHtml = (v) => String(v ?? '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
 
@@ -28,13 +35,163 @@ function bucketRow(label, b, extra = '') {
   </tr>`;
 }
 
-export function initStatsTab() {
+const REPLAY_SPEEDS = [0.5, 1, 2, 4];
+
+export function initStatsTab({ db = null } = {}) {
   const root = document.getElementById('tab-stats');
   if (!root) return { render: () => {} };
 
+  // 重播播放狀態（切分頁重繪時保留位置、停止播放）
+  let openReplay = null;
+  let frameIdx = 0;
+  let playTimer = null;
+  let playSpeed = 1;
+
+  const nameOf = (cardId) => {
+    if (!cardId) return '';
+    try {
+      return (db?.hasCard(cardId) ? db.getCard(cardId)?.name : null) || cardId;
+    } catch {
+      return cardId; // 完整卡池未載入等情況：先顯示 cardId，不崩潰
+    }
+  };
+
+  function stopPlaying() {
+    if (playTimer !== null) clearInterval(playTimer);
+    playTimer = null;
+  }
+
+  function playerLabel(replay, idx) {
+    if (replay.myIndex === 0 || replay.myIndex === 1) {
+      return idx === replay.myIndex ? '你' : '對手';
+    }
+    return `玩家${idx + 1}`;
+  }
+
+  function replayPlayerHtml(replay, frame, idx) {
+    const p = frame.players[idx];
+    const deckName = replay.deckNames?.[idx];
+    const cards = p.field.map((c) => `<div class="replay-card${c.exhausted ? ' replay-card--exhausted' : ''}">
+        <span class="replay-card-name">${escHtml(nameOf(c.cardId))}</span>
+        <span class="replay-card-meta">${c.bp !== null ? `BP ${c.bp}` : ''}・核心 ${c.cores}${c.exhausted ? '・疲勞' : ''}${c.awakened ? '・已轉醒' : ''}${c.kourined ? '・已煌臨' : ''}</span>
+        ${c.bravedCardIds.length ? `<span class="replay-card-meta">合體：${c.bravedCardIds.map((id) => escHtml(nameOf(id))).join('、')}</span>` : ''}
+      </div>`).join('') || '<p class="hint-small">（場上沒有卡片）</p>';
+    return `<div class="replay-player${frame.activePlayerIndex === idx ? ' replay-player--active' : ''}">
+      <div class="replay-player-head">
+        <strong>${playerLabel(replay, idx)}</strong>${deckName ? `・${escHtml(deckName)}` : ''}
+        <span>生命 ${p.life}・儲備 ${p.reserve}・棄核 ${p.coreTrash}・手牌 ${p.handCount} 張・牌庫 ${p.deckCount} 張・爆發區 ${p.burstZoneCount} 張</span>
+      </div>
+      <div class="replay-field">${cards}</div>
+    </div>`;
+  }
+
+  function renderViewer(scroll = false) {
+    const box = root.querySelector('#replay-viewer');
+    if (!box) return;
+    if (!openReplay) { box.innerHTML = ''; return; }
+    const total = openReplay.frames.length;
+    frameIdx = Math.min(Math.max(0, frameIdx), total - 1);
+    const frame = decodeFrame(openReplay.frames[frameIdx]);
+    if (!frame) { box.innerHTML = '<p class="hint-small">這場重播資料已損壞，無法播放。</p>'; return; }
+
+    // uid→卡名對照：本格＋前一格（被破壞的卡只在前一格場上）
+    const uidNames = new Map();
+    for (const f of [openReplay.frames[frameIdx - 1], openReplay.frames[frameIdx]]) {
+      const decoded = f ? decodeFrame(f) : null;
+      for (const p of decoded?.players || []) {
+        for (const c of p.field) if (c.uid) uidNames.set(c.uid, nameOf(c.cardId));
+      }
+    }
+    const uidName = (uid) => uidNames.get(uid) || null;
+    const bottomIdx = openReplay.myIndex === 1 ? 1 : 0;
+    const topIdx = bottomIdx === 0 ? 1 : 0;
+    const isLast = frameIdx === total - 1;
+    const logLines = frame.log
+      .map((e) => describeLogEntry(e, { nameOf, uidName, myIndex: openReplay.myIndex }))
+      .filter(Boolean);
+
+    box.innerHTML = `
+      <div class="replay-wrap">
+        <div class="replay-head">
+          <h4>▶ 重播：${MATCH_MODE_LABELS[openReplay.mode] || ''}・${formatDate(openReplay.finishedAt)}</h4>
+          <button id="replay-close" type="button" class="replay-btn replay-btn--small">✕ 關閉重播</button>
+        </div>
+        <p class="hint-small">${escHtml(openReplay.deckNames?.[bottomIdx] || playerLabel(openReplay, bottomIdx))}
+          vs ${escHtml(openReplay.deckNames?.[topIdx] || playerLabel(openReplay, topIdx))}
+          ・結果：${playerLabel(openReplay, openReplay.winner)} 獲勝${openReplay.endReason === 'opponent-left' ? '（對手離開棄權）' : ''}
+          ${openReplay.partial ? '・⚠️ 斷線重連接回的對局，事件可能缺漏' : ''}</p>
+        <div class="replay-status">第 ${frame.turnNumber} 回合・${frame.stepLabel}・輪到 ${playerLabel(openReplay, frame.activePlayerIndex)}
+          ${frame.pendingAttack ? `・⚔️ ${escHtml(uidName(frame.pendingAttack.attackerUid) || '攻擊者')} 攻擊中${frame.pendingAttack.blockerUid ? `，${escHtml(uidName(frame.pendingAttack.blockerUid) || '攔截者')} 攔截` : ''}` : ''}
+          ${frame.winner !== null ? `・🏆 ${playerLabel(openReplay, frame.winner)} 獲勝` : (isLast && openReplay.endReason === 'opponent-left' ? '・對手在此離開' : '')}
+        </div>
+        ${replayPlayerHtml(openReplay, frame, topIdx)}
+        ${replayPlayerHtml(openReplay, frame, bottomIdx)}
+        <div class="replay-log">${logLines.length
+          ? logLines.map((l) => `<div>${escHtml(l)}</div>`).join('')
+          : '<div class="hint-small">（這一步沒有事件）</div>'}</div>
+        <div class="replay-controls">
+          <button id="replay-prev" type="button" class="replay-btn" ${frameIdx === 0 ? 'disabled' : ''}>⏮ 上一步</button>
+          <button id="replay-play" type="button" class="replay-btn">${playTimer !== null ? '⏸ 暫停' : '▶ 播放'}</button>
+          <button id="replay-next" type="button" class="replay-btn" ${isLast ? 'disabled' : ''}>下一步 ⏭</button>
+          <label class="replay-speed">速度
+            <select id="replay-speed">${REPLAY_SPEEDS.map((s) => `<option value="${s}" ${s === playSpeed ? 'selected' : ''}>${s}×</option>`).join('')}</select>
+          </label>
+        </div>
+        <div class="replay-progress">
+          <input id="replay-slider" type="range" min="0" max="${total - 1}" step="1" value="${frameIdx}" aria-label="重播進度" />
+          <span id="replay-step-label">第 ${frameIdx + 1} / ${total} 步</span>
+        </div>
+      </div>`;
+
+    const goTo = (idx) => { frameIdx = idx; renderViewer(); };
+    box.querySelector('#replay-close').onclick = () => {
+      stopPlaying();
+      openReplay = null;
+      renderViewer();
+    };
+    box.querySelector('#replay-prev').onclick = () => { stopPlaying(); goTo(frameIdx - 1); };
+    box.querySelector('#replay-next').onclick = () => { stopPlaying(); goTo(frameIdx + 1); };
+    // 拖曳中只更新步數標籤（整區重繪會換掉 slider 元素、打斷拖曳），放開才跳格
+    box.querySelector('#replay-slider').oninput = (e) => {
+      const label = box.querySelector('#replay-step-label');
+      if (label) label.textContent = `第 ${Number(e.target.value) + 1} / ${total} 步`;
+    };
+    box.querySelector('#replay-slider').onchange = (e) => {
+      stopPlaying();
+      goTo(Number(e.target.value));
+    };
+    box.querySelector('#replay-speed').onchange = (e) => {
+      playSpeed = Number(e.target.value) || 1;
+      if (playTimer !== null) { stopPlaying(); startPlaying(); }
+    };
+    box.querySelector('#replay-play').onclick = () => {
+      if (playTimer !== null) { stopPlaying(); renderViewer(); } else startPlaying();
+    };
+    if (scroll) box.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
+  function startPlaying() {
+    stopPlaying();
+    if (!openReplay) return;
+    if (frameIdx >= openReplay.frames.length - 1) frameIdx = 0; // 播完再按播放＝重頭
+    playTimer = setInterval(() => {
+      if (!openReplay || frameIdx >= openReplay.frames.length - 1) {
+        stopPlaying();
+        renderViewer();
+        return;
+      }
+      frameIdx++;
+      renderViewer();
+    }, Math.round(1100 / playSpeed));
+    renderViewer();
+  }
+
   function render() {
+    stopPlaying();
     const records = loadMatchRecords();
+    if (openReplay && !loadReplay(openReplay.id)) openReplay = null; // 已被淘汰/清除
     if (!records.length) {
+      openReplay = null;
       root.innerHTML = `
         <div class="stats-wrap">
           <h3>📊 戰績</h3>
@@ -46,6 +203,7 @@ export function initStatsTab() {
     }
 
     const s = computeMatchStats(records);
+    const replayIds = replayIdSet();
     root.innerHTML = `
       <div class="stats-wrap">
         <h3>📊 戰績</h3>
@@ -57,7 +215,8 @@ export function initStatsTab() {
         </div>
         <p class="hint-small">勝率以你的視角計算（單機／連線／教學）；本機雙人不計入勝率分母，
         玩家1 勝 ${s.hotseatPlayerWins[0]} 場、玩家2 勝 ${s.hotseatPlayerWins[1]} 場。
-        紀錄只存在這台裝置的瀏覽器，不會上傳；最多保留最近 ${MAX_MATCH_RECORDS} 場，超出自動刪最舊。</p>
+        紀錄只存在這台裝置的瀏覽器，不會上傳；最多保留最近 ${MAX_MATCH_RECORDS} 場，超出自動刪最舊。
+        重播保留最近 ${MAX_REPLAYS} 場（容量不足時先淘汰舊重播，不影響戰績統計）。</p>
 
         <h4>各模式</h4>
         <div class="stats-table-wrap"><table class="stats-table">
@@ -82,7 +241,7 @@ export function initStatsTab() {
 
         <h4>最近對局</h4>
         <div class="stats-table-wrap"><table class="stats-table stats-recent">
-          <thead><tr><th>日期</th><th>模式</th><th>牌組（你／對手）</th><th>結果</th><th>回合</th></tr></thead>
+          <thead><tr><th>日期</th><th>模式</th><th>牌組（你／對手）</th><th>結果</th><th>回合</th><th>重播</th></tr></thead>
           <tbody>${s.recent.map((r) => `<tr>
             <td class="stats-date">${formatDate(r.finishedAt)}</td>
             <td>${MATCH_MODE_LABELS[r.mode]}${r.aiDifficulty ? `（${AI_DIFFICULTY_LABELS[r.aiDifficulty]}）` : ''}</td>
@@ -91,18 +250,38 @@ export function initStatsTab() {
               : `${escHtml(r.myDeckName || '（未知）')} vs ${escHtml(r.opponentDeckName || '（未知）')}`}</td>
             <td class="${r.result === 'win' ? 'stats-win' : r.result === 'loss' ? 'stats-loss' : ''}">${resultText(r)}</td>
             <td>${r.turns ?? '—'}</td>
+            <td>${replayIds.has(r.id)
+              ? `<button type="button" class="replay-open-btn" data-replay-id="${escHtml(r.id)}">▶ 重播</button>`
+              : '<span class="hint-small" title="舊紀錄或重播已被容量淘汰">無重播</span>'}</td>
           </tr>`).join('')}</tbody>
         </table></div>
+        <div id="replay-viewer"></div>
 
         <button id="stats-clear" type="button" class="stats-clear-btn">清除全部紀錄</button>
       </div>`;
 
+    root.querySelectorAll('.replay-open-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const replay = loadReplay(btn.dataset.replayId);
+        if (!replay) { render(); return; } // 剛被淘汰：重繪成「無重播」不崩潰
+        stopPlaying();
+        openReplay = replay;
+        frameIdx = 0;
+        renderViewer(true);
+      });
+    });
+
     root.querySelector('#stats-clear')?.addEventListener('click', () => {
-      if (!confirm(`確定清除全部 ${records.length} 場對戰紀錄？此動作無法復原。`)) return;
-      if (!confirm('再次確認：真的要把本機戰績全部刪掉嗎？')) return;
+      if (!confirm(`確定清除全部 ${records.length} 場對戰紀錄與重播？此動作無法復原。`)) return;
+      if (!confirm('再次確認：真的要把本機戰績與重播全部刪掉嗎？')) return;
+      stopPlaying();
+      openReplay = null;
       clearMatchRecords();
+      clearReplays();
       render();
     });
+
+    if (openReplay) renderViewer();
   }
 
   render();

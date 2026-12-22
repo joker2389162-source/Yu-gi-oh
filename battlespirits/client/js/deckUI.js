@@ -1,4 +1,5 @@
 import { validateDeck, FORMATS } from '../../shared/engine/format.js';
+import { generateSyncCode, validateSyncCode, uploadDecks, downloadDecks } from './deckSyncClient.js';
 const escHtml = (v) => String(v ?? '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
 
 export function initDeckTab({ db, deckStore, startersData, setEditingDeckId, getEditingDeckId, cardsUIRef }) {
@@ -9,7 +10,7 @@ export function initDeckTab({ db, deckStore, startersData, setEditingDeckId, get
         <h3>我的卡組</h3>
         <div id="deck-list"></div>
         <div class="new-deck-form">
-          <input id="new-deck-name" type="text" placeholder="新卡組名稱" />
+          <input id="new-deck-name" type="text" placeholder="新卡組名稱" maxlength="100" />
           <select id="new-deck-format">
             ${Object.values(FORMATS).map((f) => `<option value="${f.id}">${f.label}</option>`).join('')}
           </select>
@@ -20,6 +21,22 @@ export function initDeckTab({ db, deckStore, startersData, setEditingDeckId, get
           <button id="deck-import-code-btn">匯入牌組代碼</button>
           <button id="deck-export-all-btn">匯出全部牌組（檔案）</button>
           <label class="deck-import-file">匯入備份檔 <input id="deck-import-file" type="file" accept=".json" /></label>
+        </div>
+        <div class="deck-sync">
+          <h4>牌組雲端同步</h4>
+          <p class="deck-sync-warn">⚠️ 同步碼等同密碼，不要分享給任何人（拿到的人能讀寫你的全部牌組）。伺服器重啟或部署平台清理可能遺失雲端資料，同步不是備份——請保留同步碼，並定期用上方「匯出全部牌組」留檔案備份。合併規則：本機獨有的牌組不會被刪、同副牌組以最後修改較新者為準、刪除會同步到其他裝置。</p>
+          <input id="deck-sync-code" type="password" placeholder="同步碼（至少 12 字元，區分大小寫）" autocomplete="off" maxlength="128" />
+          <div class="deck-sync-row">
+            <button id="deck-sync-generate-btn">產生同步碼</button>
+            <label class="deck-sync-check"><input id="deck-sync-show" type="checkbox" /> 顯示同步碼</label>
+          </div>
+          <label class="deck-sync-check"><input id="deck-sync-remember" type="checkbox" /> 在這台裝置記住同步碼（存在瀏覽器 localStorage，共用裝置請勿勾選）</label>
+          <div class="deck-sync-row">
+            <button id="deck-sync-upload-btn">⬆ 上傳同步</button>
+            <button id="deck-sync-download-btn">⬇ 下載合併</button>
+          </div>
+          <p class="deck-sync-server" id="deck-sync-server"></p>
+          <p class="deck-sync-status" id="deck-sync-status" aria-live="polite"></p>
         </div>
         <div class="starter-import">
           <h4>從現行預組匯入</h4>
@@ -130,7 +147,7 @@ export function initDeckTab({ db, deckStore, startersData, setEditingDeckId, get
 
     editorEl.innerHTML = `
       <div class="deck-editor-head">
-        <input id="deck-name-input" type="text" value="${escHtml(deck.name)}" />
+        <input id="deck-name-input" type="text" maxlength="100" value="${escHtml(deck.name)}" />
         <select id="deck-format-input">
           ${Object.values(FORMATS).map((f) => `<option value="${f.id}" ${f.id === deck.format ? 'selected' : ''}>${f.label}</option>`).join('')}
         </select>
@@ -283,6 +300,81 @@ export function initDeckTab({ db, deckStore, startersData, setEditingDeckId, get
     }
     e.target.value = '';
   };
+
+  // ---- 牌組雲端同步 ----
+  // 伺服器位址沿用線上對戰的 bs_server_url（在對戰頁修改），這裡只顯示不另設。
+  const syncCodeInput = root.querySelector('#deck-sync-code');
+  const syncRemember = root.querySelector('#deck-sync-remember');
+  const syncStatus = root.querySelector('#deck-sync-status');
+  const syncButtons = ['#deck-sync-generate-btn', '#deck-sync-upload-btn', '#deck-sync-download-btn']
+    .map((sel) => root.querySelector(sel));
+  const serverUrl = () => localStorage.getItem('bs_server_url') || 'ws://localhost:8080';
+  root.querySelector('#deck-sync-server').textContent =
+    `同步伺服器：${serverUrl()}（沿用線上對戰位址，在對戰頁修改）`;
+
+  const rememberedCode = localStorage.getItem('bs_deck_sync_code');
+  if (rememberedCode) {
+    syncCodeInput.value = rememberedCode;
+    syncRemember.checked = true;
+  }
+  try {
+    const last = JSON.parse(localStorage.getItem('bs_deck_sync_last') || 'null');
+    if (last?.at) {
+      syncStatus.textContent = `上次同步：${new Date(last.at).toLocaleString()}（${last.action === 'upload' ? '上傳' : '下載'}，共 ${last.total} 副）`;
+    }
+  } catch { /* 壞資料忽略 */ }
+
+  root.querySelector('#deck-sync-show').onchange = (e) => {
+    syncCodeInput.type = e.target.checked ? 'text' : 'password';
+  };
+  syncRemember.onchange = () => {
+    if (!syncRemember.checked) localStorage.removeItem('bs_deck_sync_code');
+  };
+  root.querySelector('#deck-sync-generate-btn').onclick = () => {
+    syncCodeInput.value = generateSyncCode();
+    syncCodeInput.type = 'text';
+    root.querySelector('#deck-sync-show').checked = true;
+    syncStatus.textContent = '已產生新同步碼，請抄下來保存（遺失無法找回，雲端牌組也取不回）。按「上傳同步」後，其他裝置輸入同一組碼即可下載。';
+  };
+
+  async function runSync(action) {
+    const code = syncCodeInput.value.trim();
+    const codeError = validateSyncCode(code);
+    if (codeError) {
+      syncStatus.textContent = `❌ ${codeError}`;
+      return;
+    }
+    syncButtons.forEach((b) => { b.disabled = true; });
+    syncStatus.textContent = action === 'upload' ? '上傳同步中…' : '下載合併中…';
+    try {
+      const result = action === 'upload'
+        ? await uploadDecks(serverUrl(), code, deckStore.exportSyncPayload())
+        : await downloadDecks(serverUrl(), code);
+      const stats = deckStore.mergeRemote(result.collection);
+      const total = deckStore.all().length;
+      renderList();
+      renderEditor();
+      cardsUIRef.render();
+      if (syncRemember.checked) localStorage.setItem('bs_deck_sync_code', code);
+      localStorage.setItem('bs_deck_sync_last', JSON.stringify({ at: Date.now(), action, total }));
+      const cloudEmpty = result.collection.decks.length === 0;
+      let text = action === 'upload'
+        ? `✅ 上傳完成：本機共 ${total} 副（雲端新增 ${stats.added}、更新 ${stats.updated}、刪除 ${stats.deleted}）。`
+        : cloudEmpty
+          ? '☁️ 雲端目前沒有牌組（同步碼打錯或尚未上傳時也會這樣顯示，無法區分）。本機牌組未受影響。'
+          : `✅ 下載合併完成：本機共 ${total} 副（新增 ${stats.added}、更新 ${stats.updated}、刪除 ${stats.deleted}，本機獨有牌組保留）。`;
+      if (action === 'upload' && result.persisted === false) {
+        text += ' ⚠️ 伺服器未能寫入檔案，目前只存在記憶體，伺服器重啟後會遺失，請保留檔案備份。';
+      }
+      syncStatus.textContent = `${text}（${new Date().toLocaleTimeString()}）`;
+    } catch (err) {
+      syncStatus.textContent = `❌ ${action === 'upload' ? '上傳' : '下載'}失敗：${err.message}`;
+    } finally {
+      syncButtons.forEach((b) => { b.disabled = false; });
+    }
+  }
+  root.querySelector('#deck-sync-upload-btn').onclick = () => runSync('upload');
+  root.querySelector('#deck-sync-download-btn').onclick = () => runSync('download');
 
   renderList();
   renderEditor();

@@ -7,6 +7,9 @@ import { NetClient } from './netClient.js';
 import { cardArtHtml, KEYWORD_LABELS } from './cardView.js';
 import { stepHint, tutorialSeen } from './tutorial.js';
 import { addMatchRecord, makeMatchRecordId } from './matchRecords.js';
+import { createReplayRecorder, saveReplay, MAX_REPLAYS } from './replay.js';
+import { playSoundBatch, soundsFromLogEntries, diffRecentLog } from './sound.js';
+import { diffBoardStates, fallbackSoundsFromDiff } from './boardFx.js';
 
 function keywordLabel(k) {
   return KEYWORD_LABELS[k] || k;
@@ -61,9 +64,99 @@ export function initPlayTab({ db, deckStore, startersData }) {
   //   { type:'kourin', handIndex } 或 { type:'ultimate', handIndex, chosen: [uid,...] }
   let selectionMode = null;
 
+  // ---- 音效/動畫觸發狀態 ----
+  // fxPrevState：上一份盤面快照（只存差異計算需要的欄位，避免本機手牌陣列
+  //   被引擎原地修改而污染上一份狀態）。
+  // fxLogCursor：本機對局已消費到 game.log 的第幾筆（用長度去重，不重播）。
+  // fxPrevRecentLog：線上模式上一份 recentLog（用內容重疊差異去重）。
+  // fxBaselinePending：下一個線上 state 是開局/重連後的第一份，只當基準不觸發。
+  let fxPrevState = null;
+  let fxPrevViewer = null;
+  let fxLogCursor = null;
+  let fxPrevRecentLog = null;
+  let fxBaselinePending = false;
+
+  function fxReset() {
+    fxPrevState = null;
+    fxPrevViewer = null;
+    fxLogCursor = null;
+    fxPrevRecentLog = null;
+  }
+
+  function snapshotFxState(state) {
+    return {
+      winner: state.winner,
+      pendingAttack: state.pendingAttack ? { ...state.pendingAttack } : null,
+      players: state.players.map((p) => ({
+        life: p.life,
+        hand: new Array(p.hand?.length ?? p.handCount ?? 0),
+        field: (p.field || []).map((c) => ({ uid: c.uid })),
+      })),
+    };
+  }
+
+  // 計算這次 render 的音效與動畫標記。newEntries 是這次新增的引擎 log；
+  // soundViewer 是勝負音視角（PvE/線上=自己，本機雙人=null 播勝利音）。
+  function computeFx(state, viewer, newEntries, soundViewer) {
+    const diff = diffBoardStates(fxPrevState, state, fxPrevViewer, viewer);
+    let sounds = [];
+    let attackerUid = diff.attackerUid;
+    let blockerUid = diff.blockerUid;
+    if (!diff.baseline) {
+      sounds = soundsFromLogEntries(newEntries, soundViewer);
+      sounds = sounds.concat(fallbackSoundsFromDiff(diff, state, soundViewer, sounds));
+      // 戰鬥可能已在同一次操作內結算完（pendingAttack 已消失），
+      // 攻擊/攔截動畫改從 log 的宣告事件抓 uid。
+      for (const e of newEntries || []) {
+        if (e.type === 'declare-attack') attackerUid = e.uid;
+        if (e.type === 'declare-block' && e.uid) blockerUid = e.uid;
+      }
+    }
+    fxPrevState = snapshotFxState(state);
+    fxPrevViewer = viewer;
+    return { diff, sounds, attackerUid, blockerUid };
+  }
+
+  function prefersReducedMotion() {
+    try {
+      return window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    } catch {
+      return false;
+    }
+  }
+
+  // 破壞/離場淡出：render 前先把將消失的場上卡複製成殘影（ghost），
+  // render 後以固定定位疊在原位置播淡出，不擋操作（pointer-events:none）。
+  function captureGhosts(goneUids) {
+    if (!goneUids?.length || prefersReducedMotion()) return [];
+    return goneUids.slice(0, 4).map((uid) => {
+      const el = root.querySelector(`.field-card[data-uid="${String(uid).replace(/["\\]/g, '\\$&')}"]`);
+      if (!el) return null;
+      const rect = el.getBoundingClientRect();
+      if (!rect.width || !rect.height) return null;
+      const clone = el.cloneNode(true);
+      clone.classList.add('fx-ghost');
+      clone.querySelectorAll('button').forEach((b) => b.remove());
+      Object.assign(clone.style, {
+        left: `${rect.left}px`, top: `${rect.top}px`,
+        width: `${rect.width}px`, height: `${rect.height}px`,
+      });
+      return clone;
+    }).filter(Boolean);
+  }
+
+  function spawnGhosts(ghosts) {
+    for (const g of ghosts) {
+      document.body.appendChild(g);
+      setTimeout(() => g.remove(), 520);
+    }
+  }
+
   function renderSetup() {
     match = null;
     selectionMode = null;
+    fxReset();
+    fxBaselinePending = false;
     root.innerHTML = `
       <div class="play-setup">
         <h3>開始對戰</h3>
@@ -76,7 +169,7 @@ export function initPlayTab({ db, deckStore, startersData }) {
           <button id="tutorial-match-btn" type="button">🎮 教學對局（簡單 AI＋標準預組＋步驟提示）</button>
           <span class="hint-small">教學對局固定用簡單 AI 放水，讓你先學流程；第一次玩建議先按上方分頁列「📖 新手教學」看引導，再打教學對局。</span>
         </div>
-        <p class="hint-small">打完的對局會自動記到「📊 戰績」分頁（只存這台裝置、不上傳）；中途離開的未結束對局不記錄。</p>
+        <p class="hint-small">打完的對局會自動記到「📊 戰績」分頁（只存這台裝置、不上傳），最近 ${MAX_REPLAYS} 場還可以逐步重播；中途離開的未結束對局不記錄、也不存重播。</p>
         ${db.isComplete() ? '' : '<p class="hint-small eternal-wait-hint">⏳ 完整卡池背景載入中：永恆賽預組（全卡池）需等載入完成才能開局，選了會提示等待、不會缺卡開局；標準賽與示範預組可先玩。</p>'}
         <div id="mode-body"></div>
       </div>
@@ -314,16 +407,28 @@ export function initPlayTab({ db, deckStore, startersData }) {
       aiDifficulties: mode === 'pve' ? { [aiIndex]: aiDifficulty } : {},
     });
     game.start();
+    const recordId = makeMatchRecordId(recordMode || mode);
     match = {
       kind: 'local', game, mode, aiIndex,
       aiDifficulty: mode === 'pve' ? aiDifficulty : null, tutorial,
       // 戰績紀錄：recordMode 區分教學對局與一般單機；recordId+recorded 防重複記錄
       recordMode: recordMode || mode,
-      recordId: makeMatchRecordId(recordMode || mode),
+      recordId,
       recorded: false,
       deckNames: [deckA?.name || null, deckB?.name || null],
+      // 重播記錄：與戰績同 id；只存盤面快照（手牌只記張數）＋完整 log，
+      // 對局結束才存檔，中途離開不存（與戰績同一規則）。
+      replay: createReplayRecorder({
+        id: recordId,
+        mode: recordMode || mode,
+        myIndex: mode === 'pve' ? 0 : null,
+        deckNames: [deckA?.name || null, deckB?.name || null],
+        aiDifficulty: mode === 'pve' ? aiDifficulty : null,
+      }),
     };
+    match.replay.captureFromEngine(game.getState(null), game.log); // 開局 frame
     selectionMode = null;
+    fxReset(); // 開局第一份盤面只當基準，不播開局抽牌等音效/動畫
     runAiUntilBlocked();
     renderBoard();
   }
@@ -337,17 +442,24 @@ export function initPlayTab({ db, deckStore, startersData }) {
     aiAutoResolveBurst(lm.game, lm.aiIndex, lm.aiDifficulty);
   }
 
+  // 重播 frame：AI 一次跑完整回合若只在 render 時記錄，重播會整回合跳一格；
+  // 所以 AI 每推進一個步驟就記一格（記錄器會跳過無變化 frame）。
+  function captureLocalReplayFrame(lm) {
+    lm.replay?.captureFromEngine(lm.game.getState(null), lm.game.log);
+  }
+
   // 只要輪到 AI 而且沒有卡在「等人類選攔截」的狀態，就一直自動跑下去。
   function runAiUntilBlocked() {
     const lm = match;
     const g = lm.game;
     let guard = 0;
     while (guard++ < 50) {
-      if (g.winner !== null) return;
+      if (g.winner !== null) { captureLocalReplayFrame(lm); return; }
       if (lm.mode !== 'pve' || g.activePlayerIndex !== lm.aiIndex) return;
       if (g.pendingEffectChoice) return; // 等待人類玩家選效果目標
       if (g.pendingAttack) {
         driveAiFlash();
+        captureLocalReplayFrame(lm);
         if (g.pendingAttack) return; // 等待人類 Flash/攔截決定
         continue;
       }
@@ -364,6 +476,7 @@ export function initPlayTab({ db, deckStore, startersData }) {
           g.nextStep();
         } else {
           g.declareAttack(lm.aiIndex, pick.instance.uid, pick.designatedUid || null);
+          captureLocalReplayFrame(lm);
           const defenderIdx = g.opponentIndex(lm.aiIndex);
           if (defenderIdx === lm.aiIndex) continue; // 不會發生（防呆）
           if (defenderIdx !== lm.aiIndex) {
@@ -374,6 +487,7 @@ export function initPlayTab({ db, deckStore, startersData }) {
       } else {
         g.nextStep();
       }
+      captureLocalReplayFrame(lm);
     }
   }
 
@@ -393,8 +507,9 @@ export function initPlayTab({ db, deckStore, startersData }) {
     else renderLocalBoard();
   }
 
-  // 對局結束時寫入本機戰績（只寫一次：recorded 旗標 + 紀錄 id 去重雙重防護）。
-  // 中途按「離開對局」不會走到這裡（winner 仍為 null），未結束不記錄。
+  // 對局結束時寫入本機戰績（只寫一次：recorded 旗標 + 紀錄 id 去重雙重防護），
+  // 同時把重播存檔（同 id 關聯；容量淘汰只刪舊重播、不影響戰績）。
+  // 中途按「離開對局」不會走到這裡（winner 仍為 null），未結束不記錄也不存重播。
   function recordLocalIfEnded(lm) {
     if (lm.recorded || lm.game.winner === null) return;
     lm.recorded = true;
@@ -408,14 +523,17 @@ export function initPlayTab({ db, deckStore, startersData }) {
       aiDifficulty: lm.aiDifficulty,
       endReason: 'game-end',
     });
+    saveReplay(lm.replay?.finalize({ winner: lm.game.winner, endReason: 'game-end' }));
   }
 
   function renderLocalBoard() {
     const lm = match;
     const g = lm.game;
-    recordLocalIfEnded(lm);
     const viewer = lm.mode === 'pve' ? 0 : controllingIndex(lm);
     const state = g.getState(lm.mode === 'pve' ? 0 : null);
+    // 先記重播 frame（含結束盤面）再寫戰績/存重播，順序不能顛倒。
+    lm.replay?.captureFromEngine(state, g.log);
+    recordLocalIfEnded(lm);
 
     const viewFlags = {
       isMyTurnMain: viewer === g.activePlayerIndex && ['main', 'main2'].includes(g.currentStep) && !g.pendingAttack && !g.pendingEffectChoice,
@@ -442,11 +560,19 @@ export function initPlayTab({ db, deckStore, startersData }) {
       hasAffordableHand: state.players[viewer].hand.some((id) => id && playCostTotal(db.getCard(id), state.players[viewer]) <= state.players[viewer].reserve),
       hasAttacker: state.players[viewer].field.some((c) => ['spirit', 'ultimate', 'brave'].includes(db.getCard(c.cardId).type) && !c.exhausted),
     }) : null;
+    // 音效/動畫：本機直接讀引擎 log，用游標去重（只消費新增筆數）。
+    if (fxLogCursor === null) fxLogCursor = g.log.length;
+    const newEntries = g.log.slice(fxLogCursor);
+    fxLogCursor = g.log.length;
+    const fx = computeFx(state, viewer, newEntries, lm.mode === 'pve' ? 0 : null);
+    const ghosts = captureGhosts(fx.diff.goneFieldUids);
     root.innerHTML = boardHtml(state, {
-      viewer, mode: lm.mode, selectionMode, tutorialHint: hint,
+      viewer, mode: lm.mode, selectionMode, tutorialHint: hint, fx,
       aiDifficultyLabel: lm.mode === 'pve' ? AI_DIFFICULTY_LABELS[lm.aiDifficulty] : null,
       ...viewFlags,
     });
+    spawnGhosts(ghosts);
+    playSoundBatch(fx.sounds);
     wireBoardControls({
       ...viewFlags,
       onPlay: (handIndex) => {
@@ -695,7 +821,17 @@ export function initPlayTab({ db, deckStore, startersData }) {
       isFlashPriority: !!state.pendingAttack && ['preBlock', 'postBlock'].includes(state.pendingAttack.flashPhase) && state.pendingAttack.flashPriority === viewer && !state.pendingEffectChoice,
       canAdvance: viewer === state.activePlayerIndex && !state.pendingAttack && !state.pendingEffectChoice && state.winner === null,
     };
-    root.innerHTML = boardHtml(state, { viewer, mode: 'online', selectionMode, ...viewFlags }, net.roomCode);
+    // 音效/動畫：線上只收到 state，用 recentLog 內容差異去重；
+    // 第一份 state（開局/重連）fxPrevRecentLog 為 null，只當基準不重播舊事件。
+    const newEntries = fxPrevRecentLog === null
+      ? []
+      : diffRecentLog(fxPrevRecentLog, state.recentLog || []);
+    fxPrevRecentLog = state.recentLog || [];
+    const fx = computeFx(state, viewer, newEntries, viewer);
+    const ghosts = captureGhosts(fx.diff.goneFieldUids);
+    root.innerHTML = boardHtml(state, { viewer, mode: 'online', selectionMode, fx, ...viewFlags }, net.roomCode);
+    spawnGhosts(ghosts);
+    playSoundBatch(fx.sounds);
     wireBoardControls({
       ...viewFlags,
       onPlay: (handIndex) => net.action('play', { handIndex }),
@@ -779,6 +915,8 @@ export function initPlayTab({ db, deckStore, startersData }) {
   }
 
   async function startOnlineMatch({ url, deck, join, statusEl, resume = null }) {
+    fxReset();
+    fxBaselinePending = true; // 第一份 state 只當音效/動畫基準
     localStorage.setItem('bs_server_url', url);
     const net = new NetClient(url);
     net.roomCode = resume?.code || join;
@@ -791,6 +929,22 @@ export function initPlayTab({ db, deckStore, startersData }) {
     net.recordId = resume?.recordId || makeMatchRecordId('online');
     net.myDeckName = deck?.name || resume?.myDeckName || null;
     net.recorded = false;
+    // 重播記錄：只記 client 收到的 state/recentLog（對手手牌本來就沒收到，
+    // 快照也只存張數）。重開頁面接回（resume）時開頭缺漏，標 partial；
+    // 同頁自動重連記錄器還在，但斷線期間超過 recentLog 視窗的事件會缺漏。
+    net.replay = createReplayRecorder({
+      id: net.recordId,
+      mode: 'online',
+      myIndex: net.playerIndex,
+      deckNames: [null, null],
+      partial: !!resume,
+    });
+    const syncReplayMeta = () => {
+      net.replay.meta.myIndex = net.playerIndex;
+      net.replay.meta.deckNames = [null, null];
+      net.replay.meta.deckNames[net.playerIndex] = net.myDeckName;
+    };
+    syncReplayMeta();
     const saveSession = (code, token, playerIndex) => {
       net.token = token;
       localStorage.setItem('bs_online_session', JSON.stringify({
@@ -811,23 +965,31 @@ export function initPlayTab({ db, deckStore, startersData }) {
         turns: net.lastState?.turnNumber ?? null,
         endReason,
       });
+      // 對手棄權（opponent-left）也存重播：最後 frame 是離開前的盤面，
+      // 勝者由 endReason/winner 標示。自己中途離開不走到這裡、不存。
+      saveReplay(net.replay?.finalize({ winner: winnerIndex, endReason }));
     };
     await net.connect();
     net.on('error', (m) => alert('伺服器錯誤：' + m.message));
     net.on('room_created', (m) => {
       net.roomCode = m.code;
       net.playerIndex = m.playerIndex;
+      syncReplayMeta();
       saveSession(m.code, m.token, m.playerIndex);
       statusEl.textContent = `房間已建立，房號：${m.code}（等待對手加入...）`;
     });
     net.on('joined', (m) => {
       net.roomCode = m.code;
       net.playerIndex = m.playerIndex;
+      syncReplayMeta();
       saveSession(m.code, m.token, m.playerIndex);
     });
     net.on('rejoined', (m) => {
       net.roomCode = m.code;
       net.playerIndex = m.playerIndex;
+      syncReplayMeta();
+      if (net.replay.frames.length) net.replay.partial = true; // 斷線期間事件可能缺漏
+      fxBaselinePending = true; // 重連後第一份 state 不重播斷線期間的舊事件
       statusEl.textContent = '已重連，回到對局。';
     });
     net.on('opponent_joined', () => {
@@ -865,7 +1027,12 @@ export function initPlayTab({ db, deckStore, startersData }) {
       alert('連線中斷且自動重連失敗。可從連線對戰頁面按「回到上一場連線對局」再試。');
     });
     net.on('state', (m) => {
+      if (fxBaselinePending) {
+        fxReset();
+        fxBaselinePending = false;
+      }
       net.lastState = m.state;
+      net.replay?.captureOnline(m.state); // 先記 frame（含結束盤面）再存檔
       if (m.state.winner !== null) recordOnline(m.state.winner, 'game-end');
       match = { kind: 'online', net };
       selectionMode = null;
@@ -883,11 +1050,19 @@ export function initPlayTab({ db, deckStore, startersData }) {
     const opp = state.players[ctx.viewer === 0 ? 1 : 0];
     const sel = ctx.selectionMode;
 
+    const fx = ctx.fx || null;
+    const enterUids = new Set(fx?.diff.newFieldUids || []);
     const renderField = (p, owner) => p.field.map((c) => {
       const card = db.getCard(c.cardId);
       const selectable = owner === 'me' && sel && ['kourin', 'ultimate', 'directBrave', 'combine', 'soulKourin'].includes(sel.type);
       const chosen = sel?.type === 'ultimate' && sel.chosen.includes(c.uid);
-      return `<div class="field-card${selectable ? ' field-card--selectable' : ''}${chosen ? ' field-card--chosen' : ''}" data-uid="${c.uid}" data-owner="${owner}">
+      // 動畫標記：新上場淡入；攻擊者朝對手方向位移（我方往上、對手往下）；攔截者震動
+      const fxClass = [
+        enterUids.has(c.uid) ? 'field-card--enter' : '',
+        fx?.attackerUid === c.uid ? (owner === 'me' ? 'field-card--attack-up' : 'field-card--attack-down') : '',
+        fx?.blockerUid === c.uid ? 'field-card--block' : '',
+      ].filter(Boolean).join(' ');
+      return `<div class="field-card${selectable ? ' field-card--selectable' : ''}${chosen ? ' field-card--chosen' : ''}${fxClass ? ' ' + fxClass : ''}" data-uid="${c.uid}" data-owner="${owner}">
         ${cardArtHtml(card, { small: true })}
         <div class="fc-name">${card.name}</div>
         <div class="fc-bp">BP ${c.bp}</div>
@@ -914,10 +1089,10 @@ export function initPlayTab({ db, deckStore, startersData }) {
 
         ${ctx.tutorialHint ? `<div class="tutorial-hint-bar"><span>${ctx.tutorialHint}</span><button id="tutorial-hint-close" type="button" title="關閉教學提示">✕</button></div>` : ''}
 
-        ${state.winner !== null ? `<div class="game-over">🏆 對局結束，玩家${state.winner + 1}（${state.winner === ctx.viewer ? '你' : '對手'}）獲勝！</div>` : ''}
+        ${state.winner !== null ? `<div class="game-over${fx?.diff.winnerChanged ? ' game-over--pop' : ''}">🏆 對局結束，玩家${state.winner + 1}（${state.winner === ctx.viewer ? '你' : '對手'}）獲勝！</div>` : ''}
 
         <div class="opp-area">
-          <div class="player-stats">對手 ・ 生命Core ${opp.life} ・ 儲備 ${opp.reserve} ・ 棄核 ${opp.coreTrash} ・ 手牌 ${opp.handCount} 張 ・ 牌庫 ${opp.deckCount} 張 ・ 爆發區 ${opp.burstZoneCount} 張</div>
+          <div class="player-stats">對手 ・ 生命Core <span class="life-value${fx && fx.diff.lifeDelta[ctx.viewer === 0 ? 1 : 0] < 0 ? ' life-value--hit' : ''}">${opp.life}</span> ・ 儲備 ${opp.reserve} ・ 棄核 ${opp.coreTrash} ・ 手牌 ${opp.handCount} 張 ・ 牌庫 ${opp.deckCount} 張 ・ 爆發區 ${opp.burstZoneCount} 張</div>
           <div class="field">${renderField(opp, 'opp')}</div>
         </div>
 
@@ -983,7 +1158,7 @@ export function initPlayTab({ db, deckStore, startersData }) {
 
         <div class="my-area">
           <div class="field">${renderField(me, 'me')}</div>
-          <div class="player-stats">你 ・ 生命Core ${me.life} ・ 儲備 ${me.reserve} ・ 棄核 ${me.coreTrash} ・ 牌庫 ${me.deckCount} 張 ・ 爆發區 ${me.burstZoneCount} 張</div>
+          <div class="player-stats">你 ・ 生命Core <span class="life-value${fx && fx.diff.lifeDelta[ctx.viewer] < 0 ? ' life-value--hit' : ''}">${me.life}</span> ・ 儲備 ${me.reserve} ・ 棄核 ${me.coreTrash} ・ 牌庫 ${me.deckCount} 張 ・ 爆發區 ${me.burstZoneCount} 張</div>
           ${(me.soulStateZone?.length || me.mirageZone?.length) ? `<div class="soul-mirage-zone">
             ${(me.soulStateZone || []).map((c) => `<span class="tag tag--soul">魂狀態：${db.getCard(c.cardId).name}</span>
               ${ctx.isMyTurnMain ? `<button class="soul-kourin-btn" data-uid="${c.uid}">契約煌臨</button><button class="soul-summon-btn" data-uid="${c.uid}">重新召喚</button>` : ''}`).join('')}
@@ -1014,7 +1189,12 @@ export function initPlayTab({ db, deckStore, startersData }) {
                 const card = db.getCard(cardId);
                 const affordable = playCostTotal(card, me) <= me.reserve;
                 const needsSacrificeUI = card.type === 'ultimate' && card.summonCondition?.type === 'sacrifice';
-                return `<div class="hand-card${affordable ? '' : ' hand-card--unaffordable'}" data-idx="${i}">
+                // 抽牌滑入：手牌淨增加的張數視為剛抽到的牌（在手牌尾端），依序錯開滑入
+                const drawnCount = Math.min(fx?.diff.handGrewBy || 0, me.hand.length);
+                const drawnIdx = i - (me.hand.length - drawnCount);
+                const drawnClass = drawnCount > 0 && drawnIdx >= 0 ? ' hand-card--drawn' : '';
+                const drawnStyle = drawnClass ? ` style="animation-delay:${Math.min(drawnIdx, 5) * 60}ms"` : '';
+                return `<div class="hand-card${affordable ? '' : ' hand-card--unaffordable'}${drawnClass}" data-idx="${i}"${drawnStyle}>
                   ${cardArtHtml(card, { small: true })}
                   <div class="hc-name">${card.name}${card.contractCard ? ' <span class="tag tag--contract">契約</span>' : ''}</div>
                   <div class="hc-meta">費${card.cost}${card.bp != null ? ` BP${card.bp}` : ''}</div>

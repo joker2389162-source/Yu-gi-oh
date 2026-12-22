@@ -7,6 +7,12 @@
 //     { type:'join_room', code, deck }                    加入房間，兩人到齊後自動開局
 //     { type:'action', name, payload }                    遊戲內操作，見 ACTION_HANDLERS
 //     { type:'chat', text }                                 簡易聊天（廣播給房內雙方）
+//     { type:'deck_sync_upload', reqId, code, payload }   牌組雲端同步上傳（合併進雲端）
+//     { type:'deck_sync_download', reqId, code }          牌組雲端同步下載
+//   server -> client（同步）：
+//     { type:'deck_sync_result', reqId, action, collection, stats, persisted, serverTime }
+//     同步走同一條 WebSocket（沿用 client 的 bs_server_url），不另開 HTTP/CORS。
+//     同步碼即憑證，server 只存 scrypt 雜湊鍵；合併語意見 shared/engine/deckSync.js。
 //   server -> client:
 //     { type:'room_created', code, playerIndex }
 //     { type:'joined', playerIndex }
@@ -28,6 +34,8 @@ import { randomBytes } from 'node:crypto';
 import { createCardDatabase } from '../../shared/engine/cardDatabase.js';
 import { validateDeck } from '../../shared/engine/format.js';
 import { Game } from '../../shared/engine/game.js';
+import { DECK_SYNC_LIMITS, mergeCollections, sanitizeCollection } from '../../shared/engine/deckSync.js';
+import { DeckSyncStore, RateLimiter } from './deckSyncStore.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const dataDir = join(__dirname, '../../shared/data');
@@ -35,7 +43,14 @@ const cardsData = JSON.parse(readFileSync(join(dataDir, 'cards.json'), 'utf-8'))
 const setsData = JSON.parse(readFileSync(join(dataDir, 'sets.json'), 'utf-8'));
 const banlistData = JSON.parse(readFileSync(join(dataDir, 'banlist.json'), 'utf-8'));
 const symbolsData = JSON.parse(readFileSync(join(dataDir, 'symbols.json'), 'utf-8'));
-const db = createCardDatabase({ cardsData, setsData, banlistData, symbolsData, complete: true });
+// 中文翻譯覆寫（tools/build-translation.mjs 產生）；缺檔時退回原 textZh，不擋開服。
+let textZhOverridesData = null;
+try {
+  textZhOverridesData = JSON.parse(readFileSync(join(dataDir, 'text-zh-overrides.json'), 'utf-8'));
+} catch {
+  console.warn('text-zh-overrides.json 不存在，暫用原 textZh');
+}
+const db = createCardDatabase({ cardsData, setsData, banlistData, symbolsData, textZhOverridesData, complete: true });
 
 const PORT = Number(process.env.PORT) || Number(process.argv[2]) || 8080;
 
@@ -51,6 +66,14 @@ function makeCode() {
 }
 
 const RECONNECT_GRACE_MS = Number(process.env.RECONNECT_GRACE_MS) || 10 * 60 * 1000;
+
+// 牌組雲端同步儲存：檔案優先（DECK_SYNC_FILE 可指定路徑），寫檔失敗退回記憶體。
+// 注意部署平台（如 Render free）檔案系統可能不持久，重啟/重新部署可能清空。
+const deckSyncStore = new DeckSyncStore(
+  process.env.DECK_SYNC_FILE || join(__dirname, '../data/deck-sync.json'),
+  { pepper: process.env.DECK_SYNC_PEPPER || '' },
+);
+const deckSyncRateLimiter = new RateLimiter(Number(process.env.DECK_SYNC_RATE_LIMIT) || 30);
 
 class Room {
   constructor(code) {
@@ -166,12 +189,64 @@ const ACTION_HANDLERS = {
   'skip-effect': (game, idx) => game.skipEffectChoice(idx),
 };
 
-const wss = new WebSocketServer({ port: PORT });
+async function handleDeckSync(ws, msg) {
+  const reqId = typeof msg.reqId === 'string' ? msg.reqId.slice(0, 64) : null;
+  try {
+    // 頻率限制最先（便宜）：擋同步碼線上猜測，也避免 scrypt 被當放大攻擊。
+    if (!deckSyncRateLimiter.check(ws.clientIp || 'unknown')) {
+      throw new Error('同步請求過於頻繁，請稍後再試');
+    }
+    const code = typeof msg.code === 'string' ? msg.code.trim() : '';
+    if (code.length < DECK_SYNC_LIMITS.minCodeLength || code.length > DECK_SYNC_LIMITS.maxCodeLength) {
+      throw new Error(`同步碼長度需 ${DECK_SYNC_LIMITS.minCodeLength}–${DECK_SYNC_LIMITS.maxCodeLength} 字元`);
+    }
+    const now = Date.now();
+    const key = await deckSyncStore.keyFor(code);
+    const stored = deckSyncStore.get(key);
+
+    if (msg.type === 'deck_sync_download') {
+      // 不存在的同步碼與「存在但空」回傳完全相同，不洩漏存在與否。
+      return send(ws, {
+        type: 'deck_sync_result', reqId, action: 'download',
+        collection: stored, stats: null, persisted: true, serverTime: now,
+      });
+    }
+
+    // upload：整包 collection 合併進雲端（不是覆蓋），回傳合併後結果，
+    // client 再把結果合併回本機，兩邊一次到位。
+    const payloadJson = JSON.stringify(msg.payload ?? null);
+    if (payloadJson.length > DECK_SYNC_LIMITS.maxPayloadBytes) {
+      throw new Error(`同步資料過大（上限 ${Math.floor(DECK_SYNC_LIMITS.maxPayloadBytes / 1024)}KB），請減少牌組數量`);
+    }
+    const incoming = sanitizeCollection(msg.payload, { now });
+    const merged = mergeCollections(stored, incoming, { now });
+    if (merged.decks.length > DECK_SYNC_LIMITS.maxDecks) {
+      throw new Error(`合併後牌組超過上限（最多 ${DECK_SYNC_LIMITS.maxDecks} 副），請先刪除不需要的牌組再同步`);
+    }
+    const { persisted } = deckSyncStore.save(key, merged);
+    send(ws, {
+      type: 'deck_sync_result', reqId, action: 'upload',
+      collection: { decks: merged.decks, tombstones: merged.tombstones },
+      stats: merged.stats, persisted, serverTime: now,
+    });
+  } catch (err) {
+    send(ws, { type: 'error', reqId, message: err.message || String(err) });
+  }
+}
+
+// maxPayload 1MB：同步 payload 上限 512KB 在 handleDeckSync 內優雅拒絕，
+// 這裡是傳輸層硬上限，防超大訊息吃記憶體（對局訊息遠小於此）。
+const wss = new WebSocketServer({ port: PORT, maxPayload: 1024 * 1024 });
 console.log(`Battle Spirits 連線對戰伺服器已啟動，監聽 port ${PORT}`);
 
-wss.on('connection', (ws) => {
+wss.on('connection', (ws, req) => {
   ws.roomCode = null;
   ws.playerIndex = null;
+  // 頻率限制用：部署平台 proxy 後以 x-forwarded-for 第一個為準（僅用於限流，
+  // 偽造只會讓自己被限，不影響身分判定）。
+  const forwarded = req.headers['x-forwarded-for'];
+  ws.clientIp = (typeof forwarded === 'string' && forwarded.split(',')[0].trim())
+    || req.socket.remoteAddress || 'unknown';
 
   ws.on('message', (raw) => {
     let msg;
@@ -179,6 +254,11 @@ wss.on('connection', (ws) => {
       msg = JSON.parse(raw.toString());
     } catch {
       return send(ws, { type: 'error', message: '訊息格式錯誤' });
+    }
+
+    if (msg.type === 'deck_sync_upload' || msg.type === 'deck_sync_download') {
+      handleDeckSync(ws, msg);
+      return;
     }
 
     try {
