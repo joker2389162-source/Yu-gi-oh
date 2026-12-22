@@ -324,6 +324,7 @@ console.log('\n== 手動測試：真實究極卡（BS34-CP07）召喚時自動�
   g12.start();
   const p = g12._p(0);
   p.reserve = 30;
+  p.life = 3; // BS34-CP07《召喚条件：自分のライフ3以下》，新版文字召喚條件強制檢查會擋召喚
   p.hand.unshift('BS34-CP07'); // cost 8, bpLevels: Lv1(1核心/12000) Lv2(3核心/18000) Lv3(5核心/25000)
   const reserveBefore = p.reserve;
   const inst = g12.playCard(0, 0);

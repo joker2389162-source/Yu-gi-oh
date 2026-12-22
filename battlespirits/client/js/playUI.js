@@ -5,6 +5,7 @@ import { validateDeck } from '../../shared/engine/format.js';
 import { STEP_LABELS } from '../../shared/engine/rules.js';
 import { NetClient } from './netClient.js';
 import { cardArtHtml, KEYWORD_LABELS } from './cardView.js';
+import { stepHint, tutorialSeen } from './tutorial.js';
 
 function keywordLabel(k) {
   return KEYWORD_LABELS[k] || k;
@@ -62,16 +63,27 @@ export function initPlayTab({ db, deckStore, startersData }) {
           <button class="mode-btn" data-mode="hotseat">👥 本機雙人（同螢幕輪流）</button>
           <button class="mode-btn" data-mode="online">🌐 連線對戰（自架伺服器）</button>
         </div>
+        <div class="tutorial-entry">
+          <button id="tutorial-match-btn" type="button">🎮 教學對局（標準預組＋步驟提示）</button>
+          <span class="hint-small">第一次玩建議先按上方分頁列「📖 新手教學」看引導，再打教學對局。</span>
+        </div>
         <div id="mode-body"></div>
       </div>
     `;
+    root.querySelector('#tutorial-match-btn').onclick = () => startTutorialMatch();
     const body = root.querySelector('#mode-body');
     const buttons = root.querySelectorAll('.mode-btn');
 
+    function starterOptions(prefix) {
+      const group = (label, list) => list.length
+        ? `<optgroup label="${label}">${list.map((s) => `<option value="${prefix}${s.id}">${escHtml(s.name)}</option>`).join('')}</optgroup>` : '';
+      return group('標準賽真實卡預組', startersData.starters.filter((s) => s.group === 'standard'))
+        + group('示範教學預組', startersData.starters.filter((s) => s.group !== 'standard'));
+    }
+
     function deckSelectOptions() {
       const own = deckStore.all().map((d) => `<option value="own:${d.id}">${escHtml(d.name)}</option>`).join('');
-      const starters = startersData.starters.map((s) => `<option value="starter:${s.id}">${s.name}（預組）</option>`).join('');
-      return own + starters;
+      return (own ? `<optgroup label="我的卡組">${own}</optgroup>` : '') + starterOptions('starter:');
     }
 
     function resolveDeck(value) {
@@ -82,12 +94,13 @@ export function initPlayTab({ db, deckStore, startersData }) {
 
     function renderPve() {
       body.innerHTML = `
-        <p class="hint">選擇你要出戰的卡組（必須合法），電腦對手會使用示範預組之一。</p>
+        <p class="hint">選擇你要出戰的卡組（必須合法），電腦對手使用預組之一（標準賽真實卡或示範教學）。</p>
         <label>我的卡組 <select id="pve-my-deck">${deckSelectOptions()}</select></label>
         <label>電腦對手卡組
-          <select id="pve-ai-deck">${startersData.starters.map((s) => `<option value="${s.id}">${s.name}</option>`).join('')}</select>
+          <select id="pve-ai-deck">${starterOptions('')}</select>
         </label>
         <div id="pve-deck-status" class="deck-status"></div>
+        <label class="chk"><input type="checkbox" id="pve-tutorial" ${tutorialSeen() ? '' : 'checked'} /> 顯示教學提示（每步驟告訴你能做什麼）</label>
         <button id="pve-start">開始對局</button>
       `;
       const myDeckSel = body.querySelector('#pve-my-deck');
@@ -106,7 +119,7 @@ export function initPlayTab({ db, deckStore, startersData }) {
         const aiDeck = startersData.starters.find((s) => s.id === body.querySelector('#pve-ai-deck').value);
         const r = validateDeck(myDeck, db);
         if (!r.valid) return alert('卡組不合法，無法開始：\n' + r.errors.join('\n'));
-        startLocalMatch({ mode: 'pve', deckA: myDeck, deckB: aiDeck, aiIndex: 1 });
+        startLocalMatch({ mode: 'pve', deckA: myDeck, deckB: aiDeck, aiIndex: 1, tutorial: body.querySelector('#pve-tutorial').checked });
       };
     }
 
@@ -116,6 +129,7 @@ export function initPlayTab({ db, deckStore, startersData }) {
         <label>玩家1 卡組 <select id="hs-deck-a">${deckSelectOptions()}</select></label>
         <label>玩家2 卡組 <select id="hs-deck-b">${deckSelectOptions()}</select></label>
         <div id="hs-deck-status" class="deck-status"></div>
+        <label class="chk"><input type="checkbox" id="hs-tutorial" /> 顯示教學提示</label>
         <button id="hs-start">開始對局</button>
       `;
       const selA = body.querySelector('#hs-deck-a');
@@ -136,7 +150,7 @@ export function initPlayTab({ db, deckStore, startersData }) {
         const a = resolveDeck(selA.value);
         const b = resolveDeck(selB.value);
         if (!validateDeck(a, db).valid || !validateDeck(b, db).valid) return alert('有卡組不合法，無法開始。');
-        startLocalMatch({ mode: 'hotseat', deckA: a, deckB: b, aiIndex: null });
+        startLocalMatch({ mode: 'hotseat', deckA: a, deckB: b, aiIndex: null, tutorial: body.querySelector('#hs-tutorial').checked });
       };
     }
 
@@ -207,10 +221,20 @@ export function initPlayTab({ db, deckStore, startersData }) {
   }
 
   // ---------------- 本機對局（PvE / Hotseat 共用）----------------
-  function startLocalMatch({ mode, deckA, deckB, aiIndex }) {
+  // 教學對局：標準賽真實卡預組（赤 vs 藍）＋步驟提示。
+  // 選標準預組而非示範預組：規則單純、效果覆蓋率最高（96.1%），
+  // 新手先學基本流程；進階機制展示留給示範預組。
+  function startTutorialMatch() {
+    const std = startersData.starters.filter((x) => x.group === 'standard');
+    const deckA = std.find((x) => x.id === 'STD-RED') || std[0];
+    const deckB = std.find((x) => x.id === 'STD-BLUE') || std[1] || std[0];
+    startLocalMatch({ mode: 'pve', deckA, deckB, aiIndex: 1, tutorial: true });
+  }
+
+  function startLocalMatch({ mode, deckA, deckB, aiIndex, tutorial = false }) {
     const game = new Game([deckA, deckB], db, { humanPlayers: mode === 'pve' ? [0] : [0, 1] });
     game.start();
-    match = { kind: 'local', game, mode, aiIndex };
+    match = { kind: 'local', game, mode, aiIndex, tutorial };
     selectionMode = null;
     runAiUntilBlocked();
     renderBoard();
@@ -296,7 +320,23 @@ export function initPlayTab({ db, deckStore, startersData }) {
       canAdvance: viewer === g.activePlayerIndex && !g.pendingAttack && !g.pendingEffectChoice && g.winner === null,
     };
 
-    root.innerHTML = boardHtml(state, { viewer, mode: lm.mode, selectionMode, ...viewFlags });
+    const hint = lm.tutorial ? stepHint({
+      winner: g.winner,
+      step: g.currentStep,
+      isMyTurn: viewer === g.activePlayerIndex,
+      turnNumber: state.turnNumber,
+      flashPhase: g.pendingAttack?.flashPhase || null,
+      isFlashPriority: viewFlags.isFlashPriority,
+      isBlockDecision: viewFlags.isBlockDecision,
+      pendingEffectChoiceMine: !!g.pendingEffectChoice && g.pendingEffectChoice.playerIdx === viewer,
+      pendingBurstMine: !!state.pendingBurstHint && state.pendingBurstHint.ownerIdx === viewer,
+      reserve: state.players[viewer].reserve,
+      myFieldCount: state.players[viewer].field.length,
+      oppFieldCount: state.players[viewer === 0 ? 1 : 0].field.length,
+      hasAffordableHand: state.players[viewer].hand.some((id) => id && playCostTotal(db.getCard(id), state.players[viewer]) <= state.players[viewer].reserve),
+      hasAttacker: state.players[viewer].field.some((c) => ['spirit', 'ultimate', 'brave'].includes(db.getCard(c.cardId).type) && !c.exhausted),
+    }) : null;
+    root.innerHTML = boardHtml(state, { viewer, mode: lm.mode, selectionMode, tutorialHint: hint, ...viewFlags });
     wireBoardControls({
       ...viewFlags,
       onPlay: (handIndex) => {
@@ -524,6 +564,7 @@ export function initPlayTab({ db, deckStore, startersData }) {
         if (lm.mode === 'pve') runAiUntilBlocked();
         renderBoard();
       },
+      onCloseTutorialHint: () => { lm.tutorial = false; renderBoard(); },
       onQuit: renderSetup,
     });
   }
@@ -730,6 +771,8 @@ export function initPlayTab({ db, deckStore, startersData }) {
           <button id="next-step-btn" ${ctx.canAdvance ? '' : 'disabled'}>推進到下一步驟 ▶</button>
         </div>
 
+        ${ctx.tutorialHint ? `<div class="tutorial-hint-bar"><span>${ctx.tutorialHint}</span><button id="tutorial-hint-close" type="button" title="關閉教學提示">✕</button></div>` : ''}
+
         ${state.winner !== null ? `<div class="game-over">🏆 對局結束，玩家${state.winner + 1}（${state.winner === ctx.viewer ? '你' : '對手'}）獲勝！</div>` : ''}
 
         <div class="opp-area">
@@ -870,6 +913,7 @@ export function initPlayTab({ db, deckStore, startersData }) {
       if (confirm('確定離開對局？')) cb.onQuit();
     });
     root.querySelector('#next-step-btn')?.addEventListener('click', cb.onNextStep);
+    root.querySelector('#tutorial-hint-close')?.addEventListener('click', () => cb.onCloseTutorialHint?.());
     root.querySelectorAll('.play-btn').forEach((btn) => {
       btn.addEventListener('click', () => cb.onPlay(Number(btn.dataset.idx)));
     });
@@ -927,5 +971,5 @@ export function initPlayTab({ db, deckStore, startersData }) {
   }
 
   renderSetup();
-  return { renderSetup, hasMatch: () => match !== null };
+  return { renderSetup, hasMatch: () => match !== null, startTutorialMatch };
 }

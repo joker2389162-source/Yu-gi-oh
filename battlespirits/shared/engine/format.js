@@ -1,3 +1,5 @@
+import { parseCardEffects } from './effects.js';
+
 export const FORMATS = {
   standard: { id: 'standard', label: '標準賽 Standard', desc: '僅輪替期間內發售的系列可用，另受標準賽禁限表限制。' },
   eternal: { id: 'eternal', label: '永恆賽 Eternal（舊稱大師賽 Master）', desc: '不限系列年份，全部歷年卡片皆可用，僅受永恆賽禁限表限制。' },
@@ -54,7 +56,10 @@ export function validateDeck(deck, db) {
       errors.push(`${card.name}（${entry.id}）在「${FORMATS[deck.format].label}」中不合法（輪替範圍外或已被禁止）`);
     }
 
-    const maxCopies = db.maxCopiesFor(entry.id, deck.format);
+    // 「デッキに何枚でも入れることができる」卡不受同名張數上限
+    const exempt = parseCardEffects(card).some((cl) =>
+      cl.actions.some((a) => a.type === 'deckLimitExempt'));
+    const maxCopies = exempt ? Infinity : db.maxCopiesFor(entry.id, deck.format);
     if ((seen.get(entry.id) || 0) > maxCopies) {
       errors.push(`${card.name} 超過張數限制（最多 ${maxCopies} 張）`);
     }

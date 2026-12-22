@@ -3,6 +3,7 @@ import { deckStore } from './deckStore.js';
 import { initCardsTab } from './cardsUI.js';
 import { initDeckTab } from './deckUI.js';
 import { initPlayTab } from './playUI.js';
+import { openTutorial, tutorialSeen } from './tutorial.js';
 
 const tabButtons = document.querySelectorAll('.tab-btn');
 const tabPanels = document.querySelectorAll('.tab-panel');
@@ -14,6 +15,7 @@ function switchTab(name) {
 
 let playUIRef = null;
 let cardsUIRef = null;
+let deckUIRef = null;
 tabButtons.forEach((btn) => {
   btn.addEventListener('click', () => {
     switchTab(btn.dataset.tab);
@@ -29,8 +31,21 @@ tabButtons.forEach((btn) => {
 async function main() {
   const statusEl = document.getElementById('load-status');
   try {
-    const { db, startersData, setsData } = await loadDatabase();
-    statusEl.remove();
+    const { db, startersData, setsData } = await loadDatabase({
+      // 完整卡池背景載入完成後重畫，讓搜尋範圍/系列選單/牌組顯示更新到全卡池。
+      // 對戰進行中不重畫 play 頁，避免打斷對局（db 已原地合併，效果照常）。
+      onFullPoolLoaded: () => {
+        statusEl.remove();
+        if (cardsUIRef) cardsUIRef.refreshPool();
+        if (deckUIRef) deckUIRef.renderEditor();
+        if (playUIRef && !playUIRef.hasMatch()) playUIRef.renderSetup();
+      },
+    });
+    if (db.isComplete()) {
+      statusEl.remove();
+    } else {
+      statusEl.textContent = '標準賽卡包已載入，可先搜尋/組牌/對戰；完整卡池背景載入中…';
+    }
 
     let editingDeckId = null;
     cardsUIRef = initCardsTab({
@@ -40,7 +55,7 @@ async function main() {
       getEditingDeckId: () => editingDeckId,
       refreshDeckUI: () => deckUIRef.renderEditor(),
     });
-    const deckUIRef = initDeckTab({
+    deckUIRef = initDeckTab({
       db,
       deckStore,
       startersData,
@@ -51,6 +66,15 @@ async function main() {
       cardsUIRef,
     });
     playUIRef = initPlayTab({ db, deckStore, startersData });
+
+    const startTutorial = () => {
+      switchTab('play');
+      playUIRef.startTutorialMatch();
+    };
+    document.getElementById('tutorial-btn')?.addEventListener('click', () =>
+      openTutorial({ onStartTutorialMatch: startTutorial }));
+    // 首次開啟自動顯示新手教學（可跳過，看過後不再自動跳出）。
+    if (!tutorialSeen()) openTutorial({ onStartTutorialMatch: startTutorial });
   } catch (err) {
     statusEl.textContent = '資料載入失敗：' + err.message + '（請確認是透過 http server 開啟，而不是直接雙擊 index.html）';
     statusEl.classList.add('error');

@@ -25,13 +25,13 @@ const findCard = (pred) => db.allCards().find((c) => !c.id.startsWith('DEMO') &&
   const actionable = (r.clauseParsed + r.clausePartial) / r.clauseTotal;
   const full = r.clauseParsed / r.clauseTotal;
   console.log(`   （可結算 ${(100 * actionable).toFixed(1)}%，完整 ${(100 * full).toFixed(1)}%）`);
-  assert.ok(actionable > 0.70);
-  assert.ok(full > 0.50);
+  assert.ok(actionable > 0.84);
+  assert.ok(full > 0.65);
   const standard = real.filter((c) => ['26RBS01', '26RBS02', '26RCB01', '26RSD07'].includes(c.set));
   const rs = effectCoverage(standard);
   const stdActionable = (rs.clauseParsed + rs.clausePartial) / rs.clauseTotal;
   console.log(`   （標準賽可結算 ${(100 * stdActionable).toFixed(1)}%）`);
-  assert.ok(stdActionable > 0.85);
+  assert.ok(stdActionable > 0.93);
   ok('覆蓋率下限');
 }
 
@@ -89,6 +89,75 @@ const findCard = (pred) => db.allCards().find((c) => !c.id.startsWith('DEMO') &&
   const clause = parseCardEffects(card).find((cl) => cl.actions.some((a) => a.type === 'summonPaid'));
   assert.ok(clause.actions.find((a) => a.type === 'summonPaid'));
   ok(`付費召喚解析 (${card.id})`);
+}
+
+
+// 6. 批次4：可能形核心移除（ボイド）不打自己、指定目標核心移除
+{
+  const card = findCard((c) => parseCardEffects(c).some((cl) =>
+    cl.actions.some((a) => a.type === 'coreRemove' && a.to === 'void')));
+  assert.ok(card, '需要ボイド核心移除卡');
+  const spirit = findCard((c) => c.type === 'spirit');
+  const g = new Game([starters[0], starters[1]], db); g.start();
+  const mine = inst('mine', spirit.id, [1, 1, 1]);
+  const theirs = inst('theirs', spirit.id, [1, 1, 1, 1]);
+  g._p(0).field.push(mine); g._p(1).field.push(theirs);
+  const clause = parseCardEffects(card).find((cl) =>
+    cl.actions.some((a) => a.type === 'coreRemove' && a.to === 'void'));
+  const action = clause.actions.find((a) => a.type === 'coreRemove' && a.to === 'void');
+  g._resolveAction(0, mine, clause, action);
+  assert.equal(mine.cores.length, 3, '自己核心不被移除');
+  assert.ok(theirs.cores.length < 4, '對手核心被移除到虛空');
+  ok(`核心移除到虛空 (${card.id})`);
+}
+
+// 7. 批次4：條件真判定（カウント以下／BP以上いる／系統いる）
+{
+  const g = new Game([starters[0], starters[1]], db); g.start();
+  g._p(0).counter = 2;
+  assert.equal(g._conditionMet({ body: '自分のカウント3以下のとき、1枚ドローする', trigger: 'summon' }, 0, null), true);
+  assert.equal(g._conditionMet({ body: '自分のカウント1以下のとき、1枚ドローする', trigger: 'summon' }, 0, null), false);
+  const spirit = findCard((c) => c.type === 'spirit' && (c.family || []).length);
+  g._p(0).field.push(inst('a', spirit.id, [1, 1, 1, 1, 1]));
+  const fam = spirit.family[0];
+  assert.equal(g._conditionMet({ body: `系統：「${fam}」を持つ自分のスピリットがいるなら、1枚ドローする`, trigger: 'summon' }, 0, null), true);
+  assert.equal(g._conditionMet({ body: 'BP999999以上の自分のスピリットがいるなら、1枚ドローする', trigger: 'summon' }, 0, null), false);
+  ok('批次4條件判定');
+}
+
+// 8. 批次4：召喚條件強制 + 費用增加
+{
+  const condCard = findCard((c) => /召喚条件[:：]コスト\d+以上の自分のスピリット\d+体以上/.test(c.text || ''));
+  assert.ok(condCard, '需要召喚條件卡');
+  const g = new Game([starters[0], starters[1]], db); g.start();
+  assert.equal(g.canAffordPlay(0, condCard), false, '場上無符合精靈時不可召喚');
+  const costUpCard = findCard((c) => parseCardEffects(c).some((cl) =>
+    cl.actions.some((a) => a.type === 'costUp')));
+  assert.ok(costUpCard, '需要費用增加卡');
+  const spirit = findCard((c) => c.type === 'spirit');
+  const before = g.playCost(0, spirit).finalCost;
+  g._p(1).field.push(inst('cu', costUpCard.id, [1, 1, 1, 1, 1]));
+  assert.ok(g.playCost(0, spirit).finalCost > before, '對手費用增加生效');
+  ok(`召喚條件/費用增加 (${condCard.id}/${costUpCard.id})`);
+}
+
+// 9. 批次4：手牌設置爆發 + 破棄對手爆發 + 據點擬人化
+{
+  const burstCard = findCard((c) => parseCardEffects(c).some((cl) => cl.kind === 'burst'));
+  const g = new Game([starters[0], starters[1]], db); g.start();
+  g._p(0).hand = [burstCard.id];
+  g._resolveAction(0, null, { trigger: 'summon', body: '' }, { type: 'setBurstHand', count: 1 });
+  assert.equal(g._p(0).burstZone.length, 1, '手牌爆發已設置');
+  g._resolveAction(1, null, { trigger: 'summon', body: '' }, { type: 'destroyOpponentBurst', count: 1 });
+  assert.equal(g._p(0).burstZone.length, 0, '對手爆發被破棄');
+  const nexus = findCard((c) => c.type === 'nexus');
+  const nInst = inst('nx', nexus.id, [1, 1, 1]);
+  g._p(0).field.push(nInst);
+  g._resolveAction(0, null, { trigger: 'summon', body: '' }, { type: 'animateNexus' });
+  assert.equal(nInst.animated, true);
+  assert.ok(g.canCombat(nInst), '擬人化據點可戰鬥');
+  assert.equal(g.effectiveBp(nInst), 7000);
+  ok('爆發設置/破棄/據點擬人化');
 }
 
 console.log(`\n全部 ${passed} 項覆蓋率擴充測試通過`);

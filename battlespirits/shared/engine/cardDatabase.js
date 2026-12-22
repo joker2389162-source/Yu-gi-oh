@@ -2,13 +2,50 @@
 // 刻意不直接 import JSON（Node ESM 的 JSON import 語法在不同版本差異大，
 // 瀏覽器端則要用 fetch），改用依賴注入方式讓 server/client 各自載入資料後傳入。
 
-export function createCardDatabase({ cardsData, setsData, banlistData, symbolsData }) {
+export function createCardDatabase({ cardsData, setsData, banlistData, symbolsData, complete: initiallyComplete = false }) {
   const cardsById = new Map();
-  for (const c of cardsData.cards) {
+  // client 首次載入先用精簡標準賽包（cards-standard.json，見 tools/build-client-data.mjs），
+  // 完整卡池背景載入後用 addCards 合併進同一個 db，UI 不用重建。
+  const allCardsList = [];
+
+  function registerCard(c) {
+    // 精簡包刪掉的可推導/預設值欄位在這裡還原，引擎與 UI 看到的卡片形狀不變。
+    if (!c.image && !c.id.startsWith('DEMO') && !c.id.startsWith('BS-DEMO')) {
+      c.image = `https://www.battlespirits.com/images/cardlist/${c.id}.webp`;
+    }
+    if (!c.keywords) c.keywords = [];
+    if (c.burst === undefined) c.burst = null;
+    if (c.contractCard === undefined) c.contractCard = false;
+    if (c.collab === undefined) c.collab = false;
+    if (c.token === undefined) c.token = false;
+    if (c.collabSeries === undefined) c.collabSeries = null;
     // 符號數獨立放在 shared/data/symbols.json（id -> 符號數），載入時合併，
     // 讓引擎 symbolCount() 優先使用真實符號數而非顏色數近似。
     if (symbolsData && Number.isInteger(symbolsData[c.id])) c.symbolCount = symbolsData[c.id];
+    const existing = cardsById.get(c.id);
+    if (existing) {
+      // 背景合併完整卡池時，精簡包已有的卡用完整資料覆寫同一個物件，
+      // 已經拿著參照的 UI/引擎不用換物件。
+      Object.assign(existing, c);
+      return existing;
+    }
     cardsById.set(c.id, c);
+    allCardsList.push(c);
+    return c;
+  }
+
+  for (const c of cardsData.cards) registerCard(c);
+
+  // 背景載入完整卡池後合併；回傳新增張數。complete 標記讓 UI 知道搜尋範圍是否完整。
+  let complete = initiallyComplete;
+  function addCards(cards, { markComplete = false } = {}) {
+    let added = 0;
+    for (const c of cards) {
+      if (!cardsById.has(c.id)) added += 1;
+      registerCard(c);
+    }
+    if (markComplete) complete = true;
+    return added;
   }
 
   const setsByCode = new Map();
@@ -23,7 +60,15 @@ export function createCardDatabase({ cardsData, setsData, banlistData, symbolsDa
   }
 
   function allCards() {
-    return cardsData.cards;
+    return allCardsList;
+  }
+
+  function hasCard(id) {
+    return cardsById.has(id);
+  }
+
+  function isComplete() {
+    return complete;
   }
 
   function getSet(code) {
@@ -86,5 +131,5 @@ export function createCardDatabase({ cardsData, setsData, banlistData, symbolsDa
     return 3;
   }
 
-  return { getCard, allCards, getSet, isCardLegal, maxCopiesFor, banEntry };
+  return { getCard, allCards, getSet, isCardLegal, maxCopiesFor, banEntry, addCards, hasCard, isComplete };
 }

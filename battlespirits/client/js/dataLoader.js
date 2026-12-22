@@ -1,13 +1,72 @@
 import { createCardDatabase } from '../../shared/engine/cardDatabase.js';
 
-export async function loadDatabase() {
-  const [cardsData, setsData, banlistData, startersData, symbolsData] = await Promise.all([
-    fetch('../shared/data/cards.json').then((r) => r.json()),
-    fetch('../shared/data/sets.json').then((r) => r.json()),
-    fetch('../shared/data/banlist.json').then((r) => r.json()),
-    fetch('../shared/data/starters.json').then((r) => r.json()),
-    fetch('../shared/data/symbols.json').then((r) => r.json()).catch(() => null),
+// 載入策略（手機首次開啟優化）：
+// 1. 先載精簡標準賽包 cards-standard.json（389 張、約 326KB，gzip 約 37KB），
+//    UI 立刻可用：搜尋/組牌/標準賽與預組對戰都不用等完整卡池。
+// 2. 完整卡池 cards.json（26.75MB）背景載入，完成後合併進同一個 db 並通知 UI 重畫；
+//    在那之前搜尋範圍只有標準賽包，UI 會顯示提示（db.isComplete()）。
+// 3. 所有資料檔走 Cache API 快取（stale-while-revalidate）：第二次開啟直接用快取，
+//    背景再抓新版更新快取，下次開啟生效。Cache API 需要 secure context
+//    （https 或 localhost），不支援時自動退回一般 fetch。
+// 精簡包不存在（舊部署）時退回原本一次載完整卡池的行為。
+const CACHE_NAME = 'bs-data-v1';
+
+async function fetchJson(url) {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`${url} 載入失敗（HTTP ${res.status}）`);
+  return res.json();
+}
+
+async function fetchJsonCached(url) {
+  if (!('caches' in window)) return fetchJson(url);
+  try {
+    const cache = await caches.open(CACHE_NAME);
+    const hit = await cache.match(url);
+    if (hit) {
+      fetch(url)
+        .then((res) => {
+          if (res.ok) return cache.put(url, res);
+        })
+        .catch(() => {});
+      return hit.json();
+    }
+    const res = await fetch(url);
+    if (!res.ok) throw new Error(`${url} 載入失敗（HTTP ${res.status}）`);
+    cache.put(url, res.clone()).catch(() => {});
+    return res.json();
+  } catch (err) {
+    if (err.message && err.message.includes('載入失敗')) throw err;
+    return fetchJson(url);
+  }
+}
+
+export async function loadDatabase({ onFullPoolLoaded } = {}) {
+  const [setsData, banlistData, startersData, symbolsData] = await Promise.all([
+    fetchJsonCached('../shared/data/sets.json'),
+    fetchJsonCached('../shared/data/banlist.json'),
+    fetchJsonCached('../shared/data/starters.json'),
+    fetchJsonCached('../shared/data/symbols.json').catch(() => null),
   ]);
-  const db = createCardDatabase({ cardsData, setsData, banlistData, symbolsData });
+
+  let standardData = null;
+  try {
+    standardData = await fetchJsonCached('../shared/data/cards-standard.json');
+  } catch {
+    standardData = null;
+  }
+
+  if (!standardData) {
+    const cardsData = await fetchJsonCached('../shared/data/cards.json');
+    const db = createCardDatabase({ cardsData, setsData, banlistData, symbolsData, complete: true });
+    return { db, startersData, setsData };
+  }
+
+  const db = createCardDatabase({ cardsData: standardData, setsData, banlistData, symbolsData });
+  fetchJsonCached('../shared/data/cards.json')
+    .then((cardsData) => {
+      db.addCards(cardsData.cards, { markComplete: true });
+      if (onFullPoolLoaded) onFullPoolLoaded(db);
+    })
+    .catch((err) => console.warn('完整卡池背景載入失敗，目前僅標準賽卡包可用', err));
   return { db, startersData, setsData };
 }

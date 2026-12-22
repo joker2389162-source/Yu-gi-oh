@@ -6,17 +6,20 @@ export function initCardsTab({ db, setsData, getEditingDeckId, deckStore, refres
   // 卡包／系列下拉選單：從目前卡池實際出現過的 set 代碼收集（不是列出sets.json裡全部
   // 定義過的系列，避免出現選了卻一張卡都沒有的空選項），依代碼排序；有對應的系列名稱
   // 就一起顯示，方便辨認。
-  const setCodesInPool = [...new Set(db.allCards().map((c) => c.set).filter(Boolean))].sort((a, b) =>
-    a.localeCompare(b, 'ja')
-  );
   const setsByCode = new Map((setsData?.sets || []).map((s) => [s.code, s]));
-  const setOptionsHtml = setCodesInPool
-    .map((code) => {
-      const setInfo = setsByCode.get(code);
-      const label = setInfo ? `${code}｜${setInfo.name}` : code;
-      return `<option value="${code}">${label}</option>`;
-    })
-    .join('');
+  // 系列選單依目前卡池實際出現的 set 代碼收集；完整卡池背景載入完成後 refreshPool 重建。
+  function setOptionsHtml() {
+    const setCodesInPool = [...new Set(db.allCards().map((c) => c.set).filter(Boolean))].sort((a, b) =>
+      a.localeCompare(b, 'ja')
+    );
+    return setCodesInPool
+      .map((code) => {
+        const setInfo = setsByCode.get(code);
+        const label = setInfo ? `${code}｜${setInfo.name}` : code;
+        return `<option value="${code}">${label}</option>`;
+      })
+      .join('');
+  }
 
   root.innerHTML = `
     <div class="toolbar">
@@ -40,7 +43,7 @@ export function initCardsTab({ db, setsData, getEditingDeckId, deckStore, refres
       </select>
       <select id="card-set-filter">
         <option value="all">全部卡包／系列</option>
-        ${setOptionsHtml}
+        ${setOptionsHtml()}
       </select>
       <select id="card-cost-filter">
         <option value="all">全部費用</option>
@@ -100,12 +103,15 @@ export function initCardsTab({ db, setsData, getEditingDeckId, deckStore, refres
       if (collabOnly && !c.collab) return false;
       if ((c.cost ?? 0) < costMin || (c.cost ?? 0) > costMax) return false;
       if (terms.length) {
-        const haystack = [
-          c.id, c.name, c.set, c.rarity,
-          ...(c.family || []),
-          c.textZh || '', c.text || '',
-        ].join(' ').toLowerCase();
-        if (!terms.every((t) => haystack.includes(t))) return false;
+        // haystack 每張卡只建一次並快取（全卡池每次搜尋重建約 40ms 桌面、手機更久）
+        if (!c._haystack) {
+          c._haystack = [
+            c.id, c.name, c.set, c.rarity,
+            ...(c.family || []),
+            c.textZh || '', c.text || '',
+          ].join(' ').toLowerCase();
+        }
+        if (!terms.every((t) => c._haystack.includes(t))) return false;
       }
       return true;
     });
@@ -116,7 +122,9 @@ export function initCardsTab({ db, setsData, getEditingDeckId, deckStore, refres
     else list.sort((a, b) => a.id.localeCompare(b.id));
 
     const visible = list.slice(0, shownCount);
-    countHint.textContent = `符合條件共 ${list.length} 張，目前顯示 ${visible.length} 張。要加入卡組請先到「卡組編輯」分頁建立/選擇一副卡組。`;
+    countHint.textContent =
+      `符合條件共 ${list.length} 張，目前顯示 ${visible.length} 張。要加入卡組請先到「卡組編輯」分頁建立/選擇一副卡組。` +
+      (db.isComplete() ? '' : '（完整卡池背景載入中，目前僅標準賽卡包）');
 
     grid.innerHTML = '';
     for (const card of visible) {
@@ -185,5 +193,13 @@ export function initCardsTab({ db, setsData, getEditingDeckId, deckStore, refres
   sortEl.onchange = render;
   render();
 
-  return { render };
+  // 完整卡池背景載入完成後：重建系列選單（保留目前選擇）並重畫搜尋結果
+  function refreshPool() {
+    const current = setEl.value;
+    setEl.innerHTML = `<option value="all">全部卡包／系列</option>${setOptionsHtml()}`;
+    setEl.value = [...setEl.options].some((o) => o.value === current) ? current : 'all';
+    renderNow();
+  }
+
+  return { render, refreshPool };
 }

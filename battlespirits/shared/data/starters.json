@@ -1,18 +1,460 @@
 {
-  "_readme": "現行可用預組（示範版）。使用 shared/data/cards.json 內的示範卡池組成，欄位格式與真正官方預組相同（name/format/main/contractCardId），日後要替換成官方現行預組，直接比照格式改寫 main 陣列即可。契約卡（contractCardId 指定的那張）就是 main 裡本來就有的一張卡（本身算在40張裡面，不是額外多的），只是開局洗牌前會先抽出、改成「抽3張+公開加入這1張＝一樣是4張起始手牌」；contractCardId=null 就代表這副卡組選擇不使用這個特性，契約卡直接洗進卡組正常抽。",
+  "_readme": "預組牌組。group=standard 為標準賽真實卡預組（26RBS01/26RBS02/26RCB01/26RSD07 六色單色各一副，40張；這四個系列沒有契約卡/爆發/Brave，故 contractCardId=null）。group=demo 為示範卡教學預組。欄位格式 name/format/main/contractCardId 與自組牌組相同；契約卡是 main 裡的一張，開局可公開加入起始手牌，null 代表不使用此特性。",
   "starters": [
+    {
+      "id": "STD-RED",
+      "name": "標準預組：紅雲降風（赤單色）",
+      "group": "standard",
+      "format": "standard",
+      "contractCardId": null,
+      "main": [
+        {
+          "id": "26RBS01-001",
+          "qty": 3
+        },
+        {
+          "id": "26RBS01-002",
+          "qty": 3
+        },
+        {
+          "id": "26RBS01-003",
+          "qty": 3
+        },
+        {
+          "id": "26RBS01-004",
+          "qty": 3
+        },
+        {
+          "id": "26RBS01-006",
+          "qty": 3
+        },
+        {
+          "id": "26RBS01-091",
+          "qty": 3
+        },
+        {
+          "id": "26RBS01-X03",
+          "qty": 3
+        },
+        {
+          "id": "26RBS02-001",
+          "qty": 3
+        },
+        {
+          "id": "26RBS02-002",
+          "qty": 3
+        },
+        {
+          "id": "26RBS02-007",
+          "qty": 3
+        },
+        {
+          "id": "26RBS02-009",
+          "qty": 3
+        },
+        {
+          "id": "26RBS02-010",
+          "qty": 3
+        },
+        {
+          "id": "26RBS02-087",
+          "qty": 3
+        },
+        {
+          "id": "26RBS02-CP01",
+          "qty": 1
+        }
+      ]
+    },
+    {
+      "id": "STD-PURPLE",
+      "name": "標準預組：暗紫血醒（紫單色）",
+      "group": "standard",
+      "format": "standard",
+      "contractCardId": null,
+      "main": [
+        {
+          "id": "26RBS01-016",
+          "qty": 3
+        },
+        {
+          "id": "26RBS01-017",
+          "qty": 3
+        },
+        {
+          "id": "26RBS01-018",
+          "qty": 3
+        },
+        {
+          "id": "26RBS01-019",
+          "qty": 3
+        },
+        {
+          "id": "26RBS01-020",
+          "qty": 3
+        },
+        {
+          "id": "26RBS01-112",
+          "qty": 1
+        },
+        {
+          "id": "26RBS02-013",
+          "qty": 3
+        },
+        {
+          "id": "26RBS02-018",
+          "qty": 3
+        },
+        {
+          "id": "26RBS02-019",
+          "qty": 3
+        },
+        {
+          "id": "26RBS02-022",
+          "qty": 3
+        },
+        {
+          "id": "26RBS02-023",
+          "qty": 3
+        },
+        {
+          "id": "26RBS02-076",
+          "qty": 3
+        },
+        {
+          "id": "26RBS02-088",
+          "qty": 3
+        },
+        {
+          "id": "26RBS02-X04",
+          "qty": 3
+        }
+      ]
+    },
+    {
+      "id": "STD-GREEN",
+      "name": "標準預組：海綠激浪（綠單色）",
+      "group": "standard",
+      "format": "standard",
+      "contractCardId": null,
+      "main": [
+        {
+          "id": "26RBS01-031",
+          "qty": 3
+        },
+        {
+          "id": "26RBS01-033",
+          "qty": 3
+        },
+        {
+          "id": "26RBS01-035",
+          "qty": 3
+        },
+        {
+          "id": "26RBS01-036",
+          "qty": 3
+        },
+        {
+          "id": "26RBS01-037",
+          "qty": 3
+        },
+        {
+          "id": "26RBS01-038",
+          "qty": 3
+        },
+        {
+          "id": "26RBS01-041",
+          "qty": 3
+        },
+        {
+          "id": "26RBS01-097",
+          "qty": 3
+        },
+        {
+          "id": "26RBS01-115",
+          "qty": 1
+        },
+        {
+          "id": "26RBS01-X08",
+          "qty": 3
+        },
+        {
+          "id": "26RBS01-X09",
+          "qty": 3
+        },
+        {
+          "id": "26RBS02-025",
+          "qty": 3
+        },
+        {
+          "id": "26RBS02-028",
+          "qty": 3
+        },
+        {
+          "id": "26RBS02-089",
+          "qty": 3
+        }
+      ]
+    },
+    {
+      "id": "STD-WHITE",
+      "name": "標準預組：白妙錬金（白單色）",
+      "group": "standard",
+      "format": "standard",
+      "contractCardId": null,
+      "main": [
+        {
+          "id": "26RBS01-046",
+          "qty": 3
+        },
+        {
+          "id": "26RBS01-047",
+          "qty": 3
+        },
+        {
+          "id": "26RBS01-048",
+          "qty": 3
+        },
+        {
+          "id": "26RBS01-051",
+          "qty": 3
+        },
+        {
+          "id": "26RBS01-053",
+          "qty": 3
+        },
+        {
+          "id": "26RBS01-054",
+          "qty": 3
+        },
+        {
+          "id": "26RBS01-055",
+          "qty": 3
+        },
+        {
+          "id": "26RBS01-100",
+          "qty": 3
+        },
+        {
+          "id": "26RBS01-118",
+          "qty": 1
+        },
+        {
+          "id": "26RBS01-X11",
+          "qty": 3
+        },
+        {
+          "id": "26RBS02-038",
+          "qty": 3
+        },
+        {
+          "id": "26RBS02-039",
+          "qty": 3
+        },
+        {
+          "id": "26RBS02-048",
+          "qty": 3
+        },
+        {
+          "id": "26RBS02-090",
+          "qty": 3
+        }
+      ]
+    },
+    {
+      "id": "STD-YELLOW",
+      "name": "標準預組：黃玉唱廻（黃單色）",
+      "group": "standard",
+      "format": "standard",
+      "contractCardId": null,
+      "main": [
+        {
+          "id": "26RBS01-061",
+          "qty": 3
+        },
+        {
+          "id": "26RBS01-062",
+          "qty": 3
+        },
+        {
+          "id": "26RBS01-063",
+          "qty": 3
+        },
+        {
+          "id": "26RBS01-064",
+          "qty": 3
+        },
+        {
+          "id": "26RBS01-067",
+          "qty": 3
+        },
+        {
+          "id": "26RBS01-070",
+          "qty": 3
+        },
+        {
+          "id": "26RBS01-103",
+          "qty": 3
+        },
+        {
+          "id": "26RBS01-121",
+          "qty": 1
+        },
+        {
+          "id": "26RBS01-X13",
+          "qty": 3
+        },
+        {
+          "id": "26RBS02-050",
+          "qty": 3
+        },
+        {
+          "id": "26RBS02-053",
+          "qty": 3
+        },
+        {
+          "id": "26RBS02-054",
+          "qty": 3
+        },
+        {
+          "id": "26RBS02-062",
+          "qty": 3
+        },
+        {
+          "id": "26RBS02-091",
+          "qty": 3
+        }
+      ]
+    },
+    {
+      "id": "STD-BLUE",
+      "name": "標準預組：青樹森威（藍單色）",
+      "group": "standard",
+      "format": "standard",
+      "contractCardId": null,
+      "main": [
+        {
+          "id": "26RBS01-077",
+          "qty": 3
+        },
+        {
+          "id": "26RBS01-078",
+          "qty": 3
+        },
+        {
+          "id": "26RBS01-080",
+          "qty": 3
+        },
+        {
+          "id": "26RBS01-082",
+          "qty": 3
+        },
+        {
+          "id": "26RBS01-124",
+          "qty": 1
+        },
+        {
+          "id": "26RBS01-X18",
+          "qty": 3
+        },
+        {
+          "id": "26RBS02-065",
+          "qty": 3
+        },
+        {
+          "id": "26RBS02-066",
+          "qty": 3
+        },
+        {
+          "id": "26RBS02-068",
+          "qty": 3
+        },
+        {
+          "id": "26RBS02-069",
+          "qty": 3
+        },
+        {
+          "id": "26RBS02-084",
+          "qty": 3
+        },
+        {
+          "id": "26RBS02-092",
+          "qty": 3
+        },
+        {
+          "id": "26RCB01-039",
+          "qty": 3
+        },
+        {
+          "id": "26RCB01-040",
+          "qty": 3
+        }
+      ]
+    },
     {
       "id": "STARTER-A",
       "name": "示範預組 A：聖光豐穰（白／黃 主軸）",
       "format": "standard",
       "contractCardId": "DEMO-014",
       "main": [
-        {"id": "DEMO-001", "qty": 3}, {"id": "DEMO-002", "qty": 3}, {"id": "DEMO-003", "qty": 3},
-        {"id": "DEMO-004", "qty": 3}, {"id": "DEMO-005", "qty": 3}, {"id": "DEMO-011", "qty": 3},
-        {"id": "DEMO-012", "qty": 3}, {"id": "DEMO-013", "qty": 3}, {"id": "DEMO-014", "qty": 3},
-        {"id": "DEMO-032", "qty": 3}, {"id": "DEMO-034", "qty": 3}, {"id": "DEMO-017", "qty": 3},
-        {"id": "DEMO-021", "qty": 3}, {"id": "DEMO-039", "qty": 1}
-      ]
+        {
+          "id": "DEMO-001",
+          "qty": 3
+        },
+        {
+          "id": "DEMO-002",
+          "qty": 3
+        },
+        {
+          "id": "DEMO-003",
+          "qty": 3
+        },
+        {
+          "id": "DEMO-004",
+          "qty": 3
+        },
+        {
+          "id": "DEMO-005",
+          "qty": 3
+        },
+        {
+          "id": "DEMO-011",
+          "qty": 3
+        },
+        {
+          "id": "DEMO-012",
+          "qty": 3
+        },
+        {
+          "id": "DEMO-013",
+          "qty": 3
+        },
+        {
+          "id": "DEMO-014",
+          "qty": 3
+        },
+        {
+          "id": "DEMO-032",
+          "qty": 3
+        },
+        {
+          "id": "DEMO-034",
+          "qty": 3
+        },
+        {
+          "id": "DEMO-017",
+          "qty": 3
+        },
+        {
+          "id": "DEMO-021",
+          "qty": 3
+        },
+        {
+          "id": "DEMO-039",
+          "qty": 1
+        }
+      ],
+      "group": "demo"
     },
     {
       "id": "STARTER-B",
@@ -20,12 +462,64 @@
       "format": "standard",
       "contractCardId": "DEMO-027",
       "main": [
-        {"id": "DEMO-006", "qty": 3}, {"id": "DEMO-007", "qty": 3}, {"id": "DEMO-008", "qty": 3},
-        {"id": "DEMO-009", "qty": 3}, {"id": "DEMO-010", "qty": 3}, {"id": "DEMO-019", "qty": 3},
-        {"id": "DEMO-020", "qty": 3}, {"id": "DEMO-021", "qty": 3}, {"id": "DEMO-022", "qty": 3},
-        {"id": "DEMO-027", "qty": 3}, {"id": "DEMO-032", "qty": 3}, {"id": "DEMO-033", "qty": 3},
-        {"id": "DEMO-024", "qty": 3}, {"id": "DEMO-039", "qty": 1}
-      ]
+        {
+          "id": "DEMO-006",
+          "qty": 3
+        },
+        {
+          "id": "DEMO-007",
+          "qty": 3
+        },
+        {
+          "id": "DEMO-008",
+          "qty": 3
+        },
+        {
+          "id": "DEMO-009",
+          "qty": 3
+        },
+        {
+          "id": "DEMO-010",
+          "qty": 3
+        },
+        {
+          "id": "DEMO-019",
+          "qty": 3
+        },
+        {
+          "id": "DEMO-020",
+          "qty": 3
+        },
+        {
+          "id": "DEMO-021",
+          "qty": 3
+        },
+        {
+          "id": "DEMO-022",
+          "qty": 3
+        },
+        {
+          "id": "DEMO-027",
+          "qty": 3
+        },
+        {
+          "id": "DEMO-032",
+          "qty": 3
+        },
+        {
+          "id": "DEMO-033",
+          "qty": 3
+        },
+        {
+          "id": "DEMO-024",
+          "qty": 3
+        },
+        {
+          "id": "DEMO-039",
+          "qty": 1
+        }
+      ],
+      "group": "demo"
     },
     {
       "id": "STARTER-C",
@@ -33,12 +527,64 @@
       "format": "standard",
       "contractCardId": "DEMO-027",
       "main": [
-        {"id": "DEMO-015", "qty": 3}, {"id": "DEMO-016", "qty": 3}, {"id": "DEMO-017", "qty": 3},
-        {"id": "DEMO-018", "qty": 3}, {"id": "DEMO-023", "qty": 3}, {"id": "DEMO-024", "qty": 3},
-        {"id": "DEMO-025", "qty": 3}, {"id": "DEMO-026", "qty": 3}, {"id": "DEMO-027", "qty": 3},
-        {"id": "DEMO-032", "qty": 3}, {"id": "DEMO-033", "qty": 3}, {"id": "DEMO-009", "qty": 3},
-        {"id": "DEMO-003", "qty": 3}, {"id": "DEMO-039", "qty": 1}
-      ]
+        {
+          "id": "DEMO-015",
+          "qty": 3
+        },
+        {
+          "id": "DEMO-016",
+          "qty": 3
+        },
+        {
+          "id": "DEMO-017",
+          "qty": 3
+        },
+        {
+          "id": "DEMO-018",
+          "qty": 3
+        },
+        {
+          "id": "DEMO-023",
+          "qty": 3
+        },
+        {
+          "id": "DEMO-024",
+          "qty": 3
+        },
+        {
+          "id": "DEMO-025",
+          "qty": 3
+        },
+        {
+          "id": "DEMO-026",
+          "qty": 3
+        },
+        {
+          "id": "DEMO-027",
+          "qty": 3
+        },
+        {
+          "id": "DEMO-032",
+          "qty": 3
+        },
+        {
+          "id": "DEMO-033",
+          "qty": 3
+        },
+        {
+          "id": "DEMO-009",
+          "qty": 3
+        },
+        {
+          "id": "DEMO-003",
+          "qty": 3
+        },
+        {
+          "id": "DEMO-039",
+          "qty": 1
+        }
+      ],
+      "group": "demo"
     },
     {
       "id": "STARTER-D",
@@ -46,12 +592,64 @@
       "format": "standard",
       "contractCardId": "DEMO-027",
       "main": [
-        {"id": "DEMO-001", "qty": 3}, {"id": "DEMO-006", "qty": 3}, {"id": "DEMO-011", "qty": 3},
-        {"id": "DEMO-015", "qty": 3}, {"id": "DEMO-019", "qty": 3}, {"id": "DEMO-023", "qty": 3},
-        {"id": "DEMO-002", "qty": 3}, {"id": "DEMO-007", "qty": 3}, {"id": "DEMO-012", "qty": 3},
-        {"id": "DEMO-016", "qty": 3}, {"id": "DEMO-020", "qty": 3}, {"id": "DEMO-024", "qty": 3},
-        {"id": "DEMO-027", "qty": 3}, {"id": "DEMO-039", "qty": 1}
-      ]
+        {
+          "id": "DEMO-001",
+          "qty": 3
+        },
+        {
+          "id": "DEMO-006",
+          "qty": 3
+        },
+        {
+          "id": "DEMO-011",
+          "qty": 3
+        },
+        {
+          "id": "DEMO-015",
+          "qty": 3
+        },
+        {
+          "id": "DEMO-019",
+          "qty": 3
+        },
+        {
+          "id": "DEMO-023",
+          "qty": 3
+        },
+        {
+          "id": "DEMO-002",
+          "qty": 3
+        },
+        {
+          "id": "DEMO-007",
+          "qty": 3
+        },
+        {
+          "id": "DEMO-012",
+          "qty": 3
+        },
+        {
+          "id": "DEMO-016",
+          "qty": 3
+        },
+        {
+          "id": "DEMO-020",
+          "qty": 3
+        },
+        {
+          "id": "DEMO-024",
+          "qty": 3
+        },
+        {
+          "id": "DEMO-027",
+          "qty": 3
+        },
+        {
+          "id": "DEMO-039",
+          "qty": 1
+        }
+      ],
+      "group": "demo"
     },
     {
       "id": "STARTER-COLLAB",
@@ -59,12 +657,64 @@
       "format": "standard",
       "contractCardId": "DEMO-027",
       "main": [
-        {"id": "DEMO-028", "qty": 3}, {"id": "DEMO-029", "qty": 3}, {"id": "DEMO-030", "qty": 3},
-        {"id": "DEMO-015", "qty": 3}, {"id": "DEMO-016", "qty": 3}, {"id": "DEMO-017", "qty": 3},
-        {"id": "DEMO-018", "qty": 3}, {"id": "DEMO-001", "qty": 3}, {"id": "DEMO-002", "qty": 3},
-        {"id": "DEMO-003", "qty": 3}, {"id": "DEMO-004", "qty": 3}, {"id": "DEMO-027", "qty": 3},
-        {"id": "DEMO-032", "qty": 3}, {"id": "DEMO-039", "qty": 1}
-      ]
+        {
+          "id": "DEMO-028",
+          "qty": 3
+        },
+        {
+          "id": "DEMO-029",
+          "qty": 3
+        },
+        {
+          "id": "DEMO-030",
+          "qty": 3
+        },
+        {
+          "id": "DEMO-015",
+          "qty": 3
+        },
+        {
+          "id": "DEMO-016",
+          "qty": 3
+        },
+        {
+          "id": "DEMO-017",
+          "qty": 3
+        },
+        {
+          "id": "DEMO-018",
+          "qty": 3
+        },
+        {
+          "id": "DEMO-001",
+          "qty": 3
+        },
+        {
+          "id": "DEMO-002",
+          "qty": 3
+        },
+        {
+          "id": "DEMO-003",
+          "qty": 3
+        },
+        {
+          "id": "DEMO-004",
+          "qty": 3
+        },
+        {
+          "id": "DEMO-027",
+          "qty": 3
+        },
+        {
+          "id": "DEMO-032",
+          "qty": 3
+        },
+        {
+          "id": "DEMO-039",
+          "qty": 1
+        }
+      ],
+      "group": "demo"
     },
     {
       "id": "STARTER-ADVANCED",
@@ -72,12 +722,64 @@
       "format": "standard",
       "contractCardId": "DEMO-027",
       "main": [
-        {"id": "DEMO-035", "qty": 3}, {"id": "DEMO-037", "qty": 3}, {"id": "DEMO-038", "qty": 2},
-        {"id": "DEMO-040", "qty": 2}, {"id": "DEMO-001", "qty": 3}, {"id": "DEMO-006", "qty": 3},
-        {"id": "DEMO-011", "qty": 3}, {"id": "DEMO-015", "qty": 3}, {"id": "DEMO-019", "qty": 3},
-        {"id": "DEMO-023", "qty": 3}, {"id": "DEMO-027", "qty": 3}, {"id": "DEMO-032", "qty": 3},
-        {"id": "DEMO-039", "qty": 3}, {"id": "DEMO-034", "qty": 3}
-      ]
+        {
+          "id": "DEMO-035",
+          "qty": 3
+        },
+        {
+          "id": "DEMO-037",
+          "qty": 3
+        },
+        {
+          "id": "DEMO-038",
+          "qty": 2
+        },
+        {
+          "id": "DEMO-040",
+          "qty": 2
+        },
+        {
+          "id": "DEMO-001",
+          "qty": 3
+        },
+        {
+          "id": "DEMO-006",
+          "qty": 3
+        },
+        {
+          "id": "DEMO-011",
+          "qty": 3
+        },
+        {
+          "id": "DEMO-015",
+          "qty": 3
+        },
+        {
+          "id": "DEMO-019",
+          "qty": 3
+        },
+        {
+          "id": "DEMO-023",
+          "qty": 3
+        },
+        {
+          "id": "DEMO-027",
+          "qty": 3
+        },
+        {
+          "id": "DEMO-032",
+          "qty": 3
+        },
+        {
+          "id": "DEMO-039",
+          "qty": 3
+        },
+        {
+          "id": "DEMO-034",
+          "qty": 3
+        }
+      ],
+      "group": "demo"
     }
   ]
 }

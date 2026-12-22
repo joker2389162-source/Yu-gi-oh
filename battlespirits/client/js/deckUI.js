@@ -24,7 +24,10 @@ export function initDeckTab({ db, deckStore, startersData, setEditingDeckId, get
         <div class="starter-import">
           <h4>從現行預組匯入</h4>
           <select id="starter-select">
-            ${startersData.starters.map((s) => `<option value="${s.id}">${s.name}</option>`).join('')}
+            ${[['標準賽真實卡預組', startersData.starters.filter((s) => s.group === 'standard')],
+               ['示範教學預組', startersData.starters.filter((s) => s.group !== 'standard')]]
+              .filter(([, list]) => list.length)
+              .map(([label, list]) => `<optgroup label="${label}">${list.map((s) => `<option value="${s.id}">${escHtml(s.name)}</option>`).join('')}</optgroup>`).join('')}
           </select>
           <button id="starter-import-btn">複製為我的卡組</button>
         </div>
@@ -144,8 +147,9 @@ export function initDeckTab({ db, deckStore, startersData, setEditingDeckId, get
       renderList();
     };
     root.querySelector('#deck-export-btn').onclick = () => {
-      const lines = deck.main.map((e) => `${e.qty}x ${db.getCard(e.id).name}（${e.id}）`);
-      const contractLine = deck.contractCardId ? `契約卡：${db.getCard(deck.contractCardId).name}（${deck.contractCardId}）` : '';
+      const nameOf = (id) => (db.hasCard(id) ? db.getCard(id).name : id);
+      const lines = deck.main.map((e) => `${e.qty}x ${nameOf(e.id)}（${e.id}）`);
+      const contractLine = deck.contractCardId ? `契約卡：${nameOf(deck.contractCardId)}（${deck.contractCardId}）` : '';
       const text = [`${deck.name}`, contractLine, ...lines].filter(Boolean).join('\n');
       navigator.clipboard?.writeText(text);
       alert('已複製卡表文字到剪貼簿（若瀏覽器阻擋剪貼簿權限，請手動複製下方內容）：\n\n' + text);
