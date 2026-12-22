@@ -13,6 +13,8 @@ import {
 import { loadRankSync, replaceRank } from '../../shared/engine/rank.js';
 import { loadMatchRecords, replaceMatchRecords } from './matchRecords.js';
 import { loadDailyRecords, replaceDailyRecords } from './dailyChallenge.js';
+import { loadSeasonState, replaceSeasonState, seasonSyncPayload, seasonStateFromSync } from './season.js';
+import { loadSeenAchievements, replaceSeenAchievements } from './achievements.js';
 
 export const NICKNAME_KEY = 'bs_nickname_v1';
 export const FAVORITE_CARDS_KEY = 'bs_favorite_cards_v1';
@@ -126,6 +128,8 @@ export function exportProfilePayload(storage = defaultStorage()) {
     dailyRecords: loadDailyRecords(storage),
     rank: loadRankSync(storage),
     favoriteCards: loadFavoriteCards(storage),
+    season: seasonSyncPayload(loadSeasonState(storage)),
+    achievementsSeen: [...loadSeenAchievements(storage)],
     updatedAt: Date.now(),
   });
 }
@@ -142,6 +146,8 @@ export function mergeRemoteProfile(remote, storage = defaultStorage()) {
   replaceDailyRecords(profile.dailyRecords, storage);
   replaceRank(profile.rank, storage); // 段位較新整包勝（見 rank.js mergeRankSync）
   replaceFavoriteCards(profile.favoriteCards, storage);
+  replaceSeasonState(seasonStateFromSync(profile.season), storage); // 賽季峰值取高、已確認結算不重跳
+  replaceSeenAchievements(profile.achievementsSeen, storage); // 成就已看過聯集
   // 暱稱連同它的更新時間一起寫回，之後再上傳不會把舊暱稱當新暱稱壓回去。
   writeNickname(profile.nickname, profile.nicknameUpdatedAt, storage);
   return stats;

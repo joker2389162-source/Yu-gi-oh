@@ -304,9 +304,9 @@ const fakeDb = {
 
 // 9. 版本與 SW 預快取新模組、測試鏈
 {
-  assert.match(APP_VERSION, /^v1[0-2]-improvements(?:[89]|10)$/);
+  assert.match(APP_VERSION, /^v1[0-3]-improvements(?:[89]|1[01])$/);
   const sw = read('client/sw.js');
-  assert.match(sw, /bs-shell-v1[0-2]/);
+  assert.match(sw, /bs-shell-v1[0-3]/);
   for (const entry of ['./js/deckShareImage.js', './js/cardArtPreload.js', '../shared/engine/rank.js']) {
     assert.ok(sw.includes(`'${entry}'`), `SW 預快取缺 ${entry}`);
   }
@@ -318,7 +318,9 @@ const fakeDb = {
     || pkg.scripts.test.trimEnd().endsWith('test-improvements9-effects.mjs')
     || pkg.scripts.test.trimEnd().endsWith('test-improvements9-ui.mjs')
     || pkg.scripts.test.trimEnd().endsWith('test-improvements10-effects.mjs')
-    || pkg.scripts.test.trimEnd().endsWith('test-improvements10-ui.mjs'), '新測試在鏈尾');
+    || pkg.scripts.test.trimEnd().endsWith('test-improvements10-ui.mjs')
+    || pkg.scripts.test.trimEnd().endsWith('test-improvements11-effects.mjs')
+    || pkg.scripts.test.trimEnd().endsWith('test-improvements11-ui.mjs'), '新測試在鏈尾');
   ok('SW v10/版本號/預快取新模組/測試鏈');
 }
 

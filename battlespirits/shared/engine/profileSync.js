@@ -12,6 +12,8 @@
 //   dailyRecords: { [dateKey]: record },  // 每日挑戰（連勝由紀錄推導）
 //   rank: { rating, wins, losses, appliedIds, updatedAt }, // 段位分（批次9）
 //   favoriteCards: { [cardId]: { starred, updatedAt } },   // 卡片收藏（批次9）
+//   season: { current, history, pendingKey, acknowledgedKeys }, // 賽季峰值/結算（批次11）
+//   achievementsSeen: [achievementId...], // 成就已看過清單（批次11，聯集）
 //   updatedAt,
 // }
 //
@@ -39,6 +41,8 @@ export const PROFILE_SYNC_LIMITS = {
   maxMatchRecords: 200,
   maxDailyDays: 730,
   maxFavoriteCards: 1000, // 收藏＋取消墓碑合計上限（超過保留最新 1000 筆）
+  maxSeasonHistory: 24,
+  maxAchievementsSeen: 200,
   maxPayloadBytes: 384 * 1024, // profile 部分 JSON 上限（牌組部分另有 deckSync 上限）
 };
 
@@ -92,6 +96,8 @@ export function emptyProfile() {
     dailyRecords: {},
     rank: emptyRankSync(),
     favoriteCards: {},
+    season: emptySeasonSync(),
+    achievementsSeen: [],
     updatedAt: 0,
   };
 }
@@ -207,6 +213,97 @@ export function favoriteCardIds(favoriteCards) {
     .filter(([, e]) => e.starred).map(([id]) => id);
 }
 
+
+// ---- 賽季同步（批次11）----
+// season = { current:{seasonKey,peakRating,lastRating,updatedAt}|null,
+//   history:[{seasonKey,peakRating,settledAt}], pendingKey, acknowledgedKeys:[] }
+// 合併：同賽季峰值取 max（峰值只升不降，空裝置不會洗掉）；history 依
+// seasonKey 聯集取較高峰值；acknowledgedKeys 聯集（任一裝置確認過結算，
+// 其他裝置不再跳提示）；pendingKey 取未被確認的最新結算賽季。
+const SEASON_KEY_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
+const ACHIEVEMENT_ID_RE = /^[a-z0-9][a-z0-9-]{0,63}$/;
+const cleanRating = (v) => (Number.isFinite(v) ? Math.min(100000, Math.max(0, Math.floor(v))) : 0);
+
+export function emptySeasonSync() {
+  return { current: null, history: [], pendingKey: null, acknowledgedKeys: [] };
+}
+
+export function sanitizeSeasonSync(raw, { now = Date.now() } = {}) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return emptySeasonSync();
+  let current = null;
+  if (raw.current && typeof raw.current === 'object' && SEASON_KEY_RE.test(raw.current.seasonKey || '')) {
+    current = {
+      seasonKey: raw.current.seasonKey,
+      peakRating: cleanRating(raw.current.peakRating),
+      lastRating: cleanRating(raw.current.lastRating),
+      updatedAt: cleanTimestamp(raw.current.updatedAt, now),
+    };
+  }
+  const byKey = new Map();
+  for (const h of Array.isArray(raw.history) ? raw.history : []) {
+    if (!h || typeof h !== 'object' || !SEASON_KEY_RE.test(h.seasonKey || '')) continue;
+    const entry = { seasonKey: h.seasonKey, peakRating: cleanRating(h.peakRating),
+      settledAt: cleanTimestamp(h.settledAt, now) };
+    const prev = byKey.get(entry.seasonKey);
+    if (!prev || entry.peakRating > prev.peakRating) byKey.set(entry.seasonKey, entry);
+  }
+  const history = [...byKey.values()]
+    .sort((a, b) => b.seasonKey.localeCompare(a.seasonKey))
+    .slice(0, PROFILE_SYNC_LIMITS.maxSeasonHistory);
+  const acknowledgedKeys = [...new Set((Array.isArray(raw.acknowledgedKeys) ? raw.acknowledgedKeys : [])
+    .filter((k) => typeof k === 'string' && SEASON_KEY_RE.test(k)))]
+    .sort().slice(-PROFILE_SYNC_LIMITS.maxSeasonHistory);
+  let pendingKey = typeof raw.pendingKey === 'string' && SEASON_KEY_RE.test(raw.pendingKey)
+    ? raw.pendingKey : null;
+  if (pendingKey && acknowledgedKeys.includes(pendingKey)) pendingKey = null;
+  return { current, history, pendingKey, acknowledgedKeys };
+}
+
+export function mergeSeasonSync(local, remote, { now = Date.now() } = {}) {
+  const a = sanitizeSeasonSync(local, { now });
+  const b = sanitizeSeasonSync(remote, { now });
+  // current：同賽季峰值取 max、lastRating 取 updatedAt 較新者；不同賽季取
+  // 較新的賽季為 current，較舊賽季的峰值併入 history（不遺失結算依據）。
+  let current = null;
+  const historyByKey = new Map();
+  const addHistory = (seasonKey, peakRating, settledAt = 0) => {
+    const prev = historyByKey.get(seasonKey);
+    if (!prev || peakRating > prev.peakRating) {
+      historyByKey.set(seasonKey, { seasonKey, peakRating, settledAt: Math.max(settledAt, prev?.settledAt || 0) });
+    }
+  };
+  for (const s of [a, b]) for (const h of s.history) addHistory(h.seasonKey, h.peakRating, h.settledAt);
+  const currents = [a.current, b.current].filter(Boolean);
+  if (currents.length) {
+    const newestKey = currents.map((c) => c.seasonKey).sort().at(-1);
+    const same = currents.filter((c) => c.seasonKey === newestKey);
+    const freshest = [...same].sort((x, y) => y.updatedAt - x.updatedAt)[0];
+    current = {
+      seasonKey: newestKey,
+      peakRating: Math.max(...same.map((c) => c.peakRating)),
+      lastRating: freshest.lastRating,
+      updatedAt: Math.max(...same.map((c) => c.updatedAt)),
+    };
+    for (const c of currents) if (c.seasonKey !== newestKey) addHistory(c.seasonKey, c.peakRating, c.updatedAt);
+  }
+  const acknowledgedKeys = [...new Set([...a.acknowledgedKeys, ...b.acknowledgedKeys])]
+    .sort().slice(-PROFILE_SYNC_LIMITS.maxSeasonHistory);
+  const history = [...historyByKey.values()]
+    .sort((x, y) => y.seasonKey.localeCompare(x.seasonKey))
+    .slice(0, PROFILE_SYNC_LIMITS.maxSeasonHistory);
+  // pending：兩邊 pending 中未被確認、且在 history 有結算紀錄的最新賽季。
+  const pendingCandidates = [a.pendingKey, b.pendingKey]
+    .filter((k) => k && !acknowledgedKeys.includes(k) && historyByKey.has(k))
+    .sort();
+  return { current, history, pendingKey: pendingCandidates.at(-1) || null, acknowledgedKeys };
+}
+
+export function sanitizeAchievementsSeen(raw) {
+  return [...new Set((Array.isArray(raw) ? raw : [])
+    .filter((id) => typeof id === 'string' && ACHIEVEMENT_ID_RE.test(id)))]
+    .sort().slice(0, PROFILE_SYNC_LIMITS.maxAchievementsSeen);
+}
+
 function sortMatchRecords(records) {
   return records.sort((a, b) =>
     (Date.parse(b.finishedAt) - Date.parse(a.finishedAt))
@@ -255,6 +352,8 @@ export function sanitizeProfile(raw, { now = Date.now() } = {}) {
     dailyRecords,
     rank: sanitizeRankSync(raw.rank, { now }),
     favoriteCards: sanitizeFavoriteCards(raw.favoriteCards, { now }),
+    season: sanitizeSeasonSync(raw.season, { now }),
+    achievementsSeen: sanitizeAchievementsSeen(raw.achievementsSeen),
     updatedAt: cleanTimestamp(raw.updatedAt, now),
   };
 }
@@ -321,6 +420,9 @@ export function mergeProfiles(local, remote, { now = Date.now() } = {}) {
     }
   }
   const favoritesTotal = Object.values(favoriteCards).filter((e) => e.starred).length;
+  const season = mergeSeasonSync(a.season, b.season, { now });
+  const achievementsSeen = sanitizeAchievementsSeen([...a.achievementsSeen, ...b.achievementsSeen]);
+  const achievementsSeenAdded = achievementsSeen.filter((id) => !a.achievementsSeen.includes(id)).length;
 
   const profile = {
     version: 1,
@@ -330,6 +432,8 @@ export function mergeProfiles(local, remote, { now = Date.now() } = {}) {
     dailyRecords,
     rank,
     favoriteCards: sanitizeFavoriteCards(favoriteCards, { now }),
+    season,
+    achievementsSeen,
     updatedAt: Math.max(a.updatedAt, b.updatedAt, now),
   };
   return {
@@ -344,6 +448,10 @@ export function mergeProfiles(local, remote, { now = Date.now() } = {}) {
       rankRating: rank.rating,
       favoritesAdded,
       favoritesTotal,
+      seasonPeakRating: season.current?.peakRating ?? null,
+      seasonHistoryTotal: season.history.length,
+      achievementsSeenAdded,
+      achievementsSeenTotal: achievementsSeen.length,
     },
   };
 }

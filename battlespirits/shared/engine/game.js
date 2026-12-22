@@ -1125,6 +1125,26 @@ export class Game {
       if (!p.field.some((c) => !c.exhausted && Game.COMBAT_TYPES.includes(this.db.getCard(c.cardId).type))) return false;
     }
     if (/合体しているなら/.test(body) && !(sourceInst?.bravedWith?.length)) return false;
+    // ---- 批次11 存在條件變體 ----
+    if ((m = body.match(/自分の(赤|緑|紫|白|青|黄)?の?ネクサスが(\d+つ以上)?あるなら/))) {
+      const colorMap = { 赤: 'red', 緑: 'green', 紫: 'purple', 白: 'white', 青: 'blue', 黄: 'yellow' };
+      const need = m[2] ? Number(m[2][0]) : 1;
+      const count = p.field.filter((c) => {
+        const card = this.db.getCard(c.cardId);
+        return card.type === 'nexus' && (!m[1] || this.instanceColors(c).includes(colorMap[m[1]]));
+      }).length;
+      if (count < need) return false;
+    }
+    if (/トラッシュにEXシンボルがないなら/.test(body)) {
+      // EXシンボル以卡面文字/符號欄位判定（資料無專欄，文字含 EXシンボル 視為有）。
+      const hasEx = p.cardTrash.some((id) => /EXシンボル/.test(this.db.getCard(id).text || ''));
+      if (hasEx) return false;
+    }
+    if ((m = body.match(/トラッシュのカードすべてが(赤|緑|紫|白|青|黄)なら/))) {
+      const colorMap = { 赤: 'red', 緑: 'green', 紫: 'purple', 白: 'white', 青: 'blue', 黄: 'yellow' };
+      if (!p.cardTrash.length
+        || !p.cardTrash.every((id) => (this.db.getCard(id).colors || []).includes(colorMap[m[1]]))) return false;
+    }
     if (/自分のライフが減ったとき/.test(body) && !context.ownLifeReduced) return false;
     // ---- 批次 4 條件真判定 ----
     if ((m = body.match(/カウント(\d+)以下/))) {
@@ -5736,6 +5756,7 @@ export class Game {
         for (const a of clause.actions) {
           if (a.type !== 'survive') continue;
           if (a.effectOnly && reason !== 'effect') continue;
+          if (a.battleOnly && reason !== 'battle') continue; // 批次11
           if (a.scope === 'self' && holder !== inst) continue;
           if (a.scope === 'ownFamily' && !this._instanceFamilies(inst).includes(a.family)) continue;
           if (a.scope === 'ownNamed' && a.name
@@ -5784,7 +5805,8 @@ export class Game {
     if (this._trySurvive(playerIdx, inst0, reason)) return;
     const returnClause = this._allClauses(inst0).some(({ clause }) =>
       this._clauseLvActive(clause, inst0)
-      && clause.actions.some((a) => a.type === 'returnToHand' && a.onDestroy));
+      && clause.actions.some((a) => a.type === 'returnToHand' && a.onDestroy
+        && (!a.battleOnly || reason === 'battle'))); // 批次11
     if (returnClause) {
       p.field.splice(idx, 1);
       p.reserve += inst0.cores.length;

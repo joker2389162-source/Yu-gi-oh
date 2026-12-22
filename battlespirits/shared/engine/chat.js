@@ -79,3 +79,47 @@ export function sanitizeLobbyMessage(raw) {
     at: Number.isFinite(raw.at) && raw.at > 0 ? Math.floor(raw.at) : Date.now(),
   };
 }
+
+// ---- 大廳檢舉/靜音（批次11）----
+// 檢舉：server 累計不同檢舉者，達門檻自動隱藏訊息（無人工審核後台）。
+// 靜音：client 本機依暱稱靜音（localStorage），被靜音者訊息不顯示，
+// 對方不會知道；暱稱可改名繞過，屬輕量防騷擾、非封鎖。
+export const LOBBY_REPORT_HIDE_THRESHOLD = 3;
+export const LOBBY_MUTE_KEY = 'bs_lobby_muted_v1';
+export const MAX_LOBBY_MUTED = 100;
+
+export function sanitizeMutedNicknames(raw) {
+  return [...new Set((Array.isArray(raw) ? raw : [])
+    .filter((n) => typeof n === 'string' && n.trim())
+    .map((n) => n.trim().slice(0, 24)))].slice(-MAX_LOBBY_MUTED);
+}
+
+export function loadMutedNicknames(storage) {
+  try {
+    const s = storage || (typeof localStorage !== 'undefined' ? localStorage : null);
+    return sanitizeMutedNicknames(JSON.parse(s?.getItem(LOBBY_MUTE_KEY) || '[]'));
+  } catch { return []; }
+}
+
+export function saveMutedNicknames(list, storage) {
+  const clean = sanitizeMutedNicknames(list);
+  try {
+    const s = storage || (typeof localStorage !== 'undefined' ? localStorage : null);
+    s?.setItem(LOBBY_MUTE_KEY, JSON.stringify(clean));
+  } catch { /* 配額滿：靜音只在本次有效 */ }
+  return clean;
+}
+
+/** 切換靜音某暱稱，回傳新清單。 */
+export function toggleMutedNickname(list, nickname) {
+  const name = String(nickname || '').trim().slice(0, 24);
+  if (!name) return sanitizeMutedNicknames(list);
+  const clean = sanitizeMutedNicknames(list);
+  return clean.includes(name) ? clean.filter((n) => n !== name) : [...clean, name].slice(-MAX_LOBBY_MUTED);
+}
+
+export function isLobbyMessageMuted(message, mutedList, myNickname = '') {
+  const name = message?.nickname || '';
+  if (!name || name === myNickname) return false; // 自己的訊息永遠顯示
+  return sanitizeMutedNicknames(mutedList).includes(name);
+}

@@ -9,6 +9,7 @@
 //     { type:'queue_leave' }                              離開配對佇列
 //     { type:'lobby_subscribe', nickname? } / { type:'lobby_unsubscribe' }  訂閱大廳資訊（節流廣播）
 //     { type:'lobby_chat', text, nickname? }             大廳公開聊天（需先訂閱大廳，限長限頻沿用 chat.js）
+//     { type:'lobby_chat_report', messageId, reason? }   檢舉大廳訊息（3 位不同檢舉者自動隱藏）
 //     { type:'action', name, payload }                    遊戲內操作，見 ACTION_HANDLERS（含 surrender 投降）
 //     { type:'rematch' } / { type:'rematch_decline' }     對局結束後再戰一場：雙方都同意才開新局
 //     { type:'chat', text } / { type:'emote', emoteId }     聊天/預設表情（同房轉發、限長限頻）
@@ -30,7 +31,8 @@
 //     { type:'queue_joined', format, position, rating, tier } / { type:'queue_left' }
 //     { type:'match_found', code, playerIndex, token, format, ranked, ratings }  配對成功（接著收到 state）
 //     { type:'lobby_info', online, queues, activeGames, publicRooms }
-//     { type:'lobby_chat_history', messages } / { type:'lobby_chat', message }  大廳聊天歷史（最近 50 則）與新訊息廣播
+//     { type:'lobby_chat_history', messages } / { type:'lobby_chat', message }  大廳聊天歷史（最近 50 則，檔案持久化）與新訊息廣播
+//     { type:'lobby_chat_reported', messageId, reportCount, hidden } / { type:'lobby_chat_removed', messageId }
 //     { type:'opponent_joined' }
 //     { type:'state', state }                              個人化的對局快照（會隱藏對手手牌）
 //     { type:'error', message }
@@ -62,6 +64,7 @@ import { validateDeck, FORMATS } from '../../shared/engine/format.js';
 import { Game } from '../../shared/engine/game.js';
 import { DECK_SYNC_LIMITS, mergeCollections, sanitizeCollection, dominantDeckColor, deckKindOf } from '../../shared/engine/deckSync.js';
 import { DeckSyncStore, RateLimiter } from './deckSyncStore.js';
+import { LobbyChatStore, reporterHash } from './lobbyChatStore.js';
 import {
   sanitizeChatText, chatRateAllowed, emoteLabel,
   appendLobbyMessage, sanitizeLobbyMessage, LOBBY_CHAT_HISTORY_LIMIT,
@@ -117,11 +120,15 @@ const QUEUE_CAP_PER_FORMAT = Number(process.env.QUEUE_CAP_PER_FORMAT) || 200;
 const matchQueues = new Map(Object.keys(FORMATS).map((f) => [f, []])); // format -> [{ws, deck, enqueuedAt}]
 const queueRateLimiter = new RateLimiter(Number(process.env.QUEUE_RATE_LIMIT) || 20);
 
-// 大廳公開聊天室（批次10）：歷史只存記憶體最近 50 則，server 重啟清空；
-// 廣播給所有訂閱大廳（lobbyWatch）的連線，含送出者本人（client 不本地
-// 回顯，以 server 廣播為準，id 去重）。防洗版沿用 chat.js 限長/限頻，
-// 且與房間聊天共用同一條頻率視窗（ws.chatTimes），不能兩邊輪流洗。
-let lobbyChatHistory = [];
+// 大廳公開聊天室（批次10/11）：歷史最近 50 則，檔案持久化
+// （LOBBY_CHAT_FILE 可指定路徑；免費平台檔案系統不持久、重啟/重新部署
+// 可能清空，UI 有說明）。廣播給所有訂閱大廳（lobbyWatch）的連線，含
+// 送出者本人（client 不本地回顯，以 server 廣播為準，id 去重）。
+// 防洗版沿用 chat.js 限長/限頻，且與房間聊天共用同一條頻率視窗
+// （ws.chatTimes），不能兩邊輪流洗。檢舉達 3 位不同檢舉者自動隱藏。
+const lobbyChatStore = new LobbyChatStore(
+  process.env.LOBBY_CHAT_FILE || join(__dirname, '../data/lobby-chat.json'),
+);
 let lobbyChatSeq = 0;
 function broadcastLobbyChat(message) {
   for (const client of wss.clients) {
@@ -713,7 +720,7 @@ wss.on('connection', (ws, req) => {
         if (typeof msg.nickname === 'string') ws.nickname = sanitizeNickname(msg.nickname);
         send(ws, lobbyInfo());
         // 進大廳補送最近歷史（上限 50 則），client 以 id 去重合併。
-        send(ws, { type: 'lobby_chat_history', messages: lobbyChatHistory });
+        send(ws, { type: 'lobby_chat_history', messages: lobbyChatStore.history, persisted: lobbyChatStore.persisted });
         return;
       }
       if (msg.type === 'lobby_chat') {
@@ -728,8 +735,26 @@ wss.on('connection', (ws, req) => {
           text: checked.text,
           at: Date.now(),
         });
-        lobbyChatHistory = appendLobbyMessage(lobbyChatHistory, message, LOBBY_CHAT_HISTORY_LIMIT);
+        lobbyChatStore.addMessage(message);
         broadcastLobbyChat(message);
+        return;
+      }
+      if (msg.type === 'lobby_chat_report') {
+        if (!ws.lobbyWatch) throw new Error('請先進入大廳才能檢舉');
+        if (!chatRateAllowed(ws.chatTimes)) throw new Error('操作太頻繁，請稍等一下');
+        const messageId = typeof msg.messageId === 'string' ? msg.messageId.slice(0, 64) : '';
+        const result = lobbyChatStore.report(
+          messageId, reporterHash(ws.clientIp || 'unknown', ws.nickname || ''), msg.reason,
+        );
+        if (!result.ok) throw new Error('這則訊息已不存在（可能已被隱藏或過期）');
+        send(ws, { type: 'lobby_chat_reported', messageId, reportCount: result.reportCount, hidden: result.hidden, duplicate: result.duplicate });
+        if (result.hidden) {
+          for (const client of wss.clients) {
+            if (client.lobbyWatch && client.readyState === client.OPEN) {
+              send(client, { type: 'lobby_chat_removed', messageId });
+            }
+          }
+        }
         return;
       }
       if (msg.type === 'lobby_unsubscribe') {

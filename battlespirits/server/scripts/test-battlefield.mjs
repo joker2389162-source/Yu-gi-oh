@@ -94,7 +94,7 @@ const ok = (name) => { passed++; console.log('ok -', name); };
 // 7. SW 快取升版 + 新模組預快取
 {
   const sw = read('client/sw.js');
-  assert.match(sw, /bs-shell-v(?:[6-9]|1[0-2])/);
+  assert.match(sw, /bs-shell-v(?:[6-9]|1[0-3])/);
   assert.ok(sw.includes("'./js/battlefield.js'"), 'battlefield.js 需預快取');
   ok('SW 已升版並預快取 battlefield.js');
 }

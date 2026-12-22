@@ -107,7 +107,7 @@ function cleanSettlement(raw) {
 }
 
 export function sanitizeSeasonState(raw) {
-  if (!raw || typeof raw !== 'object') return { current: null, history: [], pending: null };
+  if (!raw || typeof raw !== 'object') return { current: null, history: [], pending: null, acknowledgedKeys: [] };
   const history = (Array.isArray(raw.history) ? raw.history : [])
     .map(cleanSettlement).filter(Boolean)
     // 同一賽季只留一筆結算（重複寫入/手改資料去重，保留較高峰值）。
@@ -119,10 +119,15 @@ export function sanitizeSeasonState(raw) {
     }, [])
     .sort((a, b) => b.seasonKey.localeCompare(a.seasonKey))
     .slice(0, MAX_SEASON_HISTORY);
+  const acknowledgedKeys = [...new Set((Array.isArray(raw.acknowledgedKeys) ? raw.acknowledgedKeys : [])
+    .filter((k) => isSeasonKey(k)))].sort().slice(-MAX_SEASON_HISTORY);
+  const pending = cleanSettlement(raw.pending);
   return {
     current: cleanCurrent(raw.current),
     history,
-    pending: cleanSettlement(raw.pending),
+    // 已在任一裝置確認過的結算不再跳提示（批次11 雲端同步）。
+    pending: pending && acknowledgedKeys.includes(pending.seasonKey) ? null : pending,
+    acknowledgedKeys,
   };
 }
 
@@ -190,9 +195,43 @@ export function recordSeasonRating({ rating = 0, now = new Date() } = {}, storag
 export function acknowledgeSeasonSettlement(storage = defaultStorage()) {
   const state = loadSeasonState(storage);
   if (!state.pending) return state;
+  // 記下已確認賽季，隨同步碼傳播到其他裝置（批次11）。
+  state.acknowledgedKeys = [...new Set([...(state.acknowledgedKeys || []), state.pending.seasonKey])]
+    .sort().slice(-MAX_SEASON_HISTORY);
   state.pending = null;
   saveSeasonState(state, storage);
   return state;
+}
+
+/** 整包取代本機賽季狀態（雲端合併結果寫回用，批次11）。 */
+export function replaceSeasonState(state, storage = defaultStorage()) {
+  const clean = sanitizeSeasonState(state);
+  saveSeasonState(clean, storage);
+  return clean;
+}
+
+/** 轉成 profileSync 的 season 同步形狀（pending 只送 seasonKey，獎勵由峰值推導）。 */
+export function seasonSyncPayload(state) {
+  const clean = sanitizeSeasonState(state);
+  return {
+    current: clean.current,
+    history: clean.history.map((h) => ({ seasonKey: h.seasonKey, peakRating: h.peakRating, settledAt: h.settledAt })),
+    pendingKey: clean.pending?.seasonKey || null,
+    acknowledgedKeys: clean.acknowledgedKeys || [],
+  };
+}
+
+/** 把 profileSync 合併後的 season 形狀轉回本機狀態（pending 依 history 峰值重建結算）。 */
+export function seasonStateFromSync(sync) {
+  const s = sync && typeof sync === 'object' ? sync : {};
+  const history = (Array.isArray(s.history) ? s.history : [])
+    .map((h) => cleanSettlement(h)).filter(Boolean);
+  const pending = s.pendingKey
+    ? history.find((h) => h.seasonKey === s.pendingKey) || null : null;
+  return sanitizeSeasonState({
+    current: s.current || null, history, pending,
+    acknowledgedKeys: Array.isArray(s.acknowledgedKeys) ? s.acknowledgedKeys : [],
+  });
 }
 
 export function clearSeason(storage = defaultStorage()) {

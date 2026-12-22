@@ -148,6 +148,16 @@ export function markAchievementsSeen(achievements, storage = defaultStorage()) {
   return ids;
 }
 
+/** 整包取代已看過清單（雲端合併結果寫回用，批次11；只留有效成就 id）。 */
+export function replaceSeenAchievements(ids, storage = defaultStorage()) {
+  const valid = new Set(ACHIEVEMENTS.map((a) => a.id));
+  const clean = [...new Set((Array.isArray(ids) ? ids : []).filter((id) => valid.has(id)))];
+  if (storage) {
+    try { storage.setItem(ACHIEVEMENTS_SEEN_KEY, JSON.stringify(clean)); } catch { /* 見 markAchievementsSeen */ }
+  }
+  return clean;
+}
+
 export function clearSeenAchievements(storage = defaultStorage()) {
   if (!storage) return false;
   try {

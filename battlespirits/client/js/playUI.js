@@ -12,12 +12,13 @@ import {
   CHAPTER2_MISSIONS, applyChapter2Scenario, pickChapter2Cards,
   loadChapter2Progress, markChapter2MissionDone,
 } from './tutorialChapter2.js';
+import { CHAPTER3_LESSONS, loadChapter3Progress, openTutorialChapter3 } from './tutorialChapter3.js';
 import { loadNickname, saveNickname } from './profile.js';
 import { addMatchRecord, makeMatchRecordId, dominantDeckColor, deckKindOf } from './matchRecords.js';
 import { createReplayRecorder, saveReplay, MAX_REPLAYS } from './replay.js';
 import { playSoundBatch, soundsFromLogEntries, diffRecentLog } from './sound.js';
 import { diffBoardStates, fallbackSoundsFromDiff } from './boardFx.js';
-import { EMOTES, CHAT_MAX_LENGTH, shouldShowChat, appendLobbyMessage, LOBBY_CHAT_HISTORY_LIMIT } from '../../shared/engine/chat.js';
+import { EMOTES, CHAT_MAX_LENGTH, shouldShowChat, appendLobbyMessage, LOBBY_CHAT_HISTORY_LIMIT, loadMutedNicknames, saveMutedNicknames, toggleMutedNickname, isLobbyMessageMuted } from '../../shared/engine/chat.js';
 import { colorBadgesHtml } from './accessibility.js';
 import { recordSeasonRating } from './season.js';
 import { actionPrompt, handCardStatus, nextStepLabel, shouldAutoAdvance, AUTO_STEP_MESSAGES, STEP_PLAIN_LABELS, combatSummary, nextMission, TUTORIAL_MISSIONS, opponentThinking } from './boardUx.js';
@@ -276,6 +277,7 @@ export function initPlayTab({ db, deckStore, startersData }) {
         <div class="tutorial-entry">
           <button id="tutorial-match-btn" type="button">🎮 教學對局（簡單 AI＋標準預組＋步驟提示）</button>
           <button id="tutorial-ch2-btn" type="button">🎓 進階教學第二章（Flash／爆發／煌臨／合體）${loadChapter2Progress().length ? `・已完成 ${loadChapter2Progress().length}/${CHAPTER2_MISSIONS.length}` : ''}</button>
+          <button id="tutorial-ch3-btn" type="button">📚 進階教學第三章（組牌／折抵／排名賽）${loadChapter3Progress().length ? `・已完成 ${loadChapter3Progress().length}/${CHAPTER3_LESSONS.length}` : ''}</button>
           <span class="hint-small">教學對局固定用簡單 AI 放水，讓你先學流程；第一次玩建議先按上方分頁列「📖 新手教學」看引導，再打教學對局。第二章是固定情境實戰任務（手牌/場面預置），逐步講解可跳過。</span>
         </div>
         <p class="hint-small">打完的對局會自動記到「📊 戰績」分頁（只存這台裝置、不上傳），最近 ${MAX_REPLAYS} 場還可以逐步重播；中途離開的未結束對局不記錄、也不存重播。</p>
@@ -285,6 +287,7 @@ export function initPlayTab({ db, deckStore, startersData }) {
     `;
     root.querySelector('#tutorial-match-btn').onclick = () => startTutorialMatch();
     root.querySelector('#tutorial-ch2-btn').onclick = () => startTutorialChapter2();
+    root.querySelector('#tutorial-ch3-btn').onclick = () => openTutorialChapter3({ onDone: () => renderSetup() });
     root.querySelector('#daily-start-btn').onclick = () => {
       if (!daily.myDeck || !daily.aiDeck) return alert('每日挑戰預組尚未載入，請稍候再試。');
       const block = deckBlockMessage(daily.myDeck) || deckBlockMessage(daily.aiDeck);
@@ -486,7 +489,7 @@ export function initPlayTab({ db, deckStore, startersData }) {
               <input id="lobby-chat-input" type="text" maxlength="${CHAT_MAX_LENGTH}" placeholder="在大廳說點什麼（最多 ${CHAT_MAX_LENGTH} 字，暱稱顯示於上方設定）" aria-label="大廳聊天訊息" />
               <button id="lobby-chat-send-btn" type="button">送出</button>
             </div>
-            <p class="hint-small" id="lobby-chat-status">公開頻道：所有在大廳的人都看得到；防洗版限頻（10 秒最多 5 則），歷史只保留最近 ${LOBBY_CHAT_HISTORY_LIMIT} 則、伺服器重啟清空。</p>
+            <p class="hint-small" id="lobby-chat-status">公開頻道：所有在大廳的人都看得到；防洗版限頻（10 秒最多 5 則），歷史保留最近 ${LOBBY_CHAT_HISTORY_LIMIT} 則並存伺服器檔案（免費平台重啟/重新部署可能清空）；每則訊息可檢舉（3 人檢舉自動隱藏）或靜音該暱稱（只影響你自己）。</p>
           </div>
           <p class="hint-small">配對與大廳只在同一台伺服器內有效；伺服器重啟後佇列與房間會清空。公開房進行中會列在下方可觀戰；私人房/配對房知道房號也能觀戰。</p>
         </div>
@@ -540,13 +543,38 @@ export function initPlayTab({ db, deckStore, startersData }) {
       // 大廳公開聊天（批次10）：訊息以 server 廣播為準（含自己），id 去重、
       // 上限 50 則；暱稱用上方 profile 暱稱，未設定顯示「匿名玩家」。
       let lobbyMessages = [];
+      let lobbyMuted = loadMutedNicknames(); // 靜音暱稱（本機，批次11）
       const lobbyChatLogEl = body.querySelector('#lobby-chat-log');
       const lobbyChatStatusEl = body.querySelector('#lobby-chat-status');
       const renderLobbyChat = () => {
         if (!lobbyChatLogEl) return;
-        lobbyChatLogEl.innerHTML = lobbyMessages.length
-          ? lobbyMessages.map((m) => `<div class="chat-row"><span class="chat-who">${escHtml(m.nickname || '匿名玩家')}</span> <span class="hint-small">${new Date(m.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span> ${escHtml(m.text)}</div>`).join('')
-          : '<p class="hint-small">還沒有訊息，來打聲招呼吧。</p>';
+        const myName = loadNickname().name;
+        const visible = lobbyMessages.filter((m) => !isLobbyMessageMuted(m, lobbyMuted, myName));
+        const mutedBar = lobbyMuted.length
+          ? `<div class="chat-row hint-small">🔇 已靜音：${lobbyMuted.map((n) => `${escHtml(n)} <button type="button" class="chat-mini-btn" data-unmute="${escHtml(n)}">解除</button>`).join('、')}</div>`
+          : '';
+        lobbyChatLogEl.innerHTML = mutedBar + (visible.length
+          ? visible.map((m) => `<div class="chat-row"><span class="chat-who">${escHtml(m.nickname || '匿名玩家')}</span> <span class="hint-small">${new Date(m.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span> ${escHtml(m.text)}${m.id && (m.nickname || '') !== myName ? ` <button type="button" class="chat-mini-btn" data-report="${escHtml(m.id)}" title="檢舉這則訊息">🚩</button><button type="button" class="chat-mini-btn" data-mute="${escHtml(m.nickname || '匿名玩家')}" title="靜音此暱稱">🔇</button>` : ''}</div>`).join('')
+          : '<p class="hint-small">還沒有訊息，來打聲招呼吧。</p>');
+        lobbyChatLogEl.querySelectorAll('[data-report]').forEach((btn) => {
+          btn.onclick = () => {
+            if (!lobbyNet) return;
+            if (!confirm('檢舉這則訊息？3 位玩家檢舉後會自動隱藏。')) return;
+            try { lobbyNet.lobbyChatReport(btn.dataset.report); } catch { /* 連線中斷 */ }
+          };
+        });
+        lobbyChatLogEl.querySelectorAll('[data-mute]').forEach((btn) => {
+          btn.onclick = () => {
+            lobbyMuted = saveMutedNicknames(toggleMutedNickname(lobbyMuted, btn.dataset.mute));
+            renderLobbyChat();
+          };
+        });
+        lobbyChatLogEl.querySelectorAll('[data-unmute]').forEach((btn) => {
+          btn.onclick = () => {
+            lobbyMuted = saveMutedNicknames(toggleMutedNickname(lobbyMuted, btn.dataset.unmute));
+            renderLobbyChat();
+          };
+        });
         lobbyChatLogEl.scrollTop = lobbyChatLogEl.scrollHeight;
       };
       const sendLobbyChat = () => {
@@ -615,6 +643,15 @@ export function initPlayTab({ db, deckStore, startersData }) {
         net.on('lobby_chat', (m) => {
           if (!body.isConnected) return closeLobby();
           lobbyMessages = appendLobbyMessage(lobbyMessages, m.message);
+          renderLobbyChat();
+        });
+        net.on('lobby_chat_reported', (m) => {
+          if (lobbyChatStatusEl) lobbyChatStatusEl.textContent = m.hidden
+            ? '🚩 檢舉已達門檻，這則訊息已被隱藏。'
+            : `🚩 已檢舉（目前 ${m.reportCount} 人檢舉，3 人自動隱藏）。`;
+        });
+        net.on('lobby_chat_removed', (m) => {
+          lobbyMessages = lobbyMessages.filter((x) => x.id !== m.messageId);
           renderLobbyChat();
         });
         net.on('error', (m) => {

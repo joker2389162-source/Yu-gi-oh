@@ -282,9 +282,16 @@ export function splitClauses(text) {
       headerPrefix = headerMatch[1] + ' ';
       rest = rest.slice(headerMatch[0].length);
     }
-    let lv = null, kind = 'effect', burstCondition = null;
-    const lvMatch = rest.match(/^(?:\[|［)(Lv[\d\-–—]+)(?:\]|］)\s*/);
-    if (lvMatch) { lv = parseLvRange(lvMatch[1]); rest = rest.slice(lvMatch[0].length); }
+    let lv = null, kind = 'effect', burstCondition = null, lvTiming = null;
+    // 批次11：［Lv1-Lv2-Lv3］重複 Lv 寫法與［Lv1-2：フラッシュ］時機後綴
+    // 舊 regex 匹配不到，2,963 條 lv=null 在所有 Lv 都生效（over-fire）。
+    const lvMatch = rest.match(/^(?:\[|［)((?:Lv\d+)(?:[-–—](?:Lv)?\d+)*)(?:[:：]([^\]］]*))?(?:\]|］)\s*/);
+    if (lvMatch) {
+      lv = parseLvRange(lvMatch[1]);
+      if (/フラッシュ/.test(lvMatch[2] || '')) lvTiming = 'flash';
+      else if (/メイン/.test(lvMatch[2] || '')) lvTiming = 'main';
+      rest = rest.slice(lvMatch[0].length);
+    }
     const timingMatch = rest.match(/^(?:\[|［)(メイン|フラッシュ)(?:\]|］)\s*/);
     if (timingMatch) {
       kind = timingMatch[1] === 'メイン' ? 'magicMain' : 'magicFlash';
@@ -344,7 +351,7 @@ export function splitClauses(text) {
           const headBody = canonicalizeBody(headClean);
           if (headClean.includes('。') && parseActions({ body: headBody }).length) {
             clauses.push({
-              index: clauses.length, lv, kind, burstCondition,
+              index: clauses.length, lv, lvTiming, kind, burstCondition,
               triggerRaw: null,
               trigger: kind === 'effect' ? inferTrigger(headBody) : kind,
               body: headBody,
@@ -373,7 +380,7 @@ export function splitClauses(text) {
       // 批次9：句中條件尾巴拆分＋延遲條件標記
       for (const group of conditionalSentenceGroups(body)) {
         clauses.push({
-          index: clauses.length, lv, kind, burstCondition, triggerRaw, trigger,
+          index: clauses.length, lv, lvTiming, kind, burstCondition, triggerRaw, trigger,
           body: group.body,
           deferredCondition: group.deferredCondition || isDeferredHead(group.body),
           oncePerTurn: /ターンに1回|ターン1回|〔ターンに1回/.test(sub),
@@ -2580,7 +2587,7 @@ export function parseActions(clause) {
     add('trashProtection', { both: /お互いのトラッシュ/.test(B) });
   }
   // 牌庫破棄每回合上限（ターンにN枚までしか破棄されない）
-  m = B.match(/デッキは、?ターンに(\d+)枚までしか破棄されない/);
+  m = B.match(/デッキは、?(?:相手の効果では、?)?ターンに(\d+)枚までしか破棄されない/);
   if (m && !has('millProtection')) {
     add('millProtection', { side: 'both', perTurnCap: Number(m[1]) });
   }
@@ -2918,6 +2925,22 @@ export function parseActions(clause) {
     if (!has('combineRestriction')) add('combineRestriction', { costMax: null, both: false });
   }
 
+  // 批次11：BPを比べ…破壊されたとき 的留場/回手只限戰鬥破壞，
+  // 編碼 battleOnly 供 _trySurvive/_destroy 判定（舊版效果破壞也留場）。
+  if (/BPを比べ[^。]{0,35}破壊されたとき/.test(body)) {
+    for (const a of actions) {
+      if (a.type === 'survive' || a.type === 'returnToHand') a.battleOnly = true;
+    }
+  }
+  // 批次11 小家族：選棄手牌（相手は手札N枚を選んで破棄する）、
+  // 合體全體分離（合体スピリットすべてを分離させる）。
+  if (/相手は手札(\d+)枚を選んで破棄する/.test(B) && !actions.some((a) => a.type === 'discardOpponentHand')) {
+    add('discardOpponentHand', { count: Number(B.match(/相手は手札(\d+)枚を選んで破棄する/)[1]) });
+  }
+  if (/合体(?:スピリット|アルティメット)(?:すべて|\d+体)を分離させる/.test(B)
+      && !actions.some((a) => a.type === 'separateBraveEffect')) {
+    add('separateBraveEffect', { side: 'opponent', all: /すべて/.test(B) });
+  }
   clause.actions = actions;
   clause.conditionalIgnored = hasUnparsedCondition(body, clause);
   return actions;
@@ -2939,7 +2962,8 @@ function hasUnparsedCondition(body, clause = {}) {
     attackStepOpp: /^相手のスピリット(?:\/アルティメット)?がアタックしたとき、?/,
   }[clause.trigger];
   if (triggerPhrase) text = text.replace(triggerPhrase, '');
-  const stripped = text.replace(/このターンの間|このバトルの間|その後|そうしたとき|可能なら|このとき|フィールドにいる間|BP0になったとき|この効果で破壊したとき|異なる|なければならない/g, '');
+  const stripped = text.replace(/このターンの間|このバトルの間|その後|そうしたとき|可能なら|このとき|フィールドにいる間|BP0になったとき|この効果で破壊したとき|異なる|なければならない|ならない|ならず/g, '');
+  // 批次11：ならない/ならず 含「なら」子字串，核心下限等條款被誤判部分解析。
   // 批次7：なければ（不含「なら」子字串）與ある間也是條件，舊偵測漏掉
   if (!/なら|なければ|とき|場合|している間|いる間|ある間|あれば|いれば/.test(stripped)) return false;
   const known = [
@@ -3058,6 +3082,12 @@ function hasUnparsedCondition(body, clause = {}) {
     /相手によって(?:自分の)?フィールドを離れるとき/,
     /このカードがトラッシュにある間/,
     /フィールドに置かれている間|フィールドにある間/,
+    // ---- 批次11 條件真判定（game.js _conditionMet 同步實作）----
+    /シンボルがあればだけで使用できる/, // ソウルマジック使用條件（soulMagic 動作判定）
+    /BPを比べ[^。]{0,35}破壊されたとき/, // battleOnly 留場/回手（_trySurvive/_destroy 判定）
+    /自分の(?:赤|緑|紫|白|青|黄)?の?ネクサスが(?:\d+つ以上)?あるなら/,
+    /トラッシュにEXシンボルがないなら/,
+    /トラッシュのカードすべてが(?:赤|緑|紫|白|青|黄)なら/,
     /自分のフィールドにカード名[:：]?「[^」]+」がある間/,
     /自分の(?:赤|緑|紫|白|青|黄)のスピリットが\d+体以上/,
     /ライフが相手より(?:少ない|多い)/,

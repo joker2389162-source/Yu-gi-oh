@@ -68,7 +68,7 @@ export class NetClient {
   constructor(url) {
     this.url = url;
     this.ws = null;
-    this.handlers = { state: [], error: [], room_created: [], joined: [], rejoined: [], opponent_joined: [], opponent_left: [], opponent_disconnected: [], opponent_reconnected: [], rematch_waiting: [], rematch_requested: [], rematch_declined: [], rematch_started: [], chat: [], emote: [], queue_joined: [], queue_left: [], match_found: [], lobby_info: [], lobby_chat: [], lobby_chat_history: [], spectator_joined: [], spectator_left: [], spectator_count: [], spectator_rematch: [], room_closed: [], open: [], close: [] };
+    this.handlers = { state: [], error: [], room_created: [], joined: [], rejoined: [], opponent_joined: [], opponent_left: [], opponent_disconnected: [], opponent_reconnected: [], rematch_waiting: [], rematch_requested: [], rematch_declined: [], rematch_started: [], chat: [], emote: [], queue_joined: [], queue_left: [], match_found: [], lobby_info: [], lobby_chat: [], lobby_chat_history: [], lobby_chat_reported: [], lobby_chat_removed: [], spectator_joined: [], spectator_left: [], spectator_count: [], spectator_rematch: [], room_closed: [], open: [], close: [] };
   }
 
   on(type, cb) {
@@ -125,6 +125,10 @@ export class NetClient {
   // 大廳公開聊天：需先 lobbySubscribe；server 廣播含自己，client 不本地回顯。
   lobbyChat(text, nickname = '') {
     this.send({ type: 'lobby_chat', text, nickname });
+  }
+
+  lobbyChatReport(messageId, reason = '') {
+    this.send({ type: 'lobby_chat_report', messageId, reason });
   }
 
   lobbyUnsubscribe() {

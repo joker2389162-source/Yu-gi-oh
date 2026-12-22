@@ -8,6 +8,7 @@ import { cardArtHtml, openCardZoom, attachLongPress } from './cardView.js';
 import { recommendDecks } from './deckRecommend.js';
 import { loadMatchRecords, computeMatchStats } from './matchRecords.js';
 import { colorLabel, loadAccessibility } from './accessibility.js';
+import { runDeckSimulation, simSummaryText, DECK_SIM_GAMES } from './deckSim.js';
 const escHtml = (v) => String(v ?? '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
 
 export function initDeckTab({ db, deckStore, startersData, setEditingDeckId, getEditingDeckId, cardsUIRef }) {
@@ -264,7 +265,9 @@ export function initDeckTab({ db, deckStore, startersData, setEditingDeckId, get
       <div class="deck-actions">
         <button id="deck-export-btn">複製卡表文字</button>
         <button id="deck-share-image-btn" type="button">🖼️ 下載牌組分享圖（PNG）</button>
+        <button id="deck-sim-btn" type="button">🤖 AI 模擬 ${DECK_SIM_GAMES} 場估勝率</button>
       </div>
+      <div id="deck-sim-result" class="deck-sim-result"></div>
       <div id="deck-card-list" class="deck-card-list"></div>
     `;
 
@@ -307,6 +310,26 @@ export function initDeckTab({ db, deckStore, startersData, setEditingDeckId, get
       } finally {
         btn.disabled = false;
         btn.textContent = '🖼️ 下載牌組分享圖（PNG）';
+      }
+    };
+
+    root.querySelector('#deck-sim-btn').onclick = async (e) => {
+      const box = root.querySelector('#deck-sim-result');
+      if (!result.valid) { box.textContent = '❌ 牌組不合法，先修正上方錯誤再模擬。'; return; }
+      if (missingCardIds(deck).length) { box.textContent = '⏳ 完整卡池背景載入中，載入完成再模擬。'; return; }
+      const btn = e.currentTarget;
+      btn.disabled = true;
+      try {
+        const { summary } = await runDeckSimulation(deck, startersData.starters, db, {
+          onProgress: (done, total) => { box.textContent = `🤖 模擬中… ${done}/${total} 場（對手輪替同賽制預組、先後攻交替）`; },
+        });
+        const perOpp = Object.entries(summary.byOpponent)
+          .map(([name, v]) => `${escHtml(name)} ${v.wins}/${v.games}`).join('｜');
+        box.innerHTML = `${escHtml(simSummaryText(summary))}<div class="hint-small">對各預組：${perOpp}。AI 對打估計、僅供組牌相對比較，不計入戰績/段位。</div>`;
+      } catch (err) {
+        box.textContent = '模擬失敗：' + err.message;
+      } finally {
+        btn.disabled = false;
       }
     };
 
