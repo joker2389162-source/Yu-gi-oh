@@ -333,7 +333,95 @@ export class Game {
   canCombat(instance, mode = 'attack') {
     const card = this.db.getCard(instance.cardId);
     if ((!Game.COMBAT_TYPES.includes(card.type) && !instance.animated) || instance.exhausted) return false;
-    return !this._combatRestricted(instance, mode);
+    if (this._combatRestricted(instance, mode)) return false;
+    // 批次8：付費攻防限制，付不起就不能攻/攔
+    const due = this._combatPayDue(instance, mode);
+    if (due.count > 0) {
+      const ownerIdx = this.players.findIndex((pl) => pl.field.includes(instance));
+      if (ownerIdx !== -1 && !this._canPayCombatCost(ownerIdx, instance, due)) return false;
+    }
+    return true;
+  }
+
+  // 批次8：付費攻防限制應付核心（相手はコアN個を置かなければ〜できない）。
+  // 來源：對手場上連續條款（爆發/魔法結算型改走 _combatPayTurn 暫時旗標）。
+  _combatPayDue(instance, mode) {
+    const ownerIdx = this.players.findIndex((pl) => pl.field.includes(instance));
+    const due = { count: 0, payFrom: 'reserve', to: 'trash' };
+    if (ownerIdx === -1) return due;
+    const card = this.db.getCard(instance.cardId);
+    const applies = (a) => a.type === 'combatPayRestriction' && a.mode === mode
+      && (a.costMax == null || card.cost <= a.costMax)
+      && (!a.uncombinedOnly || !instance.bravedWith?.length)
+      && (!a.ultimateOnly || card.type === 'ultimate')
+      && (!a.nonBlueOnly || !(card.colors || []).includes('blue'));
+    const holderIdx = this.opponentIndex(ownerIdx);
+    for (const inst of this._p(holderIdx).field) {
+      for (const { clause } of this._allClauses(inst)) {
+        if (clause.kind === 'burst' || clause.kind === 'magicMain' || clause.kind === 'magicFlash') continue;
+        if (!this._clauseLvActive(clause, inst)) continue;
+        // 攻擊時/自己攻擊步驟的付費攔截只在持有者攻擊中生效
+        if (mode === 'block' && ['attack', 'attackStepOwn'].includes(clause.trigger)
+            && !(this.activePlayerIndex === holderIdx && this.pendingAttack)) continue;
+        for (const a of clause.actions) {
+          if (applies(a)) { due.count += a.count; due.payFrom = a.payFrom; due.to = a.to; }
+        }
+      }
+    }
+    const temp = this._combatPayTurn;
+    if (temp && temp.turn === this.turnCounter && temp.ownerIdx !== ownerIdx
+        && temp.mode === mode) {
+      due.count += temp.count; due.payFrom = temp.payFrom; due.to = temp.to;
+    }
+    return due;
+  }
+
+  _canPayCombatCost(ownerIdx, instance, due) {
+    const p = this._p(ownerIdx);
+    if (due.payFrom === 'life') return p.life > due.count;
+    if (due.payFrom === 'field') {
+      const fieldCores = p.field.reduce((s, c) => s + Math.max(0, c.cores.length - 1), 0);
+      return p.reserve + fieldCores >= due.count;
+    }
+    return p.reserve >= due.count;
+  }
+
+  _payCombatCost(ownerIdx, instance, mode) {
+    const due = this._combatPayDue(instance, mode);
+    if (!due.count) return;
+    const p = this._p(ownerIdx);
+    if (!this._canPayCombatCost(ownerIdx, instance, due)) {
+      throw new Error(mode === 'block' ? '核心不足，無法付費攔截' : '核心不足，無法付費攻擊');
+    }
+    let remaining = due.count;
+    if (due.payFrom === 'life') {
+      p.life -= remaining; remaining = 0;
+    } else {
+      const fromReserve = Math.min(p.reserve, remaining);
+      p.reserve -= fromReserve; remaining -= fromReserve;
+      if (remaining > 0) {
+        // 場上核心支付：先扣攔截/攻擊者以外、核心最多的卡（保留最低1個）
+        const pool = [...p.field].sort((a, b) => b.cores.length - a.cores.length);
+        for (const c of pool) {
+          while (remaining > 0 && c.cores.length > 1) { c.cores.pop(); remaining--; }
+          if (!remaining) break;
+        }
+      }
+    }
+    if (due.to === 'trash') p.coreTrash += due.count;
+    this.log.push({ type: 'combat-pay', player: ownerIdx, mode, count: due.count });
+  }
+
+  // 批次8：フラッシュタイミングを先に行う 持有者取得 Flash 優先權
+  _flashPriorityFirstIdx() {
+    for (let idx = 0; idx < 2; idx++) {
+      for (const inst of this._p(idx).field) {
+        if (this._allClauses(inst).some(({ clause }) =>
+          this._clauseLvActive(clause, inst)
+          && clause.actions.some((a) => a.type === 'flashPriorityFirst'))) return idx;
+      }
+    }
+    return null;
   }
 
   _combatRestricted(instance, mode = 'attack') {
@@ -457,7 +545,38 @@ export class Game {
         }
       }
     }
-    let finalCost = Math.max(0, card.cost + costUp - alleviation - costDown);
+    // 批次8：手牌費用修正（場上條款：具名/系統/顏色種類減費與固定費用；
+    // お互いの手札固定型掃描雙方場上）＋自身依對手計數減費
+    let namedDown = 0, namedSet = null;
+    const matchesNamed = (a) =>
+      (!a.name || card.name.includes(a.name))
+      && (!a.family || (card.family || []).includes(a.family))
+      && (!a.color || (card.colors || []).includes(a.color))
+      && (!a.cardType || card.type === a.cardType);
+    for (let idx = 0; idx < 2; idx++) {
+      for (const inst of this._p(idx).field) {
+        for (const { clause } of this._allClauses(inst)) {
+          if (!this._clauseLvActive(clause, inst)) continue;
+          for (const a of clause.actions) {
+            if (a.type === 'costDownNamed' && idx === playerIdx && matchesNamed(a)) {
+              namedDown += a.amount;
+            }
+            if (a.type === 'costSetNamed' && (a.both || idx === playerIdx) && matchesNamed(a)) {
+              namedSet = namedSet == null ? a.cost : Math.min(namedSet, a.cost);
+            }
+          }
+        }
+      }
+    }
+    for (const clause of parseCardEffects(card)) {
+      for (const a of clause.actions) {
+        if (a.type === 'costDownPerCounter') {
+          namedDown += (this._p(this.opponentIndex(playerIdx)).counter || 0) * a.amount;
+        }
+      }
+    }
+    let finalCost = Math.max(0, card.cost + costUp - alleviation - costDown - namedDown);
+    if (namedSet != null) finalCost = Math.min(finalCost, namedSet);
     for (const clause of parseCardEffects(card)) {
       const cs = clause.actions.find((a) => a.type === 'costSet');
       if (!cs) continue;
@@ -489,6 +608,15 @@ export class Game {
 
   // 批次5：打出限制（召喚/配置/魔法/手札使用不可、魔法每回合1次）
   _playRestrictionBlocks(playerIdx, card) {
+    // 批次8：自身使用限制（『自分のアタックステップ』でしか使えない）
+    for (const clause of parseCardEffects(card)) {
+      for (const a of clause.actions) {
+        if (a.type !== 'useRestriction' || !a.step) continue;
+        const isOwn = this.activePlayerIndex === playerIdx;
+        if (a.step === 'attackStepOwn' && !(isOwn && this.currentStep === 'attack')) return true;
+        if (a.step === 'attackStepOpp' && !(!isOwn && this.currentStep === 'attack')) return true;
+      }
+    }
     for (let idx = 0; idx < 2; idx++) {
       for (const inst of this._p(idx).field) {
         for (const { clause } of this._allClauses(inst)) {
@@ -963,6 +1091,92 @@ export class Game {
     }
     if (/この効果でスピリットが消滅したとき/.test(body)
         && !(this._vanishedThisTurn?.[this.opponentIndex(playerIdx)] > 0)) return false;
+    // ---- 批次8 條件真判定 ----
+    // 同名創界神ネクサス不在（配置時ミル系 218 條款）：自己場上除來源外
+    // 不得有同名卡。來源不在場上（手牌判定）時以同名是否已在場判定。
+    if (/同じカード名の自分の創界神ネクサスがなければ/.test(body) && sourceInst) {
+      const srcName = this.db.getCard(sourceInst.cardId).name;
+      if (p.field.some((c) => c.uid !== sourceInst.uid
+          && this._instanceNames(c).some((n) => n === srcName))) return false;
+    }
+    // ステップ/バトル中：只在條件句位於條款開頭（拆分後的條件子條款）時
+    // 閘門，避免未拆分的句中條件擋下主效果。「バトル中ならバトルを
+    // 続ける」（チェンジ定型句）不閘門，戰鬥本來就會繼續。
+    {
+      const head = body.replace(/^〔[^〕]*〕\s*/, '').replace(/^(?:さらに、|その後、)/, '');
+      if (/^自分のアタックステップなら/.test(head)
+          && !(this.activePlayerIndex === playerIdx && this.currentStep === 'attack')) return false;
+      if (/^相手のアタックステップなら/.test(head)
+          && !(this.activePlayerIndex !== playerIdx && this.currentStep === 'attack')) return false;
+      if (/^アタックステップなら/.test(head) && this.currentStep !== 'attack') return false;
+      if (/^メインステップなら/.test(head) && !['main', 'main2'].includes(this.currentStep)) return false;
+      if (/^バトル中なら/.test(head) && !/^バトル中ならバトルを続ける/.test(head)
+          && !this.pendingAttack) return false;
+    }
+    if (/ミラージュをセットしていないとき/.test(body) && p.mirageZone.length) return false;
+    if ((m = body.match(/トラッシュに(?:ある)?系統[:：]?「([^」]+)」を持つ[^。]{0,25}がある(?:間|とき)/))) {
+      if (!p.cardTrash.some((id) => (this.db.getCard(id).family || []).includes(m[1]))) return false;
+    }
+    if ((m = body.match(/自分のシンボルが(\d+)色以上あるとき/))) {
+      const colors = new Set();
+      for (const c of p.field) {
+        if (this.instanceSymbolCount(c) > 0) {
+          for (const col of this.instanceColors(c)) colors.add(col);
+        }
+      }
+      if (colors.size < Number(m[1])) return false;
+    }
+    if ((m = body.match(/(自分の|相手の)?デッキが(\d+)枚(以下|以上)のとき/))) {
+      const pool = m[1] === '相手の' ? opp : p;
+      if (m[3] === '以下' ? pool.deck.length > Number(m[2]) : pool.deck.length < Number(m[2])) return false;
+    }
+    if ((m = body.match(/自分の「([^」]+)」が(\d+)体以上いる(?:とき|なら)/))) {
+      const n = p.field.filter((c) => this._instanceNames(c).some((x) => x.includes(m[1]))).length;
+      if (n < Number(m[2])) return false;
+    }
+    if ((m = body.match(/ネクサスが「([^」]+)」だけのとき/))) {
+      const nexuses = p.field.filter((c) => this.db.getCard(c.cardId).type === 'nexus');
+      if (!nexuses.length
+          || !nexuses.every((c) => this._instanceNames(c).some((x) => x.includes(m[1])))) return false;
+    }
+    if (/カウントエリアにがあるとき/.test(body) && !(p.counter > 0)) return false;
+    // 煌臨していた／効果で召喚していた：條件在第一句時閘門（拆分後子條款）
+    {
+      const firstSentence = body.split('。')[0];
+      if (/《煌臨》していたとき/.test(firstSentence)) {
+        const nameM = firstSentence.match(/カード名に「([^」]+)」を含むスピリットに《煌臨》していたとき/);
+        const stack = sourceInst?.kourinStack || [];
+        const ok = nameM
+          ? stack.slice(0, -1).some((id) => this.db.getCard(id).name.includes(nameM[1]))
+          : stack.length > 1;
+        if (!ok) return false;
+      }
+      if (/効果で召喚していたとき/.test(firstSentence) && !sourceInst?.summonedByEffect) return false;
+      if (/相手の効果で破壊されたとき/.test(firstSentence)
+          && context.destroyReason !== 'effect'
+          && !(clause.trigger === 'destroyed' && context.destroyReason === 'effect')) return false;
+      if (/相手によって(?:自分の)?フィールドを離れるとき/.test(firstSentence)
+          && !context.destroyedInst && clause.trigger !== 'destroyed') return false;
+    }
+    if (/このカードがトラッシュにある間/.test(body) && sourceInst
+        && !p.cardTrash.includes(sourceInst.cardId)
+        && !p.field.includes(sourceInst)) return false;
+    if (/フィールドに置かれている間|フィールドにある間/.test(body) && sourceInst
+        && !p.field.includes(sourceInst)
+        && !p.mirageZone.includes(sourceInst)
+        && !p.burstZone.includes(sourceInst)) return false;
+    if ((m = body.match(/自分のフィールドにカード名[:：]?「([^」]+)」がある間/))) {
+      if (!p.field.some((c) => this._instanceNames(c).some((x) => x.includes(m[1])))) return false;
+    }
+    if ((m = body.match(/自分の(赤|緑|紫|白|青|黄)のスピリットが(\d+)体以上/))) {
+      const colorMap = { 赤: 'red', 緑: 'green', 紫: 'purple', 白: 'white', 青: 'blue', 黄: 'yellow' };
+      const n = p.field.filter((c) => Game.COMBAT_TYPES.includes(this.db.getCard(c.cardId).type)
+        && this.instanceColors(c).includes(colorMap[m[1]])).length;
+      if (n < Number(m[2])) return false;
+    }
+    if (/BPを比べるとき/.test(body) && !this.pendingAttack?.blockerUid) return false;
+    if (/ライフが相手より少ない/.test(body) && !(p.life < opp.life)) return false;
+    if (/ライフが相手より多い/.test(body) && !(p.life > opp.life)) return false;
     return true;
   }
 
@@ -1029,9 +1243,12 @@ export class Game {
   }
 
   _hasProtection(instance) {
+    // 批次8：條件型保護（トラッシュに系統Xがある間等）真判定
+    const ownerIdx = this.players.findIndex((pl) => pl.field.includes(instance));
     return this._allClauses(instance).some(({ clause }) =>
       this._clauseLvActive(clause, instance) &&
-      clause.actions.some((a) => a.type === 'protection'));
+      clause.actions.some((a) => a.type === 'protection') &&
+      (ownerIdx === -1 || this._conditionMet(clause, ownerIdx, instance)));
   }
 
   // ---- 效果結算佇列與玩家自選目標 ----
@@ -1094,6 +1311,12 @@ export class Game {
 
   // 生命保護：回傳實際允許的生命傷害（攻擊/效果分別判定，含每回合上限）
   _lifeDamageAllowed(defenderIdx, amount, attackerInst = null, isAttack = false) {
+    // 批次8：生命封鎖（指定對象本回合不能減生命／自身回復狀態時不減）
+    if (attackerInst?.lifeBlockTurn === this.turnCounter) return 0;
+    if (attackerInst && this._allClauses(attackerInst).some(({ clause }) =>
+      this._clauseLvActive(clause, attackerInst)
+      && clause.actions.some((a) => a.type === 'lifeBlockSelf'
+        && (!a.refreshedOnly || !attackerInst.exhausted)))) return 0;
     let allowed = amount;
     const defP = this._p(defenderIdx);
     for (let idx = 0; idx < 2; idx++) {
@@ -1278,7 +1501,7 @@ export class Game {
     return pool.map((c) => ({ key: c.uid, uid: c.uid, cardId: c.cardId, bp: this.effectiveBp(c), ownerIdx: sideIdx }));
   }
 
-  static CHOICE_ACTIONS = ['destroy', 'exhaust', 'refresh', 'bounce', 'bottomDeck', 'topDeck', 'bpModify', 'coreRemove', 'unblockable', 'trashToHand', 'summonFree', 'summonPaid', 'discardOwnHand', 'coreToOwnSpirit', 'deployFree', 'coreFromTrash', 'coreFromReserve', 'bpSet', 'forcedAttack', 'effectLoss', 'symbolSet', 'combatLock'];
+  static CHOICE_ACTIONS = ['destroy', 'exhaust', 'refresh', 'bounce', 'bottomDeck', 'topDeck', 'bpModify', 'coreRemove', 'unblockable', 'trashToHand', 'summonFree', 'summonPaid', 'discardOwnHand', 'coreToOwnSpirit', 'deployFree', 'coreFromTrash', 'coreFromReserve', 'bpSet', 'forcedAttack', 'effectLoss', 'symbolSet', 'combatLock', 'lifeBlockTarget'];
 
   _maybePauseForChoice(playerIdx, sourceInst, clause, action) {
     if (!this.humanPlayers.includes(playerIdx)) return false;
@@ -1351,7 +1574,7 @@ export class Game {
         if (idx === -1) return;
         const [soul] = p.soulStateZone.splice(idx, 1);
         const card = this.db.getCard(soul.cardId);
-        const instance = { uid: soul.uid, cardId: soul.cardId, cores: [], summonedTurn: this.turnNumber, exhausted: false, blockedThisTurn: false, attackedThisTurn: false, awakened: false, kourinStack: [soul.cardId] };
+        const instance = { uid: soul.uid, cardId: soul.cardId, cores: [], summonedTurn: this.turnNumber, exhausted: false, blockedThisTurn: false, attackedThisTurn: false, awakened: false, summonedByEffect: true, kourinStack: [soul.cardId] };
         const placed = Math.min(this._minCoresRequired(card), p.reserve);
         p.reserve -= placed;
         for (let i = 0; i < placed; i++) instance.cores.push(1);
@@ -1386,7 +1609,7 @@ export class Game {
           p.coreTrash += pay;
         }
         const card = this.db.getCard(candidate.cardId);
-        const instance = { uid: nextUid(), cardId: candidate.cardId, cores: [], summonedTurn: this.turnNumber, exhausted: false, blockedThisTurn: false, attackedThisTurn: false, awakened: false, kourinStack: [candidate.cardId] };
+        const instance = { uid: nextUid(), cardId: candidate.cardId, cores: [], summonedTurn: this.turnNumber, exhausted: false, blockedThisTurn: false, attackedThisTurn: false, awakened: false, summonedByEffect: true, kourinStack: [candidate.cardId] };
         const placed = Math.min(this._minCoresRequired(card), p.reserve);
         p.reserve -= placed;
         for (let i = 0; i < placed; i++) instance.cores.push(1);
@@ -1514,6 +1737,10 @@ export class Game {
         target.effectsLostTurn = this.turnCounter;
         logEffect({ target: target.cardId });
         break;
+      case 'lifeBlockTarget': // 批次8：指定對象本回合不能減生命
+        target.lifeBlockTurn = this.turnCounter;
+        logEffect({ target: target.cardId });
+        break;
       case 'symbolSet':
         target.symbolSetOverride = action.count;
         target.symbolSetTurn = this.turnCounter;
@@ -1624,7 +1851,7 @@ export class Game {
         if (['spirit', 'ultimate', 'brave', 'nexus'].includes(card.type)) {
           const ti = p.cardTrash.indexOf(sourceInst.cardId);
           if (ti !== -1) p.cardTrash.splice(ti, 1);
-          const instance = { uid: nextUid(), cardId: sourceInst.cardId, cores: [], summonedTurn: this.turnNumber, exhausted: false, blockedThisTurn: false, attackedThisTurn: false, awakened: false, kourinStack: [sourceInst.cardId] };
+          const instance = { uid: nextUid(), cardId: sourceInst.cardId, cores: [], summonedTurn: this.turnNumber, exhausted: false, blockedThisTurn: false, attackedThisTurn: false, awakened: false, summonedByEffect: true, kourinStack: [sourceInst.cardId] };
           const placed = Math.min(this._minCoresRequired(card), p.reserve);
           p.reserve -= placed;
           for (let i = 0; i < placed; i++) instance.cores.push(1);
@@ -1718,6 +1945,78 @@ export class Game {
         this._drawCard(playerIdx, action.count || 1);
         logEffect({ count: action.count || 1 });
         break;
+      case 'drawEqualOpponent': // 批次8：依對手手牌張數抽牌
+        this._drawCard(playerIdx, opp.hand.length);
+        logEffect({ count: opp.hand.length });
+        break;
+      case 'combatPayRestriction': // 批次8：爆發/魔法結算型付費限制（本回合）
+        if (clause.kind === 'burst' || clause.kind === 'magicMain' || clause.kind === 'magicFlash') {
+          this._combatPayTurn = {
+            turn: this.turnCounter, ownerIdx: playerIdx,
+            mode: action.mode, count: action.count,
+            payFrom: action.payFrom, to: action.to,
+          };
+          logEffect({ mode: action.mode, count: action.count });
+        }
+        break;
+      case 'bpSwapBattle': { // 批次8：戰鬥中雙方 BP 入れ替え
+        const pa = this.pendingAttack;
+        if (pa?.blockerUid) {
+          const atk = this._p(this.activePlayerIndex).field.find((c) => c.uid === pa.attackerUid);
+          const blk = this._p(this.opponentIndex(this.activePlayerIndex)).field
+            .find((c) => c.uid === pa.blockerUid);
+          if (atk && blk) {
+            const atkBp = this.effectiveBp(atk), blkBp = this.effectiveBp(blk);
+            atk.bpModifiers = [...(atk.bpModifiers || []),
+              { amount: blkBp - atkBp, expiresTurn: this.turnCounter }];
+            blk.bpModifiers = [...(blk.bpModifiers || []),
+              { amount: atkBp - blkBp, expiresTurn: this.turnCounter }];
+            logEffect({});
+          }
+        }
+        break;
+      }
+      case 'coreSwapOpponent': { // 批次8：指定對手2體核心入れ替え（自動挑核心最多2體）
+        const pool = [...opp.field]
+          .filter((c) => Game.COMBAT_TYPES.includes(this.db.getCard(c.cardId).type))
+          .sort((a, b) => b.cores.length - a.cores.length).slice(0, 2);
+        if (pool.length === 2) {
+          [pool[0].cores, pool[1].cores] = [pool[1].cores, pool[0].cores];
+          logEffect({});
+          this._vanishIfBelowMinLevel(oppIdx, pool[0].uid);
+          this._vanishIfBelowMinLevel(oppIdx, pool[1].uid);
+        }
+        break;
+      }
+      case 'swapWithHand': { // 批次8：自身與手牌符合條件卡同じ状態で入れ替え
+        if (sourceInst && p.field.includes(sourceInst)) {
+          const findIn = (zone) => zone.findIndex((id) => {
+            const c = this.db.getCard(id);
+            return ['spirit', 'ultimate', 'brave'].includes(c.type)
+              && (!action.nameContains || c.name.includes(action.nameContains))
+              && this._matchesSpec({ cardId: id, cores: [] }, action);
+          });
+          let zone = p.hand, hi = findIn(zone);
+          if (hi === -1 && action.fromTrashOrHand) { zone = p.cardTrash; hi = findIn(zone); }
+          if (hi !== -1) {
+            const [newId] = zone.splice(hi, 1);
+            const idx = p.field.indexOf(sourceInst);
+            const instance = {
+              uid: nextUid(), cardId: newId, cores: [...sourceInst.cores],
+              summonedTurn: this.turnNumber, exhausted: sourceInst.exhausted,
+              blockedThisTurn: sourceInst.blockedThisTurn,
+              attackedThisTurn: sourceInst.attackedThisTurn,
+              awakened: false, kourinStack: [newId], summonedByEffect: true,
+            };
+            if (sourceInst.soulCore) instance.soulCore = true;
+            p.field.splice(idx, 1, instance);
+            p.hand.push(sourceInst.cardId);
+            logEffect({ target: newId });
+            this._fireEffects(playerIdx, instance, ['summon', 'summonOrKourin']);
+          }
+        }
+        break;
+      }
       case 'exhaust':
       case 'refresh':
         if (sourceInst) {
@@ -1877,7 +2176,7 @@ export class Game {
           || this.db.allCards().find((c) => c.name === action.name);
         if (token) {
           for (let i = 0; i < (action.count || 1); i++) {
-            const instance = { uid: nextUid(), cardId: token.id, cores: [1], summonedTurn: this.turnNumber, exhausted: false, blockedThisTurn: false, attackedThisTurn: false, awakened: false, kourinStack: [token.id] };
+            const instance = { uid: nextUid(), cardId: token.id, cores: [1], summonedTurn: this.turnNumber, exhausted: false, blockedThisTurn: false, attackedThisTurn: false, awakened: false, summonedByEffect: true, kourinStack: [token.id] };
             p.field.push(instance);
             logEffect({ target: token.id });
             this._fireEffects(playerIdx, instance, ['summon', 'summonOrKourin']);
@@ -2821,7 +3120,7 @@ export class Game {
     }
     const finishBurst = () => {
     if (summonSelf && ['spirit', 'ultimate', 'brave', 'nexus'].includes(card.type)) {
-      const instance = { uid: nextUid(), cardId: b.cardId, cores: [], summonedTurn: this.turnNumber, exhausted: false, blockedThisTurn: false, attackedThisTurn: false, awakened: false, kourinStack: [b.cardId] };
+      const instance = { uid: nextUid(), cardId: b.cardId, cores: [], summonedTurn: this.turnNumber, exhausted: false, blockedThisTurn: false, attackedThisTurn: false, awakened: false, summonedByEffect: true, kourinStack: [b.cardId] };
       const placed = Math.min(this._minCoresRequired(card), p.reserve);
       p.reserve -= placed;
       for (let i = 0; i < placed; i++) instance.cores.push(1);
@@ -3030,6 +3329,7 @@ export class Game {
       throw new Error('效果限制：所有精靈都必須攻擊');
     }
     if (this.pendingAttack) throw new Error('上一次攻擊尚未結算完畢');
+    this._payCombatCost(playerIdx, attacker, 'attack'); // 批次8 付費攻擊
     attacker.exhausted = true;
     attacker.attackedThisTurn = true;
     this.pendingAttack = { attackerUid, blockerUid: null, designatedUid };
@@ -3055,7 +3355,7 @@ export class Game {
     // Flash 時機 A：優先權防守方先，雙方輪流，使用後優先權移交對方，
     // 雙方都放棄才進攔截宣告。指定攻擊跳過 Flash A 直接攔截宣告。
     this.pendingAttack.flashPhase = designatedUid ? 'block' : 'preBlock';
-    this.pendingAttack.flashPriority = oppIdx;
+    this.pendingAttack.flashPriority = this._flashPriorityFirstIdx() ?? oppIdx;
     this.pendingAttack.flashPasses = [];
     return this.pendingAttack;
   }
@@ -3105,7 +3405,7 @@ export class Game {
   // 無人類玩家時（AI 對 AI／測試）自動放棄 Flash 窗口，保持流程推進
   _autoPassFlash() {
     let guard = 0;
-    while (this.pendingAttack
+    while (this.winner === null && this.pendingAttack
       && ['preBlock', 'postBlock'].includes(this.pendingAttack.flashPhase)
       && !this.humanPlayers.length
       && guard++ < 10) {
@@ -3143,13 +3443,15 @@ export class Game {
       if (blocker.exhausted && !canBlockExhausted) {
         throw new Error('這張卡處於疲勞狀態，不能攔截');
       }
+      this._payCombatCost(defenderIdx, blocker, 'block'); // 批次8 付費攔截
       blocker.exhausted = true;
       blocker.blockedThisTurn = true;
       this.pendingAttack.blockerUid = blockerUid;
       this._fireEffects(defenderIdx, blocker, ['block', 'attackOrBlock']);
+      if (this.winner !== null) return { blocked: true, winner: this.winner };
       // Flash 時機 B：攔截後雙方再輪流，防守方先
       this.pendingAttack.flashPhase = 'postBlock';
-      this.pendingAttack.flashPriority = defenderIdx;
+      this.pendingAttack.flashPriority = this._flashPriorityFirstIdx() ?? defenderIdx;
       this.pendingAttack.flashPasses = [];
       this.log.push({ type: 'declare-block', player: defenderIdx, uid: blockerUid });
       if (this.pendingEffectChoice || this.effectQueue.length) {
@@ -3279,9 +3581,9 @@ export class Game {
     const wasBlocked = !!this.pendingAttack && (
       this.pendingAttack.blockerUid === uid ||
       (this.pendingAttack.attackerUid === uid && !!this.pendingAttack.blockerUid));
-    this._fireEffects(playerIdx, inst, ['destroyed'], { wasBlocked });
+    this._fireEffects(playerIdx, inst, ['destroyed'], { wasBlocked, destroyReason: reason });
     // 批次5：自己其他卡的「〜が破壊されたとき」事件條款
-    this._fireEventClauses(playerIdx, /破壊されたとき/, { destroyedInst: inst, destroyedCard: card });
+    this._fireEventClauses(playerIdx, /破壊されたとき/, { destroyedInst: inst, destroyedCard: card, destroyReason: reason });
     this._fireEventClauses(this.opponentIndex(playerIdx), /相手のスピリットを破壊したとき|スピリットを破壊したとき/, { destroyedInst: inst, destroyedCard: card });
     if (!this.pendingBurstHint) {
       const uids = this._fireBurstEvent(playerIdx, 'own-spirit-destroyed').map((b) => b.uid);

@@ -17,6 +17,7 @@
 import { scrypt } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
+import { emptyProfile } from '../../shared/engine/profileSync.js';
 
 const MAX_NAMESPACES = 5000; // 同步碼總數上限，防無限建立灌爆儲存檔
 
@@ -33,7 +34,7 @@ export class DeckSyncStore {
   constructor(filePath, { pepper = '' } = {}) {
     this.filePath = filePath;
     this.pepper = pepper;
-    this.entries = new Map(); // keyHex -> { updatedAt, decks, tombstones }
+    this.entries = new Map(); // keyHex -> { updatedAt, decks, tombstones, profile? }
     this.load();
   }
 
@@ -42,7 +43,9 @@ export class DeckSyncStore {
     try {
       const parsed = JSON.parse(readFileSync(this.filePath, 'utf-8'));
       for (const [key, entry] of Object.entries(parsed.entries || {})) {
-        if (entry && Array.isArray(entry.decks)) this.entries.set(key, entry);
+        if (entry && (Array.isArray(entry.decks) || entry.profile)) {
+          this.entries.set(key, { decks: [], tombstones: [], ...entry });
+        }
       }
     } catch (err) {
       // 壞檔不擋開服：改名保留證據，從空開始（同步資料遺失但對局照常）。
@@ -85,10 +88,38 @@ export class DeckSyncStore {
     if (!this.entries.has(key) && this.entries.size >= MAX_NAMESPACES) {
       throw new Error('伺服器同步空間已滿，暫時無法建立新的同步碼');
     }
+    // 舊版 client 只同步牌組：保留既有 profile，不被牌組同步洗掉。
+    const existing = this.entries.get(key);
     this.entries.set(key, {
       updatedAt: Date.now(),
       decks: collection.decks,
       tombstones: collection.tombstones,
+      ...(existing?.profile ? { profile: existing.profile } : {}),
+    });
+    return { persisted: this.persist() };
+  }
+
+  /** 帳號同步讀取：collection + profile；不存在時兩邊皆空（與存在但空無從區分）。 */
+  getAccount(key) {
+    const entry = this.entries.get(key);
+    return {
+      collection: entry
+        ? { decks: entry.decks || [], tombstones: entry.tombstones || [] }
+        : { decks: [], tombstones: [] },
+      profile: entry?.profile || emptyProfile(),
+    };
+  }
+
+  /** 帳號同步寫入：已合併好的 collection + profile 一起存回同一把鍵。 */
+  saveAccount(key, collection, profile) {
+    if (!this.entries.has(key) && this.entries.size >= MAX_NAMESPACES) {
+      throw new Error('伺服器同步空間已滿，暫時無法建立新的同步碼');
+    }
+    this.entries.set(key, {
+      updatedAt: Date.now(),
+      decks: collection.decks,
+      tombstones: collection.tombstones,
+      profile,
     });
     return { persisted: this.persist() };
   }

@@ -1,7 +1,8 @@
 import { savedOrDefaultServerUrl } from './serverUrl.js';
 import { validateDeck, FORMATS } from '../../shared/engine/format.js';
 import { analyzeDeck, COLOR_LABELS, TYPE_LABELS } from '../../shared/engine/deckAnalysis.js';
-import { generateSyncCode, validateSyncCode, uploadDecks, downloadDecks } from './deckSyncClient.js';
+import { generateSyncCode, validateSyncCode, uploadAccount, downloadAccount } from './deckSyncClient.js';
+import { exportProfilePayload, mergeRemoteProfile } from './profile.js';
 import { friendlyDeckImportError } from '../../shared/engine/deckCode.js';
 import { cardArtHtml, openCardZoom, attachLongPress } from './cardView.js';
 const escHtml = (v) => String(v ?? '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
@@ -27,8 +28,8 @@ export function initDeckTab({ db, deckStore, startersData, setEditingDeckId, get
           <label class="deck-import-file">匯入備份檔 <input id="deck-import-file" type="file" accept=".json" /></label>
         </div>
         <div class="deck-sync">
-          <h4>牌組雲端同步</h4>
-          <p class="deck-sync-warn">⚠️ 同步碼等同密碼，不要分享給任何人（拿到的人能讀寫你的全部牌組）。伺服器重啟或部署平台清理可能遺失雲端資料，同步不是備份——請保留同步碼，並定期用上方「匯出全部牌組」留檔案備份。合併規則：本機獨有的牌組不會被刪、同副牌組以最後修改較新者為準、刪除會同步到其他裝置。</p>
+          <h4>牌組與戰績雲端同步</h4>
+          <p class="deck-sync-warn">⚠️ 同步碼等同密碼，不要分享給任何人（拿到的人能讀寫你的全部牌組、暱稱與戰績）。伺服器重啟或部署平台清理可能遺失雲端資料，同步不是備份——請保留同步碼，並定期用上方「匯出全部牌組」留檔案備份。合併規則：本機獨有的牌組/戰績不會被刪、同副牌組以最後修改較新者為準、牌組刪除會同步到其他裝置；戰績與每日挑戰聯集合併、不覆蓋較新紀錄。換裝置輸入同一組同步碼按「下載合併」即可還原牌組、暱稱、戰績與每日連勝。</p>
           <input id="deck-sync-code" type="password" placeholder="同步碼（至少 12 字元，區分大小寫）" autocomplete="off" maxlength="128" />
           <div class="deck-sync-row">
             <button id="deck-sync-generate-btn">產生同步碼</button>
@@ -398,10 +399,15 @@ export function initDeckTab({ db, deckStore, startersData, setEditingDeckId, get
     syncButtons.forEach((b) => { b.disabled = true; });
     syncStatus.textContent = action === 'upload' ? '上傳同步中…' : '下載合併中…';
     try {
+      // 帳號同步：同一組同步碼同時備份牌組＋暱稱/戰績/每日挑戰（profile）。
       const result = action === 'upload'
-        ? await uploadDecks(serverUrl(), code, deckStore.exportSyncPayload())
-        : await downloadDecks(serverUrl(), code);
+        ? await uploadAccount(serverUrl(), code, {
+          collection: deckStore.exportSyncPayload(),
+          profile: exportProfilePayload(),
+        })
+        : await downloadAccount(serverUrl(), code);
       const stats = deckStore.mergeRemote(result.collection);
+      const profileStats = mergeRemoteProfile(result.profile);
       const total = deckStore.all().length;
       renderList();
       renderEditor();
@@ -409,11 +415,12 @@ export function initDeckTab({ db, deckStore, startersData, setEditingDeckId, get
       if (syncRemember.checked) localStorage.setItem('bs_deck_sync_code', code);
       localStorage.setItem('bs_deck_sync_last', JSON.stringify({ at: Date.now(), action, total }));
       const cloudEmpty = result.collection.decks.length === 0;
+      const profileText = `戰績共 ${profileStats.recordsTotal} 場、每日挑戰 ${profileStats.dailyTotal} 天`;
       let text = action === 'upload'
-        ? `✅ 上傳完成：本機共 ${total} 副（雲端新增 ${stats.added}、更新 ${stats.updated}、刪除 ${stats.deleted}）。`
-        : cloudEmpty
-          ? '☁️ 雲端目前沒有牌組（同步碼打錯或尚未上傳時也會這樣顯示，無法區分）。本機牌組未受影響。'
-          : `✅ 下載合併完成：本機共 ${total} 副（新增 ${stats.added}、更新 ${stats.updated}、刪除 ${stats.deleted}，本機獨有牌組保留）。`;
+        ? `✅ 上傳完成：本機共 ${total} 副（雲端新增 ${stats.added}、更新 ${stats.updated}、刪除 ${stats.deleted}）；${profileText}已一併備份。`
+        : cloudEmpty && profileStats.recordsTotal === 0
+          ? '☁️ 雲端目前沒有牌組與戰績（同步碼打錯或尚未上傳時也會這樣顯示，無法區分）。本機資料未受影響。'
+          : `✅ 下載合併完成：本機共 ${total} 副（新增 ${stats.added}、更新 ${stats.updated}、刪除 ${stats.deleted}，本機獨有牌組保留）；${profileText}（新增戰績 ${profileStats.recordsAdded} 場）。`;
       if (action === 'upload' && result.persisted === false) {
         text += ' ⚠️ 伺服器未能寫入檔案，目前只存在記憶體，伺服器重啟後會遺失，請保留檔案備份。';
       }

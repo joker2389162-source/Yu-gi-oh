@@ -29,7 +29,7 @@ export class NetClient {
   constructor(url) {
     this.url = url;
     this.ws = null;
-    this.handlers = { state: [], error: [], room_created: [], joined: [], rejoined: [], opponent_joined: [], opponent_left: [], opponent_disconnected: [], opponent_reconnected: [], rematch_waiting: [], rematch_requested: [], rematch_declined: [], rematch_started: [], chat: [], emote: [], queue_joined: [], queue_left: [], match_found: [], lobby_info: [], open: [], close: [] };
+    this.handlers = { state: [], error: [], room_created: [], joined: [], rejoined: [], opponent_joined: [], opponent_left: [], opponent_disconnected: [], opponent_reconnected: [], rematch_waiting: [], rematch_requested: [], rematch_declined: [], rematch_started: [], chat: [], emote: [], queue_joined: [], queue_left: [], match_found: [], lobby_info: [], spectator_joined: [], spectator_left: [], spectator_count: [], spectator_rematch: [], room_closed: [], open: [], close: [] };
   }
 
   on(type, cb) {
@@ -65,12 +65,12 @@ export class NetClient {
     this.ws.send(JSON.stringify(obj));
   }
 
-  createRoom(deck, { isPublic = false } = {}) {
-    this.send({ type: 'create_room', deck, public: isPublic === true });
+  createRoom(deck, { isPublic = false, nickname = '' } = {}) {
+    this.send({ type: 'create_room', deck, public: isPublic === true, nickname });
   }
 
-  queueJoin(deck) {
-    this.send({ type: 'queue_join', deck });
+  queueJoin(deck, nickname = '') {
+    this.send({ type: 'queue_join', deck, nickname });
   }
 
   queueLeave() {
@@ -85,12 +85,21 @@ export class NetClient {
     try { this.send({ type: 'lobby_unsubscribe' }); } catch { /* ignore */ }
   }
 
-  joinRoom(code, deck) {
-    this.send({ type: 'join_room', code, deck });
+  joinRoom(code, deck, nickname = '') {
+    this.send({ type: 'join_room', code, deck, nickname });
   }
 
-  rejoinRoom(code, token) {
-    this.send({ type: 'rejoin_room', code, token });
+  rejoinRoom(code, token, nickname = '') {
+    this.send({ type: 'rejoin_room', code, token, nickname });
+  }
+
+  // 觀戰：唯讀加入房間（雙方手牌由伺服器遮蔽；不能操作/傳訊息，可看聊天）。
+  spectateRoom(code, nickname = '') {
+    this.send({ type: 'spectate_room', code, nickname });
+  }
+
+  leaveSpectate() {
+    try { this.send({ type: 'leave_spectate' }); } catch { /* ignore */ }
   }
 
   leaveRoom() {

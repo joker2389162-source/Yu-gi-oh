@@ -59,7 +59,7 @@ function syncRequest(url, msg, timeoutMs = 20000) {
         return;
       }
       if (data.reqId !== reqId) return;
-      if (data.type === 'deck_sync_result') finish(resolve, data);
+      if (data.type === 'deck_sync_result' || data.type === 'account_sync_result') finish(resolve, data);
       else if (data.type === 'error') finish(reject, new Error(data.message || '同步失敗'));
     };
   });
@@ -73,4 +73,18 @@ export function uploadDecks(url, code, payload) {
 /** 下載雲端 collection（同步碼不存在時回傳空 collection，與存在但空無從區分）。 */
 export function downloadDecks(url, code) {
   return syncRequest(url, { type: 'deck_sync_download', code: code.trim() });
+}
+
+/**
+ * 帳號同步上傳：同一組同步碼同時備份牌組 collection 與 profile
+ * （暱稱/戰績/每日挑戰，見 shared/engine/profileSync.js）。
+ * server 兩邊都聯集合併後回傳，呼叫端再把結果合併回本機。
+ */
+export function uploadAccount(url, code, payload) {
+  return syncRequest(url, { type: 'account_sync_upload', code: code.trim(), payload });
+}
+
+/** 帳號同步下載：回傳雲端 collection + profile（不存在時兩邊皆空，無法區分）。 */
+export function downloadAccount(url, code) {
+  return syncRequest(url, { type: 'account_sync_download', code: code.trim() });
 }

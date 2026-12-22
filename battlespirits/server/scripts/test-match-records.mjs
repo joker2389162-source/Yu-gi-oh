@@ -173,7 +173,8 @@ function fakeStorage() {
   const statsUi = readFileSync(join(clientDir, 'js/statsUI.js'), 'utf-8');
   assert.ok((statsUi.match(/confirm\(/g) || []).length >= 2, '清除二次確認');
   assert.ok(statsUi.includes('還沒有對戰紀錄'), '空狀態文案');
-  assert.ok(statsUi.includes('不會上傳'), '隱私註明');
+  // 批次7：戰績可主動用同步碼雲端備份，隱私文案改為預設本機/備份才上傳/重播不上傳
+  assert.ok(statsUi.includes('預設只存在這台裝置') && statsUi.includes('重播不上傳'), '隱私註明');
   const playUi = readFileSync(join(clientDir, 'js/playUI.js'), 'utf-8');
   assert.ok(playUi.includes('recordLocalIfEnded') && playUi.includes("recordMode: 'tutorial'"), '本機/教學結束記錄');
   assert.ok(playUi.includes('recordId: net.recordId') && playUi.includes("'opponent-left'"), '線上 session 防重與對手離開記勝');

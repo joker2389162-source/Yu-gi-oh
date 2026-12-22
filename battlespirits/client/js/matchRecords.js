@@ -125,6 +125,21 @@ export function clearMatchRecords(storage = defaultStorage()) {
   }
 }
 
+// 整包取代本機戰績（雲端合併結果寫回用，見 profile.js）：逐筆正規化、
+// 依 id 去重、最新在前、上限裁切。回傳實際寫入的紀錄陣列。
+export function replaceMatchRecords(records, storage = defaultStorage()) {
+  const byId = new Map();
+  for (const raw of Array.isArray(records) ? records : []) {
+    const record = buildMatchRecord(raw);
+    if (record && !byId.has(record.id)) byId.set(record.id, record);
+  }
+  const next = [...byId.values()]
+    .sort((a, b) => Date.parse(b.finishedAt) - Date.parse(a.finishedAt))
+    .slice(0, MAX_MATCH_RECORDS);
+  saveMatchRecords(next, storage);
+  return next;
+}
+
 const rate = (wins, losses) => (wins + losses > 0 ? wins / (wins + losses) : null);
 const emptyBucket = () => ({ games: 0, wins: 0, losses: 0, winRate: null });
 

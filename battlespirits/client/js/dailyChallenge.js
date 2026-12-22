@@ -169,6 +169,20 @@ export function clearDailyRecords(storage = defaultStorage()) {
   }
 }
 
+// 整包取代本機每日紀錄（雲端合併結果寫回用，見 profile.js）：
+// 逐筆清理壞資料。回傳實際寫入的紀錄物件。
+export function replaceDailyRecords(records, storage = defaultStorage()) {
+  const out = {};
+  if (records && typeof records === 'object') {
+    for (const [key, value] of Object.entries(records)) {
+      const rec = cleanDayRecord(key, value);
+      if (rec) out[key] = rec;
+    }
+  }
+  saveDailyRecords(out, storage);
+  return out;
+}
+
 // 連勝計算：從「今天（已勝）或昨天（今天還沒打）」往前數連續獲勝天數。
 // 今天已輸 → 0；昨天沒打或輸 → 連勝中斷。
 export function computeDailyStreak(records, todayKey = dateKeyOf()) {

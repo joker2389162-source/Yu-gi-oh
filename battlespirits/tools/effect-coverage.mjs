@@ -16,6 +16,6 @@ for (const [label, subset] of [
 ]) {
   const r = effectCoverage(subset);
   console.log(`\n== ${label}（${subset.length} 張）==`);
-  console.log(`條款：共 ${r.clauseTotal}，完整解析 ${r.clauseParsed}（${pct(r.clauseParsed, r.clauseTotal)}），部分解析（動作有、條件未判定）${r.clausePartial}（${pct(r.clausePartial, r.clauseTotal)}）`);
+  console.log(`條款：共 ${r.clauseTotal}，完整解析 ${r.clauseParsed}（${pct(r.clauseParsed, r.clauseTotal)}），部分解析（動作有、條件未判定）${r.clausePartial}（${pct(r.clausePartial, r.clauseTotal)}），可結算 ${r.clauseParsed + r.clausePartial}（${pct(r.clauseParsed + r.clausePartial, r.clauseTotal)}），未解析 ${r.clauseTotal - r.clauseParsed - r.clausePartial}`);
   console.log(`卡片：完整 ${r.cardFull}（${pct(r.cardFull, subset.length)}），部分 ${r.cardPartial}（${pct(r.cardPartial, subset.length)}），未解析 ${r.cardNone}，無效果文 ${r.cardNoText}`);
 }

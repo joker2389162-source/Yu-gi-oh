@@ -8,6 +8,11 @@ import { NetClient, reconnectBanner } from './netClient.js';
 import { dateKeyOf, dailyPlan, loadDailyRecords, recordDailyResult, dailySummary, DAILY_DIFFICULTY_LABELS } from './dailyChallenge.js';
 import { cardArtHtml, KEYWORD_LABELS } from './cardView.js';
 import { stepHint, tutorialSeen } from './tutorial.js';
+import {
+  CHAPTER2_MISSIONS, applyChapter2Scenario, pickChapter2Cards,
+  loadChapter2Progress, markChapter2MissionDone,
+} from './tutorialChapter2.js';
+import { loadNickname, saveNickname } from './profile.js';
 import { addMatchRecord, makeMatchRecordId } from './matchRecords.js';
 import { createReplayRecorder, saveReplay, MAX_REPLAYS } from './replay.js';
 import { playSoundBatch, soundsFromLogEntries, diffRecentLog } from './sound.js';
@@ -233,7 +238,8 @@ export function initPlayTab({ db, deckStore, startersData }) {
         </div>
         <div class="tutorial-entry">
           <button id="tutorial-match-btn" type="button">🎮 教學對局（簡單 AI＋標準預組＋步驟提示）</button>
-          <span class="hint-small">教學對局固定用簡單 AI 放水，讓你先學流程；第一次玩建議先按上方分頁列「📖 新手教學」看引導，再打教學對局。</span>
+          <button id="tutorial-ch2-btn" type="button">🎓 進階教學第二章（Flash／爆發／煌臨／合體）${loadChapter2Progress().length ? `・已完成 ${loadChapter2Progress().length}/${CHAPTER2_MISSIONS.length}` : ''}</button>
+          <span class="hint-small">教學對局固定用簡單 AI 放水，讓你先學流程；第一次玩建議先按上方分頁列「📖 新手教學」看引導，再打教學對局。第二章是固定情境實戰任務（手牌/場面預置），逐步講解可跳過。</span>
         </div>
         <p class="hint-small">打完的對局會自動記到「📊 戰績」分頁（只存這台裝置、不上傳），最近 ${MAX_REPLAYS} 場還可以逐步重播；中途離開的未結束對局不記錄、也不存重播。</p>
         ${db.isComplete() ? '' : '<p class="hint-small eternal-wait-hint">⏳ 完整卡池背景載入中：永恆賽預組（全卡池）需等載入完成才能開局，選了會提示等待、不會缺卡開局；標準賽與示範預組可先玩。</p>'}
@@ -241,6 +247,7 @@ export function initPlayTab({ db, deckStore, startersData }) {
       </div>
     `;
     root.querySelector('#tutorial-match-btn').onclick = () => startTutorialMatch();
+    root.querySelector('#tutorial-ch2-btn').onclick = () => startTutorialChapter2();
     root.querySelector('#daily-start-btn').onclick = () => {
       if (!daily.myDeck || !daily.aiDeck) return alert('每日挑戰預組尚未載入，請稍候再試。');
       const block = deckBlockMessage(daily.myDeck) || deckBlockMessage(daily.aiDeck);
@@ -406,6 +413,7 @@ export function initPlayTab({ db, deckStore, startersData }) {
         <p class="hint">伺服器位址預設自動使用本站同源位址（部署版不用改）；自架測試時可改成你的
         WebSocket 位址（例如同機 <code>ws://localhost:8080</code>），改過的值會記住。</p>
         <label>伺服器位址 <input id="ws-url" type="text" value="${savedOrDefaultServerUrl()}" /></label>
+        <label>暱稱（顯示於線上對戰與大廳，最多 24 字） <input id="online-nickname" type="text" maxlength="24" placeholder="未設定（顯示為玩家1/玩家2）" value="${escHtml(loadNickname().name)}" /></label>
         <label>我的卡組 <select id="online-my-deck">${deckSelectOptions()}</select></label>
         ${db.isComplete() ? '' : '<p class="hint-small eternal-wait-hint">⏳ 完整卡池背景載入中：永恆賽預組需等載入完成才能用於連線對戰（對手若用全卡池卡，畫面也要等載入完成才顯示得出來）。</p>'}
         <div class="online-actions">
@@ -422,17 +430,27 @@ export function initPlayTab({ db, deckStore, startersData }) {
           <span>或</span>
           <input id="online-code" type="text" placeholder="輸入房號" maxlength="6" style="width:8em" />
           <button id="online-join">加入房間</button>
+          <button id="online-spectate" type="button">👀 觀戰此房號</button>
         </div>
+        <p class="hint-small">觀戰是唯讀的：雙方手牌隱藏、只能看場面與公開資訊，不能操作或傳訊息（可以看玩家聊天，玩家看得到觀戰人數）。不需要選牌組，輸入房號或在大廳點「觀戰」即可。</p>
         <div class="lobby-panel">
           <div class="lobby-title">🏠 大廳 <span id="lobby-summary" class="hint-small">連線到伺服器後顯示…</span></div>
           <div id="lobby-rooms" class="lobby-rooms"></div>
-          <p class="hint-small">配對與大廳只在同一台伺服器內有效，沒有排名/技能分級；伺服器重啟後佇列與房間會清空。</p>
+          <p class="hint-small">配對與大廳只在同一台伺服器內有效，沒有排名/技能分級；伺服器重啟後佇列與房間會清空。公開房進行中會列在下方可觀戰；私人房/配對房知道房號也能觀戰。</p>
         </div>
         <div id="online-status" class="deck-status"></div>
         ${localStorage.getItem('bs_online_session') ? '<button id="online-resume">回到上一場連線對局（斷線重連）</button>' : ''}
       `;
       const statusEl = body.querySelector('#online-status');
       const myDeckSel = body.querySelector('#online-my-deck');
+      const nicknameInput = body.querySelector('#online-nickname');
+      const currentNickname = () => {
+        const result = saveNickname(nicknameInput.value);
+        if (!result.ok) alert(result.error);
+        nicknameInput.value = result.name;
+        return result.name;
+      };
+      nicknameInput.addEventListener('change', currentNickname);
 
       body.querySelector('#online-resume')?.addEventListener('click', async () => {
         try {
@@ -464,10 +482,23 @@ export function initPlayTab({ db, deckStore, startersData }) {
         net.on('lobby_info', (info) => {
           if (!body.isConnected) return closeLobby();
           const q = info.queues || {};
-          lobbySummary.textContent = `在線 ${info.online} 人｜配對等待：標準賽 ${q.standard || 0}、永恆賽 ${q.eternal || 0}、無制限 ${q.unlimited || 0}｜進行中對局 ${info.activeGames} 場`;
-          lobbyRoomsEl.innerHTML = (info.publicRooms || []).length
-            ? info.publicRooms.map((r) => `<div class="lobby-room"><span>公開房 ${escHtml(r.code)}（${escHtml(FORMATS[r.format]?.label || r.format || '')}）房主牌組：${escHtml(r.deckName || '未命名')}</span><button type="button" data-join-public="${escHtml(r.code)}">加入</button></div>`).join('')
-            : '<p class="hint-small">目前沒有公開房間。你可以建立公開房，或按隨機對戰等配對。</p>';
+          lobbySummary.textContent = `在線 ${info.online} 人｜配對等待：標準賽 ${q.standard || 0}、永恆賽 ${q.eternal || 0}、無制限 ${q.unlimited || 0}｜進行中對局 ${info.activeGames} 場｜觀戰中 ${info.spectators || 0} 人`;
+          const waitingHtml = (info.publicRooms || []).map((r) => `<div class="lobby-room"><span>公開房 ${escHtml(r.code)}（${escHtml(FORMATS[r.format]?.label || r.format || '')}）房主：${escHtml(r.hostNickname || '（未設定暱稱）')}・牌組：${escHtml(r.deckName || '未命名')}・👀 觀戰 ${r.spectatorCount || 0} 人</span><span class="lobby-room-actions"><button type="button" data-join-public="${escHtml(r.code)}">加入</button><button type="button" data-spectate-public="${escHtml(r.code)}">👀 觀戰</button></span></div>`).join('');
+          const spectatableHtml = (info.spectatableRooms || []).map((r) => `<div class="lobby-room"><span>進行中 ${escHtml(r.code)}（${escHtml(FORMATS[r.format]?.label || r.format || '')}）${escHtml(r.nicknames?.[0] || '玩家1')} vs ${escHtml(r.nicknames?.[1] || '玩家2')}・第 ${r.turnNumber || 1} 回合・👀 觀戰 ${r.spectatorCount || 0} 人</span><button type="button" data-spectate-public="${escHtml(r.code)}">👀 觀戰</button></div>`).join('');
+          lobbyRoomsEl.innerHTML = (waitingHtml + spectatableHtml)
+            || '<p class="hint-small">目前沒有公開房間。你可以建立公開房，或按隨機對戰等配對。</p>';
+          lobbyRoomsEl.querySelectorAll('[data-spectate-public]').forEach((btn) => {
+            btn.onclick = async () => {
+              closeLobby();
+              statusEl.textContent = '加入觀戰中...';
+              try {
+                await startOnlineMatch({
+                  url: body.querySelector('#ws-url').value, deck: null, join: null,
+                  statusEl, spectate: btn.dataset.spectatePublic, nickname: currentNickname(),
+                });
+              } catch (e) { statusEl.textContent = '觀戰失敗：' + e.message; }
+            };
+          });
           lobbyRoomsEl.querySelectorAll('[data-join-public]').forEach((btn) => {
             btn.onclick = async () => {
               const deck = resolveDeck(myDeckSel.value);
@@ -476,7 +507,7 @@ export function initPlayTab({ db, deckStore, startersData }) {
               closeLobby();
               statusEl.textContent = '連線中...';
               try {
-                await startOnlineMatch({ url: body.querySelector('#ws-url').value, deck, join: btn.dataset.joinPublic, statusEl });
+                await startOnlineMatch({ url: body.querySelector('#ws-url').value, deck, join: btn.dataset.joinPublic, statusEl, nickname: currentNickname() });
               } catch (e) { statusEl.textContent = '連線失敗：' + e.message; }
             };
           });
@@ -499,7 +530,7 @@ export function initPlayTab({ db, deckStore, startersData }) {
         statusEl.textContent = '連線中...';
         try {
           await startOnlineMatch({
-            url: body.querySelector('#ws-url').value, deck, join: null, statusEl, queue: true,
+            url: body.querySelector('#ws-url').value, deck, join: null, statusEl, queue: true, nickname: currentNickname(),
             queueUi: {
               panel: body.querySelector('#queue-waiting'),
               text: body.querySelector('#queue-waiting-text'),
@@ -518,9 +549,23 @@ export function initPlayTab({ db, deckStore, startersData }) {
         statusEl.textContent = '連線中...';
         try {
           closeLobby();
-          await startOnlineMatch({ url: body.querySelector('#ws-url').value, deck, join: null, statusEl, isPublic: body.querySelector('#online-public').checked });
+          await startOnlineMatch({ url: body.querySelector('#ws-url').value, deck, join: null, statusEl, isPublic: body.querySelector('#online-public').checked, nickname: currentNickname() });
         } catch (e) {
           statusEl.textContent = '連線失敗：' + e.message;
+        }
+      };
+      body.querySelector('#online-spectate').onclick = async () => {
+        const code = body.querySelector('#online-code').value.trim().toUpperCase();
+        if (!code) return alert('請輸入要觀戰的房號');
+        statusEl.textContent = '加入觀戰中...';
+        try {
+          closeLobby();
+          await startOnlineMatch({
+            url: body.querySelector('#ws-url').value, deck: null, join: null,
+            statusEl, spectate: code, nickname: currentNickname(),
+          });
+        } catch (e) {
+          statusEl.textContent = '觀戰失敗：' + e.message;
         }
       };
       body.querySelector('#online-join').onclick = async () => {
@@ -532,7 +577,7 @@ export function initPlayTab({ db, deckStore, startersData }) {
         statusEl.textContent = '連線中...';
         try {
           closeLobby();
-          await startOnlineMatch({ url: body.querySelector('#ws-url').value, deck, join: code, statusEl });
+          await startOnlineMatch({ url: body.querySelector('#ws-url').value, deck, join: code, statusEl, nickname: currentNickname() });
         } catch (e) {
           statusEl.textContent = '連線失敗：' + e.message;
         }
@@ -565,7 +610,21 @@ export function initPlayTab({ db, deckStore, startersData }) {
     startLocalMatch({ mode: 'pve', recordMode: 'tutorial', deckA, deckB, aiIndex: 1, aiDifficulty: 'easy', tutorial: true });
   }
 
-  function startLocalMatch({ mode, recordMode = null, deckA, deckB, aiIndex, aiDifficulty = 'normal', tutorial = false, seed = null, daily = null }) {
+  // 進階教學第二章：固定情境實戰任務（Flash/爆發/煌臨/合體）。
+  // Brave 卡不在精簡標準卡包，完整卡池未載入完成時先擋下提示等待，不缺卡開局。
+  function startTutorialChapter2() {
+    if (!pickChapter2Cards(db)) {
+      return alert('⏳ 第二章需要完整卡池（Brave 合體卡不在精簡標準卡包裡），目前背景載入中，請稍候載入完成再開始；第一章教學對局可先玩。');
+    }
+    const deckA = startersData.starters.find((x) => x.id === 'STARTER-ADVANCED') || startersData.starters[0];
+    const deckB = startersData.starters.find((x) => x.id === 'STARTER-B') || startersData.starters[1] || deckA;
+    startLocalMatch({
+      mode: 'pve', recordMode: 'tutorial', deckA, deckB, aiIndex: 1,
+      aiDifficulty: 'easy', tutorial: true, chapter2: true,
+    });
+  }
+
+  function startLocalMatch({ mode, recordMode = null, deckA, deckB, aiIndex, aiDifficulty = 'normal', tutorial = false, seed = null, daily = null, chapter2 = false }) {
     const game = new Game([deckA, deckB], db, {
       seed, // 每日挑戰固定種子洗牌；一般對局 null = 隨機
       humanPlayers: mode === 'pve' ? [0] : [0, 1],
@@ -573,6 +632,8 @@ export function initPlayTab({ db, deckStore, startersData }) {
       aiDifficulties: mode === 'pve' ? { [aiIndex]: aiDifficulty } : {},
     });
     game.start();
+    // 第二章固定情境：覆寫手牌/場面/核心/步驟（牌庫保留預組，抽牌照常）。
+    if (chapter2) applyChapter2Scenario(game, db);
     const recordId = makeMatchRecordId(recordMode || mode);
     match = {
       kind: 'local', game, mode, aiIndex,
@@ -583,11 +644,13 @@ export function initPlayTab({ db, deckStore, startersData }) {
       recorded: false,
       daily, // 每日挑戰資訊（null = 一般對局）；結束時記第一場結果/連勝
       dailyRecorded: null,
+      chapter2, // 第二章任務清單與完成偵測（見 tutorialChapter2.js）
+      missionList: chapter2 ? CHAPTER2_MISSIONS : TUTORIAL_MISSIONS,
       surrenderedBy: null,
       // AI 隨機決策與洗牌共用種子亂數流（每日挑戰整場可重現）
       aiRng: seed !== null && seed !== undefined ? game.rng : null,
       // 再來一場：原樣重開同一組設定（每日挑戰同種子＝同手牌重試，練習不計）
-      rematchConfig: { mode, recordMode, deckA, deckB, aiIndex, aiDifficulty, tutorial, seed, daily },
+      rematchConfig: { mode, recordMode, deckA, deckB, aiIndex, aiDifficulty, tutorial, seed, daily, chapter2 },
       deckNames: [deckA?.name || null, deckB?.name || null],
       // 重播記錄：與戰績同 id；只存盤面快照（手牌只記張數）＋完整 log，
       // 對局結束才存檔，中途離開不存（與戰績同一規則）。
@@ -637,6 +700,9 @@ export function initPlayTab({ db, deckStore, startersData }) {
       if (g.winner !== null) { captureLocalReplayFrame(lm); return; }
       if (lm.mode !== 'pve' || g.activePlayerIndex !== lm.aiIndex) return;
       if (g.pendingEffectChoice) return; // 等待人類玩家選效果目標
+      // 人類玩家的爆發條件在 AI 回合達成（例如對手召喚精靈）：先停下來讓
+      // 玩家決定發動/不發動，處理完由 onActivateBurst/onSkipBurst 續跑 AI。
+      if (g.pendingBurstHint && g.pendingBurstHint.ownerIdx === 0) return;
       if (g.pendingAttack) {
         driveAiFlash();
         captureLocalReplayFrame(lm);
@@ -783,9 +849,20 @@ export function initPlayTab({ db, deckStore, startersData }) {
     const fx = computeFx(state, viewer, newEntries, lm.mode === 'pve' ? 0 : null);
     const ghosts = captureGhosts(fx.diff.goneFieldUids);
     // 教學任務：只在教學對局出現，依實際狀態依序講解，可上一個/自動/跳過。
+    // 第一章用 trigger 觸發；第二章固定情境、任務常駐顯示，goal 達成自動進下一個
+    // 並記錄完成進度（跳過不算完成）。
     let mission = null;
     if (lm.recordMode === 'tutorial' && !lm.missionsSkipped) {
       lm.missionSeen = lm.missionSeen || [];
+      const missionList = lm.missionList || TUTORIAL_MISSIONS;
+      if (lm.chapter2 && !lm.missionReview) {
+        for (const m of missionList) {
+          if (lm.missionSeen.includes(m.id)) continue;
+          if (!m.goal(g)) break;
+          lm.missionSeen.push(m.id);
+          markChapter2MissionDone(m.id);
+        }
+      }
       const mctx = {
         step: g.currentStep, isMyTurn: viewer === g.activePlayerIndex,
         myFieldCount: state.players[viewer].field.length,
@@ -795,10 +872,18 @@ export function initPlayTab({ db, deckStore, startersData }) {
         myLife: state.players[viewer].life, oppLife: state.players[viewer === 0 ? 1 : 0].life,
       };
       const current = lm.missionReview
-        ? TUTORIAL_MISSIONS.find((m) => m.id === lm.missionReview)
-        : nextMission(mctx, lm.missionSeen);
+        ? missionList.find((m) => m.id === lm.missionReview)
+        : lm.chapter2
+          ? (missionList.find((m) => !lm.missionSeen.includes(m.id))
+            || (lm.chapter2DoneShown ? null : {
+              id: 'ch2-done', title: '🎉 第二章完成！',
+              text: 'Flash、爆發、煌臨、合體四個實戰任務都完成了。之後在一般對局遇到這些機制，記得：Flash 留核心、爆發先埋伏、煌臨不算召喚、合體增加符號。這場可以繼續打完，或離開對局回選單。',
+            }))
+          : nextMission(mctx, lm.missionSeen);
       if (current) {
-        mission = { ...current, index: TUTORIAL_MISSIONS.indexOf(current), auto: !!lm.missionAuto,
+        lm.currentMissionId = current.id;
+        mission = { ...current, index: Math.min(missionList.indexOf(current), missionList.length - 1),
+          total: missionList.length, auto: !!lm.missionAuto,
           canBack: lm.missionSeen.length > 0 };
         if (lm.missionAuto && !lm.missionReview) {
           clearTimeout(lm.missionTimer);
@@ -1044,6 +1129,7 @@ export function initPlayTab({ db, deckStore, startersData }) {
       },
       onSkipBurst: () => {
         g.pendingBurstHint = null;
+        if (lm.mode === 'pve' && g.activePlayerIndex === lm.aiIndex && !g.pendingAttack) runAiUntilBlocked();
         renderBoard();
       },
       onNextStep: () => {
@@ -1079,13 +1165,14 @@ export function initPlayTab({ db, deckStore, startersData }) {
       return;
     }
     const viewer = net.playerIndex;
+    const spectator = !!net.spectator;
     const viewFlags = {
-      isMyTurnMain: viewer === state.activePlayerIndex && ['main', 'main2'].includes(state.step) && !state.pendingAttack && !state.pendingEffectChoice,
-      isMyCoreStep: viewer === state.activePlayerIndex && state.step === 'core' && !state.pendingAttack && !state.pendingEffectChoice,
-      isMyAttackStep: viewer === state.activePlayerIndex && state.step === 'attack' && !state.pendingAttack && !state.pendingEffectChoice,
-      isBlockDecision: !!state.pendingAttack && state.pendingAttack.flashPhase === 'block' && !state.pendingEffectChoice && viewer !== state.activePlayerIndex,
-      isFlashPriority: !!state.pendingAttack && ['preBlock', 'postBlock'].includes(state.pendingAttack.flashPhase) && state.pendingAttack.flashPriority === viewer && !state.pendingEffectChoice,
-      canAdvance: viewer === state.activePlayerIndex && !state.pendingAttack && !state.pendingEffectChoice && state.winner === null,
+      isMyTurnMain: !spectator && viewer === state.activePlayerIndex && ['main', 'main2'].includes(state.step) && !state.pendingAttack && !state.pendingEffectChoice,
+      isMyCoreStep: !spectator && viewer === state.activePlayerIndex && state.step === 'core' && !state.pendingAttack && !state.pendingEffectChoice,
+      isMyAttackStep: !spectator && viewer === state.activePlayerIndex && state.step === 'attack' && !state.pendingAttack && !state.pendingEffectChoice,
+      isBlockDecision: !spectator && !!state.pendingAttack && state.pendingAttack.flashPhase === 'block' && !state.pendingEffectChoice && viewer !== state.activePlayerIndex,
+      isFlashPriority: !spectator && !!state.pendingAttack && ['preBlock', 'postBlock'].includes(state.pendingAttack.flashPhase) && state.pendingAttack.flashPriority === viewer && !state.pendingEffectChoice,
+      canAdvance: !spectator && viewer === state.activePlayerIndex && !state.pendingAttack && !state.pendingEffectChoice && state.winner === null,
     };
     // 音效/動畫：線上只收到 state，用 recentLog 內容差異去重；
     // 第一份 state（開局/重連）fxPrevRecentLog 為 null，只當基準不重播舊事件。
@@ -1093,13 +1180,15 @@ export function initPlayTab({ db, deckStore, startersData }) {
       ? []
       : diffRecentLog(fxPrevRecentLog, state.recentLog || []);
     fxPrevRecentLog = state.recentLog || [];
-    const fx = computeFx(state, viewer, newEntries, viewer);
+    const fx = computeFx(state, viewer, newEntries, spectator ? null : viewer);
     const ghosts = captureGhosts(fx.diff.goneFieldUids);
     root.innerHTML = boardHtml(state, {
       viewer, mode: 'online', selectionMode, fx, autoMsg: net.autoMsg || null, hintsOn: hintsOn(), autoStepsOn: autoStepsOn(),
       connBanner: reconnectBanner(net.connStatus, net.connDetail),
-      opponentThinking: opponentThinking(state, viewer),
+      opponentThinking: !spectator && opponentThinking(state, viewer),
       rematchState: net.rematchState || 'idle',
+      spectator, spectatorCount: net.spectatorCount || 0,
+      playerNames: net.nicknames || [null, null],
       ...viewFlags,
     }, net.roomCode) + chatPanelHtml(net, viewer);
     spawnGhosts(ghosts);
@@ -1190,8 +1279,11 @@ export function initPlayTab({ db, deckStore, startersData }) {
       },
       onQuit: () => {
         net.intentionalClose = true;
-        net.leaveRoom();
-        localStorage.removeItem('bs_online_session');
+        if (net.spectator) net.leaveSpectate();
+        else {
+          net.leaveRoom();
+          localStorage.removeItem('bs_online_session');
+        }
         net.ws?.close();
         renderSetup();
       },
@@ -1199,21 +1291,28 @@ export function initPlayTab({ db, deckStore, startersData }) {
   }
 
   function chatPanelHtml(net, viewer) {
+    const spectator = !!net.spectator;
+    const whoOf = (e) => {
+      if (!spectator && e.from === viewer) return '我';
+      return e.fromNickname || net.nicknames?.[e.from] || (spectator ? `玩家${e.from + 1}` : '對手');
+    };
     const rows = (net.chatLog || [])
-      .filter((e) => shouldShowChat({ from: e.from, myIndex: viewer, muted: net.chatMuted }))
-      .map((e) => `<div class="chat-row ${e.from === viewer ? 'mine' : 'theirs'}"><span class="chat-who">${e.from === viewer ? '我' : '對手'}</span> ${e.emote ? '💬 ' : ''}${escHtml(e.text)}</div>`)
+      .filter((e) => spectator || shouldShowChat({ from: e.from, myIndex: viewer, muted: net.chatMuted }))
+      .map((e) => `<div class="chat-row ${!spectator && e.from === viewer ? 'mine' : 'theirs'}"><span class="chat-who">${escHtml(whoOf(e))}</span> ${e.emote ? '💬 ' : ''}${escHtml(e.text)}</div>`)
       .join('');
     return `<div class="chat-drawer${net.chatOpen ? ' chat-drawer--open' : ''}">
       <button type="button" id="chat-toggle-btn" class="chat-toggle-btn" aria-label="對戰聊天">💬${!net.chatOpen && net.chatUnread ? `<span class="chat-unread">${net.chatUnread}</span>` : ''}</button>
       <div class="chat-panel">
-      <div class="chat-head"><span>💬 對戰聊天</span>
-        <label class="chat-mute"><input type="checkbox" id="chat-muted" ${net.chatMuted ? 'checked' : ''} /> 靜音對手</label></div>
-      <div class="chat-log">${rows || '<p class="hint-small">還沒有訊息。訊息只傳給同房對手，不保存、重連不重播。</p>'}</div>
-      <div class="chat-emotes">${EMOTES.map((e) => `<button type="button" data-emote="${escHtml(e.id)}">${escHtml(e.label)}</button>`).join('')}</div>
+      <div class="chat-head"><span>💬 對戰聊天${spectator ? '（觀戰唯讀）' : ''}</span>
+        ${spectator ? '' : `<label class="chat-mute"><input type="checkbox" id="chat-muted" ${net.chatMuted ? 'checked' : ''} /> 靜音對手</label>`}</div>
+      <div class="chat-log">${rows || `<p class="hint-small">還沒有訊息。訊息傳給同房對手與觀戰者（觀戰者唯讀、不能傳），不保存、重連不重播。</p>`}</div>
+      ${spectator
+        ? '<p class="hint-small chat-readonly-note">👀 觀戰者只能看聊天，不能傳訊息或表情。</p>'
+        : `<div class="chat-emotes">${EMOTES.map((e) => `<button type="button" data-emote="${escHtml(e.id)}">${escHtml(e.label)}</button>`).join('')}</div>
       <div class="chat-send">
-        <input id="chat-input" type="text" maxlength="${CHAT_MAX_LENGTH}" placeholder="傳訊息給對手（最多 ${CHAT_MAX_LENGTH} 字）" value="${escHtml(net.chatDraft || '')}" />
+        <input id="chat-input" type="text" maxlength="${CHAT_MAX_LENGTH}" placeholder="傳訊息給對手（最多 ${CHAT_MAX_LENGTH} 字，觀戰者看得到）" value="${escHtml(net.chatDraft || '')}" />
         <button type="button" id="chat-send-btn">送出</button>
-      </div>
+      </div>`}
       </div>
     </div>`;
   }
@@ -1225,7 +1324,11 @@ export function initPlayTab({ db, deckStore, startersData }) {
       renderBoard();
     });
     const input = root.querySelector('#chat-input');
-    if (!input) return;
+    if (!input) { // 觀戰唯讀：只有開關抽屜與捲動
+      const logEl = root.querySelector('.chat-log');
+      if (logEl) logEl.scrollTop = logEl.scrollHeight;
+      return;
+    }
     input.addEventListener('input', () => { net.chatDraft = input.value; });
     const sendChat = () => {
       const text = input.value.trim();
@@ -1257,14 +1360,17 @@ export function initPlayTab({ db, deckStore, startersData }) {
     if (log) log.scrollTop = log.scrollHeight;
   }
 
-  async function startOnlineMatch({ url, deck, join, statusEl, resume = null, queue = false, queueUi = null, isPublic = false }) {
+  async function startOnlineMatch({ url, deck, join, statusEl, resume = null, queue = false, queueUi = null, isPublic = false, spectate = null, nickname = '' }) {
     rotateOverlayDismissed = false;
     tryFullscreen();
     fxReset();
     fxBaselinePending = true; // 第一份 state 只當音效/動畫基準
     localStorage.setItem('bs_server_url', url);
     const net = new NetClient(url);
-    net.roomCode = resume?.code || join;
+    net.spectator = !!spectate; // 觀戰唯讀：不操作、不聊天、不記戰績/重播
+    net.nicknames = [null, null];
+    net.spectatorCount = 0;
+    net.roomCode = resume?.code || join || spectate;
     net.lastState = null;
     net.playerIndex = resume?.playerIndex ?? (join ? 1 : 0);
     net.intentionalClose = false;
@@ -1338,7 +1444,13 @@ export function initPlayTab({ db, deckStore, startersData }) {
     };
     await net.connect();
     net.on('error', (m) => alert('伺服器錯誤：' + m.message));
+    const syncNames = (m) => {
+      if (Array.isArray(m.nicknames)) net.nicknames = m.nicknames;
+      if (Number.isInteger(m.spectatorCount)) net.spectatorCount = m.spectatorCount;
+      if (Number.isInteger(m.count)) net.spectatorCount = m.count;
+    };
     net.on('room_created', (m) => {
+      syncNames(m);
       net.roomCode = m.code;
       net.playerIndex = m.playerIndex;
       syncReplayMeta();
@@ -1346,12 +1458,14 @@ export function initPlayTab({ db, deckStore, startersData }) {
       statusEl.textContent = `房間已建立，房號：${m.code}（等待對手加入...）`;
     });
     net.on('joined', (m) => {
+      syncNames(m);
       net.roomCode = m.code;
       net.playerIndex = m.playerIndex;
       syncReplayMeta();
       saveSession(m.code, m.token, m.playerIndex);
     });
     net.on('rejoined', (m) => {
+      syncNames(m);
       net.roomCode = m.code;
       net.playerIndex = m.playerIndex;
       syncReplayMeta();
@@ -1401,10 +1515,45 @@ export function initPlayTab({ db, deckStore, startersData }) {
       if (net.chatLog.length > 50) net.chatLog.splice(0, net.chatLog.length - 50);
       if (match?.kind === 'online' && match.net === net) renderBoard();
     };
-    net.on('chat', (m) => pushChat({ from: m.from, text: String(m.text ?? '') }));
-    net.on('emote', (m) => pushChat({ from: m.from, text: String(m.label ?? ''), emote: true }));
-    net.on('opponent_joined', () => {
-      statusEl.textContent = '對手已加入，遊戲開始！';
+    net.on('chat', (m) => pushChat({ from: m.from, text: String(m.text ?? ''), fromNickname: m.fromNickname || '' }));
+    net.on('emote', (m) => pushChat({ from: m.from, text: String(m.label ?? ''), emote: true, fromNickname: m.fromNickname || '' }));
+    net.on('opponent_joined', (m) => {
+      syncNames(m);
+      statusEl.textContent = `對手${net.nicknames[1] ? `「${net.nicknames[1]}」` : ''}已加入，遊戲開始！`;
+    });
+    // 觀戰事件：加入（可能還沒開局，先顯示等待盤面訊息）、人數變化、房間關閉。
+    net.on('spectator_joined', (m) => {
+      syncNames(m);
+      net.roomCode = m.code;
+      match = { kind: 'online', net };
+      if (statusEl) statusEl.textContent = m.started
+        ? `👀 觀戰中：${net.nicknames[0] || '玩家1'} vs ${net.nicknames[1] || '玩家2'}（唯讀）`
+        : `👀 已加入觀戰房 ${m.code}，等待對局開始…（唯讀）`;
+      if (!net.lastState) {
+        root.innerHTML = `<p class="hint">👀 觀戰房 ${escHtml(m.code)}：等待雙方開局…房主 ${escHtml(net.nicknames[0] || '（未設定暱稱）')}。觀戰唯讀，雙方手牌隱藏。</p>
+          <button id="spectate-quit-btn" type="button">離開觀戰</button>`;
+        root.querySelector('#spectate-quit-btn').onclick = () => {
+          net.intentionalClose = true;
+          net.leaveSpectate();
+          net.ws?.close();
+          renderSetup();
+        };
+      }
+    });
+    net.on('spectator_count', (m) => {
+      syncNames(m);
+      if (match?.kind === 'online' && match.net === net && net.lastState) renderBoard();
+    });
+    net.on('spectator_rematch', (m) => {
+      syncNames(m);
+      fxBaselinePending = true; // 再戰新局第一份 state 只當基準
+      net.chatLog = [];
+    });
+    net.on('room_closed', () => {
+      if (!net.spectator) return;
+      net.intentionalClose = true;
+      alert('房間已關閉，觀戰結束。');
+      renderSetup();
     });
     net.on('opponent_disconnected', (m) => {
       setConn('opponent-disconnected', { graceMs: m.graceMs });
@@ -1427,6 +1576,7 @@ export function initPlayTab({ db, deckStore, startersData }) {
       if (match?.kind === 'online' && match.net === net) renderBoard();
     });
     net.on('rematch_started', (m) => {
+      syncNames(m);
       net.roomCode = m.code;
       net.playerIndex = m.playerIndex;
       saveSession(m.code, m.token, m.playerIndex);
@@ -1445,6 +1595,7 @@ export function initPlayTab({ db, deckStore, startersData }) {
       // 不在此重畫：緊接著的 state 才是新局盤面（避免舊盤面左右翻轉閃爍）
     });
     net.on('opponent_left', () => {
+      if (net.spectator) return;
       localStorage.removeItem('bs_online_session');
       // 對局已開始才算勝負：對手離開＝棄權，本機玩家獲勝；
       // 若勝負已判定（state 先到）則記實際勝者，recorded/id 去重防重複。
@@ -1457,7 +1608,7 @@ export function initPlayTab({ db, deckStore, startersData }) {
       renderSetup();
     });
     net.on('close', async () => {
-      if (net.intentionalClose || !net.token) return;
+      if (net.intentionalClose || net.spectator || !net.token) return;
       // 自動重連：最多 5 次，間隔遞增；橫幅即時顯示第幾次嘗試。
       for (let attempt = 1; attempt <= 5; attempt++) {
         setConn('reconnecting', { attempt, maxAttempts: 5 });
@@ -1465,20 +1616,21 @@ export function initPlayTab({ db, deckStore, startersData }) {
         if (net.intentionalClose) return;
         try {
           await net.connect();
-          net.rejoinRoom(net.roomCode, net.token);
+          net.rejoinRoom(net.roomCode, net.token, nickname);
           return; // 成功後由 rejoined 事件切成「已重連」橫幅
         } catch { /* 繼續重試 */ }
       }
       setConn('failed');
     });
     net.on('state', (m) => {
+      syncNames(m);
       if (fxBaselinePending) {
         fxReset();
         fxBaselinePending = false;
       }
       net.lastState = m.state;
-      net.replay?.captureOnline(m.state); // 先記 frame（含結束盤面）再存檔
-      if (m.state.winner !== null) {
+      if (!net.spectator) net.replay?.captureOnline(m.state); // 先記 frame（含結束盤面）再存檔
+      if (!net.spectator && m.state.winner !== null) {
         const surrendered = (m.state.recentLog || []).some((e) => e.type === 'surrender');
         recordOnline(m.state.winner, surrendered ? 'surrender' : 'game-end');
       }
@@ -1487,7 +1639,7 @@ export function initPlayTab({ db, deckStore, startersData }) {
       // 線上自動步驟：輪到我且在自動步驟就送 next-step（每步只送一次）。
       const st = m.state;
       const autoKey = `${st.turnNumber}-${st.step}-${st.activePlayerIndex}`;
-      if (shouldAutoAdvance({
+      if (!net.spectator && shouldAutoAdvance({
         step: st.step, isMyTurn: st.activePlayerIndex === net.playerIndex,
         pendingAttack: st.pendingAttack, pendingEffectChoice: st.pendingEffectChoice,
         pendingBurstMine: st.pendingBurstHint && st.pendingBurstHint.ownerIdx === net.playerIndex,
@@ -1501,10 +1653,11 @@ export function initPlayTab({ db, deckStore, startersData }) {
     });
     if (resume) {
       net.token = resume.token;
-      net.rejoinRoom(resume.code, resume.token);
-    } else if (queue) net.queueJoin(deck);
-    else if (join) net.joinRoom(join, deck);
-    else net.createRoom(deck, { isPublic });
+      net.rejoinRoom(resume.code, resume.token, nickname || loadNickname().name);
+    } else if (spectate) net.spectateRoom(spectate, nickname);
+    else if (queue) net.queueJoin(deck, nickname);
+    else if (join) net.joinRoom(join, deck, nickname);
+    else net.createRoom(deck, { isPublic, nickname });
   }
 
   function openCardZoom(card) {
@@ -1536,7 +1689,13 @@ export function initPlayTab({ db, deckStore, startersData }) {
     const playableCount = ctx.isMyTurnMain
       ? me.hand.filter((id) => id && playCostTotal(db.getCard(id), me) <= me.reserve).length : 0;
 
-    const prompt = ctx.hintsOn === false ? null : actionPrompt({
+    const playerName = (idx) => ctx.playerNames?.[idx]
+      || (ctx.spectator ? `玩家${idx + 1}` : idx === ctx.viewer ? '你' : '對手');
+    const prompt = ctx.spectator
+      ? (state.winner !== null
+        ? `👀 觀戰結束：${playerName(state.winner)} 獲勝`
+        : `👀 觀戰中（唯讀）：${playerName(state.activePlayerIndex)} 的回合・雙方手牌隱藏・觀戰 ${ctx.spectatorCount || 0} 人`)
+      : ctx.hintsOn === false ? null : actionPrompt({
       winner: state.winner, viewer: ctx.viewer, step: state.step,
       isMyTurn: state.activePlayerIndex === ctx.viewer,
       turnNumber: state.turnNumber,
@@ -1605,7 +1764,7 @@ export function initPlayTab({ db, deckStore, startersData }) {
       </div>`;
     const lifeHtml = (p, owner) => `
       <div class="bf-zone bf-life" title="生命 Life（被打掉就輸）">
-        <span class="bf-label">Life 生命 <strong class="${fx && fx.diff.lifeDelta[owner === 'me' ? ctx.viewer : (ctx.viewer === 0 ? 1 : 0)] < 0 ? 'life-value--hit' : ''}">${p.life}</strong></span>
+        <span class="bf-label">${ctx.playerNames ? `${escHtml(playerName(owner === 'me' ? ctx.viewer : (ctx.viewer === 0 ? 1 : 0)))}・` : ''}Life 生命 <strong class="${fx && fx.diff.lifeDelta[owner === 'me' ? ctx.viewer : (ctx.viewer === 0 ? 1 : 0)] < 0 ? 'life-value--hit' : ''}">${p.life}</strong></span>
         ${crystalsHtml(p, owner)}
       </div>`;
     const deckTrashHtml = (p, owner) => `
@@ -1613,7 +1772,8 @@ export function initPlayTab({ db, deckStore, startersData }) {
       <div class="bf-zone bf-trash" title="棄牌區 Trash"><span class="bf-label">Trash 棄牌</span><strong>${p.cardTrash?.length ?? 0}</strong><span class="bf-sub">◆ ${p.coreTrash}</span></div>
       ${owner === 'opp' ? `<div class="bf-zone bf-opphand" title="對手手牌"><span class="bf-label">手牌</span><strong>${p.handCount}</strong></div>` : ''}`;
 
-    const showBurstPanel = state.pendingBurstHint && state.pendingBurstHint.ownerIdx === ctx.viewer;
+    // 觀戰者的 pendingBurstHint 已遮蔽（只有 ownerIdx/count），不顯示發動面板。
+    const showBurstPanel = !ctx.spectator && state.pendingBurstHint && state.pendingBurstHint.ownerIdx === ctx.viewer;
     const vp = viewportSize();
     const isPortrait = isPortraitViewport(vp);
     const showRotate = shouldShowRotateOverlay({
@@ -1675,7 +1835,7 @@ export function initPlayTab({ db, deckStore, startersData }) {
 
         <div class="bf-topstack">
         <div class="bf-topcenter">
-          <div class="bf-turn-chip">第 ${state.turnNumber} 回合・${STEP_PLAIN_LABELS[state.step] || STEP_LABELS[state.step]}・${state.activePlayerIndex === ctx.viewer ? '你的回合' : '對手回合'}${ctx.aiDifficultyLabel ? `・電腦：${ctx.aiDifficultyLabel}` : ''}${roomCode ? `・房號 ${roomCode}` : ''}</div>
+          <div class="bf-turn-chip">第 ${state.turnNumber} 回合・${STEP_PLAIN_LABELS[state.step] || STEP_LABELS[state.step]}・${ctx.spectator ? `${escHtml(playerName(state.activePlayerIndex))} 的回合` : state.activePlayerIndex === ctx.viewer ? '你的回合' : '對手回合'}${ctx.playerNames ? `・${escHtml(playerName(0))} vs ${escHtml(playerName(1))}` : ''}${ctx.spectatorCount ? `・👀 觀戰 ${ctx.spectatorCount} 人` : ''}${ctx.aiDifficultyLabel ? `・電腦：${ctx.aiDifficultyLabel}` : ''}${roomCode ? `・房號 ${roomCode}` : ''}</div>
           ${ctx.opponentThinking ? '<div class="opp-thinking" role="status">⏳ 對手思考中<span class="opp-thinking-dots" aria-hidden="true"><span>.</span><span>.</span><span>.</span></span></div>' : ''}
           ${prompt ? `<div class="action-prompt bf-prompt" role="status">${prompt}</div>` : ''}
           ${ctx.autoMsg ? `<div class="auto-step-msg bf-automsg">${escHtml(ctx.autoMsg)}</div>` : ''}
@@ -1684,17 +1844,17 @@ export function initPlayTab({ db, deckStore, startersData }) {
 
         <button type="button" id="bf-menu-btn" class="bf-menu-btn" aria-label="選單">☰</button>
         ${menuOpen ? `<div class="bf-menu" role="menu">
-          <button id="quit-btn">← 離開對局</button>
-          ${state.winner === null ? '<button id="surrender-btn" class="bf-menu-surrender">🏳️ 投降</button>' : ''}
+          <button id="quit-btn">← ${ctx.spectator ? '離開觀戰' : '離開對局'}</button>
+          ${!ctx.spectator && state.winner === null ? '<button id="surrender-btn" class="bf-menu-surrender">🏳️ 投降</button>' : ''}
           <label class="board-toggle"><input type="checkbox" id="hints-toggle" ${ctx.hintsOn === false ? '' : 'checked'} /> 行動提示</label>
           <label class="board-toggle"><input type="checkbox" id="auto-steps-toggle" ${ctx.autoStepsOn === false ? '' : 'checked'} /> 自動步驟</label>
           ${roomCode ? `<div class="room-code">房號：${roomCode}</div>` : ''}
         </div>` : ''}
 
-        <button id="next-step-btn" class="bf-next" ${ctx.canAdvance ? '' : 'disabled'}>${nextStepLabel({ step: state.step, format: state.format, turnNumber: state.turnNumber, isMyTurn: state.activePlayerIndex === ctx.viewer })}</button>
+        <button id="next-step-btn" class="bf-next" ${ctx.canAdvance ? '' : 'disabled'}>${ctx.spectator ? '👀 觀戰中（唯讀）' : nextStepLabel({ step: state.step, format: state.format, turnNumber: state.turnNumber, isMyTurn: state.activePlayerIndex === ctx.viewer })}</button>
 
         ${ctx.mission ? `<div class="mission-box bf-mission" role="dialog" aria-label="教學任務">
-          <div class="mission-head">🎓 ${escHtml(ctx.mission.title)}<span class="mission-count">${ctx.mission.index + 1} / ${TUTORIAL_MISSIONS.length}</span></div>
+          <div class="mission-head">🎓 ${escHtml(ctx.mission.title)}<span class="mission-count">${ctx.mission.index + 1} / ${ctx.mission.total || TUTORIAL_MISSIONS.length}</span></div>
           <p class="mission-text">${escHtml(ctx.mission.text)}</p>
           <div class="mission-nav">
             <button id="mission-back" type="button" ${ctx.mission.canBack ? '' : 'disabled'}>◀ 上一個</button>
@@ -1706,13 +1866,13 @@ export function initPlayTab({ db, deckStore, startersData }) {
 
         <div class="bf-dialogs">
         ${state.winner !== null ? `<div class="game-over${fx?.diff.winnerChanged ? ' game-over--pop' : ''}">
-          <span>🏆 對局結束，${state.winner === ctx.viewer ? '你' : '對手'}獲勝！</span>
+          <span>🏆 對局結束，${ctx.spectator || ctx.playerNames ? escHtml(playerName(state.winner)) : state.winner === ctx.viewer ? '你' : '對手'}獲勝！</span>
           ${ctx.gameOverExtra ? `<span class="game-over-extra">${escHtml(ctx.gameOverExtra)}</span>` : ''}
           ${ctx.rematchState === 'local' ? '<button id="rematch-btn" type="button">🔁 再來一場</button>' : ''}
-          ${ctx.mode === 'online' && (ctx.rematchState === 'idle' || !ctx.rematchState) ? '<button id="rematch-btn" type="button">🔁 再戰一場</button>' : ''}
-          ${ctx.mode === 'online' && ctx.rematchState === 'waiting' ? '<span class="rematch-status">⏳ 已邀請再戰，等待對手同意…</span><button id="rematch-decline-btn" type="button">取消邀請</button>' : ''}
-          ${ctx.mode === 'online' && ctx.rematchState === 'requested' ? '<span class="rematch-status">🔁 對手邀請再戰一場！</span><button id="rematch-btn" type="button">接受再戰</button><button id="rematch-decline-btn" type="button">婉拒</button>' : ''}
-          ${ctx.mode === 'online' && ctx.rematchState === 'declined' ? '<span class="rematch-status">對手婉拒了再戰。</span><button id="rematch-btn" type="button">再邀請一次</button>' : ''}
+          ${ctx.mode === 'online' && !ctx.spectator && (ctx.rematchState === 'idle' || !ctx.rematchState) ? '<button id="rematch-btn" type="button">🔁 再戰一場</button>' : ''}
+          ${ctx.mode === 'online' && !ctx.spectator && ctx.rematchState === 'waiting' ? '<span class="rematch-status">⏳ 已邀請再戰，等待對手同意…</span><button id="rematch-decline-btn" type="button">取消邀請</button>' : ''}
+          ${ctx.mode === 'online' && !ctx.spectator && ctx.rematchState === 'requested' ? '<span class="rematch-status">🔁 對手邀請再戰一場！</span><button id="rematch-btn" type="button">接受再戰</button><button id="rematch-decline-btn" type="button">婉拒</button>' : ''}
+          ${ctx.mode === 'online' && !ctx.spectator && ctx.rematchState === 'declined' ? '<span class="rematch-status">對手婉拒了再戰。</span><button id="rematch-btn" type="button">再邀請一次</button>' : ''}
           <button id="quit-btn-2" type="button">回到對戰選單</button>
         </div>` : ''}
         ${ctx.tutorialHint && !ctx.mission && ctx.tutorialHint !== prompt ? `<div class="tutorial-hint-bar"><span>${ctx.tutorialHint}</span><button id="tutorial-hint-close" type="button" title="關閉提示">✕</button></div>` : ''}
@@ -1808,7 +1968,7 @@ export function initPlayTab({ db, deckStore, startersData }) {
         ${handSheetHtml}
 
         <div class="hand bf-hand">
-          <div class="hand-cards bf-fan" style="--fan-overlap:${fanOverlap(me.hand.length)}px" aria-label="你的手牌 ${me.hand.length} 張">
+          <div class="hand-cards bf-fan" style="--fan-overlap:${fanOverlap(me.hand.length)}px" aria-label="${ctx.spectator ? `${escHtml(playerName(ctx.viewer))} 的手牌（觀戰隱藏）` : '你的手牌'} ${me.hand.length} 張">
             ${me.hand.map((cardId, i) => {
               const fan = fanTransform(i, me.hand.length);
               const fanStyle = `style="--fan-rot:${fan.rotate}deg;--fan-y:${fan.translateY}px;z-index:${selHand && selHand.index === i ? 40 : fan.zIndex}"`;
@@ -1882,9 +2042,13 @@ export function initPlayTab({ db, deckStore, startersData }) {
       const lm = match; if (!lm) return;
       clearTimeout(lm.missionTimer);
       if (lm.missionReview) { lm.missionReview = null; }
+      else if (lm.currentMissionId === 'ch2-done') { lm.chapter2DoneShown = true; }
       else {
-        const cur = root.querySelector('.mission-head')?.textContent || '';
-        const m = TUTORIAL_MISSIONS.find((x) => cur.includes(x.title));
+        // 「知道了，下一個」＝跳過目前任務（第二章跳過不記完成進度）。
+        const list = lm.missionList || TUTORIAL_MISSIONS;
+        const m = list.find((x) => x.id === lm.currentMissionId)
+          || list.find((x) => (root.querySelector('.mission-head')?.textContent || '').includes(x.title));
+        lm.missionSeen = lm.missionSeen || [];
         if (m && !lm.missionSeen.includes(m.id)) lm.missionSeen.push(m.id);
       }
       renderBoard();
@@ -1972,5 +2136,5 @@ export function initPlayTab({ db, deckStore, startersData }) {
   }
 
   renderSetup();
-  return { renderSetup, hasMatch: () => match !== null, startTutorialMatch };
+  return { renderSetup, hasMatch: () => match !== null, startTutorialMatch, startTutorialChapter2 };
 }

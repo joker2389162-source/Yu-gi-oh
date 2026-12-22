@@ -1,0 +1,256 @@
+// 帳號（暱稱＋戰績＋每日挑戰）雲端備份的共用邏輯（client 與 server 共用
+// 同一套合併語意，避免兩邊判定不一致）。沿用牌組雲端同步的同步碼機制：
+// 無帳號、同步碼即憑證，同一組碼同時備份牌組與本 profile（見
+// server/src/index.js 的 account_sync_* 與 deckSyncStore.js）。
+//
+// profile = {
+//   version: 1,
+//   nickname, nicknameUpdatedAt,          // 暱稱（線上對戰/大廳顯示）
+//   matchRecords: [record...],            // 最近對局摘要（同 matchRecords.js 形狀，
+//                                         // 不含重播；勝敗統計由紀錄推導，不另存計數，
+//                                         // 避免兩台裝置合併時重複計數）
+//   dailyRecords: { [dateKey]: record },  // 每日挑戰（連勝由紀錄推導）
+//   updatedAt,
+// }
+//
+// 合併策略 mergeProfiles(local, remote)：聯集合併，永遠不因「對方沒有」而刪除，
+// 也不覆蓋較新紀錄：
+//   - matchRecords 依 id 取聯集；同 id 衝突以 finishedAt 較新者勝（平手保留 local）。
+//     合併後依 finishedAt 新到舊排序、上限 200 場（與本機上限一致）。
+//   - dailyRecords 依 dateKey 取聯集；同日衝突以 finishedAt 較「早」者勝——
+//     每日挑戰只記第一場完成，較早的那筆才是正式結果，較晚的是練習場，
+//     不能讓練習場洗掉正式勝負/連勝。finishedAt 缺失者輸給有時間者，平手保留 local。
+//   - nickname 以 nicknameUpdatedAt 較新者勝（平手保留 local）；從未設定過的
+//     裝置（空暱稱、時間 0）不會覆蓋雲端暱稱；主動清空（時間較新）則會同步清空。
+//   - 已知限制：本機刪除戰績（戰績頁清除）不會傳播，雲端還有的紀錄下次下載會
+//     合併回來（無墓碑設計）；UI 文案有說明。
+
+export const PROFILE_SYNC_LIMITS = {
+  maxNicknameLength: 24,
+  maxMatchRecords: 200,
+  maxDailyDays: 730,
+  maxPayloadBytes: 384 * 1024, // profile 部分 JSON 上限（牌組部分另有 deckSync 上限）
+};
+
+const MATCH_MODES = ['pve', 'hotseat', 'online', 'tutorial'];
+const AI_DIFFICULTIES = ['easy', 'normal', 'hard'];
+const ID_RE = /^[^\s\u0000-\u001f]{1,64}$/;
+const DATE_KEY_RE = /^\d{4}-\d{2}-\d{2}$/;
+// 容忍裝置時鐘稍微超前（同 deckSync）：超過的 updatedAt 夾到 now + 5 分鐘，
+// 避免一台時鐘錯誤的裝置讓暱稱「永遠最新」。
+const CLOCK_SKEW_MS = 5 * 60 * 1000;
+
+function cleanTimestamp(value, now) {
+  const n = Number(value);
+  if (!Number.isFinite(n) || n < 0) return 0;
+  return Math.min(Math.floor(n), now + CLOCK_SKEW_MS);
+}
+
+function cleanString(value, maxLength) {
+  if (typeof value !== 'string') return null;
+  const text = value.replace(/[\u0000-\u001f\u007f]/g, '').trim();
+  return text ? text.slice(0, maxLength) : null;
+}
+
+/**
+ * 清理暱稱：去控制字元、收斂空白、截到上限（以 code point 計，emoji 不切半）。
+ * 回傳字串（可為空字串＝未設定）。server 收到任何輸入都用這個，不 throw。
+ */
+export function sanitizeNickname(raw) {
+  if (typeof raw !== 'string') return '';
+  const text = raw.replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim();
+  return [...text].slice(0, PROFILE_SYNC_LIMITS.maxNicknameLength).join('');
+}
+
+/** client 設定暱稱時的驗證：回傳錯誤訊息，合法回傳 null。 */
+export function validateNickname(raw) {
+  const text = String(raw ?? '').trim();
+  if ([...text].length > PROFILE_SYNC_LIMITS.maxNicknameLength) {
+    return `暱稱最多 ${PROFILE_SYNC_LIMITS.maxNicknameLength} 字`;
+  }
+  return null;
+}
+
+export function emptyProfile() {
+  return {
+    version: 1,
+    nickname: '',
+    nicknameUpdatedAt: 0,
+    matchRecords: [],
+    dailyRecords: {},
+    updatedAt: 0,
+  };
+}
+
+function cleanIso(value) {
+  if (typeof value !== 'string' || !value) return null;
+  const t = Date.parse(value);
+  return Number.isNaN(t) ? null : new Date(t).toISOString();
+}
+
+function sanitizeMatchRecord(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  if (typeof raw.id !== 'string' || !ID_RE.test(raw.id)) return null;
+  if (!MATCH_MODES.includes(raw.mode)) return null;
+  if (raw.winnerIndex !== 0 && raw.winnerIndex !== 1) return null;
+  const finishedAt = cleanIso(raw.finishedAt);
+  if (!finishedAt) return null;
+  const myIndex = raw.myIndex === 0 || raw.myIndex === 1 ? raw.myIndex : null;
+  const deckNames = Array.isArray(raw.deckNames)
+    ? [cleanString(raw.deckNames[0], 100), cleanString(raw.deckNames[1], 100)]
+    : [null, null];
+  // 白名單重建：未知欄位一律丟棄，伺服器不儲存任意夾帶資料。
+  // result/myDeckName/opponentDeckName 一律由 winnerIndex/myIndex/deckNames 推導，
+  // 不信任上傳值，避免不一致的摘要污染統計。
+  return {
+    id: raw.id,
+    finishedAt,
+    mode: raw.mode,
+    result: myIndex === null ? null : (raw.winnerIndex === myIndex ? 'win' : 'loss'),
+    winnerIndex: raw.winnerIndex,
+    myIndex,
+    deckNames,
+    myDeckName: myIndex === null ? null : deckNames[myIndex],
+    opponentDeckName: myIndex === null ? null : deckNames[myIndex === 0 ? 1 : 0],
+    turns: Number.isFinite(raw.turns) && raw.turns > 0 ? Math.min(999, Math.floor(raw.turns)) : null,
+    aiDifficulty: AI_DIFFICULTIES.includes(raw.aiDifficulty) ? raw.aiDifficulty : null,
+    endReason: cleanString(raw.endReason, 32) || 'game-end',
+  };
+}
+
+function isDateKey(v) {
+  return typeof v === 'string' && DATE_KEY_RE.test(v)
+    && !Number.isNaN(Date.parse(`${v}T00:00:00Z`));
+}
+
+function sanitizeDailyRecord(key, raw) {
+  if (!isDateKey(key) || !raw || typeof raw !== 'object') return null;
+  if (raw.result !== 'win' && raw.result !== 'loss') return null;
+  return {
+    dateKey: key,
+    result: raw.result,
+    finishedAt: cleanIso(raw.finishedAt),
+    myDeckId: cleanString(raw.myDeckId, 64),
+    myDeckName: cleanString(raw.myDeckName, 100),
+    aiDeckId: cleanString(raw.aiDeckId, 64),
+    aiDeckName: cleanString(raw.aiDeckName, 100),
+    difficulty: AI_DIFFICULTIES.includes(raw.difficulty) ? raw.difficulty : null,
+    turns: Number.isFinite(raw.turns) && raw.turns > 0 ? Math.min(999, Math.floor(raw.turns)) : null,
+  };
+}
+
+function sortMatchRecords(records) {
+  return records.sort((a, b) =>
+    (Date.parse(b.finishedAt) - Date.parse(a.finishedAt))
+    || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0));
+}
+
+/**
+ * 驗證並清理一份 profile。結構錯誤（型別不對、筆數超上限）throw 附中文原因；
+ * 個別壞紀錄直接丟棄（戰績摘要一筆壞掉不該擋下整包同步）。
+ * null/undefined 視為空 profile（舊版 client 只同步牌組、雲端還沒有 profile）。
+ */
+export function sanitizeProfile(raw, { now = Date.now() } = {}) {
+  if (raw === null || raw === undefined) return emptyProfile();
+  if (typeof raw !== 'object' || Array.isArray(raw)) throw new Error('帳號同步資料格式錯誤');
+  const rawRecords = raw.matchRecords ?? [];
+  const rawDaily = raw.dailyRecords ?? {};
+  if (!Array.isArray(rawRecords)) throw new Error('戰績同步資料格式錯誤');
+  if (!rawDaily || typeof rawDaily !== 'object' || Array.isArray(rawDaily)) {
+    throw new Error('每日挑戰同步資料格式錯誤');
+  }
+  if (rawRecords.length > PROFILE_SYNC_LIMITS.maxMatchRecords) {
+    throw new Error(`戰績筆數超過上限（最多 ${PROFILE_SYNC_LIMITS.maxMatchRecords} 場）`);
+  }
+  if (Object.keys(rawDaily).length > PROFILE_SYNC_LIMITS.maxDailyDays) {
+    throw new Error(`每日挑戰紀錄超過上限（最多 ${PROFILE_SYNC_LIMITS.maxDailyDays} 天）`);
+  }
+  const recordById = new Map();
+  for (const item of rawRecords) {
+    const record = sanitizeMatchRecord(item);
+    if (!record) continue;
+    const prev = recordById.get(record.id);
+    if (!prev || Date.parse(record.finishedAt) > Date.parse(prev.finishedAt)) {
+      recordById.set(record.id, record);
+    }
+  }
+  const dailyRecords = {};
+  for (const [key, value] of Object.entries(rawDaily)) {
+    const record = sanitizeDailyRecord(key, value);
+    if (record) dailyRecords[key] = record;
+  }
+  return {
+    version: 1,
+    nickname: sanitizeNickname(raw.nickname),
+    nicknameUpdatedAt: cleanTimestamp(raw.nicknameUpdatedAt, now),
+    matchRecords: sortMatchRecords([...recordById.values()]),
+    dailyRecords,
+    updatedAt: cleanTimestamp(raw.updatedAt, now),
+  };
+}
+
+/**
+ * 把 remote 合併進 local，回傳 { profile, stats }。
+ * stats 相對於 local：recordsAdded / dailyAdded（新加入筆數）、
+ * recordsTotal / dailyTotal（合併後總數）、nicknameFrom（'local'|'remote'）。
+ * 輸入應先經 sanitizeProfile；本函式不修改輸入。
+ */
+export function mergeProfiles(local, remote, { now = Date.now() } = {}) {
+  const a = sanitizeProfile(local, { now });
+  const b = sanitizeProfile(remote, { now });
+
+  const nicknameFrom = b.nicknameUpdatedAt > a.nicknameUpdatedAt ? 'remote' : 'local';
+
+  const recordById = new Map(a.matchRecords.map((r) => [r.id, r]));
+  let recordsAdded = 0;
+  for (const record of b.matchRecords) {
+    const prev = recordById.get(record.id);
+    if (!prev) {
+      recordById.set(record.id, record);
+      recordsAdded++;
+    } else if (Date.parse(record.finishedAt) > Date.parse(prev.finishedAt)) {
+      recordById.set(record.id, record); // 同 id 較新摘要勝出，不覆蓋較新紀錄
+    }
+  }
+  const matchRecords = sortMatchRecords([...recordById.values()])
+    .slice(0, PROFILE_SYNC_LIMITS.maxMatchRecords);
+
+  const dailyRecords = { ...a.dailyRecords };
+  let dailyAdded = 0;
+  for (const [key, record] of Object.entries(b.dailyRecords)) {
+    const prev = dailyRecords[key];
+    if (!prev) {
+      dailyRecords[key] = record;
+      dailyAdded++;
+      continue;
+    }
+    // 同日衝突：第一場完成才是正式結果，finishedAt 較早者勝；
+    // 缺時間者輸給有時間者；平手/都缺時間保留 local。
+    const prevT = prev.finishedAt ? Date.parse(prev.finishedAt) : null;
+    const nextT = record.finishedAt ? Date.parse(record.finishedAt) : null;
+    if (nextT !== null && (prevT === null || nextT < prevT)) dailyRecords[key] = record;
+  }
+  const dailyKeys = Object.keys(dailyRecords).sort();
+  for (const key of dailyKeys.slice(0, Math.max(0, dailyKeys.length - PROFILE_SYNC_LIMITS.maxDailyDays))) {
+    delete dailyRecords[key]; // 超過上限刪最舊日期
+  }
+
+  const profile = {
+    version: 1,
+    nickname: nicknameFrom === 'remote' ? b.nickname : a.nickname,
+    nicknameUpdatedAt: Math.max(a.nicknameUpdatedAt, b.nicknameUpdatedAt),
+    matchRecords,
+    dailyRecords,
+    updatedAt: Math.max(a.updatedAt, b.updatedAt, now),
+  };
+  return {
+    profile,
+    stats: {
+      recordsAdded,
+      recordsTotal: matchRecords.length,
+      dailyAdded,
+      dailyTotal: Object.keys(dailyRecords).length,
+      nicknameFrom,
+    },
+  };
+}

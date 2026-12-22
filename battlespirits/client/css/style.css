@@ -1314,3 +1314,11 @@ body.in-battle:has(#tab-play.active) { overflow: hidden; }
 .bf-menu .bf-menu-surrender { color: var(--bad); }
 .game-over-extra { display: block; width: 100%; font-size: 13px; font-weight: 600; }
 .rematch-status { font-size: 14px; }
+
+/* 改進批次7 B組：帳號雲端戰績/暱稱/觀戰/教學第二章 */
+.account-sync { max-width: 640px; }
+.account-sync input[type="text"] { flex: 1 1 160px; min-height: 42px; }
+.lobby-room-actions { display: inline-flex; gap: 6px; flex-wrap: wrap; }
+.chat-readonly-note { margin: 6px 0 0; }
+#online-spectate { min-height: 42px; }
+#tutorial-ch2-btn { background: var(--collab); color: #160b2e; font-weight: 700; }

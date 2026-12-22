@@ -1,6 +1,8 @@
-// 「戰績」分頁：本機對戰紀錄統計＋對戰重播。資料只存在這台裝置的
-// localStorage（戰績 bs_match_records_v1、重播 bs_match_replays_v1），
-// 不上傳；清除按鈕會把戰績與重播全部刪掉。
+// 「戰績」分頁：本機對戰紀錄統計＋對戰重播＋帳號雲端備份。
+// 資料預設只存在這台裝置的 localStorage（戰績 bs_match_records_v1、
+// 重播 bs_match_replays_v1）；使用者主動用同步碼備份時，暱稱/戰績摘要/
+// 每日挑戰才上傳（重播不上傳）。清除按鈕刪本機戰績與重播，雲端副本還在，
+// 下次下載合併會回來（無刪除傳播，文案有說明）。
 // 重播只保留最近 MAX_REPLAYS 場（容量淘汰只刪重播、不影響戰績），
 // 舊紀錄／已被淘汰的場次顯示「無重播」。
 import {
@@ -14,6 +16,10 @@ import {
 import {
   dateKeyOf, loadDailyRecords, clearDailyRecords, dailySummary, DAILY_DIFFICULTY_LABELS,
 } from './dailyChallenge.js';
+import { deckStore } from './deckStore.js';
+import { savedOrDefaultServerUrl } from './serverUrl.js';
+import { generateSyncCode, validateSyncCode, uploadAccount, downloadAccount } from './deckSyncClient.js';
+import { loadNickname, saveNickname, exportProfilePayload, mergeRemoteProfile } from './profile.js';
 
 const escHtml = (v) => String(v ?? '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
 
@@ -216,6 +222,102 @@ export function initStatsTab({ db = null } = {}) {
     </div>`;
   }
 
+  // 帳號與雲端戰績：暱稱設定＋同步碼備份/還原（與牌組同步同一組碼、
+  // 同一支 account_sync；換裝置輸入同步碼下載即可還原牌組/暱稱/戰績/連勝）。
+  let accountStatus = '';
+  function accountSectionHtml() {
+    const { name } = loadNickname();
+    let remembered = '';
+    try { remembered = localStorage.getItem('bs_deck_sync_code') || ''; } catch { /* ignore */ }
+    return `<div class="account-sync deck-sync">
+      <h4>👤 帳號與雲端戰績</h4>
+      <p class="deck-sync-warn">⚠️ 同步碼等同密碼，不要分享給任何人（拿到的人能讀寫你的全部牌組、暱稱與戰績）。伺服器重啟或部署平台清理可能遺失雲端資料，同步不是備份——請保留同步碼。合併規則：戰績與每日挑戰聯集合併、不覆蓋較新紀錄；本機清除戰績不會刪雲端副本，下次下載會合併回來。</p>
+      <label>暱稱（顯示於線上對戰與大廳）
+        <span class="deck-sync-row">
+          <input id="account-nickname" type="text" maxlength="24" placeholder="未設定（顯示為玩家1/玩家2）" value="${escHtml(name)}" />
+          <button id="account-nickname-save" type="button">儲存暱稱</button>
+        </span>
+      </label>
+      <input id="account-sync-code" type="password" placeholder="同步碼（至少 12 字元，區分大小寫）" autocomplete="off" maxlength="128" value="${escHtml(remembered)}" />
+      <div class="deck-sync-row">
+        <button id="account-sync-generate" type="button">產生同步碼</button>
+        <label class="deck-sync-check"><input id="account-sync-show" type="checkbox" /> 顯示同步碼</label>
+        <label class="deck-sync-check"><input id="account-sync-remember" type="checkbox" ${remembered ? 'checked' : ''} /> 在這台裝置記住同步碼（共用裝置請勿勾選）</label>
+      </div>
+      <div class="deck-sync-row">
+        <button id="account-sync-upload" type="button">⬆ 上傳備份（牌組＋戰績）</button>
+        <button id="account-sync-download" type="button">⬇ 下載還原/合併</button>
+      </div>
+      <p class="deck-sync-status" id="account-sync-status" aria-live="polite">${escHtml(accountStatus)}</p>
+    </div>`;
+  }
+
+  function wireAccountSection() {
+    const statusEl = root.querySelector('#account-sync-status');
+    if (!statusEl) return;
+    const setStatus = (text) => { accountStatus = text; statusEl.textContent = text; };
+    root.querySelector('#account-nickname-save').onclick = () => {
+      const input = root.querySelector('#account-nickname');
+      const result = saveNickname(input.value);
+      if (!result.ok) return setStatus(`❌ ${result.error}`);
+      input.value = result.name;
+      setStatus(result.name
+        ? `✅ 暱稱已設為「${result.name}」，線上對戰與大廳會顯示；按上傳備份可同步到其他裝置。`
+        : '✅ 暱稱已清空，線上將顯示為玩家1/玩家2。');
+    };
+    const codeInput = root.querySelector('#account-sync-code');
+    root.querySelector('#account-sync-show').onchange = (e) => {
+      codeInput.type = e.target.checked ? 'text' : 'password';
+    };
+    root.querySelector('#account-sync-generate').onclick = () => {
+      codeInput.value = generateSyncCode();
+      codeInput.type = 'text';
+      root.querySelector('#account-sync-show').checked = true;
+      setStatus('已產生新同步碼，請抄下來保存（遺失無法找回）。按「上傳備份」後，其他裝置輸入同一組碼即可下載還原。');
+    };
+    const runAccountSync = async (action) => {
+      const code = codeInput.value.trim();
+      const codeError = validateSyncCode(code);
+      if (codeError) return setStatus(`❌ ${codeError}`);
+      const buttons = ['#account-sync-generate', '#account-sync-upload', '#account-sync-download']
+        .map((sel) => root.querySelector(sel));
+      buttons.forEach((b) => { b.disabled = true; });
+      setStatus(action === 'upload' ? '上傳備份中…' : '下載還原/合併中…');
+      try {
+        const url = savedOrDefaultServerUrl();
+        const result = action === 'upload'
+          ? await uploadAccount(url, code, {
+            collection: deckStore.exportSyncPayload(),
+            profile: exportProfilePayload(),
+          })
+          : await downloadAccount(url, code);
+        const deckStats = deckStore.mergeRemote(result.collection);
+        const profileStats = mergeRemoteProfile(result.profile);
+        try {
+          if (root.querySelector('#account-sync-remember').checked) {
+            localStorage.setItem('bs_deck_sync_code', code);
+          } else {
+            localStorage.removeItem('bs_deck_sync_code');
+          }
+        } catch { /* ignore */ }
+        const nickname = loadNickname().name;
+        let text = action === 'upload'
+          ? `✅ 備份完成：牌組共 ${deckStore.all().length} 副、戰績 ${profileStats.recordsTotal} 場、每日挑戰 ${profileStats.dailyTotal} 天${nickname ? `、暱稱「${nickname}」` : ''}。換裝置輸入同一組同步碼即可還原。`
+          : `✅ 還原/合併完成：牌組共 ${deckStore.all().length} 副（新增 ${deckStats.added}）、戰績 ${profileStats.recordsTotal} 場（新增 ${profileStats.recordsAdded}）、每日挑戰 ${profileStats.dailyTotal} 天（新增 ${profileStats.dailyAdded}）${nickname ? `、暱稱「${nickname}」` : ''}。本機獨有紀錄保留、不覆蓋較新紀錄。`;
+        if (action === 'upload' && result.persisted === false) {
+          text += ' ⚠️ 伺服器未能寫入檔案，目前只存在記憶體，伺服器重啟後會遺失。';
+        }
+        accountStatus = `${text}（${new Date().toLocaleTimeString()}）`;
+        render(); // 戰績/暱稱已合併寫回，整頁重畫顯示最新統計
+      } catch (err) {
+        setStatus(`❌ ${action === 'upload' ? '上傳備份' : '下載還原'}失敗：${err.message}`);
+        buttons.forEach((b) => { b.disabled = false; });
+      }
+    };
+    root.querySelector('#account-sync-upload').onclick = () => runAccountSync('upload');
+    root.querySelector('#account-sync-download').onclick = () => runAccountSync('download');
+  }
+
   function render() {
     stopPlaying();
     const records = loadMatchRecords();
@@ -226,10 +328,12 @@ export function initStatsTab({ db = null } = {}) {
         <div class="stats-wrap">
           <h3>📊 戰績</h3>
           ${dailySectionHtml()}
+          ${accountSectionHtml()}
           <p class="stats-empty">還沒有對戰紀錄。打完一場（單機對電腦／本機雙人／連線對戰／教學對局）後，
-          勝負會自動記在這裡；中途離開的未結束對局不記錄。</p>
-          <p class="hint-small">紀錄只存在這台裝置的瀏覽器（localStorage），不會上傳到任何伺服器；最多保留最近 ${MAX_MATCH_RECORDS} 場。</p>
+          勝負會自動記在這裡；中途離開的未結束對局不記錄。換裝置來的話，在上方輸入同步碼下載還原即可。</p>
+          <p class="hint-small">紀錄預設只存在這台裝置的瀏覽器（localStorage）；用上方同步碼備份才會上傳。最多保留最近 ${MAX_MATCH_RECORDS} 場。</p>
         </div>`;
+      wireAccountSection();
       return;
     }
 
@@ -239,6 +343,7 @@ export function initStatsTab({ db = null } = {}) {
       <div class="stats-wrap">
         <h3>📊 戰績</h3>
         ${dailySectionHtml()}
+        ${accountSectionHtml()}
         <div class="stats-summary">
           <div class="stats-card"><span class="stats-num">${s.total}</span><span class="stats-label">總場次</span></div>
           <div class="stats-card"><span class="stats-num">${s.wins}</span><span class="stats-label">勝場</span></div>
@@ -247,7 +352,7 @@ export function initStatsTab({ db = null } = {}) {
         </div>
         <p class="hint-small">勝率以你的視角計算（單機／連線／教學）；本機雙人不計入勝率分母，
         玩家1 勝 ${s.hotseatPlayerWins[0]} 場、玩家2 勝 ${s.hotseatPlayerWins[1]} 場。
-        紀錄只存在這台裝置的瀏覽器，不會上傳；最多保留最近 ${MAX_MATCH_RECORDS} 場，超出自動刪最舊。
+        紀錄預設只存在這台裝置的瀏覽器，用上方同步碼備份才上傳（重播不上傳）；最多保留最近 ${MAX_MATCH_RECORDS} 場，超出自動刪最舊。
         重播保留最近 ${MAX_REPLAYS} 場（容量不足時先淘汰舊重播，不影響戰績統計）。</p>
 
         <h4>各模式</h4>
@@ -304,7 +409,7 @@ export function initStatsTab({ db = null } = {}) {
     });
 
     root.querySelector('#stats-clear')?.addEventListener('click', () => {
-      if (!confirm(`確定清除全部 ${records.length} 場對戰紀錄、重播與每日挑戰紀錄（含連勝）？此動作無法復原。`)) return;
+      if (!confirm(`確定清除本機全部 ${records.length} 場對戰紀錄、重播與每日挑戰紀錄（含連勝）？此動作無法復原。注意：已用同步碼備份到雲端的副本不會被刪，下次下載合併會回來。`)) return;
       if (!confirm('再次確認：真的要把本機戰績、重播與每日挑戰全部刪掉嗎？')) return;
       stopPlaying();
       openReplay = null;
@@ -314,6 +419,7 @@ export function initStatsTab({ db = null } = {}) {
       render();
     });
 
+    wireAccountSection();
     if (openReplay) renderViewer();
   }
 
