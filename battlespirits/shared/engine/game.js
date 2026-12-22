@@ -1272,6 +1272,29 @@ export class Game {
         && !context.exhaustedInst && !opp.field.some((c) => c.exhausted)) return false;
     if (/ライフが減っていなかったとき/.test(body)
         && (this._lifeLostThisTurn?.[playerIdx] > 0)) return false;
+    // 批次12：相手生命本回合未減少／本回合用過魔法／關鍵字精靈攻擊・攔截中
+    if (/相手のライフが減っていなかったなら/.test(body)
+        && (this._lifeLostThisTurn?.[this.opponentIndex(playerIdx)] > 0)) return false;
+    if (/マジックカードを使用していたなら/.test(body)) {
+      const mu = this._magicUsedTurn?.[playerIdx];
+      const colorM = body.match(/(赤|緑|紫|白|青|黄)のマジックカードを使用していたなら/);
+      const famM = body.match(/系統[:：]?「([^」]+)」を持つマジックカードを使用していたなら/);
+      const cmap = { 赤: 'red', 緑: 'green', 紫: 'purple', 白: 'white', 青: 'blue', 黄: 'yellow' };
+      const ok = mu && mu.turn === this.turnCounter && mu.cardIds.some((id) => {
+        const c = this.db.getCard(id);
+        return (!colorM || (c.colors || []).includes(cmap[colorM[1]]))
+          && (!famM || (c.family || []).includes(famM[1]));
+      });
+      if (!ok) return false;
+    }
+    if ((m = body.match(/【([^】]+)】を持つ自分のスピリットが(アタック|ブロック)しているなら/))) {
+      const uid = m[2] === 'アタック' ? this.pendingAttack?.attackerUid : this.pendingAttack?.blockerUid;
+      const inst = p.field.find((c) => c.uid === uid);
+      const ok = inst && (this.db.getCard(inst.cardId).text || '').includes(`【${m[1]}】`);
+      if (!ok) return false;
+    }
+    if (/ブロック時効果を持つ自分のスピリットがいるなら/.test(body)
+        && !p.field.some((c) => /ブロック時/.test(this.db.getCard(c.cardId).text || ''))) return false;
     if (/バーストをセットしていないとき/.test(body) && p.burstZone.length) return false;
     if (/自分のアルティメットがいる(?:間|とき)/.test(body)
         && !p.field.some((c) => this.db.getCard(c.cardId).type === 'ultimate')) return false;
@@ -2303,7 +2326,7 @@ export class Game {
     const card = this.db.getCard(instance.cardId);
     const names = [card.name, ...(instance.extraNames || [])];
     for (const { clause } of this._allClauses(instance)) {
-      for (const a of clause.actions) if (a.type === 'nameTreat' && !a.scope) names.push(a.name);
+      for (const a of clause.actions) if (a.type === 'nameTreat' && !a.scope && a.name) names.push(a.name);
     }
     return names;
   }

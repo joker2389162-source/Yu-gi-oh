@@ -259,11 +259,11 @@ const record = (id, finishedAt, extra = {}) => ({
   assert.match(deckUI, /同步碼等同密碼，不要分享/);
   assert.match(deckUI, /uploadAccount/, '牌組同步一併備份 profile');
   const sw = read('client/sw.js');
-  assert.match(sw, /bs-shell-v(?:9|1[0-3])/, 'SW 升 v9 以上');
+  assert.match(sw, /bs-shell-v(?:9|1[0-4])/, 'SW 升 v9 以上');
   for (const entry of ['./js/profile.js', './js/tutorialChapter2.js', '../shared/engine/profileSync.js']) {
     assert.ok(sw.includes(entry), `SW 預快取 ${entry}`);
   }
-  assert.match(read('client/js/pwa.js'), /v(?:9-improvements7|10-improvements8|11-improvements9|12-improvements10|13-improvements11)/, '版本號 v9 以上');
+  assert.match(read('client/js/pwa.js'), /v(?:9-improvements7|10-improvements8|11-improvements9|12-improvements10|13-improvements11|14-improvements12)/, '版本號 v9 以上');
   ok('UI/SW 靜態稽核（入口/警告文案/v9 預快取/版本號）');
 }
 

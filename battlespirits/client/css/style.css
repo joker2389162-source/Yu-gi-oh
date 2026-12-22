@@ -1441,3 +1441,15 @@ html[data-colorblind="on"] .color-badges { display: inline-flex; }
 .tut-choice { text-align: left; padding: 10px 12px; }
 .tut-correct { color: var(--accent-2, #2e7d32); }
 .tut-wrong { color: #c62828; }
+
+/* 批次12：錦標賽面板、每日提醒、系列收集冊 */
+.tournament-panel { border: 1px solid var(--border); border-radius: 12px; padding: 12px; margin: 12px 0; background: var(--panel); }
+.tournament-head { font-weight: 800; margin-bottom: 6px; }
+.tourn-round { margin: 8px 0; }
+.tourn-match { padding: 4px 0; border-bottom: 1px dashed var(--border); }
+.daily-notify-row { flex-wrap: wrap; gap: 8px; align-items: center; }
+.collection-book { margin-top: 16px; }
+.collection-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+.collection-set { border: 1px solid var(--border); border-radius: 10px; padding: 10px; background: var(--panel); }
+.collection-bar { height: 8px; border-radius: 4px; background: var(--panel-2); overflow: hidden; margin-top: 6px; }
+.collection-bar > div { height: 100%; background: var(--accent-2, #2e7d32); }

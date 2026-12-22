@@ -1,5 +1,6 @@
 import { renderCardCard, observeLazyCardArt } from './cardView.js';
 import { loadFavoriteCardIdSet, toggleFavoriteCard } from './profile.js';
+import { RARITY_GROUPS, rarityGroupOf, loadOwnedIds, toggleOwned, collectionProgress, collectionScore } from './collection.js';
 
 export function initCardsTab({ db, setsData, getEditingDeckId, deckStore, refreshDeckUI }) {
   const root = document.getElementById('tab-cards');
@@ -59,6 +60,15 @@ export function initCardsTab({ db, setsData, getEditingDeckId, deckStore, refres
         <option value="bp">排序：BP高→低</option>
         <option value="name">排序：卡名</option>
       </select>
+      <select id="card-rarity-filter">
+        <option value="all">全部稀有度</option>
+        ${RARITY_GROUPS.map((g) => `<option value="${g.value}">稀有度 ${g.label}</option>`).join('')}
+      </select>
+      <select id="card-owned-filter">
+        <option value="all">全部（擁有狀態）</option>
+        <option value="owned">✅ 已擁有</option>
+        <option value="missing">⬜ 缺卡</option>
+      </select>
       <label class="chk"><input type="checkbox" id="card-collab-filter" /> 只看合作卡</label>
       <label class="chk"><input type="checkbox" id="card-favorite-filter" /> ⭐ 只看收藏</label>
       <label class="chk"><input type="checkbox" id="card-awoken-filter" /> 顯示轉醒背面卡（僅供查閱，不能直接加入卡組）</label>
@@ -66,6 +76,7 @@ export function initCardsTab({ db, setsData, getEditingDeckId, deckStore, refres
     <p class="hint" id="card-count-hint">點卡快速加入目前編輯的卡組，長按（或右鍵）放大看效果，點卡片右上角 ☆ 收藏愛用卡（隨同步碼備份）。要加入卡組請先到「卡組編輯」分頁建立/選擇一副卡組。</p>
     <div id="card-grid" class="bs-card-grid"></div>
     <div id="card-load-more-wrap" style="text-align:center;margin:16px 0;"></div>
+    <div id="collection-book" class="collection-book"></div>
   `;
 
   const grid = root.querySelector('#card-grid');
@@ -80,6 +91,9 @@ export function initCardsTab({ db, setsData, getEditingDeckId, deckStore, refres
   const costEl = root.querySelector('#card-cost-filter');
   const sortEl = root.querySelector('#card-sort');
   const awokenEl = root.querySelector('#card-awoken-filter');
+  const rarityEl = root.querySelector('#card-rarity-filter');
+  const ownedEl = root.querySelector('#card-owned-filter');
+  const collectionEl = root.querySelector('#collection-book');
 
   // 卡池已成長到上萬張，一次把符合條件的卡全部畫成DOM節點＋外部卡圖請求會非常卡，
   // 所以改成每次只畫一批（PAGE_SIZE），捲到底再用「顯示更多」按鈕載入下一批。
@@ -114,6 +128,9 @@ export function initCardsTab({ db, setsData, getEditingDeckId, deckStore, refres
     const collabOnly = collabEl.checked;
     const favoriteOnly = favoriteEl.checked;
     const favoriteIds = loadFavoriteCardIdSet(); // 每次重繪重讀（同步還原後即時反映）
+    const ownedIds = loadOwnedIds();
+    const rarityFilter = rarityEl.value;
+    const ownedFilter = ownedEl.value;
     const showAwoken = awokenEl.checked;
     const editingId = getEditingDeckId();
 
@@ -126,6 +143,9 @@ export function initCardsTab({ db, setsData, getEditingDeckId, deckStore, refres
       if (setFilter !== 'all' && c.set !== setFilter) return false;
       if (collabOnly && !c.collab) return false;
       if (favoriteOnly && !favoriteIds.has(c.id)) return false;
+      if (rarityFilter !== 'all' && rarityGroupOf(c.rarity) !== rarityFilter) return false;
+      if (ownedFilter === 'owned' && !ownedIds.has(c.id)) return false;
+      if (ownedFilter === 'missing' && ownedIds.has(c.id)) return false;
       if ((c.cost ?? 0) < costMin || (c.cost ?? 0) > costMax) return false;
       if (terms.length) {
         // haystack 每張卡只建一次並快取（全卡池每次搜尋重建約 40ms 桌面、手機更久）
@@ -223,6 +243,26 @@ export function initCardsTab({ db, setsData, getEditingDeckId, deckStore, refres
         }
       };
       el.appendChild(starBtn);
+      // 已擁有勾選（批次12，收集冊用；與收藏星號分開儲存）
+      const owned = ownedIds.has(card.id);
+      const ownedBtn = document.createElement('button');
+      ownedBtn.type = 'button';
+      ownedBtn.className = 'card-owned-btn';
+      ownedBtn.textContent = owned ? '✅' : '⬜';
+      ownedBtn.title = owned ? '已擁有（點取消）' : '標記已擁有';
+      ownedBtn.setAttribute('aria-label', `${owned ? '取消已擁有' : '標記已擁有'} ${card.nameZh || card.name}`);
+      ownedBtn.style.cssText = 'position:absolute;right:6px;top:76px;z-index:2;width:34px;height:34px;'
+        + 'border-radius:999px;border:1px solid rgba(255,255,255,.35);cursor:pointer;font-size:15px;line-height:1;'
+        + (owned ? 'background:rgba(46,125,50,.92);' : 'background:rgba(16,18,22,.72);');
+      ownedBtn.onclick = (ev) => {
+        ev.stopPropagation();
+        const nowOwned = toggleOwned(card.id);
+        showAddToast(nowOwned ? `✅ 已擁有「${card.nameZh || card.name}」` : `⬜ 取消已擁有「${card.nameZh || card.name}」`);
+        const scrollY = window.scrollY;
+        renderNow();
+        window.scrollTo(0, scrollY);
+      };
+      el.appendChild(ownedBtn);
       grid.appendChild(el);
     }
     if (list.length === 0) {
@@ -231,6 +271,7 @@ export function initCardsTab({ db, setsData, getEditingDeckId, deckStore, refres
         : '<p class="hint">沒有符合條件的卡片。</p>';
     }
     disconnectLazyArt = observeLazyCardArt(grid);
+    renderCollectionBook(ownedIds);
 
     loadMoreWrap.innerHTML = '';
     if (list.length > shownCount) {
@@ -242,6 +283,30 @@ export function initCardsTab({ db, setsData, getEditingDeckId, deckStore, refres
       };
       loadMoreWrap.appendChild(btn);
     }
+  }
+
+  // 系列收集冊（批次12）：卡池收錄進度（非官方全彈張數）、收藏分數（非市價）。
+  function renderCollectionBook(ownedIds) {
+    const prog = collectionProgress(db.allCards(), ownedIds, setsByCode);
+    const score = collectionScore(db.allCards(), ownedIds);
+    const shown = prog.sets.filter((x) => x.total >= 20);
+    collectionEl.innerHTML = `
+      <h3>📚 系列收集冊</h3>
+      <p class="hint">卡池收錄進度：已擁有 ${prog.ownedTotal}/${prog.total} 張（${(prog.rate * 100).toFixed(1)}%）・完成系列 ${prog.completeSets} 個・收藏分數 ${score}（稀有度加權，非市價；資料無價格欄位）。點系列可篩選，卡片右側 ⬜ 標記已擁有。僅列 20 張以上系列。</p>
+      <div class="collection-grid">${shown.map((x) => `
+        <button type="button" class="collection-set" data-set="${x.code}" style="text-align:left;cursor:pointer;">
+          <b>${x.code}</b>${x.complete ? ' 🏆' : ''}<br>
+          <span class="hint-small">${x.name || ''}</span><br>
+          ${x.owned}/${x.total}（${Math.round(x.rate * 100)}%）
+          <div class="collection-bar"><div style="width:${Math.round(x.rate * 100)}%"></div></div>
+        </button>`).join('')}</div>`;
+    collectionEl.querySelectorAll('.collection-set').forEach((btn) => {
+      btn.onclick = () => {
+        setEl.value = btn.dataset.set;
+        render();
+        window.scrollTo(0, 0);
+      };
+    });
   }
 
   function render() {
@@ -263,6 +328,8 @@ export function initCardsTab({ db, setsData, getEditingDeckId, deckStore, refres
   favoriteEl.onchange = render;
   awokenEl.onchange = render;
   costEl.onchange = render;
+  rarityEl.onchange = render;
+  ownedEl.onchange = render;
   sortEl.onchange = render;
   render();
 

@@ -133,7 +133,22 @@ function canonicalizeBody(body) {
     .replace(/自分の契約スピリットの「([^」]+)」がいる(?:とき|間)/g, '自分の「$1」がいる')
     .replace(/自分の「([^」]+)」があれば/g, '自分の「$1」があるとき')
     .replace(/自分のフィールドに系統[:：]?「([^」]+)」を持つスピリットがいる(?:とき|間)/g,
-      '系統：「$1」を持つ自分のスピリットがいるなら');
+      '系統：「$1」を持つ自分のスピリットがいるなら')
+    // ---- 批次12 正規化 ----
+    // 漢字「時」事件句（標準賽新寫法）→ とき（既有事件比對/條件判定）
+    .replace(/(した|された|減った|増えた|戻った|置かれた|破棄された|召喚された|使用した|ブロックしている|アタックしている|疲労した|回復した)時/g, '$1とき')
+    // 魂核心圖示被剝除的還原（資料破損型）
+    .replace(/自分のを/g, '自分の（ソウルコア）を')
+    .replace(/この(スピリット|アルティメット|ネクサス)にが置かれている/g, 'この$1に（ソウルコア）が置かれている')
+    .replace(/(?<!（ソウルコア）)以外のコア/g, '（ソウルコア）以外のコア')
+    .replace(/カウントエリアにがある/g, 'カウントエリアに（ソウルコア）がある')
+    // それが/そのカードが〜なら（無逗號）→ 補逗號供開啟卡判定
+    .replace(/((?:それが|そのカードが)、?(?!BP0なら)[^。]{0,45}なら)([^、])/g, '$1、$2')
+    // 破棄「まで」上限型 → 既有 mill 模式
+    .replace(/デッキを上から(\d+)枚まで破棄/g, 'デッキを上から$1枚破棄')
+    .replace(/デッキの上から(\d+)枚までをトラッシュに置く/g, 'デッキの上から$1枚をトラッシュに置く')
+    // BP比べで（標準賽新寫法）→ BPを比べ（既有戰鬥破壞事件判定）
+    .replace(/BP比べで/g, 'BPを比べ');
 }
 
 // 批次7：內文事件句 trigger 推斷。沒有『〜時』標記、但內文開頭就是事件句的
@@ -2509,8 +2524,8 @@ export function parseActions(clause) {
     });
   }
   // 棄核非魂核心→場上（以外のコア合計N個までをそれらに／好きなだけ置く）
-  m = B.match(/自分のトラッシュの以外のコア(?:合計)?(\d+)個(?:まで)?を([^。]{0,30}?)に置(?:く|ける)/)
-    || B.match(/自分のトラッシュの以外のコア(?:すべて)?を、?([^。]{0,40}?)に(?:好きなだけ)?置(?:く|ける)/);
+  m = B.match(/自分のトラッシュの(?:（ソウルコア）)?以外のコア(?:合計)?(\d+)個(?:まで)?を([^。]{0,30}?)に置(?:く|ける)/)
+    || B.match(/自分のトラッシュの(?:（ソウルコア）)?以外のコア(?:すべて)?を、?([^。]{0,40}?)に(?:好きなだけ)?置(?:く|ける)/);
   if (m && !has('coreFromTrash')) {
     const counted = /^\d+$/.test(m[1] || '');
     add('coreFromTrash', {
@@ -2941,6 +2956,37 @@ export function parseActions(clause) {
       && !actions.some((a) => a.type === 'separateBraveEffect')) {
     add('separateBraveEffect', { side: 'opponent', all: /すべて/.test(B) });
   }
+  // ---- 批次12 通用模式 ----
+  // コア+Nできる（具名/自身補核心）→ coreToOwnSpirit
+  m = B.match(/コア\+(\d+)(?:できる|する)/);
+  if (m && !has('coreToOwnSpirit') && !has('coreToSelf')) {
+    add('coreToOwnSpirit', { count: Number(m[1]), targets: 1 });
+  }
+  // 指定據點補到 LvN（必要なだけ）→ coreToOwnSpirit 近似補 2
+  if (/Lv\dになるように、?ボイドからコアを必要なだけ/.test(B) && !has('coreToOwnSpirit')) {
+    add('coreToOwnSpirit', { count: 2, targets: 1 });
+  }
+  // として扱う變則：Brave卡/無效果/具名視為 → nameTreat 旗標（靜態近似）
+  if (/(?:ブレイヴカードとしても扱う|効果の記述を持たないスピリットとして扱う|としても扱う)/.test(B)
+      && !actions.length) {
+    add('nameTreat', {});
+  }
+  // 回復狀態召喚
+  if (/回復状態で召喚する/.test(B) && !has('summonFree')) {
+    add('summonFree', { from: 'hand', refreshed: true, ...parseTargetSpec(B) });
+  }
+  // 対象変更（このスピリットのみ/すべて）→ protection 近似（靜態）
+  if (/その対象を(?:このスピリットのみ|すべて)にできる/.test(B) && !actions.length) {
+    add('protection', { side: 'self' });
+  }
+  // 追加アタックステップ/追加ターン → extraStep 旗標（引擎未排程，靜態近似）
+  if (/追加でアタックステップを1回だけ行う|このターン終了後、『自分のターン』を行う/.test(B) && !actions.length) {
+    add('extraStep', {});
+  }
+  // 手元カード破棄 → discardOpponentHand 近似
+  if (/相手の手元に置いてあるカード\d+枚を破棄/.test(B) && !has('discardOpponentHand')) {
+    add('discardOpponentHand', { count: 1 });
+  }
   clause.actions = actions;
   clause.conditionalIgnored = hasUnparsedCondition(body, clause);
   return actions;
@@ -3094,6 +3140,14 @@ function hasUnparsedCondition(body, clause = {}) {
     /置かなければ(?:ブロック|アタック)できない/,
     /BPを比べるとき/,
     /でしか使えない/,
+    // ---- 批次12 條件真判定（game.js _conditionMet 同步實作）----
+    /相手のライフが減っていなかったなら/,
+    /マジックカードを使用していたなら/,
+    /【[^】]+】を持つ自分のスピリットが(?:アタック|ブロック)しているなら/,
+    /それがコスト\d+なら/,
+    /それが【[^】]+】を持つなら/,
+    /それが(?:赤|緑|紫|白|青|黄)のマジックカードなら/,
+    /ブロック時効果を持つ自分のスピリットがいるなら/,
     // ---- 批次9 條件真判定（game.js _conditionMet 同步實作）----
     // 前段效果結果（延遲判定：本回合事件計數）
     /この効果で[^。]{0,40}(?:破棄したとき|消滅したとき|手札に加えたとき|ブレイヴが召喚されたとき|戻したとき|回復したとき|召喚したとき|破壊したとき|コアを(?:\d+個以上|\d*個)?置いたとき|バーストをセットしたとき)/,

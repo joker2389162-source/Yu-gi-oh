@@ -1,7 +1,8 @@
 // 改進批次10（B 組）測試：賽季與獎勵、成就徽章、牌組推薦、
 // 線上大廳公開聊天室、無障礙（字體大小/色弱模式）。
 import { spawn } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import assert from 'node:assert/strict';
@@ -277,10 +278,14 @@ function fakeStorage() {
 }
 
 // 8. 大廳聊天真伺服器：訂閱補歷史、廣播含自己、暱稱、限頻、未訂閱擋下
+// LOBBY_CHAT_FILE 指向獨立 tmp 檔，避免跟真實 server/data/lobby-chat.json
+// 共用（批次11 加了檔案持久化後，共用會讓重跑 npm test 時「初始歷史為空」
+// 的假設被前一輪留下的訊息打破）。
 {
   const PORT = 18779;
+  const lobbyChatDir = mkdtempSync(join(tmpdir(), 'bs-lobby-chat-'));
   const server = spawn(process.execPath, [join(__dirname, '../src/index.js')], {
-    env: { ...process.env, PORT: String(PORT) },
+    env: { ...process.env, PORT: String(PORT), LOBBY_CHAT_FILE: join(lobbyChatDir, 'lobby-chat.json') },
     stdio: 'ignore',
   });
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));

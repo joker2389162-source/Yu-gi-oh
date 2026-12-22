@@ -25,6 +25,9 @@ import { actionPrompt, handCardStatus, nextStepLabel, shouldAutoAdvance, AUTO_ST
 import { fanTransform, fanOverlap, lifeCrystals, shouldShowRotateOverlay, isPortraitViewport, logLine } from './battlefield.js';
 import { loadRank, applyRankResult, rankTierFor, rankResultText, RANK_WIN_POINTS, RANK_LOSS_POINTS } from '../../shared/engine/rank.js';
 import { preloadDeckArt, preloadStateArt } from './cardArtPreload.js';
+import { createTournament, loadTournament, saveTournament, clearTournament, loadChampions, recordMatchResult, yourNextMatch, entrantById, ROUND_NAMES, tournamentSummary } from './tournament.js';
+import { loadNotifySettings, saveNotifySettings, requestNotifyPermission, notifyPermission, maybeNotifyDaily } from './dailyNotify.js';
+import { simulateOneGame } from './deckSim.js';
 
 // 提示與自動步驟偏好：預設都開（新手打開就知道要做什麼），可關並記住。
 function prefOn(key) { try { return localStorage.getItem(key) !== '0'; } catch { return true; } }
@@ -236,6 +239,103 @@ export function initPlayTab({ db, deckStore, startersData }) {
     }
   }
 
+  // ---- 錦標賽（批次12）：8 人單淘汰，你的場次親自打、其他場 AI 模擬 ----
+  function deckById(id) {
+    return startersData.starters.find((x) => x.id === id) || deckStore.all().find((x) => x.id === id) || null;
+  }
+  function advanceTournament(t) {
+    // 模擬所有「不含你」的待打場次，直到輪到你或產生冠軍。
+    let cur = t;
+    let guard = 0;
+    while (cur && !cur.championId && guard++ < 10) {
+      const pending = cur.matches.filter((m) => !m.winnerId && m.aId !== 'you' && m.bId !== 'you');
+      if (!pending.length) break;
+      for (const m of pending) {
+        const a = entrantById(cur, m.aId); const b = entrantById(cur, m.bId);
+        const deckA = deckById(a?.deckId); const deckB = deckById(b?.deckId);
+        let winnerId = m.aId;
+        if (deckA && deckB && db.isComplete()) {
+          const r = simulateOneGame(deckA, deckB, db, { myIndex: 0, difficulty: cur.difficulty });
+          winnerId = r.winner === 'loss' ? m.bId : m.aId;
+        }
+        cur = recordMatchResult(cur, m.round, m.index, winnerId);
+      }
+    }
+    saveTournament(cur);
+    return cur;
+  }
+  function tournamentHtml() {
+    const t = loadTournament();
+    const champs = loadChampions();
+    const champLine = champs.length
+      ? `<p class="hint-small">🏆 歷屆冠軍：${champs.slice(0, 5).map((c) => escHtml(c.championName) + (c.youWon ? '（你）' : '')).join('、')}</p>` : '';
+    if (!t) {
+      const std = startersData.starters.filter((x) => x.group === 'standard');
+      return `<div class="tournament-head">🏟️ 錦標賽（8 人單淘汰）</div>
+        <p class="daily-desc">你＋7 名對手，八強→四強→決賽。你的比賽親自打，其他場次 AI 模擬；冠軍會記錄下來。</p>
+        <div class="daily-row">
+          <select id="tourn-deck">${std.map((x) => `<option value="${x.id}">${escHtml(x.name)}</option>`).join('')}</select>
+          <select id="tourn-diff"><option value="easy">簡單</option><option value="normal" selected>普通</option><option value="hard">困難</option></select>
+          <label><input type="checkbox" id="tourn-aifill" checked> AI 補位</label>
+          <button id="tourn-start-btn" type="button">🏟️ 開賽</button>
+        </div>${champLine}`;
+    }
+    const sum = tournamentSummary(t);
+    const bracket = [0, 1, 2].map((r) => {
+      const ms = t.matches.filter((m) => m.round === r);
+      if (!ms.length) return '';
+      return `<div class="tourn-round"><b>${ROUND_NAMES[r]}</b>${ms.map((m) => {
+        const a = entrantById(t, m.aId); const b = entrantById(t, m.bId);
+        const nm = (e) => escHtml(e?.name || '?') + (m.winnerId && m.winnerId === e?.id ? ' ✅' : '');
+        return `<div class="tourn-match">${nm(a)} vs ${nm(b)}${m.winnerId ? '' : '（未打）'}</div>`;
+      }).join('')}</div>`;
+    }).join('');
+    const action = t.championId
+      ? `<span class="daily-status">${t.championId === 'you' ? '🏆 你是冠軍！' : `🏆 冠軍：${escHtml(sum.championName || '')}`}</span>
+         <button id="tourn-clear-btn" type="button">結束本屆</button>`
+      : sum.eliminated
+        ? `<span class="daily-status">你已被淘汰</span><button id="tourn-sim-btn" type="button">模擬到冠軍</button>
+           <button id="tourn-clear-btn" type="button">放棄本屆</button>`
+        : `<button id="tourn-play-btn" type="button">⚔️ 打${sum.roundName}</button>
+           <button id="tourn-clear-btn" type="button">放棄本屆</button>`;
+    return `<div class="tournament-head">🏟️ 錦標賽進行中・${sum.roundName}</div>${bracket}
+      <div class="daily-row">${action}</div>${champLine}`;
+  }
+  function wireTournament() {
+    const panel = root.querySelector('#tournament-panel');
+    if (!panel) return;
+    panel.querySelector('#tourn-start-btn')?.addEventListener('click', () => {
+      const myDeck = deckById(panel.querySelector('#tourn-deck')?.value);
+      const opponents = startersData.starters.filter((x) => x.group === 'standard' && x.id !== myDeck?.id);
+      const t = createTournament({
+        myDeck, starters: opponents.length ? opponents : startersData.starters,
+        difficulty: panel.querySelector('#tourn-diff')?.value || 'normal',
+        aiFill: panel.querySelector('#tourn-aifill')?.checked !== false,
+      });
+      if (!t) return alert('預組尚未載入，請稍候再試。');
+      advanceTournament(t);
+      renderSetup();
+    });
+    panel.querySelector('#tourn-clear-btn')?.addEventListener('click', () => { clearTournament(); renderSetup(); });
+    panel.querySelector('#tourn-sim-btn')?.addEventListener('click', () => {
+      const t = loadTournament(); if (t) advanceTournament(t); renderSetup();
+    });
+    panel.querySelector('#tourn-play-btn')?.addEventListener('click', () => {
+      const t = loadTournament();
+      const m = t && yourNextMatch(t);
+      if (!m) return renderSetup();
+      const me = entrantById(t, 'you');
+      const opp = entrantById(t, m.aId === 'you' ? m.bId : m.aId);
+      const deckA = deckById(me?.deckId); const deckB = deckById(opp?.deckId);
+      if (!deckA || !deckB) return alert('錦標賽牌組尚未載入，請稍候再試。');
+      startLocalMatch({
+        mode: 'pve', recordMode: 'tournament', deckA, deckB, aiIndex: 1,
+        aiDifficulty: t.difficulty, tutorial: false,
+        tournament: { id: t.id, round: m.round, index: m.index },
+      });
+    });
+  }
+
   function renderSetup() {
     document.body.classList.remove('in-battle');
     selectedHand = null;
@@ -268,7 +368,13 @@ export function initPlayTab({ db, deckStore, startersData }) {
             <span class="daily-status daily-status--${dailySum.todayStatus}">${dailyStatusText}</span>
             <button id="daily-start-btn" type="button">${dailySum.today ? '🔁 再練一場（不計連勝）' : '⚔️ 開始今日挑戰'}</button>
           </div>
+          <div class="daily-row daily-notify-row">
+            <label><input type="checkbox" id="daily-notify-on" ${loadNotifySettings().enabled ? 'checked' : ''}> 🔔 每日提醒通知</label>
+            <input type="time" id="daily-notify-time" value="${loadNotifySettings().time}" aria-label="提醒時間">
+            <span class="hint-small">${notifyPermission() === 'unsupported' ? '此瀏覽器不支援通知' : notifyPermission() === 'denied' ? '通知已被瀏覽器封鎖，請到網站設定開啟' : '網站開啟/回前景且今日未完成、過提醒時間才通知（每天一次）'}</span>
+          </div>
         </div>
+        <div class="tournament-panel" id="tournament-panel">${tournamentHtml()}</div>
         <div class="mode-tabs">
           <button class="mode-btn active" data-mode="pve">🤖 單機對電腦</button>
           <button class="mode-btn" data-mode="hotseat">👥 本機雙人（同螢幕輪流）</button>
@@ -301,6 +407,20 @@ export function initPlayTab({ db, deckStore, startersData }) {
         },
       });
     };
+    wireTournament();
+    maybeNotifyDaily();
+    root.querySelector('#daily-notify-on')?.addEventListener('change', async (e) => {
+      const settings = loadNotifySettings();
+      if (e.target.checked) {
+        const perm = await requestNotifyPermission();
+        if (perm !== 'granted') { e.target.checked = false; alert('通知未授權，無法開啟每日提醒。'); return; }
+      }
+      saveNotifySettings({ ...settings, enabled: e.target.checked, time: root.querySelector('#daily-notify-time')?.value || settings.time });
+      maybeNotifyDaily();
+    });
+    root.querySelector('#daily-notify-time')?.addEventListener('change', (e) => {
+      saveNotifySettings({ ...loadNotifySettings(), time: e.target.value });
+    });
     const body = root.querySelector('#mode-body');
     const buttons = root.querySelectorAll('.mode-btn');
 
@@ -785,7 +905,7 @@ export function initPlayTab({ db, deckStore, startersData }) {
     });
   }
 
-  function startLocalMatch({ mode, recordMode = null, deckA, deckB, aiIndex, aiDifficulty = 'normal', tutorial = false, seed = null, daily = null, chapter2 = false }) {
+  function startLocalMatch({ mode, recordMode = null, deckA, deckB, aiIndex, aiDifficulty = 'normal', tutorial = false, seed = null, daily = null, chapter2 = false, tournament = null }) {
     const game = new Game([deckA, deckB], db, {
       seed, // 每日挑戰固定種子洗牌；一般對局 null = 隨機
       humanPlayers: mode === 'pve' ? [0] : [0, 1],
@@ -806,13 +926,14 @@ export function initPlayTab({ db, deckStore, startersData }) {
       recorded: false,
       daily, // 每日挑戰資訊（null = 一般對局）；結束時記第一場結果/連勝
       dailyRecorded: null,
+      tournament, // 錦標賽場次（null = 一般對局）；結束時推進對戰表
       chapter2, // 第二章任務清單與完成偵測（見 tutorialChapter2.js）
       missionList: chapter2 ? CHAPTER2_MISSIONS : TUTORIAL_MISSIONS,
       surrenderedBy: null,
       // AI 隨機決策與洗牌共用種子亂數流（每日挑戰整場可重現）
       aiRng: seed !== null && seed !== undefined ? game.rng : null,
       // 再來一場：原樣重開同一組設定（每日挑戰同種子＝同手牌重試，練習不計）
-      rematchConfig: { mode, recordMode, deckA, deckB, aiIndex, aiDifficulty, tutorial, seed, daily, chapter2 },
+      rematchConfig: { mode, recordMode, deckA, deckB, aiIndex, aiDifficulty, tutorial, seed, daily, chapter2, tournament: null },
       deckNames: [deckA?.name || null, deckB?.name || null],
       // 批次9 分析欄位：牌組 id/主色/來源（預組或自組）
       deckIds: [deckA?.id || null, deckB?.id || null],
@@ -953,6 +1074,14 @@ export function initPlayTab({ db, deckStore, startersData }) {
       });
       lm.dailyRecorded = recorded;
     }
+    if (lm.tournament) {
+      const t = loadTournament();
+      if (t && t.id === lm.tournament.id) {
+        const oppId = t.matches.find((m) => m.round === lm.tournament.round && m.index === lm.tournament.index);
+        const winnerId = lm.game.winner === 0 ? 'you' : (oppId?.aId === 'you' ? oppId?.bId : oppId?.aId);
+        advanceTournament(recordMatchResult(t, lm.tournament.round, lm.tournament.index, winnerId));
+      }
+    }
     saveReplay(lm.replay?.finalize({ winner: lm.game.winner, endReason }));
   }
 
@@ -1072,6 +1201,13 @@ export function initPlayTab({ db, deckStore, startersData }) {
       gameOverExtra = lm.dailyRecorded
         ? `📅 每日挑戰今日${g.winner === 0 ? '勝利' : '敗北'}已記錄${sum.streak > 0 ? `・🔥 連勝 ${sum.streak} 天` : ''}`
         : '📅 每日挑戰練習場（今日結果已記錄，這場不計連勝）';
+    }
+    if (lm.tournament && g.winner !== null) {
+      const t = loadTournament();
+      const sum = t ? tournamentSummary(t) : null;
+      gameOverExtra = t?.championId === 'you' ? '🏆 錦標賽冠軍！已記錄'
+        : sum?.eliminated ? `🏟️ 錦標賽止步${ROUND_NAMES[lm.tournament.round]}，回對戰頁可模擬到冠軍`
+        : `🏟️ 錦標賽晉級！回對戰頁打${sum?.roundName || '下一輪'}`;
     }
     root.innerHTML = boardHtml(state, {
       viewer, mode: lm.mode, selectionMode, tutorialHint: hint, fx, autoMsg: lm.autoMsg || null, hintsOn: hintsOn(), autoStepsOn: autoStepsOn(), mission,
