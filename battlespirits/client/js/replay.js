@@ -413,3 +413,175 @@ export function describeLogEntry(entry, { nameOf = (id) => id, uidName = () => n
     default: return `${pre}${entry.type}${entry.cardId ? ' ' + card(entry.cardId) : ''}`;
   }
 }
+
+// ---- 重播分享代碼（批次8）----
+// 格式：BSREPLAY1.<base64url(payload)>，payload = [版本1, 旗標, 內容…, CRC32(4B BE)]
+// 內容是重播 JSON 的 UTF-8 bytes；旗標 bit0=1 表示內容經 deflate 壓縮
+// （CompressionStream，舊瀏覽器不支援時退回未壓縮、旗標 0，仍可匯入）。
+// CRC32 校驗擋下複製截斷/手改字元，錯誤分類比照牌組代碼的白話提示。
+// 代碼可能很長（整場盤面快照），屬正常；匯入後同時補一筆戰績紀錄，
+// 讓它出現在戰績頁最近對局、可隨時再開重播。
+export const REPLAY_CODE_PREFIX = 'BSREPLAY1.';
+const REPLAY_CODE_MAX_JSON_CHARS = 2_000_000;
+const REPLAY_CODE_MAX_FRAMES = 2000;
+
+export const REPLAY_CODE_ERROR_MESSAGES = {
+  empty: '你還沒有貼上重播代碼。請先複製別人分享的整串代碼（以 BSREPLAY1. 開頭），再貼上來匯入。',
+  'bad-prefix': '這串文字不是重播代碼（重播代碼應以 BSREPLAY1. 開頭）。請確認你複製的是「複製分享代碼」產生的整串文字，不是牌組代碼（BSDECK1.）或戰績文字，也不要漏掉開頭。',
+  checksum: '重播代碼校驗失敗，內容已損壞。常見原因是複製時少了尾巴、或中間被聊天軟體截斷/改字；請重新完整複製整串代碼再貼上（不要手動修改裡面的字元）。',
+  corrupt: '重播代碼損壞，無法解析。常見原因是複製不完整或貼上了別的文字；請請分享者重新複製一次代碼，再完整貼上。',
+  incomplete: '重播代碼內容不完整（缺少對局畫面資料）。這串代碼可能不是從本遊戲匯出的；請請分享者重新匯出一次。',
+  'too-large': '這串重播代碼異常地大，已拒絕匯入以保護瀏覽器。它可能不是真正的重播代碼，或對局異常地長；請確認來源後再試。',
+  unsupported: '這串重播代碼是較新版本產生的，目前版本無法解析。請先更新遊戲到最新版，再重新匯入。',
+};
+
+function replayCodeError(code, message) {
+  const err = new Error(message);
+  err.code = code;
+  return err;
+}
+
+export function classifyReplayCodeError(err) {
+  const code = err && typeof err.code === 'string' ? err.code : null;
+  if (code && REPLAY_CODE_ERROR_MESSAGES[code]) {
+    return { code, message: REPLAY_CODE_ERROR_MESSAGES[code] };
+  }
+  const raw = err?.message ? String(err.message) : '';
+  return {
+    code: 'unknown',
+    message: `匯入失敗${raw ? `（${raw}）` : ''}。請確認貼上的是完整的 BSREPLAY1. 重播代碼，再試一次。`,
+  };
+}
+
+export function friendlyReplayImportError(err) {
+  return classifyReplayCodeError(err).message;
+}
+
+// CRC32（IEEE）查表實作，純函式可測（"123456789" -> 0xCBF43926）。
+const CRC32_TABLE = (() => {
+  const table = new Uint32Array(256);
+  for (let n = 0; n < 256; n++) {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    table[n] = c >>> 0;
+  }
+  return table;
+})();
+
+export function crc32(bytes) {
+  let crc = 0xffffffff;
+  for (const b of bytes) crc = CRC32_TABLE[(crc ^ b) & 0xff] ^ (crc >>> 8);
+  return (crc ^ 0xffffffff) >>> 0;
+}
+
+function bytesToBase64Url(bytes) {
+  let binary = '';
+  const CHUNK = 0x8000;
+  for (let i = 0; i < bytes.length; i += CHUNK) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + CHUNK));
+  }
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+function base64UrlToBytes(text) {
+  const b64 = text.replace(/-/g, '+').replace(/_/g, '/');
+  const binary = atob(b64);
+  return Uint8Array.from(binary, (ch) => ch.charCodeAt(0));
+}
+
+async function deflateBytes(bytes) {
+  if (typeof CompressionStream === 'undefined') return null;
+  try {
+    const stream = new Blob([bytes]).stream()
+      .pipeThrough(new CompressionStream('deflate-raw'));
+    return new Uint8Array(await new Response(stream).arrayBuffer());
+  } catch {
+    return null;
+  }
+}
+
+async function inflateBytes(bytes) {
+  if (typeof DecompressionStream === 'undefined') {
+    throw replayCodeError('unsupported', '此瀏覽器不支援解壓縮重播代碼');
+  }
+  const stream = new Blob([bytes]).stream()
+    .pipeThrough(new DecompressionStream('deflate-raw'));
+  return new Uint8Array(await new Response(stream).arrayBuffer());
+}
+
+// 重播物件 -> 分享代碼。replay 需是 finalize/saveReplay 的形狀。
+export async function encodeReplayCode(replay) {
+  if (!isValidReplay(replay)) {
+    throw replayCodeError('incomplete', '這場重播資料不完整，無法產生分享代碼');
+  }
+  const jsonBytes = new TextEncoder().encode(JSON.stringify(replay));
+  const compressed = await deflateBytes(jsonBytes);
+  const useCompressed = !!compressed && compressed.length < jsonBytes.length;
+  const body = useCompressed ? compressed : jsonBytes;
+  const payload = new Uint8Array(2 + body.length + 4);
+  payload[0] = 1; // 代碼版本
+  payload[1] = useCompressed ? 1 : 0;
+  payload.set(body, 2);
+  const crc = crc32(payload.subarray(0, 2 + body.length));
+  payload[2 + body.length] = (crc >>> 24) & 0xff;
+  payload[3 + body.length] = (crc >>> 16) & 0xff;
+  payload[4 + body.length] = (crc >>> 8) & 0xff;
+  payload[5 + body.length] = crc & 0xff;
+  return REPLAY_CODE_PREFIX + bytesToBase64Url(payload);
+}
+
+// 分享代碼 -> 重播物件（驗校驗碼/大小/形狀，錯誤帶 .code 分類）。
+export async function decodeReplayCode(code) {
+  if (typeof code !== 'string' || !code.trim()) {
+    throw replayCodeError('empty', '重播代碼是空的');
+  }
+  const compact = code.replace(/\s+/g, '');
+  if (!compact.startsWith(REPLAY_CODE_PREFIX)) {
+    throw replayCodeError('bad-prefix', '不是有效的重播代碼（應以 BSREPLAY1. 開頭）');
+  }
+  const bodyText = compact.slice(REPLAY_CODE_PREFIX.length);
+  if (!bodyText) throw replayCodeError('corrupt', '重播代碼損壞，無法解析');
+  // base64url 長度上限先擋（約對應 2MB JSON 壓縮前大小的寬鬆上限）
+  if (bodyText.length > 3_000_000) {
+    throw replayCodeError('too-large', '重播代碼過大');
+  }
+  let payload;
+  try {
+    payload = base64UrlToBytes(bodyText);
+  } catch {
+    throw replayCodeError('corrupt', '重播代碼損壞，無法解析');
+  }
+  if (payload.length < 7) throw replayCodeError('corrupt', '重播代碼損壞，無法解析');
+  if (payload[0] !== 1) throw replayCodeError('unsupported', '重播代碼版本不支援');
+  const crcExpected = ((payload[payload.length - 4] << 24)
+    | (payload[payload.length - 3] << 16)
+    | (payload[payload.length - 2] << 8)
+    | payload[payload.length - 1]) >>> 0;
+  if (crc32(payload.subarray(0, payload.length - 4)) !== crcExpected) {
+    throw replayCodeError('checksum', '重播代碼校驗失敗');
+  }
+  const flags = payload[1];
+  let jsonBytes;
+  try {
+    jsonBytes = flags & 1
+      ? await inflateBytes(payload.subarray(2, payload.length - 4))
+      : payload.subarray(2, payload.length - 4);
+  } catch (err) {
+    if (err?.code === 'unsupported') throw err;
+    throw replayCodeError('corrupt', '重播代碼損壞，無法解析');
+  }
+  if (jsonBytes.length > REPLAY_CODE_MAX_JSON_CHARS) {
+    throw replayCodeError('too-large', '重播資料過大');
+  }
+  let replay;
+  try {
+    replay = JSON.parse(new TextDecoder().decode(jsonBytes));
+  } catch {
+    throw replayCodeError('corrupt', '重播代碼損壞，無法解析');
+  }
+  if (!isValidReplay(replay) || replay.frames.length > REPLAY_CODE_MAX_FRAMES
+    || !replay.frames.every((f) => Array.isArray(f) && f.length >= 7)) {
+    throw replayCodeError('incomplete', '重播代碼內容不完整');
+  }
+  return replay;
+}

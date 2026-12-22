@@ -20,6 +20,8 @@ import { diffBoardStates, fallbackSoundsFromDiff } from './boardFx.js';
 import { EMOTES, CHAT_MAX_LENGTH, shouldShowChat } from '../../shared/engine/chat.js';
 import { actionPrompt, handCardStatus, nextStepLabel, shouldAutoAdvance, AUTO_STEP_MESSAGES, STEP_PLAIN_LABELS, combatSummary, nextMission, TUTORIAL_MISSIONS, opponentThinking } from './boardUx.js';
 import { fanTransform, fanOverlap, lifeCrystals, shouldShowRotateOverlay, isPortraitViewport, logLine } from './battlefield.js';
+import { loadRank, applyRankResult, rankTierFor, rankResultText, RANK_WIN_POINTS, RANK_LOSS_POINTS } from '../../shared/engine/rank.js';
+import { preloadDeckArt, preloadStateArt } from './cardArtPreload.js';
 
 // 提示與自動步驟偏好：預設都開（新手打開就知道要做什麼），可關並記住。
 function prefOn(key) { try { return localStorage.getItem(key) !== '0'; } catch { return true; } }
@@ -417,8 +419,10 @@ export function initPlayTab({ db, deckStore, startersData }) {
         <label>我的卡組 <select id="online-my-deck">${deckSelectOptions()}</select></label>
         ${db.isComplete() ? '' : '<p class="hint-small eternal-wait-hint">⏳ 完整卡池背景載入中：永恆賽預組需等載入完成才能用於連線對戰（對手若用全卡池卡，畫面也要等載入完成才顯示得出來）。</p>'}
         <div class="online-actions">
-          <button id="online-queue">🎲 隨機對戰（同賽制自動配對）</button>
+          <button id="online-queue">🎲 隨機對戰（排位配對）</button>
+          <span class="rank-chip" title="段位分只存這台裝置；隨機配對勝 +${RANK_WIN_POINTS}、敗 -${RANK_LOSS_POINTS}，房號房與再戰不計分">${(() => { const r = loadRank(); const t = rankTierFor(r.rating); return `${t.icon} ${t.label} ${r.rating} 分（排位 ${r.wins} 勝 ${r.losses} 敗）`; })()}</span>
         </div>
+        <p class="hint-small">隨機對戰是排位場：優先配同段位/接近段位分的對手，等越久配對範圍越寬（30 秒後不限）。勝 +${RANK_WIN_POINTS} 分、敗 -${RANK_LOSS_POINTS} 分（下限 0），中途離開或投降算敗場；房號房、再戰一場不計分。段位分只存在這台裝置，不隨同步碼備份。</p>
         <div id="queue-waiting" class="queue-waiting" hidden>
           <span class="queue-spinner" aria-hidden="true"></span>
           <span id="queue-waiting-text">配對等待中…</span>
@@ -436,7 +440,7 @@ export function initPlayTab({ db, deckStore, startersData }) {
         <div class="lobby-panel">
           <div class="lobby-title">🏠 大廳 <span id="lobby-summary" class="hint-small">連線到伺服器後顯示…</span></div>
           <div id="lobby-rooms" class="lobby-rooms"></div>
-          <p class="hint-small">配對與大廳只在同一台伺服器內有效，沒有排名/技能分級；伺服器重啟後佇列與房間會清空。公開房進行中會列在下方可觀戰；私人房/配對房知道房號也能觀戰。</p>
+          <p class="hint-small">配對與大廳只在同一台伺服器內有效；伺服器重啟後佇列與房間會清空。公開房進行中會列在下方可觀戰；私人房/配對房知道房號也能觀戰。</p>
         </div>
         <div id="online-status" class="deck-status"></div>
         ${localStorage.getItem('bs_online_session') ? '<button id="online-resume">回到上一場連線對局（斷線重連）</button>' : ''}
@@ -632,6 +636,7 @@ export function initPlayTab({ db, deckStore, startersData }) {
       aiDifficulties: mode === 'pve' ? { [aiIndex]: aiDifficulty } : {},
     });
     game.start();
+    preloadDeckArt([deckA, deckB], db); // 開局預載雙方牌組卡圖（背景、省流量跳過）
     // 第二章固定情境：覆寫手牌/場面/核心/步驟（牌庫保留預組，抽牌照常）。
     if (chapter2) applyChapter2Scenario(game, db);
     const recordId = makeMatchRecordId(recordMode || mode);
@@ -1187,6 +1192,12 @@ export function initPlayTab({ db, deckStore, startersData }) {
       connBanner: reconnectBanner(net.connStatus, net.connDetail),
       opponentThinking: !spectator && opponentThinking(state, viewer),
       rematchState: net.rematchState || 'idle',
+      gameOverExtra: net.rankOutcome
+        ? `${rankResultText(net.rankOutcome)}。再戰一場不計段位分。`
+        : null,
+      quitWarning: net.ranked && !spectator && state.winner === null
+        ? '這是排位場：中途離開會記錄為敗場並扣段位分。確定離開對局？'
+        : null,
       spectator, spectatorCount: net.spectatorCount || 0,
       playerNames: net.nicknames || [null, null],
       ...viewFlags,
@@ -1196,6 +1207,9 @@ export function initPlayTab({ db, deckStore, startersData }) {
     playSoundBatch(fx.sounds);
     wireBoardControls({
       ...viewFlags,
+      quitWarning: net.ranked && !spectator && state.winner === null
+        ? '這是排位場：中途離開會記錄為敗場並扣段位分。確定離開對局？'
+        : null,
       onPlay: (handIndex) => net.action('play', { handIndex }),
       onSetBurst: (handIndex) => net.action('set-burst', { handIndex }),
       onAttachCore: (uid) => net.action('attach-core', { targetUid: uid }),
@@ -1281,6 +1295,7 @@ export function initPlayTab({ db, deckStore, startersData }) {
         net.intentionalClose = true;
         if (net.spectator) net.leaveSpectate();
         else {
+          net.settleRankedLeave?.(); // 排位場中途離開＝敗場結算（已結束不重複）
           net.leaveRoom();
           localStorage.removeItem('bs_online_session');
         }
@@ -1378,6 +1393,12 @@ export function initPlayTab({ db, deckStore, startersData }) {
     // 都用同一個 id，addMatchRecord 以 id 去重，不會重複記錄同一場。
     // 對手牌組名伺服器沒有傳，紀錄裡存 null（戰績頁顯示「未知」）。
     net.recordId = resume?.recordId || makeMatchRecordId('online');
+    // 排位：只有隨機配對（queue）或其斷線重連接回的場次計段位分；
+    // 房號房/觀戰/再戰不計（防互刷分）。rankOutcome 結算後顯示於結束橫幅。
+    net.ranked = !!queue || !!resume?.ranked;
+    net.rankOutcome = null;
+    net.opponentRating = null;
+    if (deck) preloadDeckArt([deck], db); // 線上先預載自己牌組卡圖
     net.myDeckName = deck?.name || resume?.myDeckName || null;
     net.recorded = false;
     net.connStatus = null; // 連線狀態橫幅：reconnecting/reconnected/failed/opponent-*
@@ -1406,6 +1427,7 @@ export function initPlayTab({ db, deckStore, startersData }) {
       net.token = token;
       localStorage.setItem('bs_online_session', JSON.stringify({
         url, code, token, playerIndex, recordId: net.recordId, myDeckName: net.myDeckName,
+        ranked: !!net.ranked,
       }));
     };
     // 連線狀態橫幅：更新狀態＋（對局中）重畫盤面讓橫幅即時出現/消失；
@@ -1439,8 +1461,21 @@ export function initPlayTab({ db, deckStore, startersData }) {
         endReason,
       });
       // 對手棄權（opponent-left）也存重播：最後 frame 是離開前的盤面，
-      // 勝者由 endReason/winner 標示。自己中途離開不走到這裡、不存。
+      // 勝者由 endReason/winner 標示。自己中途離開不走到這裡、不存
+      // （排位場例外：settleRankedLeave 以敗場結算，見下）。
       saveReplay(net.replay?.finalize({ winner: winnerIndex, endReason }));
+      if (net.ranked && !net.spectator) {
+        net.rankOutcome = applyRankResult({
+          matchId: net.recordId,
+          result: winnerIndex === net.playerIndex ? 'win' : 'loss',
+        });
+      }
+    };
+    // 排位場中途離開＝敗場（防打輸就跳掉躲扣分）；尚未開局/已結束不結算。
+    net.settleRankedLeave = () => {
+      if (!net.ranked || net.spectator || net.recorded) return;
+      if (!net.lastState || net.lastState.winner !== null) return;
+      recordOnline(net.playerIndex === 0 ? 1 : 0, 'left');
     };
     await net.connect();
     net.on('error', (m) => alert('伺服器錯誤：' + m.message));
@@ -1484,8 +1519,10 @@ export function initPlayTab({ db, deckStore, startersData }) {
       if (queueUi?.panel) queueUi.panel.hidden = false;
       const tick = () => {
         const sec = Math.floor((Date.now() - startedAt) / 1000);
-        const hint = sec >= 60 ? '。等超過 60 秒了：可以先取消，去打 AI 練習，或建立房號房邀朋友' : '';
-        if (queueUi?.text) queueUi.text.textContent = `🎲 配對等待中（${FORMATS[m.format]?.label || m.format}，佇列第 ${m.position} 位）已等 ${sec} 秒${hint}`;
+        const hint = sec >= 60 ? '。等超過 60 秒了：可以先取消，去打 AI 練習，或建立房號房邀朋友'
+          : sec >= 30 ? '（配對範圍已放寬到不限段位）'
+            : sec >= 15 ? '（配對範圍放寬中）' : '（優先配接近段位分的對手）';
+        if (queueUi?.text) queueUi.text.textContent = `🎲 排位配對等待中（${FORMATS[m.format]?.label || m.format}・${m.tier || ''} ${m.rating ?? ''} 分，佇列第 ${m.position} 位）已等 ${sec} 秒${hint}`;
         statusEl.textContent = `配對等待中…已等 ${sec} 秒${hint}`;
       };
       tick();
@@ -1505,9 +1542,15 @@ export function initPlayTab({ db, deckStore, startersData }) {
       stopQueueUi();
       net.roomCode = m.code;
       net.playerIndex = m.playerIndex;
+      net.ranked = m.ranked !== false;
+      if (Array.isArray(m.ratings)) {
+        net.opponentRating = m.ratings[net.playerIndex === 0 ? 1 : 0];
+      }
       syncReplayMeta();
       saveSession(m.code, m.token, m.playerIndex);
-      statusEl.textContent = '🎉 配對成功，遊戲開始！';
+      statusEl.textContent = net.opponentRating !== null && net.opponentRating !== undefined
+        ? `🎉 配對成功（對手 ${rankTierFor(net.opponentRating).label} ${net.opponentRating} 分），遊戲開始！`
+        : '🎉 配對成功，遊戲開始！';
     });
     const pushChat = (entry) => {
       if (!net.chatOpen) net.chatUnread = (net.chatUnread || 0) + 1;
@@ -1583,6 +1626,8 @@ export function initPlayTab({ db, deckStore, startersData }) {
       // 新的一場：戰績/重播重新計，舊場已在結束時記錄完畢。
       net.recordId = makeMatchRecordId('online');
       net.recorded = false;
+      net.ranked = false; // 再戰一場不計段位分（防同對手互刷）
+      net.rankOutcome = null;
       net.rematchState = 'idle';
       net.lastAutoKey = null;
       net.replay = createReplayRecorder({
@@ -1629,6 +1674,7 @@ export function initPlayTab({ db, deckStore, startersData }) {
         fxBaselinePending = false;
       }
       net.lastState = m.state;
+      preloadStateArt(m.state, db); // 對手新出現的卡圖背景補載（去重、只載一次）
       if (!net.spectator) net.replay?.captureOnline(m.state); // 先記 frame（含結束盤面）再存檔
       if (!net.spectator && m.state.winner !== null) {
         const surrendered = (m.state.recentLog || []).some((e) => e.type === 'surrender');
@@ -1655,7 +1701,7 @@ export function initPlayTab({ db, deckStore, startersData }) {
       net.token = resume.token;
       net.rejoinRoom(resume.code, resume.token, nickname || loadNickname().name);
     } else if (spectate) net.spectateRoom(spectate, nickname);
-    else if (queue) net.queueJoin(deck, nickname);
+    else if (queue) net.queueJoin(deck, nickname, loadRank().rating);
     else if (join) net.joinRoom(join, deck, nickname);
     else net.createRoom(deck, { isPublic, nickname });
   }
@@ -2008,7 +2054,7 @@ export function initPlayTab({ db, deckStore, startersData }) {
 
   function wireBoardControls(cb) {
     root.querySelector('#quit-btn')?.addEventListener('click', () => {
-      if (confirm('確定離開對局？')) cb.onQuit();
+      if (confirm(cb.quitWarning || '確定離開對局？')) cb.onQuit();
     });
     root.querySelector('#next-step-btn')?.addEventListener('click', cb.onNextStep);
     root.querySelector('#quit-btn-2')?.addEventListener('click', () => cb.onQuit());

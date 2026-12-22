@@ -69,8 +69,9 @@ export class NetClient {
     this.send({ type: 'create_room', deck, public: isPublic === true, nickname });
   }
 
-  queueJoin(deck, nickname = '') {
-    this.send({ type: 'queue_join', deck, nickname });
+  // 隨機配對（排位）：帶本機段位分，伺服器優先配接近分數者（rank.js）。
+  queueJoin(deck, nickname = '', rating = 0) {
+    this.send({ type: 'queue_join', deck, nickname, rating });
   }
 
   queueLeave() {

@@ -5,7 +5,7 @@
 //   client -> server:
 //     { type:'create_room', deck, public? }              建立房間（public=true 才列入大廳，預設私人）
 //     { type:'join_room', code, deck }                    加入房間，兩人到齊後自動開局
-//     { type:'queue_join', deck }                         隨機配對：依 deck.format 進佇列，同賽制兩人自動開局
+//     { type:'queue_join', deck, rating? }                隨機配對（排位）：依 deck.format 進佇列，優先配接近段位分者
 //     { type:'queue_leave' }                              離開配對佇列
 //     { type:'lobby_subscribe' } / { type:'lobby_unsubscribe' }  訂閱大廳資訊（節流廣播）
 //     { type:'action', name, payload }                    遊戲內操作，見 ACTION_HANDLERS（含 surrender 投降）
@@ -26,8 +26,8 @@
 //   server -> client:
 //     { type:'room_created', code, playerIndex }
 //     { type:'joined', playerIndex }
-//     { type:'queue_joined', format, position } / { type:'queue_left' }
-//     { type:'match_found', code, playerIndex, token, format }  配對成功（接著收到 state）
+//     { type:'queue_joined', format, position, rating, tier } / { type:'queue_left' }
+//     { type:'match_found', code, playerIndex, token, format, ranked, ratings }  配對成功（接著收到 state）
 //     { type:'lobby_info', online, queues, activeGames, publicRooms }
 //     { type:'opponent_joined' }
 //     { type:'state', state }                              個人化的對局快照（會隱藏對手手牌）
@@ -63,6 +63,7 @@ import {
   PROFILE_SYNC_LIMITS, sanitizeNickname, sanitizeProfile, mergeProfiles,
 } from '../../shared/engine/profileSync.js';
 import { MAX_SPECTATORS_PER_ROOM, maskStateForSpectator } from './spectator.js';
+import { sanitizeRating, rankTierFor, pickQueueOpponent } from '../../shared/engine/rank.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const dataDir = join(__dirname, '../../shared/data');
@@ -98,8 +99,13 @@ function makeCode() {
   return code;
 }
 
-// ---- 隨機配對佇列與大廳 ----
-// 佇列只存在本 server 記憶體：重啟清空、不同 server 之間不互通、無排名分級。
+// ---- 隨機配對佇列與大廳（批次8 排名配對）----
+// 佇列只存在本 server 記憶體：重啟清空、不同 server 之間不互通。
+// 段位分由 client 本機保存並在 queue_join 帶上（server 只清理範圍、
+// 不驗證真偽——本機分本來就可改，配對只求接近、不做防作弊承諾）。
+// 配對優先分差最小者；等待越久視窗越寬（rank.js ratingWindowForWait），
+// 逾時放寬到不限，冷門時段也配得到。佇列有等待者時定期重掃，
+// 視窗放寬後自動配對，不必等新玩家進佇列才觸發。
 const QUEUE_CAP_PER_FORMAT = Number(process.env.QUEUE_CAP_PER_FORMAT) || 200;
 const matchQueues = new Map(Object.keys(FORMATS).map((f) => [f, []])); // format -> [{ws, deck, enqueuedAt}]
 const queueRateLimiter = new RateLimiter(Number(process.env.QUEUE_RATE_LIMIT) || 20);
@@ -171,6 +177,80 @@ function removeFromQueue(ws) {
   return i !== -1;
 }
 
+// 配對成功開局：先到者 player 0、後到者 player 1，沿用既有房間/重連機制。
+function startQueueMatch(format, first, second) {
+  const code = makeCode();
+  const room = new Room(code);
+  room.format = format;
+  room.ranked = true; // 隨機配對＝排位場（client 據此結算段位分）
+  room.sockets[0] = first.ws;
+  room.decks[0] = first.deck;
+  room.tokens[0] = randomBytes(16).toString('hex');
+  room.sockets[1] = second.ws;
+  room.decks[1] = second.deck;
+  room.tokens[1] = randomBytes(16).toString('hex');
+  room.nicknames = [first.nickname || '', second.nickname || ''];
+  room.ratings = [first.rating, second.rating];
+  rooms.set(code, room);
+  first.ws.queueFormat = null;
+  second.ws.queueFormat = null;
+  first.ws.roomCode = code;
+  first.ws.playerIndex = 0;
+  second.ws.roomCode = code;
+  second.ws.playerIndex = 1;
+  send(first.ws, {
+    type: 'match_found', code, playerIndex: 0, token: room.tokens[0], format,
+    nicknames: [...room.nicknames], ranked: true, ratings: [...room.ratings],
+  });
+  send(second.ws, {
+    type: 'match_found', code, playerIndex: 1, token: room.tokens[1], format,
+    nicknames: [...room.nicknames], ranked: true, ratings: [...room.ratings],
+  });
+  room.game = new Game(room.decks, db, { humanPlayers: [0, 1] });
+  room.game.start();
+  room.broadcastState();
+  scheduleLobbyBroadcast();
+}
+
+// 掃一條佇列：清死連線後，依先到先配幫等待者挑分差最小且在視窗內的對手。
+// 回傳本輪配成的場數。queue_join 當下與定期重掃（視窗放寬）都走這裡。
+function tryMatchQueue(format, now = Date.now()) {
+  const list = matchQueues.get(format) || [];
+  for (let i = list.length - 1; i >= 0; i--) {
+    if (list[i].ws.readyState !== list[i].ws.OPEN) {
+      list[i].ws.queueFormat = null;
+      list.splice(i, 1);
+    }
+  }
+  let matched = 0;
+  for (;;) {
+    let paired = false;
+    for (const entry of [...list]) {
+      const opponent = pickQueueOpponent(list, entry, now);
+      if (!opponent) continue;
+      list.splice(list.indexOf(entry), 1);
+      list.splice(list.indexOf(opponent), 1);
+      const [first, second] = entry.enqueuedAt <= opponent.enqueuedAt
+        ? [entry, opponent] : [opponent, entry];
+      startQueueMatch(format, first, second);
+      matched++;
+      paired = true;
+      break;
+    }
+    if (!paired) break;
+  }
+  return matched;
+}
+
+// 等待視窗隨時間放寬，需要定期重掃才會在逾時後自動配上。
+const RANK_MATCH_TICK_MS = Number(process.env.RANK_MATCH_TICK_MS) || 2000;
+const rankMatchTimer = setInterval(() => {
+  for (const format of matchQueues.keys()) {
+    if (matchQueues.get(format).length >= 2) tryMatchQueue(format);
+  }
+}, RANK_MATCH_TICK_MS);
+rankMatchTimer.unref?.();
+
 const RECONNECT_GRACE_MS = Number(process.env.RECONNECT_GRACE_MS) || 10 * 60 * 1000;
 
 // 牌組雲端同步儲存：檔案優先（DECK_SYNC_FILE 可指定路徑），寫檔失敗退回記憶體。
@@ -195,6 +275,8 @@ class Room {
     this.createdAt = Date.now();
     this.nicknames = [null, null]; // 暱稱（client 設定，server 清理後顯示於對戰/大廳）
     this.spectators = new Set(); // 觀戰者 ws（唯讀：不能操作/傳訊息，可看聊天）
+    this.ranked = false; // 隨機配對排位場（房號房 false，不計段位分）
+    this.ratings = [null, null]; // 排位場雙方段位分（配對當下）
   }
 
   broadcastState() {
@@ -514,13 +596,23 @@ function serveStatic(req, res) {
     return;
   }
   const ext = extname(filePath).toLowerCase();
+  // ETag（批次8 首屏加速）：no-cache 的 HTML/SW 與短快取資源重訪時
+  // 帶 If-None-Match，未改版就回 304 不傳內容（index/JS/JSON 都省流量）。
+  const etag = `"${stat.size.toString(36)}-${Math.floor(stat.mtimeMs).toString(36)}"`;
   const headers = {
     'Content-Type': MIME[ext] || 'application/octet-stream',
+    ETag: etag,
     // HTML 與 service worker 不快取，確保新版即時生效；其餘短快取
     'Cache-Control': (ext === '.html' || filePath.endsWith('sw.js'))
       ? 'no-cache'
       : ext === '.png' || ext === '.webp' ? 'public, max-age=604800' : 'public, max-age=3600',
   };
+  const ifNoneMatch = req.headers['if-none-match'];
+  if (ifNoneMatch && ifNoneMatch.split(',').map((t) => t.trim()).includes(etag)) {
+    res.writeHead(304, headers);
+    res.end();
+    return;
+  }
   const acceptGzip = /\bgzip\b/.test(req.headers['accept-encoding'] || '');
   if (acceptGzip && GZIP_EXTS.has(ext) && stat.size > 1024) {
     headers['Content-Encoding'] = 'gzip';
@@ -611,39 +703,21 @@ wss.on('connection', (ws, req) => {
             list.splice(i, 1);
           }
         }
-        const waiting = list.find((e) => e.ws !== ws);
-        if (!waiting) {
-          if (list.length >= QUEUE_CAP_PER_FORMAT) throw new Error('配對佇列已滿，請稍後再試');
-          list.push({ ws, deck, nickname: ws.nickname, enqueuedAt: Date.now() });
-          ws.queueFormat = format;
-          send(ws, { type: 'queue_joined', format, position: list.length });
+        if (list.length >= QUEUE_CAP_PER_FORMAT) throw new Error('配對佇列已滿，請稍後再試');
+        const rating = sanitizeRating(msg.rating);
+        const entry = { ws, deck, nickname: ws.nickname, rating, enqueuedAt: Date.now() };
+        list.push(entry);
+        ws.queueFormat = format;
+        // 先試著配接近分數的等待者；配不到就留在佇列，視窗隨等待放寬，
+        // 定期重掃會在放寬後自動配上（tryMatchQueue）。
+        tryMatchQueue(format);
+        if (ws.queueFormat === format) {
+          send(ws, {
+            type: 'queue_joined', format, position: list.indexOf(entry) + 1,
+            rating, tier: rankTierFor(rating).label,
+          });
           scheduleLobbyBroadcast();
-          return;
         }
-        // 配對成功：沿用既有房間/重連機制開局。先到者 player 0、後到者 player 1。
-        list.splice(list.indexOf(waiting), 1);
-        waiting.ws.queueFormat = null;
-        const code = makeCode();
-        const room = new Room(code);
-        room.format = format;
-        room.sockets[0] = waiting.ws;
-        room.decks[0] = waiting.deck;
-        room.tokens[0] = randomBytes(16).toString('hex');
-        room.sockets[1] = ws;
-        room.decks[1] = deck;
-        room.tokens[1] = randomBytes(16).toString('hex');
-        room.nicknames = [waiting.nickname || '', ws.nickname || ''];
-        rooms.set(code, room);
-        waiting.ws.roomCode = code;
-        waiting.ws.playerIndex = 0;
-        ws.roomCode = code;
-        ws.playerIndex = 1;
-        send(waiting.ws, { type: 'match_found', code, playerIndex: 0, token: room.tokens[0], format, nicknames: [...room.nicknames] });
-        send(ws, { type: 'match_found', code, playerIndex: 1, token: room.tokens[1], format, nicknames: [...room.nicknames] });
-        room.game = new Game(room.decks, db, { humanPlayers: [0, 1] });
-        room.game.start();
-        room.broadcastState();
-        scheduleLobbyBroadcast();
         return;
       }
 

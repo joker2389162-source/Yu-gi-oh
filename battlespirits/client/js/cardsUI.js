@@ -1,4 +1,4 @@
-import { renderCardCard } from './cardView.js';
+import { renderCardCard, observeLazyCardArt } from './cardView.js';
 
 export function initCardsTab({ db, setsData, getEditingDeckId, deckStore, refreshDeckUI }) {
   const root = document.getElementById('tab-cards');
@@ -99,6 +99,9 @@ export function initCardsTab({ db, setsData, getEditingDeckId, deckStore, refres
   const PAGE_SIZE = 60;
   let shownCount = PAGE_SIZE;
   let debounceTimer = null;
+  // 卡圖懶載（批次8）：格子圖片先放 data-src，IntersectionObserver
+  // 接近可視範圍（提前 400px）才真的載入；重繪前先斷開舊觀察。
+  let disconnectLazyArt = null;
 
   function renderNow() {
     const q = searchEl.value.trim().toLowerCase();
@@ -147,6 +150,7 @@ export function initCardsTab({ db, setsData, getEditingDeckId, deckStore, refres
         : '要加入卡組請先到「卡組編輯」分頁建立/選擇一副卡組（點卡可先放大看效果）。') +
       (db.isComplete() ? '' : '（完整卡池背景載入中，目前僅標準賽卡包）');
 
+    disconnectLazyArt?.();
     grid.innerHTML = '';
     for (const card of visible) {
       const deck = editingId ? deckStore.get(editingId) : null;
@@ -183,6 +187,7 @@ export function initCardsTab({ db, setsData, getEditingDeckId, deckStore, refres
       grid.appendChild(el);
     }
     if (list.length === 0) grid.innerHTML = '<p class="hint">沒有符合條件的卡片。</p>';
+    disconnectLazyArt = observeLazyCardArt(grid);
 
     loadMoreWrap.innerHTML = '';
     if (list.length > shownCount) {

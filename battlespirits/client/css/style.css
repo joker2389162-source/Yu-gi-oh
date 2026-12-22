@@ -1322,3 +1322,39 @@ body.in-battle:has(#tab-play.active) { overflow: hidden; }
 .chat-readonly-note { margin: 6px 0 0; }
 #online-spectate { min-height: 42px; }
 #tutorial-ch2-btn { background: var(--collab); color: #160b2e; font-weight: 700; }
+
+/* 改進批次8：段位/牌組分享圖/重播分享代碼/卡圖懶載 */
+.rank-chip {
+  display: inline-flex; align-items: center; min-height: 42px; padding: 6px 12px;
+  border: 1px solid var(--accent-2); border-radius: 999px;
+  color: var(--accent-2); font-weight: 700; font-size: 14px;
+}
+.rank-stats, .replay-share {
+  margin: 12px 0; padding: 12px 14px;
+  border: 1px solid var(--border); border-radius: 12px; background: var(--panel);
+}
+.rank-stats h4, .replay-share h4 { margin: 0 0 8px; }
+.rank-stats-row { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: baseline; }
+.rank-current { font-size: 22px; font-weight: 800; }
+.rank-progress {
+  height: 12px; margin: 10px 0; border-radius: 999px; overflow: hidden;
+  background: var(--panel-2, #262d38); border: 1px solid var(--border);
+}
+.rank-progress-bar { height: 100%; background: linear-gradient(90deg, var(--accent), var(--accent-2)); }
+.rank-ladder { display: flex; flex-wrap: wrap; gap: 6px; }
+.rank-ladder-step {
+  padding: 3px 10px; border-radius: 999px; font-size: 12px;
+  border: 1px solid var(--border); color: var(--text-dim);
+}
+.rank-ladder-step--current { border-color: var(--accent-2); color: var(--accent-2); font-weight: 700; }
+.replay-share textarea {
+  width: 100%; box-sizing: border-box; margin: 6px 0; padding: 8px;
+  border-radius: 8px; border: 1px solid var(--border);
+  background: var(--bg, #14171c); color: var(--text);
+  font-family: monospace; font-size: 12px; word-break: break-all;
+}
+.replay-share button { min-height: 44px; padding: 8px 16px; }
+.replay-head-actions { display: inline-flex; gap: 8px; flex-wrap: wrap; }
+/* 懶載中的卡圖先佔位（data-src 未換成 src 前不顯示壞圖示） */
+img.bs-card-art[data-src] { background: linear-gradient(160deg, #2a313d, #1d222b); }
+.deck-actions { display: flex; flex-wrap: wrap; gap: 8px; }

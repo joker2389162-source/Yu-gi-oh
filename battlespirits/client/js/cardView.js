@@ -67,16 +67,52 @@ if (typeof window !== 'undefined') window.__bsCardArtFallback = function bsCardA
 };
 
 // 卡圖：有 image 網址就顯示真圖，沒有就用依屬性色產生的佔位卡框（不是真的官方卡圖）。
-export function cardArtHtml(card, { small } = {}) {
+// 效能（批次8）：decoding=async 不擋主執行緒；priority 給 fetchpriority
+// （搜尋格子/牌組小圖 low、放大圖 high）；deferSrc 時先只放 data-src，
+// 由 observeLazyCardArt 以 IntersectionObserver 接近可視範圍才真的載入
+// （搜尋頁一頁 60 張，不必讓瀏覽器自己猜 lazy 距離）。
+export function cardArtHtml(card, { small, priority, deferSrc } = {}) {
   if (card.image) {
     // 官方圖片伺服器會依 Referer 擋掉非官方網域的請求（防盜連結），
     // 不送 Referer 就能正常載入；少數卡片的圖檔本身在官方伺服器上就載不出來，
     // 這種情況用 onerror 退回佔位卡框，而不是顯示壞掉的圖示。
-    return `<img class="bs-card-art" src="${card.image}" alt="${cardDisplayName(card)}" loading="lazy" referrerpolicy="no-referrer"
+    const srcAttr = deferSrc ? `data-src="${card.image}"` : `src="${card.image}"`;
+    const priorityAttr = priority ? ` fetchpriority="${priority}"` : '';
+    return `<img class="bs-card-art" ${srcAttr} alt="${cardDisplayName(card)}" loading="lazy" decoding="async"${priorityAttr} referrerpolicy="no-referrer"
       data-card-name="${cardDisplayName(card)}" data-card-type="${card.type}" data-card-colors="${(card.colors || []).join(',')}"
       data-small="${small ? '1' : '0'}" onerror="window.__bsCardArtFallback(this)" />`;
   }
   return placeholderArtHtml(card, small);
+}
+
+// IntersectionObserver 懶載：root 內 img.bs-card-art[data-src] 接近可視
+// 範圍（rootMargin 預設提前 400px）才把 data-src 換成 src 真的載入。
+// 不支援 IO 的環境直接全部載入（退回原生行為）。回傳 disconnect 函式。
+export function observeLazyCardArt(root, { ObserverClass, rootMargin = '400px 0px' } = {}) {
+  if (!root?.querySelectorAll) return () => {};
+  const imgs = [...root.querySelectorAll('img.bs-card-art[data-src]')];
+  const promote = (img) => {
+    if (img.dataset?.src) {
+      img.src = img.dataset.src;
+      delete img.dataset.src;
+    }
+  };
+  const IO = ObserverClass
+    || (typeof IntersectionObserver !== 'undefined' ? IntersectionObserver : null);
+  if (!IO) {
+    imgs.forEach(promote);
+    return () => {};
+  }
+  const observer = new IO((entries) => {
+    for (const entry of entries) {
+      if (entry.isIntersecting) {
+        promote(entry.target);
+        observer.unobserve(entry.target);
+      }
+    }
+  }, { rootMargin });
+  imgs.forEach((img) => observer.observe(img));
+  return () => observer.disconnect();
 }
 
 const SUMMON_CONDITION_LABELS = {
@@ -198,7 +234,7 @@ export function renderCardCard(card, { onAdd, showQty, onAddContract, isContract
   ].filter(Boolean).join(' ');
   el.innerHTML = `
     <button type="button" class="bs-card-art-btn" title="${quickAdd && onAdd && !card.awokenForm ? '點卡快速加入卡組；長按或右鍵放大看效果' : '點卡放大看中文效果'}" aria-label="${escHtml(cardDisplayName(card))}，${quickAdd && onAdd && !card.awokenForm ? '點卡加入卡組，長按看效果' : '點卡放大看效果'}">
-      ${cardArtHtml(card)}
+      ${cardArtHtml(card, { priority: 'low', deferSrc: true })}
       <span class="bs-card-cost bs-card-cost--overlay">${card.cost}</span>
       ${showQty ? `<span class="bs-card-qty">×${showQty}</span>` : ''}
     </button>

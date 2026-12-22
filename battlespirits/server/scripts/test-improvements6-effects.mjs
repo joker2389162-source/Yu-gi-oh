@@ -135,7 +135,7 @@ const hasAction = (id, type, pred = () => true) =>
   const mine = inst('mine', spirit.id, [1, 1, 1]);
   const theirs = inst('theirs', spirit.id, [1, 1, 1, 1]);
   g._p(0).field.push(mine); g._p(1).field.push(theirs);
-  const clause = clausesOf('BS51-CP02')[0];
+  const clause = clausesOf('BS51-CP02').find((cl) => cl.actions.some((a) => a.type === 'coreRemove'));
   const action = clause.actions.find((a) => a.type === 'coreRemove');
   g._resolveAction(0, mine, clause, action);
   assert.equal(mine.cores.length, 3, '自己核心不被移除');

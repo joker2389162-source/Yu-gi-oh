@@ -7,12 +7,17 @@
 // 舊紀錄／已被淘汰的場次顯示「無重播」。
 import {
   loadMatchRecords, clearMatchRecords, computeMatchStats, formatWinRate,
+  addMatchRecord,
   MATCH_MODES, MATCH_MODE_LABELS, AI_DIFFICULTY_LABELS, MAX_MATCH_RECORDS,
 } from './matchRecords.js';
 import {
   loadReplay, replayIdSet, clearReplays, decodeFrame, describeLogEntry,
+  saveReplay, encodeReplayCode, decodeReplayCode, friendlyReplayImportError,
   MAX_REPLAYS,
 } from './replay.js';
+import {
+  loadRank, clearRank, rankTierFor, RANK_TIERS, RANK_WIN_POINTS, RANK_LOSS_POINTS,
+} from '../../shared/engine/rank.js';
 import {
   dateKeyOf, loadDailyRecords, clearDailyRecords, dailySummary, DAILY_DIFFICULTY_LABELS,
 } from './dailyChallenge.js';
@@ -34,6 +39,7 @@ function resultText(r) {
   if (r.mode === 'hotseat') return `玩家${r.winnerIndex + 1} 勝`;
   const base = r.result === 'win' ? '🏆 勝' : '敗';
   if (r.endReason === 'opponent-left') return `${base}（對手離開）`;
+  if (r.endReason === 'left') return `${base}（中途離開）`;
   if (r.endReason === 'surrender') return r.result === 'win' ? `${base}（對手投降）` : `${base}（投降）`;
   return base;
 }
@@ -126,7 +132,10 @@ export function initStatsTab({ db = null } = {}) {
       <div class="replay-wrap">
         <div class="replay-head">
           <h4>▶ 重播：${MATCH_MODE_LABELS[openReplay.mode] || ''}・${formatDate(openReplay.finishedAt)}</h4>
-          <button id="replay-close" type="button" class="replay-btn replay-btn--small">✕ 關閉重播</button>
+          <span class="replay-head-actions">
+            <button id="replay-export-code" type="button" class="replay-btn replay-btn--small">🔗 複製分享代碼</button>
+            <button id="replay-close" type="button" class="replay-btn replay-btn--small">✕ 關閉重播</button>
+          </span>
         </div>
         <p class="hint-small">${escHtml(openReplay.deckNames?.[bottomIdx] || playerLabel(openReplay, bottomIdx))}
           vs ${escHtml(openReplay.deckNames?.[topIdx] || playerLabel(openReplay, topIdx))}
@@ -156,6 +165,25 @@ export function initStatsTab({ db = null } = {}) {
       </div>`;
 
     const goTo = (idx) => { frameIdx = idx; renderViewer(); };
+    box.querySelector('#replay-export-code').onclick = async (e) => {
+      const btn = e.currentTarget;
+      btn.disabled = true;
+      try {
+        const code = await encodeReplayCode(openReplay);
+        try {
+          await navigator.clipboard.writeText(code);
+          btn.textContent = `✅ 已複製（${code.length} 字）`;
+        } catch {
+          prompt('複製這串重播分享代碼（很長屬正常，整串貼給朋友匯入）：', code);
+          btn.textContent = '🔗 複製分享代碼';
+        }
+      } catch (err) {
+        alert('產生分享代碼失敗：' + friendlyReplayImportError(err));
+        btn.textContent = '🔗 複製分享代碼';
+      } finally {
+        btn.disabled = false;
+      }
+    };
     box.querySelector('#replay-close').onclick = () => {
       stopPlaying();
       openReplay = null;
@@ -196,6 +224,74 @@ export function initStatsTab({ db = null } = {}) {
       renderViewer();
     }, Math.round(1100 / playSpeed));
     renderViewer();
+  }
+
+  // 段位區塊（批次8）：本機段位分/段位/進度條/各段位門檻。
+  function rankSectionHtml() {
+    const rank = loadRank();
+    const tier = rankTierFor(rank.rating);
+    const ladder = RANK_TIERS.map((t) => `<span class="rank-ladder-step${t.id === tier.id ? ' rank-ladder-step--current' : ''}">${t.icon} ${t.label} ${t.min}+</span>`).join('');
+    return `<div class="rank-stats">
+      <h4>🏅 段位（隨機配對排位）</h4>
+      <div class="rank-stats-row">
+        <span class="rank-current">${tier.icon} ${tier.label}・${rank.rating} 分</span>
+        <span class="hint-small">排位 ${rank.wins} 勝 ${rank.losses} 敗${tier.next ? `・距${tier.next.label}還差 ${tier.pointsToNext} 分` : '・已達最高段位'}</span>
+      </div>
+      <div class="rank-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(tier.progress * 100)}" aria-label="段位進度">
+        <div class="rank-progress-bar" style="width:${Math.round(tier.progress * 100)}%"></div>
+      </div>
+      <div class="rank-ladder">${ladder}</div>
+      <p class="hint-small">隨機對戰勝 +${RANK_WIN_POINTS} 分、敗 -${RANK_LOSS_POINTS} 分（下限 0）；配對優先找接近分數的對手，等越久範圍越寬。房號房、再戰、單機與教學不計分。段位分只存在這台裝置，不隨同步碼備份，換裝置從青銅重新開始。</p>
+    </div>`;
+  }
+
+  // 重播分享代碼匯入（批次8）：貼上 BSREPLAY1. 代碼還原別人的對局重播。
+  let replayImportStatus = '';
+  function replayShareSectionHtml() {
+    return `<div class="replay-share">
+      <h4>🎞️ 重播分享代碼</h4>
+      <p class="hint-small">把別人分享的整串代碼（BSREPLAY1. 開頭，可能很長，屬正常）貼上來匯入，就能在這裡看他的對局重播；匯入後會出現在下方最近對局。想分享自己的：在最近對局點「▶ 重播」，再按「複製分享代碼」。</p>
+      <textarea id="replay-import-code" rows="3" placeholder="貼上 BSREPLAY1. 開頭的重播代碼" aria-label="重播分享代碼"></textarea>
+      <div class="deck-sync-row">
+        <button id="replay-import-btn" type="button">匯入重播代碼</button>
+      </div>
+      <p class="deck-sync-status" id="replay-import-status" aria-live="polite">${escHtml(replayImportStatus)}</p>
+    </div>`;
+  }
+
+  function wireReplayShareSection() {
+    const btn = root.querySelector('#replay-import-btn');
+    if (!btn) return;
+    btn.onclick = async () => {
+      const statusEl = root.querySelector('#replay-import-status');
+      const code = root.querySelector('#replay-import-code').value;
+      btn.disabled = true;
+      if (statusEl) statusEl.textContent = '匯入中…';
+      try {
+        const replay = await decodeReplayCode(code);
+        saveReplay(replay);
+        // 補一筆戰績紀錄，匯入的重播才會列在最近對局、可隨時再開。
+        addMatchRecord({
+          id: replay.id,
+          mode: MATCH_MODES.includes(replay.mode) ? replay.mode : 'online',
+          winnerIndex: replay.winner,
+          myIndex: replay.myIndex,
+          deckNames: replay.deckNames,
+          aiDifficulty: replay.aiDifficulty,
+          endReason: replay.endReason || 'game-end',
+          finishedAt: replay.finishedAt,
+        });
+        replayImportStatus = `✅ 已匯入重播（${replay.frames.length} 步），在下方播放中。`;
+        openReplay = loadReplay(replay.id) || replay;
+        frameIdx = 0;
+        render();
+        renderViewer(true);
+      } catch (err) {
+        replayImportStatus = `❌ ${friendlyReplayImportError(err)}`;
+        if (statusEl) statusEl.textContent = replayImportStatus;
+        btn.disabled = false;
+      }
+    };
   }
 
   // 每日挑戰區塊：今日狀態、連勝、累計、最近 7 天（資料來自 dailyChallenge）。
@@ -327,13 +423,16 @@ export function initStatsTab({ db = null } = {}) {
       root.innerHTML = `
         <div class="stats-wrap">
           <h3>📊 戰績</h3>
+          ${rankSectionHtml()}
           ${dailySectionHtml()}
+          ${replayShareSectionHtml()}
           ${accountSectionHtml()}
           <p class="stats-empty">還沒有對戰紀錄。打完一場（單機對電腦／本機雙人／連線對戰／教學對局）後，
           勝負會自動記在這裡；中途離開的未結束對局不記錄。換裝置來的話，在上方輸入同步碼下載還原即可。</p>
           <p class="hint-small">紀錄預設只存在這台裝置的瀏覽器（localStorage）；用上方同步碼備份才會上傳。最多保留最近 ${MAX_MATCH_RECORDS} 場。</p>
         </div>`;
       wireAccountSection();
+      wireReplayShareSection();
       return;
     }
 
@@ -342,7 +441,9 @@ export function initStatsTab({ db = null } = {}) {
     root.innerHTML = `
       <div class="stats-wrap">
         <h3>📊 戰績</h3>
+        ${rankSectionHtml()}
         ${dailySectionHtml()}
+        ${replayShareSectionHtml()}
         ${accountSectionHtml()}
         <div class="stats-summary">
           <div class="stats-card"><span class="stats-num">${s.total}</span><span class="stats-label">總場次</span></div>
@@ -409,17 +510,19 @@ export function initStatsTab({ db = null } = {}) {
     });
 
     root.querySelector('#stats-clear')?.addEventListener('click', () => {
-      if (!confirm(`確定清除本機全部 ${records.length} 場對戰紀錄、重播與每日挑戰紀錄（含連勝）？此動作無法復原。注意：已用同步碼備份到雲端的副本不會被刪，下次下載合併會回來。`)) return;
-      if (!confirm('再次確認：真的要把本機戰績、重播與每日挑戰全部刪掉嗎？')) return;
+      if (!confirm(`確定清除本機全部 ${records.length} 場對戰紀錄、重播、每日挑戰紀錄（含連勝）與段位分？此動作無法復原，段位會回到青銅 0 分。注意：已用同步碼備份到雲端的戰績副本不會被刪，下次下載合併會回來（段位分不上雲端，刪了就沒了）。`)) return;
+      if (!confirm('再次確認：真的要把本機戰績、重播、每日挑戰與段位分全部刪掉嗎？')) return;
       stopPlaying();
       openReplay = null;
       clearMatchRecords();
       clearReplays();
       clearDailyRecords();
+      clearRank();
       render();
     });
 
     wireAccountSection();
+    wireReplayShareSection();
     if (openReplay) renderViewer();
   }
 

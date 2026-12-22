@@ -1,6 +1,8 @@
 import { createCardDatabase } from '../../shared/engine/cardDatabase.js';
 
 // 載入策略（手機首次開啟優化）：
+// 0. 首屏關鍵資料（sets/banlist/starters/symbols/cards-standard）同一輪
+//    全部平行抓取（批次8：原本精簡包等小檔抓完才開始抓，多一輪 RTT）。
 // 1. 先載精簡標準賽包 cards-standard.json（389 張、約 326KB，gzip 約 37KB），
 //    UI 立刻可用：搜尋/組牌/標準賽與標準/示範預組對戰都不用等完整卡池。
 //    永恆賽預組（group=eternal）的卡刻意不放進精簡包（避免精簡包變大拖慢
@@ -47,19 +49,14 @@ async function fetchJsonCached(url) {
 }
 
 export async function loadDatabase({ onFullPoolLoaded, onTextZhOverridesLoaded } = {}) {
-  const [setsData, banlistData, startersData, symbolsData] = await Promise.all([
+  // 首屏關鍵資料一輪平行抓完（精簡包不再排在小檔後面串行等待）。
+  const [setsData, banlistData, startersData, symbolsData, standardData] = await Promise.all([
     fetchJsonCached('../shared/data/sets.json'),
     fetchJsonCached('../shared/data/banlist.json'),
     fetchJsonCached('../shared/data/starters.json'),
     fetchJsonCached('../shared/data/symbols.json').catch(() => null),
+    fetchJsonCached('../shared/data/cards-standard.json').catch(() => null),
   ]);
-
-  let standardData = null;
-  try {
-    standardData = await fetchJsonCached('../shared/data/cards-standard.json');
-  } catch {
-    standardData = null;
-  }
 
   if (!standardData) {
     const [cardsData, textZhOverridesData, nameZhOverridesData] = await Promise.all([

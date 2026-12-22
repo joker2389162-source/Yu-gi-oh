@@ -213,6 +213,7 @@ export function initDeckTab({ db, deckStore, startersData, setEditingDeckId, get
       </div>
       <div class="deck-actions">
         <button id="deck-export-btn">複製卡表文字</button>
+        <button id="deck-share-image-btn" type="button">🖼️ 下載牌組分享圖（PNG）</button>
       </div>
       <div id="deck-card-list" class="deck-card-list"></div>
     `;
@@ -241,6 +242,24 @@ export function initDeckTab({ db, deckStore, startersData, setEditingDeckId, get
       alert('已複製卡表文字到剪貼簿（若瀏覽器阻擋剪貼簿權限，請手動複製下方內容）：\n\n' + text);
     };
 
+    root.querySelector('#deck-share-image-btn').onclick = async (e) => {
+      if (!deck.main.length) return alert('牌組是空的，先加入卡片再產生分享圖。');
+      const btn = e.currentTarget;
+      btn.disabled = true;
+      btn.textContent = '🖼️ 產生分享圖中…';
+      try {
+        // 牌組名/中文名×張數/費用曲線＋卡圖縮圖（載不到卡圖自動改色塊）。
+        // 動態載入：分享圖模組不進首屏模組圖，按下才抓（SW 已預快取）。
+        const { downloadDeckShareImage } = await import('./deckShareImage.js');
+        await downloadDeckShareImage(deck, db);
+      } catch (err) {
+        alert('分享圖產生失敗：' + err.message);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = '🖼️ 下載牌組分享圖（PNG）';
+      }
+    };
+
     const listBox = root.querySelector('#deck-card-list');
     for (const entry of deck.main) {
       let card;
@@ -252,7 +271,7 @@ export function initDeckTab({ db, deckStore, startersData, setEditingDeckId, get
       const row = document.createElement('div');
       row.className = 'deck-card-row';
       row.innerHTML = `
-        <span class="dc-thumb" title="點卡圖放大看效果">${cardArtHtml(card, { small: true })}</span>
+        <span class="dc-thumb" title="點卡圖放大看效果">${cardArtHtml(card, { small: true, priority: 'low' })}</span>
         <span class="dc-name">${escHtml(card.nameZh || card.name)}</span>
         <span class="dc-meta">費${card.cost}${card.bp != null ? ` BP${card.bp}` : ''}</span>
         <span class="dc-qty">×${entry.qty}</span>

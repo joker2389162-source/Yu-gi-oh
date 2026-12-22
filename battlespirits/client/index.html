@@ -5,6 +5,21 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Battle Spirits 線上對戰（地基版 / 開發中）</title>
   <link rel="stylesheet" href="css/style.css" />
+  <!-- 首屏加速（批次8）：modulepreload 攤平 ES module 匯入瀑布，
+       app.js 的直接相依與最重的引擎模組與 HTML 同時開始抓，
+       不必等 app.js 下載解析完才逐層發現。 -->
+  <link rel="modulepreload" href="js/dataLoader.js" />
+  <link rel="modulepreload" href="js/deckStore.js" />
+  <link rel="modulepreload" href="js/cardsUI.js" />
+  <link rel="modulepreload" href="js/deckUI.js" />
+  <link rel="modulepreload" href="js/playUI.js" />
+  <link rel="modulepreload" href="js/statsUI.js" />
+  <link rel="modulepreload" href="js/tutorial.js" />
+  <link rel="modulepreload" href="js/sound.js" />
+  <link rel="modulepreload" href="js/pwa.js" />
+  <link rel="modulepreload" href="../shared/engine/game.js" />
+  <link rel="modulepreload" href="../shared/engine/effects.js" />
+  <link rel="modulepreload" href="../shared/engine/ai.js" />
   <link rel="manifest" href="manifest.webmanifest" />
   <meta name="theme-color" content="#14171c" />
   <meta name="mobile-web-app-capable" content="yes" />

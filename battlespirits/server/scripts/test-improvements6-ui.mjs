@@ -195,7 +195,7 @@ const fakeStorage = () => {
   const cardsUI = read('client/js/cardsUI.js');
   assert.ok(cardsUI.includes('quickAdd: !!editingId') && cardsUI.includes('showAddToast'));
   const deckUI = read('client/js/deckUI.js');
-  assert.ok(deckUI.includes('dc-thumb') && deckUI.includes('cardArtHtml(card, { small: true })'),
+  assert.ok(deckUI.includes('dc-thumb') && deckUI.includes("cardArtHtml(card, { small: true, priority: 'low' })"),
     '牌組清單卡圖小圖');
   assert.ok(deckUI.includes('analysisHtml(deck)') && deckUI.includes('aria-live'),
     '費用曲線分析隨 renderEditor 即時更新');
