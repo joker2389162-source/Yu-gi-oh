@@ -1,10 +1,13 @@
 import { savedOrDefaultServerUrl } from './serverUrl.js';
 import { validateDeck, FORMATS } from '../../shared/engine/format.js';
-import { analyzeDeck, COLOR_LABELS, TYPE_LABELS } from '../../shared/engine/deckAnalysis.js';
+import { analyzeDeck, TYPE_LABELS } from '../../shared/engine/deckAnalysis.js';
 import { generateSyncCode, validateSyncCode, uploadAccount, downloadAccount } from './deckSyncClient.js';
 import { exportProfilePayload, mergeRemoteProfile } from './profile.js';
 import { friendlyDeckImportError } from '../../shared/engine/deckCode.js';
 import { cardArtHtml, openCardZoom, attachLongPress } from './cardView.js';
+import { recommendDecks } from './deckRecommend.js';
+import { loadMatchRecords, computeMatchStats } from './matchRecords.js';
+import { colorLabel, loadAccessibility } from './accessibility.js';
 const escHtml = (v) => String(v ?? '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
 
 export function initDeckTab({ db, deckStore, startersData, setEditingDeckId, getEditingDeckId, cardsUIRef }) {
@@ -55,6 +58,7 @@ export function initDeckTab({ db, deckStore, startersData, setEditingDeckId, get
           <p class="hint-small eternal-wait-hint" id="starter-wait-hint"></p>
           <button id="starter-import-btn">複製為我的卡組</button>
         </div>
+        <div class="deck-recommend" id="deck-recommend"></div>
       </div>
       <div class="deck-editor-panel">
         <div id="deck-editor"></div>
@@ -149,12 +153,12 @@ export function initDeckTab({ db, deckStore, startersData, setEditingDeckId, get
         <div class="curve-label">${b}費</div>
       </div>`).join('');
     const colorLine = Object.entries(a.colors).sort((x, y) => y[1] - x[1])
-      .map(([c, n]) => `${COLOR_LABELS[c]} ${n}`).join('｜') || '無';
+      .map(([c, n]) => `${colorLabel(c, { colorblind: loadAccessibility().colorblind })} ${n}`).join('｜') || '無';
     const typeLine = Object.entries(a.types).sort((x, y) => y[1] - x[1])
       .map(([t, n]) => `${TYPE_LABELS[t] || t} ${n}`).join('｜');
     const familyLine = a.families.map((f) => `${escHtml(f.name)} ${f.count}`).join('｜') || '無';
     const allevLine = Object.entries(a.alleviation.demand)
-      .map(([c, need]) => `${COLOR_LABELS[c]}色：需折抵 ${need} 張／來源 ${a.alleviation.sources[c] || 0} 張`)
+      .map(([c, need]) => `${colorLabel(c, { colorblind: loadAccessibility().colorblind })}色：需折抵 ${need} 張／來源 ${a.alleviation.sources[c] || 0} 張`)
       .join('；') || '無折抵需求';
     const tipIcon = { bad: '🔴', warn: '🟡', info: '🔵', ok: '🟢' };
     return `<div class="deck-analysis" aria-live="polite">
@@ -168,8 +172,54 @@ export function initDeckTab({ db, deckStore, startersData, setEditingDeckId, get
     </div>`;
   }
 
+  // 牌組推薦（批次10）：依收藏牌組＋戰績勝率評分預組，給弱點與換牌方向。
+  function renderRecommend() {
+    const box = root.querySelector('#deck-recommend');
+    if (!box) return;
+    const { profile, recommendations, ownDeckAdvice } = recommendDecks({
+      starters: startersData.starters,
+      ownDecks: deckStore.all(),
+      byDeck: computeMatchStats(loadMatchRecords()).byDeck,
+      db,
+      topN: 3,
+    });
+    const favText = profile.favoriteColors.length
+      ? `你的收藏常用顏色：${profile.favoriteColors.slice(0, 3).map((c) => `${colorLabel(c.color, { colorblind: loadAccessibility().colorblind })}色`).join('、')}（共 ${profile.deckCount} 副自組牌組）`
+      : '你還沒有自組牌組，先從下方推薦預組複製一副開始，之後會依你的收藏與勝率調整推薦。';
+    const recHtml = recommendations.map((r, i) => `<div class="recommend-card">
+      <div class="recommend-head"><strong>${i + 1}. ${escHtml(r.deck.name)}</strong><span class="recommend-score" title="依曲線健康度、收藏親和與你的勝率評分">推薦分 ${r.score}</span></div>
+      <p class="hint-small">${r.reasons.map(escHtml).join(' ')}</p>
+      <p class="hint-small">⚠️ 弱點：${r.weaknesses.map(escHtml).join(' ')}</p>
+      <p class="hint-small">🔧 建議換入方向：${r.swaps.map(escHtml).join(' ')}</p>
+      <button type="button" data-recommend-clone="${escHtml(r.deck.id)}" ${r.needsFullPool ? 'disabled title="完整卡池載入完成後才能複製"' : ''}>${r.needsFullPool ? '⏳ 等完整卡池載入' : '複製這副為我的卡組'}</button>
+    </div>`).join('');
+    const ownHtml = ownDeckAdvice ? `<div class="recommend-card recommend-card--own">
+      <div class="recommend-head"><strong>你的「${escHtml(ownDeckAdvice.deck.name)}」調整建議</strong><span class="recommend-score">健康分 ${ownDeckAdvice.score}</span></div>
+      <p class="hint-small">⚠️ 弱點：${ownDeckAdvice.weaknesses.map(escHtml).join(' ')}</p>
+      <p class="hint-small">🔧 建議換入方向：${ownDeckAdvice.swaps.map(escHtml).join(' ')}</p>
+    </div>` : '';
+    box.innerHTML = `<h4>🎯 牌組推薦</h4>
+      <p class="hint-small">${escHtml(favText)}</p>
+      ${recHtml}${ownHtml}`;
+    box.querySelectorAll('[data-recommend-clone]').forEach((btn) => {
+      btn.onclick = () => {
+        const starter = startersData.starters.find((x) => x.id === btn.dataset.recommendClone);
+        if (!starter) return;
+        if (missingCardIds(starter).length) {
+          return alert(`⏳ 「${starter.name}」需要完整卡池，目前背景載入中，載入完成後即可複製。`);
+        }
+        const deck = deckStore.cloneFrom(starter, `${starter.name}（複製）`);
+        setEditingDeckId(deck.id);
+        renderList();
+        renderEditor();
+        cardsUIRef.render();
+      };
+    });
+  }
+
   function renderEditor() {
     refreshStarterHint();
+    renderRecommend();
     const id = getEditingDeckId();
     if (!id) {
       editorEl.innerHTML = '<p class="hint">從左側選擇或建立一副卡組來編輯。</p>';

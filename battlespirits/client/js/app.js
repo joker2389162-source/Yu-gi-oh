@@ -7,11 +7,21 @@ import { initStatsTab } from './statsUI.js';
 import { openTutorial, tutorialSeen } from './tutorial.js';
 import { initSoundControls } from './sound.js';
 import { initPwa } from './pwa.js';
+import { initAccessibility } from './accessibility.js';
 
 // 音效控制（頂欄靜音/音量）與首次互動解鎖 AudioContext，
 // 在資料載入前就綁好，使用者第一下點擊就能解鎖。
 initSoundControls();
 initPwa(); // PWA 離線/安裝（不支援時靜默略過）
+// 無障礙（批次10）：字體大小/色弱模式先套用再載資料，避免字體閃爍；
+// 切換時重畫文字型顏色標籤處（戰場徽章靠 CSS 即時顯示，不用重畫對局）。
+initAccessibility({
+  onChange: () => {
+    if (cardsUIRef) cardsUIRef.render();
+    if (deckUIRef) deckUIRef.renderEditor();
+    if (statsUIRef) statsUIRef.render();
+  },
+});
 
 const tabButtons = document.querySelectorAll('.tab-btn');
 const tabPanels = document.querySelectorAll('.tab-panel');

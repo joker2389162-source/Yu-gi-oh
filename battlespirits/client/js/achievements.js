@@ -1,0 +1,159 @@
+// 成就徽章（批次10）：依既有本機資料即時推導里程碑，不另存進度——
+// 戰績（matchRecords）、每日挑戰（dailyChallenge）、收藏牌組數
+// （deckStore）、卡片收藏數（profile）、段位分（rank）到哪，徽章就解到哪；
+// 換裝置用同步碼還原上述資料後，徽章自動跟著回來。
+// 唯一存 localStorage 的是「已看過的已解鎖清單」，用來標示新解鎖。
+// 純函式與 storage 分離（storage 可注入假物件），方便 Node 測試。
+import { dailySummary } from './dailyChallenge.js';
+
+export const ACHIEVEMENTS_SEEN_KEY = 'bs_achievements_seen_v1';
+
+// metric 對應 computeAchievementMetrics 的欄位；target 為解鎖門檻。
+export const ACHIEVEMENTS = [
+  { id: 'first-win', icon: '🌱', title: '初嚐勝利', desc: '贏下第一場對局', metric: 'wins', target: 1, unit: '勝' },
+  { id: 'wins-10', icon: '⚔️', title: '十勝勇者', desc: '累計 10 勝', metric: 'wins', target: 10, unit: '勝' },
+  { id: 'wins-50', icon: '🛡️', title: '五十勝老將', desc: '累計 50 勝', metric: 'wins', target: 50, unit: '勝' },
+  { id: 'wins-100', icon: '🏆', title: '百勝傳說', desc: '累計 100 勝', metric: 'wins', target: 100, unit: '勝' },
+  { id: 'games-10', icon: '🎮', title: '熱身完畢', desc: '完成 10 場對局', metric: 'games', target: 10, unit: '場' },
+  { id: 'games-50', icon: '🔥', title: '對戰成癮', desc: '完成 50 場對局', metric: 'games', target: 50, unit: '場' },
+  { id: 'games-200', icon: '💀', title: '戰場常駐', desc: '完成 200 場對局', metric: 'games', target: 200, unit: '場' },
+  { id: 'streak-3', icon: '✨', title: '三連勝', desc: '連續贏下 3 場', metric: 'bestWinStreak', target: 3, unit: '連勝' },
+  { id: 'streak-5', icon: '🌟', title: '五連勝', desc: '連續贏下 5 場', metric: 'bestWinStreak', target: 5, unit: '連勝' },
+  { id: 'streak-10', icon: '☄️', title: '十連勝', desc: '連續贏下 10 場', metric: 'bestWinStreak', target: 10, unit: '連勝' },
+  { id: 'daily-1', icon: '📅', title: '每日報到', desc: '完成 1 天每日挑戰', metric: 'dailyDays', target: 1, unit: '天' },
+  { id: 'daily-7', icon: '🗓️', title: '一週全勤', desc: '累計完成 7 天每日挑戰', metric: 'dailyDays', target: 7, unit: '天' },
+  { id: 'daily-30', icon: '🌙', title: '月度挑戰者', desc: '累計完成 30 天每日挑戰', metric: 'dailyDays', target: 30, unit: '天' },
+  { id: 'daily-streak-3', icon: '🔥', title: '每日三連勝', desc: '每日挑戰連勝 3 天', metric: 'dailyBestStreak', target: 3, unit: '天' },
+  { id: 'daily-streak-7', icon: '🌋', title: '每日七連勝', desc: '每日挑戰連勝 7 天', metric: 'dailyBestStreak', target: 7, unit: '天' },
+  { id: 'decks-1', icon: '🃏', title: '組牌新手', desc: '收藏 1 副自己的牌組', metric: 'deckCount', target: 1, unit: '副' },
+  { id: 'decks-3', icon: '🗂️', title: '牌組收藏家', desc: '收藏 3 副自己的牌組', metric: 'deckCount', target: 3, unit: '副' },
+  { id: 'decks-5', icon: '📚', title: '牌組圖書館', desc: '收藏 5 副自己的牌組', metric: 'deckCount', target: 5, unit: '副' },
+  { id: 'decks-10', icon: '🏛️', title: '牌組博物館', desc: '收藏 10 副自己的牌組', metric: 'deckCount', target: 10, unit: '副' },
+  { id: 'favorites-10', icon: '⭐', title: '愛用標記', desc: '收藏 10 張卡片', metric: 'favoriteCount', target: 10, unit: '張' },
+  { id: 'favorites-50', icon: '💖', title: '卡片收藏家', desc: '收藏 50 張卡片', metric: 'favoriteCount', target: 50, unit: '張' },
+  { id: 'rank-silver', icon: '🥈', title: '白銀段位', desc: '段位分達 200（白銀）', metric: 'rating', target: 200, unit: '分' },
+  { id: 'rank-gold', icon: '🥇', title: '黃金段位', desc: '段位分達 400（黃金）', metric: 'rating', target: 400, unit: '分' },
+  { id: 'rank-diamond', icon: '💠', title: '鑽石段位', desc: '段位分達 800（鑽石）', metric: 'rating', target: 800, unit: '分' },
+  { id: 'rank-master', icon: '👑', title: '大師段位', desc: '段位分達 1000（大師）', metric: 'rating', target: 1000, unit: '分' },
+];
+
+const cleanCount = (v) => (Number.isFinite(v) ? Math.max(0, Math.floor(v)) : 0);
+
+/**
+ * 從原始資料算成就指標（純函式）：
+ * - records：戰績陣列（matchRecords 形狀，最新在前；只算有勝負視角的
+ *   result win/loss，本機雙人不計勝場/連勝，與戰績頁勝率口徑一致）。
+ * - dailyRecords：每日挑戰 { [dateKey]: record }。
+ * - deckCount / favoriteCount / rating：收藏牌組數、收藏卡數、段位分。
+ */
+export function computeAchievementMetrics({
+  records = [], dailyRecords = {}, deckCount = 0, favoriteCount = 0, rating = 0,
+} = {}) {
+  const list = (Array.isArray(records) ? records : [])
+    .filter((r) => r && (r.result === 'win' || r.result === 'loss'));
+  const wins = list.filter((r) => r.result === 'win').length;
+  // 連勝依時間先後算（紀錄存最新在前，先依 finishedAt 排序；時間相同
+  // 或缺失時保持原序的反向＝舊到新）。
+  const chronological = [...list].sort((a, b) => {
+    const ta = Date.parse(a.finishedAt) || 0;
+    const tb = Date.parse(b.finishedAt) || 0;
+    return ta - tb;
+  });
+  let bestWinStreak = 0;
+  let run = 0;
+  for (const r of chronological) {
+    run = r.result === 'win' ? run + 1 : 0;
+    bestWinStreak = Math.max(bestWinStreak, run);
+  }
+  const daily = dailySummary(dailyRecords && typeof dailyRecords === 'object' ? dailyRecords : {});
+  return {
+    wins,
+    games: list.length,
+    bestWinStreak,
+    dailyDays: daily.totalDays,
+    dailyWins: daily.wins,
+    dailyBestStreak: daily.bestStreak,
+    deckCount: cleanCount(deckCount),
+    favoriteCount: cleanCount(favoriteCount),
+    rating: cleanCount(rating),
+  };
+}
+
+/**
+ * 全部成就的解鎖狀態與進度：
+ * 回傳 { metrics, achievements: [{...定義, value, unlocked, progress, remaining}],
+ *        unlockedCount, total, nextClosest }（nextClosest 為未解鎖中進度
+ * 最高者，平手取門檻小者；全解鎖回 null）。
+ */
+export function computeAchievements(input = {}) {
+  const metrics = computeAchievementMetrics(input);
+  const achievements = ACHIEVEMENTS.map((def) => {
+    const value = metrics[def.metric] || 0;
+    return {
+      ...def,
+      value,
+      unlocked: value >= def.target,
+      progress: Math.min(1, value / def.target),
+      remaining: Math.max(0, def.target - value),
+    };
+  });
+  const locked = achievements.filter((a) => !a.unlocked)
+    .sort((a, b) => b.progress - a.progress || a.target - b.target);
+  return {
+    metrics,
+    achievements,
+    unlockedCount: achievements.filter((a) => a.unlocked).length,
+    total: achievements.length,
+    nextClosest: locked[0] || null,
+  };
+}
+
+// ---- 新解鎖標示（已看過清單）----
+function defaultStorage() {
+  try {
+    return typeof localStorage !== 'undefined' ? localStorage : null;
+  } catch {
+    return null;
+  }
+}
+
+export function loadSeenAchievements(storage = defaultStorage()) {
+  if (!storage) return new Set();
+  try {
+    const parsed = JSON.parse(storage.getItem(ACHIEVEMENTS_SEEN_KEY) || '[]');
+    const valid = new Set(ACHIEVEMENTS.map((a) => a.id));
+    return new Set((Array.isArray(parsed) ? parsed : []).filter((id) => valid.has(id)));
+  } catch {
+    return new Set();
+  }
+}
+
+/** 已解鎖但還沒看過的成就 id（UI 標「新解鎖」用）。 */
+export function newlyUnlockedIds(achievements, seen) {
+  const seenSet = seen instanceof Set ? seen : new Set(seen || []);
+  return (Array.isArray(achievements) ? achievements : [])
+    .filter((a) => a.unlocked && !seenSet.has(a.id))
+    .map((a) => a.id);
+}
+
+/** 把目前已解鎖的都標為看過（戰績頁顯示後呼叫）。回傳寫入的 id 陣列。 */
+export function markAchievementsSeen(achievements, storage = defaultStorage()) {
+  const ids = (Array.isArray(achievements) ? achievements : [])
+    .filter((a) => a.unlocked).map((a) => a.id);
+  if (storage) {
+    try {
+      storage.setItem(ACHIEVEMENTS_SEEN_KEY, JSON.stringify(ids));
+    } catch { /* 配額滿/隱私模式：下次還會標新解鎖，不影響成就本身 */ }
+  }
+  return ids;
+}
+
+export function clearSeenAchievements(storage = defaultStorage()) {
+  if (!storage) return false;
+  try {
+    storage.removeItem(ACHIEVEMENTS_SEEN_KEY);
+    return true;
+  } catch {
+    return false;
+  }
+}

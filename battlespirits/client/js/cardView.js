@@ -1,4 +1,4 @@
-import { COLOR_LABELS } from '../../shared/engine/rules.js';
+import { colorBadgesHtml, colorLabels, loadAccessibility } from './accessibility.js';
 
 const TYPE_LABELS = { spirit: 'Spirit', nexus: 'Nexus', magic: 'Magic', ultimate: 'Ultimate', brave: 'Brave' };
 
@@ -138,7 +138,7 @@ function kourinConditionLabel(kourin) {
 }
 
 export function cardTitleLine(card) {
-  const colors = (card.colors || []).map((c) => COLOR_LABELS[c] || c).join('/') || '無色';
+  const colors = colorLabels(card.colors, { colorblind: loadAccessibility().colorblind });
   const bp = card.bp != null ? ` BP${card.bp}` : '';
   return `${cardDisplayName(card)}（${TYPE_LABELS[card.type] || card.type}／${colors}／費${card.cost}${bp}）`;
 }
@@ -239,7 +239,7 @@ export function renderCardCard(card, { onAdd, showQty, onAddContract, isContract
       ${showQty ? `<span class="bs-card-qty">×${showQty}</span>` : ''}
     </button>
     <div class="bs-card-name" title="${escHtml(cardDisplayName(card))}">${escHtml(cardDisplayName(card))}</div>
-    <div class="bs-card-meta">${TYPE_LABELS[card.type] || card.type} ・ ${(card.colors || []).map((c) => COLOR_LABELS[c] || c).join('/') || '無色'}${card.bp != null ? ` ・ BP ${card.bp}` : ''}${tags ? ` ${tags}` : ''}</div>
+    <div class="bs-card-meta">${TYPE_LABELS[card.type] || card.type} ・ ${colorLabels(card.colors, { colorblind: loadAccessibility().colorblind })} ${colorBadgesHtml(card.colors)}${card.bp != null ? ` ・ BP ${card.bp}` : ''}${tags ? ` ${tags}` : ''}</div>
     <div class="bs-card-id">${escHtml(card.id)}</div>
   `;
   const artBtn = el.querySelector('.bs-card-art-btn');

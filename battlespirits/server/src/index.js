@@ -7,7 +7,8 @@
 //     { type:'join_room', code, deck }                    加入房間，兩人到齊後自動開局
 //     { type:'queue_join', deck, rating? }                隨機配對（排位）：依 deck.format 進佇列，優先配接近段位分者
 //     { type:'queue_leave' }                              離開配對佇列
-//     { type:'lobby_subscribe' } / { type:'lobby_unsubscribe' }  訂閱大廳資訊（節流廣播）
+//     { type:'lobby_subscribe', nickname? } / { type:'lobby_unsubscribe' }  訂閱大廳資訊（節流廣播）
+//     { type:'lobby_chat', text, nickname? }             大廳公開聊天（需先訂閱大廳，限長限頻沿用 chat.js）
 //     { type:'action', name, payload }                    遊戲內操作，見 ACTION_HANDLERS（含 surrender 投降）
 //     { type:'rematch' } / { type:'rematch_decline' }     對局結束後再戰一場：雙方都同意才開新局
 //     { type:'chat', text } / { type:'emote', emoteId }     聊天/預設表情（同房轉發、限長限頻）
@@ -29,6 +30,7 @@
 //     { type:'queue_joined', format, position, rating, tier } / { type:'queue_left' }
 //     { type:'match_found', code, playerIndex, token, format, ranked, ratings }  配對成功（接著收到 state）
 //     { type:'lobby_info', online, queues, activeGames, publicRooms }
+//     { type:'lobby_chat_history', messages } / { type:'lobby_chat', message }  大廳聊天歷史（最近 50 則）與新訊息廣播
 //     { type:'opponent_joined' }
 //     { type:'state', state }                              個人化的對局快照（會隱藏對手手牌）
 //     { type:'error', message }
@@ -60,7 +62,10 @@ import { validateDeck, FORMATS } from '../../shared/engine/format.js';
 import { Game } from '../../shared/engine/game.js';
 import { DECK_SYNC_LIMITS, mergeCollections, sanitizeCollection, dominantDeckColor, deckKindOf } from '../../shared/engine/deckSync.js';
 import { DeckSyncStore, RateLimiter } from './deckSyncStore.js';
-import { sanitizeChatText, chatRateAllowed, emoteLabel } from '../../shared/engine/chat.js';
+import {
+  sanitizeChatText, chatRateAllowed, emoteLabel,
+  appendLobbyMessage, sanitizeLobbyMessage, LOBBY_CHAT_HISTORY_LIMIT,
+} from '../../shared/engine/chat.js';
 import {
   PROFILE_SYNC_LIMITS, sanitizeNickname, sanitizeProfile, mergeProfiles,
 } from '../../shared/engine/profileSync.js';
@@ -111,6 +116,20 @@ function makeCode() {
 const QUEUE_CAP_PER_FORMAT = Number(process.env.QUEUE_CAP_PER_FORMAT) || 200;
 const matchQueues = new Map(Object.keys(FORMATS).map((f) => [f, []])); // format -> [{ws, deck, enqueuedAt}]
 const queueRateLimiter = new RateLimiter(Number(process.env.QUEUE_RATE_LIMIT) || 20);
+
+// 大廳公開聊天室（批次10）：歷史只存記憶體最近 50 則，server 重啟清空；
+// 廣播給所有訂閱大廳（lobbyWatch）的連線，含送出者本人（client 不本地
+// 回顯，以 server 廣播為準，id 去重）。防洗版沿用 chat.js 限長/限頻，
+// 且與房間聊天共用同一條頻率視窗（ws.chatTimes），不能兩邊輪流洗。
+let lobbyChatHistory = [];
+let lobbyChatSeq = 0;
+function broadcastLobbyChat(message) {
+  for (const client of wss.clients) {
+    if (client.lobbyWatch && client.readyState === client.OPEN) {
+      send(client, { type: 'lobby_chat', message });
+    }
+  }
+}
 
 function lobbyInfo() {
   let online = 0;
@@ -691,7 +710,26 @@ wss.on('connection', (ws, req) => {
 
       if (msg.type === 'lobby_subscribe') {
         ws.lobbyWatch = true;
+        if (typeof msg.nickname === 'string') ws.nickname = sanitizeNickname(msg.nickname);
         send(ws, lobbyInfo());
+        // 進大廳補送最近歷史（上限 50 則），client 以 id 去重合併。
+        send(ws, { type: 'lobby_chat_history', messages: lobbyChatHistory });
+        return;
+      }
+      if (msg.type === 'lobby_chat') {
+        if (!ws.lobbyWatch) throw new Error('請先進入大廳才能聊天');
+        if (typeof msg.nickname === 'string') ws.nickname = sanitizeNickname(msg.nickname);
+        const checked = sanitizeChatText(msg.text);
+        if (!checked.ok) throw new Error(checked.error);
+        if (!chatRateAllowed(ws.chatTimes)) throw new Error('訊息太頻繁，請稍等一下');
+        const message = sanitizeLobbyMessage({
+          id: `lobby_${Date.now().toString(36)}_${++lobbyChatSeq}`,
+          nickname: ws.nickname || '匿名玩家',
+          text: checked.text,
+          at: Date.now(),
+        });
+        lobbyChatHistory = appendLobbyMessage(lobbyChatHistory, message, LOBBY_CHAT_HISTORY_LIMIT);
+        broadcastLobbyChat(message);
         return;
       }
       if (msg.type === 'lobby_unsubscribe') {

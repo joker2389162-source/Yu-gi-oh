@@ -24,7 +24,16 @@ import {
 import { deckStore } from './deckStore.js';
 import { savedOrDefaultServerUrl } from './serverUrl.js';
 import { generateSyncCode, validateSyncCode, uploadAccount, downloadAccount } from './deckSyncClient.js';
-import { loadNickname, saveNickname, exportProfilePayload, mergeRemoteProfile } from './profile.js';
+import { loadNickname, saveNickname, exportProfilePayload, mergeRemoteProfile, loadFavoriteCardIdSet } from './profile.js';
+import {
+  recordSeasonRating, seasonSummary, seasonLabel, seasonSettlementText,
+  acknowledgeSeasonSettlement, clearSeason,
+} from './season.js';
+import {
+  computeAchievements, loadSeenAchievements, newlyUnlockedIds,
+  markAchievementsSeen, clearSeenAchievements,
+} from './achievements.js';
+import { colorLabel, loadAccessibility } from './accessibility.js';
 
 const escHtml = (v) => String(v ?? '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
 
@@ -76,7 +85,7 @@ function analysisSectionHtml(s) {
     `${b.kind === 'starter' ? '預組・' : b.kind === 'own' ? '自組・' : ''}${b.name}`, b,
   )).join('');
   const colorRows = s.byOpponentColor.map((b) =>
-    winRateBarRow(`對手${b.label}色`, b, COLOR_BAR_HEX[b.color])).join('');
+    winRateBarRow(`對手${colorLabel(b.color, { colorblind: loadAccessibility().colorblind })}色`, b, COLOR_BAR_HEX[b.color])).join('');
   const firstRows = [
     winRateBarRow('先攻', s.byFirstSecond.first, '#f5c542'),
     winRateBarRow('後攻', s.byFirstSecond.second, '#9e6bd8'),
@@ -288,7 +297,68 @@ export function initStatsTab({ db = null } = {}) {
       </div>
       <div class="rank-ladder">${ladder}</div>
       <p class="hint-small">隨機對戰勝 +${RANK_WIN_POINTS} 分、敗 -${RANK_LOSS_POINTS} 分（下限 0）；配對優先找接近分數的對手，等越久範圍越寬。房號房、再戰、單機與教學不計分。段位分會隨下方同步碼雲端備份：換裝置輸入同一組同步碼下載還原即可接續（合併以較新的段位整包為準，敗場扣分也會同步；兩台同時打排位再同步，後同步者勝）。</p>
+      ${seasonSectionHtml(rank.rating)}
     </div>`;
+  }
+
+  // 賽季與獎勵（批次10）：每月結算當月最高段位，跨月顯示結算提示。
+  // recordSeasonRating 冪等：同月更新峰值、跨月自動結算上月（見 season.js）。
+  function seasonSectionHtml(rating) {
+    const { state } = recordSeasonRating({ rating });
+    const sum = seasonSummary(state, { rating });
+    const historyHtml = sum.history.length
+      ? `<div class="season-history">${sum.history.slice(0, 6).map((h) =>
+        `<span class="season-history-item" title="${escHtml(h.rewardDesc)}">${escHtml(seasonLabel(h.seasonKey))}：${h.badge} ${escHtml(h.tierLabel)}（最高 ${h.peakRating} 分）</span>`).join('')}</div>`
+      : '<p class="hint-small">尚無已結算賽季；本月結束後，下個月第一次開啟會結算本月最高段位。</p>';
+    return `<div class="season-stats">
+      <h5>🗓️ ${escHtml(sum.label)}（剩 ${sum.daysLeft} 天）</h5>
+      ${sum.pending ? `<div class="season-settlement" role="status">
+        <span>${escHtml(seasonSettlementText(sum.pending))}</span>
+        <button id="season-ack-btn" type="button">知道了</button>
+      </div>` : ''}
+      <p class="hint-small">本月最高 ${sum.peakTier.icon} ${sum.peakTier.label}（${sum.peakRating} 分），月底結算預計獲得 ${sum.reward.badge} ${escHtml(sum.reward.title)}。${sum.nextReward ? `再 ${sum.nextReward.pointsToNext} 分達${sum.nextReward.tier.label}，獎勵升級為 ${sum.nextReward.badge} ${escHtml(sum.nextReward.title)}。` : '已是最高獎勵。'}賽季只結算榮譽徽章，段位分不重置。</p>
+      ${historyHtml}
+    </div>`;
+  }
+
+  function wireSeasonSection() {
+    root.querySelector('#season-ack-btn')?.addEventListener('click', () => {
+      acknowledgeSeasonSettlement();
+      render();
+    });
+  }
+
+  // 成就徽章（批次10）：依戰績/每日挑戰/收藏牌組/收藏卡/段位即時推導。
+  let lastAchievements = null;
+  function achievementsSectionHtml(records) {
+    const result = computeAchievements({
+      records,
+      dailyRecords: loadDailyRecords(),
+      deckCount: deckStore.all().length,
+      favoriteCount: loadFavoriteCardIdSet().size,
+      rating: loadRank().rating,
+    });
+    lastAchievements = result.achievements;
+    const newly = new Set(newlyUnlockedIds(result.achievements, loadSeenAchievements()));
+    const cards = result.achievements.map((a) => `<div class="achievement-card${a.unlocked ? ' achievement-card--unlocked' : ''}" title="${escHtml(a.desc)}">
+      <span class="achievement-icon" aria-hidden="true">${a.unlocked ? a.icon : '🔒'}</span>
+      <span class="achievement-body">
+        <strong>${escHtml(a.title)}${newly.has(a.id) ? ' <span class="achievement-new">新解鎖</span>' : ''}</strong>
+        <small>${escHtml(a.desc)}</small>
+        <span class="achievement-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(a.progress * 100)}" aria-label="${escHtml(a.title)}進度"><span style="width:${Math.round(a.progress * 100)}%"></span></span>
+        <small>${a.unlocked ? '✅ 已解鎖' : `${a.value} / ${a.target} ${a.unit}（還差 ${a.remaining}）`}</small>
+      </span>
+    </div>`).join('');
+    return `<div class="achievements-stats">
+      <h4>🏅 成就徽章（已解鎖 ${result.unlockedCount} / ${result.total}）</h4>
+      <p class="hint-small">依勝場、連勝、每日挑戰、收藏牌組與段位自動解鎖；用同步碼還原戰績後徽章會跟著回來。${result.nextClosest ? `最接近解鎖：${result.nextClosest.icon} ${escHtml(result.nextClosest.title)}（還差 ${result.nextClosest.remaining} ${result.nextClosest.unit}）。` : '全部成就已解鎖！'}</p>
+      <div class="achievements-grid">${cards}</div>
+    </div>`;
+  }
+
+  function wireAchievementsSection() {
+    // 顯示過就標為看過，下次不再標「新解鎖」（成就本身即時推導、不受影響）。
+    if (lastAchievements) markAchievementsSeen(lastAchievements);
   }
 
   // 重播分享代碼匯入（批次8）：貼上 BSREPLAY1. 代碼還原別人的對局重播。
@@ -471,6 +541,7 @@ export function initStatsTab({ db = null } = {}) {
           <h3>📊 戰績</h3>
           ${rankSectionHtml()}
           ${dailySectionHtml()}
+          ${achievementsSectionHtml(records)}
           ${replayShareSectionHtml()}
           ${accountSectionHtml()}
           <p class="stats-empty">還沒有對戰紀錄。打完一場（單機對電腦／本機雙人／連線對戰／教學對局）後，
@@ -479,6 +550,8 @@ export function initStatsTab({ db = null } = {}) {
         </div>`;
       wireAccountSection();
       wireReplayShareSection();
+      wireSeasonSection();
+      wireAchievementsSection();
       return;
     }
 
@@ -489,6 +562,7 @@ export function initStatsTab({ db = null } = {}) {
         <h3>📊 戰績</h3>
         ${rankSectionHtml()}
         ${dailySectionHtml()}
+        ${achievementsSectionHtml(records)}
         ${replayShareSectionHtml()}
         ${accountSectionHtml()}
         <div class="stats-summary">
@@ -566,11 +640,15 @@ export function initStatsTab({ db = null } = {}) {
       clearReplays();
       clearDailyRecords();
       clearRank();
+      clearSeason();
+      clearSeenAchievements();
       render();
     });
 
     wireAccountSection();
     wireReplayShareSection();
+    wireSeasonSection();
+    wireAchievementsSection();
     if (openReplay) renderViewer();
   }
 

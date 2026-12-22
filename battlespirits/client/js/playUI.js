@@ -17,7 +17,9 @@ import { addMatchRecord, makeMatchRecordId, dominantDeckColor, deckKindOf } from
 import { createReplayRecorder, saveReplay, MAX_REPLAYS } from './replay.js';
 import { playSoundBatch, soundsFromLogEntries, diffRecentLog } from './sound.js';
 import { diffBoardStates, fallbackSoundsFromDiff } from './boardFx.js';
-import { EMOTES, CHAT_MAX_LENGTH, shouldShowChat } from '../../shared/engine/chat.js';
+import { EMOTES, CHAT_MAX_LENGTH, shouldShowChat, appendLobbyMessage, LOBBY_CHAT_HISTORY_LIMIT } from '../../shared/engine/chat.js';
+import { colorBadgesHtml } from './accessibility.js';
+import { recordSeasonRating } from './season.js';
 import { actionPrompt, handCardStatus, nextStepLabel, shouldAutoAdvance, AUTO_STEP_MESSAGES, STEP_PLAIN_LABELS, combatSummary, nextMission, TUTORIAL_MISSIONS, opponentThinking } from './boardUx.js';
 import { fanTransform, fanOverlap, lifeCrystals, shouldShowRotateOverlay, isPortraitViewport, logLine } from './battlefield.js';
 import { loadRank, applyRankResult, rankTierFor, rankResultText, RANK_WIN_POINTS, RANK_LOSS_POINTS } from '../../shared/engine/rank.js';
@@ -477,6 +479,15 @@ export function initPlayTab({ db, deckStore, startersData }) {
         <div class="lobby-panel">
           <div class="lobby-title">🏠 大廳 <span id="lobby-summary" class="hint-small">連線到伺服器後顯示…</span></div>
           <div id="lobby-rooms" class="lobby-rooms"></div>
+          <div class="lobby-chat">
+            <div class="lobby-chat-title">💬 大廳聊天室（公開頻道）</div>
+            <div id="lobby-chat-log" class="lobby-chat-log" aria-live="polite"><p class="hint-small">連上伺服器後顯示最近 ${LOBBY_CHAT_HISTORY_LIMIT} 則訊息。</p></div>
+            <div class="chat-send lobby-chat-send">
+              <input id="lobby-chat-input" type="text" maxlength="${CHAT_MAX_LENGTH}" placeholder="在大廳說點什麼（最多 ${CHAT_MAX_LENGTH} 字，暱稱顯示於上方設定）" aria-label="大廳聊天訊息" />
+              <button id="lobby-chat-send-btn" type="button">送出</button>
+            </div>
+            <p class="hint-small" id="lobby-chat-status">公開頻道：所有在大廳的人都看得到；防洗版限頻（10 秒最多 5 則），歷史只保留最近 ${LOBBY_CHAT_HISTORY_LIMIT} 則、伺服器重啟清空。</p>
+          </div>
           <p class="hint-small">配對與大廳只在同一台伺服器內有效；伺服器重啟後佇列與房間會清空。公開房進行中會列在下方可觀戰；私人房/配對房知道房號也能觀戰。</p>
         </div>
         <div id="online-status" class="deck-status"></div>
@@ -491,7 +502,10 @@ export function initPlayTab({ db, deckStore, startersData }) {
         nicknameInput.value = result.name;
         return result.name;
       };
-      nicknameInput.addEventListener('change', currentNickname);
+      nicknameInput.addEventListener('change', () => {
+        const name = currentNickname();
+        try { lobbyNet?.lobbySubscribe(name); } catch { /* 大廳未連線時略過 */ }
+      });
 
       body.querySelector('#online-resume')?.addEventListener('click', async () => {
         try {
@@ -523,6 +537,37 @@ export function initPlayTab({ db, deckStore, startersData }) {
       const closeLobby = () => { try { lobbyNet?.ws?.close(); } catch { /* ignore */ } lobbyNet = null; };
       const lobbySummary = body.querySelector('#lobby-summary');
       const lobbyRoomsEl = body.querySelector('#lobby-rooms');
+      // 大廳公開聊天（批次10）：訊息以 server 廣播為準（含自己），id 去重、
+      // 上限 50 則；暱稱用上方 profile 暱稱，未設定顯示「匿名玩家」。
+      let lobbyMessages = [];
+      const lobbyChatLogEl = body.querySelector('#lobby-chat-log');
+      const lobbyChatStatusEl = body.querySelector('#lobby-chat-status');
+      const renderLobbyChat = () => {
+        if (!lobbyChatLogEl) return;
+        lobbyChatLogEl.innerHTML = lobbyMessages.length
+          ? lobbyMessages.map((m) => `<div class="chat-row"><span class="chat-who">${escHtml(m.nickname || '匿名玩家')}</span> <span class="hint-small">${new Date(m.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span> ${escHtml(m.text)}</div>`).join('')
+          : '<p class="hint-small">還沒有訊息，來打聲招呼吧。</p>';
+        lobbyChatLogEl.scrollTop = lobbyChatLogEl.scrollHeight;
+      };
+      const sendLobbyChat = () => {
+        const input = body.querySelector('#lobby-chat-input');
+        const text = input.value.trim();
+        if (!text) return;
+        if (!lobbyNet) {
+          lobbyChatStatusEl.textContent = '尚未連上伺服器，確認位址後再試。';
+          return;
+        }
+        try {
+          lobbyNet.lobbyChat(text, currentNickname());
+          input.value = '';
+        } catch {
+          lobbyChatStatusEl.textContent = '送出失敗，連線可能已中斷。';
+        }
+      };
+      body.querySelector('#lobby-chat-send-btn').onclick = sendLobbyChat;
+      body.querySelector('#lobby-chat-input').addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') sendLobbyChat();
+      });
       async function connectLobby() {
         closeLobby();
         const url = body.querySelector('#ws-url').value;
@@ -561,9 +606,23 @@ export function initPlayTab({ db, deckStore, startersData }) {
             };
           });
         });
+        net.on('lobby_chat_history', (m) => {
+          if (!body.isConnected) return closeLobby();
+          lobbyMessages = [];
+          for (const msg of m.messages || []) lobbyMessages = appendLobbyMessage(lobbyMessages, msg);
+          renderLobbyChat();
+        });
+        net.on('lobby_chat', (m) => {
+          if (!body.isConnected) return closeLobby();
+          lobbyMessages = appendLobbyMessage(lobbyMessages, m.message);
+          renderLobbyChat();
+        });
+        net.on('error', (m) => {
+          if (lobbyChatStatusEl) lobbyChatStatusEl.textContent = `⚠️ ${m.message || '伺服器錯誤'}`;
+        });
         try {
           await net.connect();
-          net.lobbySubscribe();
+          net.lobbySubscribe(loadNickname().name);
         } catch {
           lobbySummary.textContent = '（尚未連上伺服器，確認位址後按隨機對戰/建立房間；大廳資訊會在連上後更新）';
         }
@@ -1556,6 +1615,8 @@ export function initPlayTab({ db, deckStore, startersData }) {
           matchId: net.recordId,
           result: winnerIndex === net.playerIndex ? 'win' : 'loss',
         });
+        // 賽季最高點跟著排位結算更新（跨月結算在戰績頁顯示，見 season.js）。
+        if (net.rankOutcome.applied) recordSeasonRating({ rating: net.rankOutcome.after });
       }
     };
     // 排位場中途離開＝敗場（防打輸就跳掉躲扣分）；尚未開局/已結束不結算。
@@ -1874,6 +1935,7 @@ export function initPlayTab({ db, deckStore, startersData }) {
       return `<div class="field-card${selectable ? ' field-card--selectable' : ''}${chosen ? ' field-card--chosen' : ''}${canAttack ? ' field-card--can-attack' : ''}${canBlock ? ' field-card--can-block' : ''}${c.exhausted ? ' field-card--exhausted' : ''}${fxClass ? ' ' + fxClass : ''}" data-uid="${c.uid}" data-owner="${owner}" data-card-id="${card.id}" title="點一下放大看效果">
         ${cardArtHtml(card, { small: true })}
         <div class="fc-name">${escHtml(card.nameZh || card.name)}</div>
+        ${colorBadgesHtml(card.colors)}
         <div class="fc-badges"><span class="fc-bp">BP ${c.bp}</span><span class="fc-cores" title="身上的核心">◆${(c.cores || []).length}</span></div>
         ${c.exhausted ? '<span class="tag tag--exhausted">疲勞（橫置）</span>' : ''}
         ${c.awakened ? '<span class="tag tag--awaken">已轉醒</span>' : ''}
@@ -1947,7 +2009,7 @@ export function initPlayTab({ db, deckStore, startersData }) {
       });
       handSheetHtml = `<div class="hand-sheet" role="dialog" aria-label="手牌操作">
         <div class="hand-sheet-head"><strong>${escHtml(card.nameZh || card.name)}</strong>
-          <span>費用 ${card.cost}（實付 ${costTotal}）${card.bp != null ? ` ・ BP ${card.bp}` : ''}</span>
+          <span>費用 ${card.cost}（實付 ${costTotal}）${card.bp != null ? ` ・ BP ${card.bp}` : ''} ${colorBadgesHtml(card.colors)}</span>
           <button type="button" id="hand-sheet-close" aria-label="關閉">✕</button></div>
         ${status.playable ? '' : `<div class="hc-reason">${escHtml(status.reason)}</div>`}
         <div class="hand-sheet-actions">${handActionsHtml(card, selHand.index, status)}</div>
@@ -2129,6 +2191,7 @@ export function initPlayTab({ db, deckStore, startersData }) {
                 ${cardArtHtml(card, { small: true })}
                 <span class="hc-cost-badge" title="實付核心">${costTotal}</span>
                 <div class="hc-name">${escHtml(card.nameZh || card.name)}${card.contractCard ? ' <span class="tag tag--contract">契約</span>' : ''}</div>
+                ${colorBadgesHtml(card.colors)}
               </div>`;
             }).join('') || '<p class="hint-small bf-nohand">（沒有手牌）</p>'}
           </div>

@@ -177,6 +177,24 @@ export class Game {
 
   _drawCard(playerIdx, n = 1) {
     const p = this._p(playerIdx);
+    // 批次11：ドロー封鎖/上限（効果でドローできない・1枚までしか引けない）
+    if (n > 0 && this.players && this.effectQueue
+        && !(this.currentStep === 'draw' && this.activePlayerIndex === playerIdx)) {
+      for (let idx = 0; idx < 2; idx++) {
+        for (const inst of this._p(idx).field) {
+          for (const { clause } of this._allClauses(inst)) {
+            if (!this._clauseLvActive(clause, inst)) continue;
+            for (const a of clause.actions) {
+              if (a.type !== 'drawLock') continue;
+              if (a.target !== 'both' && idx === playerIdx) continue;
+              if (!this._conditionMet(clause, idx, inst)) continue;
+              n = Math.min(n, a.cap || 0);
+            }
+          }
+        }
+      }
+      if (n <= 0) return;
+    }
     if (n > 0 && !(this.currentStep === 'draw' && this.activePlayerIndex === playerIdx)) {
       this._handGrewTurn = this._handGrewTurn || {};
       this._handGrewTurn[playerIdx] = this.turnCounter;
@@ -665,7 +683,7 @@ export class Game {
           if (a.type === 'costUpPerTrash') {
             namedDown -= Math.floor(this._p(playerIdx).cardTrash.length / a.per);
           }
-          if (a.type === 'magicUsePay' && card.type === 'magic') namedDown -= a.count;
+          if (a.type === 'magicUsePay' && (card.type === 'magic' || a.kind === 'card')) namedDown -= a.count;
         }
       }
     }
@@ -767,6 +785,8 @@ export class Game {
     // 批次8：自身使用限制（『自分のアタックステップ』でしか使えない）
     for (const clause of parseCardEffects(card)) {
       for (const a of clause.actions) {
+        // 批次11：メインステップで使用できない
+        if (a.type === 'mainStepLock' && ['main', 'main2'].includes(this.currentStep)) return true;
         if (a.type === 'useRestriction' && a.notOwnTurn
             && playerIdx === this.activePlayerIndex) return true;
         if (a.type !== 'useRestriction' || !a.step) continue;
@@ -790,6 +810,9 @@ export class Game {
             if (a.costMin != null && card.cost < a.costMin) continue;
             if (a.costs && !a.costs.includes(card.cost)) continue;
             if (a.colorExcept && (card.colors || []).includes(a.colorExcept)) continue;
+            // 批次11：フラッシュタイミング以外使用不可／系統を持たないカード使用不可
+            if (a.flashOnly && this.currentStep === 'attack') continue;
+            if (a.familyNot && (card.family || []).includes(a.familyNot)) continue;
             if (a.oncePerTurn) {
               const used = this._magicUsedTurn?.[playerIdx];
               if (used && used.turn === this.turnCounter && used.count >= 1) return true;
@@ -2203,11 +2226,15 @@ export class Game {
         if (a.type === 'costModifySelf') effCost += a.amount;
       }
     }
+    const ownerIdx = this.players.findIndex((pl) => pl.field.includes(instance));
     for (let idx = 0; idx < 2; idx++) {
       for (const inst of this._p(idx).field) {
-        if (!this._p(idx).field.includes(instance) && inst !== instance) continue;
         for (const { clause } of this._allClauses(inst)) {
           for (const a of clause.actions) {
+            // 批次11：対象コスト視為（相手/自分の対象スピリットのコストをNとして扱う）
+            if (a.scope === 'opponentTarget' && idx === ownerIdx) continue;
+            if (a.scope === 'ownTarget' && idx !== ownerIdx) continue;
+            if (!a.scope && ownerIdx !== -1 && idx !== ownerIdx && inst !== instance) continue;
             const matches = (!a.name || card.name.includes(a.name))
               && (!a.family || this._instanceFamilies(instance).includes(a.family))
               && (!a.color || this.instanceColors(instance).includes(a.color))
@@ -2232,6 +2259,22 @@ export class Game {
     const fams = new Set([...(card.family || []), ...(instance.extraFamilies || [])]);
     for (const { clause } of this._allClauses(instance)) {
       for (const a of clause.actions) if (a.type === 'familyTreat' && !a.scope) fams.add(a.family);
+    }
+    // 批次11：系統賦予（〜すべてに系統：「X」を与える）連續型掃描
+    const ownerIdx = this.players.findIndex((pl) => pl.field.includes(instance));
+    if (ownerIdx !== -1) {
+      for (let idx = 0; idx < 2; idx++) {
+        for (const inst of this._p(idx).field) {
+          for (const { clause } of this._allClauses(inst)) {
+            if (!this._clauseLvActive(clause, inst)) continue;
+            for (const a of clause.actions) {
+              if (a.type !== 'familyTreat' || !a.scope) continue;
+              if (a.scope === 'ownAll' && idx === ownerIdx) fams.add(a.family);
+              if (a.scope === 'opponentAll' && idx !== ownerIdx) fams.add(a.family);
+            }
+          }
+        }
+      }
     }
     return [...fams];
   }
@@ -2279,10 +2322,129 @@ export class Game {
   _hasProtection(instance) {
     // 批次8：條件型保護（トラッシュに系統Xがある間等）真判定
     const ownerIdx = this.players.findIndex((pl) => pl.field.includes(instance));
-    return this._allClauses(instance).some(({ clause }) =>
+    if (this._allClauses(instance).some(({ clause }) =>
       this._clauseLvActive(clause, instance) &&
       clause.actions.some((a) => a.type === 'protection') &&
-      (ownerIdx === -1 || this._conditionMet(clause, ownerIdx, instance)));
+      (ownerIdx === -1 || this._conditionMet(clause, ownerIdx, instance)))) return true;
+    // 批次11：全體保護（自分のスピリットすべては〜戻らない等，持有者掃描）
+    if (ownerIdx === -1) return false;
+    return this._p(ownerIdx).field.some((inst) => inst !== instance
+      && this._allClauses(inst).some(({ clause }) =>
+        this._clauseLvActive(clause, inst)
+        && clause.actions.some((a) => a.type === 'protection'
+          && a.scope === 'ownAll'
+          && (!a.family || this._instanceFamilies(instance).includes(a.family)))
+        && this._conditionMet(clause, ownerIdx, inst)));
+  }
+
+  // 批次11：強化量（場上＋棄卻區「トラッシュにある間」強化條款）
+  _enhanceAmount(playerIdx, kind) {
+    let bonus = 0;
+    const p = this._p(playerIdx);
+    for (const trashId of p.cardTrash) {
+      for (const ec of parseCardEffects(this.db.getCard(trashId))) {
+        if (!/トラッシュにある間/.test(ec.body)) continue;
+        for (const a of ec.actions) {
+          if (a.type === 'enhance' && a.kind === kind) bonus += a.amount;
+        }
+      }
+    }
+    for (const inst of p.field) {
+      for (const { clause: ec } of this._allClauses(inst)) {
+        if (!this._clauseLvActive(ec, inst)) continue;
+        for (const a of ec.actions) {
+          if (a.type === 'enhance' && a.kind === kind
+              && (/ライフが減る[時と]/.test(ec.body)
+                || this._conditionMet(ec, playerIdx, inst))) bonus += a.amount;
+        }
+      }
+    }
+    return bonus;
+  }
+
+  // 批次11：核心增益封鎖（ボイドからコアを増やせない）
+  _coreGainLocked(playerIdx) {
+    for (let idx = 0; idx < 2; idx++) {
+      for (const inst of this._p(idx).field) {
+        for (const { clause } of this._allClauses(inst)) {
+          if (!this._clauseLvActive(clause, inst)) continue;
+          for (const a of clause.actions) {
+            if (a.type !== 'coreGainLock') continue;
+            if (a.side === 'both' || idx !== playerIdx) {
+              if (this._conditionMet(clause, idx, inst)) return true;
+            }
+          }
+        }
+      }
+    }
+    return false;
+  }
+
+  // 批次11：核心目的地轉向（〜のコアはリザーブではなくトラッシュ/ボイドに置かれる）
+  _coreDestRedirect(scope) {
+    for (let idx = 0; idx < 2; idx++) {
+      for (const inst of this._p(idx).field) {
+        for (const { clause } of this._allClauses(inst)) {
+          if (!this._clauseLvActive(clause, inst)) continue;
+          for (const a of clause.actions) {
+            if (a.type !== 'coreDestRedirect') continue;
+            if (a.scope === 'reserve' || a.scope === scope) {
+              if (this._conditionMet(clause, idx, inst)) {
+                return { to: a.to, holder: inst, holderIdx: idx };
+              }
+            }
+          }
+        }
+      }
+    }
+    return null;
+  }
+
+  // 把 count 個本應回 owner 儲備的核心依轉向條款改放目的地
+  _placeReturnedCores(ownerIdx, count, scope) {
+    if (count <= 0) return;
+    const redirect = this._coreDestRedirect(scope);
+    const owner = this._p(ownerIdx);
+    if (!redirect) { owner.reserve += count; return; }
+    if (redirect.to === 'trash') owner.coreTrash += count;
+    else if (redirect.to === 'void') { /* 回虛空 */ }
+    else if (redirect.to === 'self' && redirect.holder) {
+      for (let i = 0; i < count; i++) redirect.holder.cores.push(1);
+    } else owner.reserve += count;
+  }
+
+  // 批次11：依數量/Lv 的核心增益數量（1体につき／Lvと同じ数）
+  _coreGainCount(playerIdx, sourceInst, action) {
+    let n = action.count || 1;
+    if (action.perLv) {
+      n = sourceInst ? this.levelOf(sourceInst) : 1;
+    } else if (action.perText) {
+      const perText = action.perText;
+      const fam = perText.match(/系統[:：]?「([^」]+)」/);
+      const col = perText.match(/(赤|緑|紫|白|青|黄)のスピリット/);
+      const colorMap = { 赤: 'red', 緑: 'green', 紫: 'purple', 白: 'white', 青: 'blue', 黄: 'yellow' };
+      let pool = this._p(playerIdx).field;
+      if (/破壊された/.test(perText)) {
+        n = (this._destroyedThisTurn?.[this.opponentIndex(playerIdx)] || 0)
+          + (this._destroyedThisTurn?.[playerIdx] || 0);
+        return Math.max(0, n) * (action.count || 1);
+      }
+      if (/取り除かれた/.test(perText)) return action.count || 1;
+      pool = pool.filter((c) => {
+        const cc = this.db.getCard(c.cardId);
+        if (/疲労状態/.test(perText) && !c.exhausted) return false;
+        if (fam && !this._instanceFamilies(c).includes(fam[1])) return false;
+        if (col && !this.instanceColors(c).includes(colorMap[col[1]])) return false;
+        if (/ネクサス/.test(perText) && !/スピリット/.test(perText)) {
+          return cc.type === 'nexus';
+        }
+        return Game.COMBAT_TYPES.includes(cc.type) || cc.type === 'nexus';
+      });
+      n = pool.length * (action.count || 1);
+    }
+    // 核心增益強化（置くコアを+N個）
+    if (n > 0) n += this._enhanceAmount(playerIdx, 'coreGain');
+    return n;
   }
 
   // ---- 效果結算佇列與玩家自選目標 ----
@@ -2368,6 +2530,16 @@ export class Game {
       && clause.actions.some((a) => a.type === 'lifeBlockSelf'
         && (!a.refreshedOnly || !attackerInst.exhausted)))) return 0;
     let allowed = amount;
+    // 批次11：生命傷害強化/減免（減るコアを+N/-N個する）
+    if (amount > 0) {
+      const atkIdx = attackerInst
+        ? this.players.findIndex((pl) => pl.field.includes(attackerInst)) : -1;
+      if (atkIdx !== -1 && atkIdx !== defenderIdx) {
+        allowed += this._enhanceAmount(atkIdx, 'lifeDamage');
+      }
+      allowed -= this._enhanceAmount(defenderIdx, 'lifeDamageReduce');
+      if (allowed < 0) allowed = 0;
+    }
     const defP = this._p(defenderIdx);
     for (let idx = 0; idx < 2; idx++) {
       for (const inst of this._p(idx).field) {
@@ -2415,8 +2587,20 @@ export class Game {
       for (const { clause } of this._allClauses(inst)) {
         if (!this._clauseLvActive(clause, inst)) continue;
         for (const a of clause.actions) {
-          if (a.type === 'counterTreat'
+          if (a.type === 'counterTreat' && a.target !== 'own'
               && this._conditionMet(clause, this.opponentIndex(playerIdx), inst)) {
+            return a.value;
+          }
+        }
+      }
+    }
+    // 批次11：自分のカウントをNとして扱う（《零転醒》判定用，條件成立時）
+    for (const inst of this._p(playerIdx).field) {
+      for (const { clause } of this._allClauses(inst)) {
+        if (!this._clauseLvActive(clause, inst)) continue;
+        for (const a of clause.actions) {
+          if (a.type === 'counterTreat' && a.target === 'own'
+              && this._conditionMet(clause, playerIdx, inst)) {
             return a.value;
           }
         }
@@ -2821,7 +3005,7 @@ export class Game {
         const placed = Math.min(this._minCoresRequired(card), p.reserve);
         p.reserve -= placed;
         for (let i = 0; i < placed; i++) instance.cores.push(1);
-        if (/疲労状態で召喚/.test(clause.body)) instance.exhausted = true;
+        if (/疲労状態で召喚/.test(clause.body) || action.exhausted) instance.exhausted = true;
         this._placeSoulCore(p, instance);
         p.field.push(instance);
         logEffect({ target: candidate.cardId });
@@ -2875,7 +3059,7 @@ export class Game {
         const idx = owner.field.findIndex((c) => c.uid === target.uid);
         if (idx === -1) return;
         owner.field.splice(idx, 1);
-        owner.reserve += target.cores.length;
+        this._placeReturnedCores(ownerIdx, target.cores.length, 'reserve');
         this._returnSoulCore(owner, target);
         this._releaseBraves(ownerIdx, target);
         if (action.type === 'bounce') owner.hand.push(target.cardId);
@@ -2892,13 +3076,25 @@ export class Game {
         logEffect({ target: target.cardId });
         break;
       case 'coreToOwnSpirit': {
-        for (let i = 0; i < action.count; i++) target.cores.push(1);
-        this._bumpEvent('corePlaced', playerIdx, action.count);
-        logEffect({ target: target.cardId, count: action.count });
+        const gainN = this._coreGainLocked(playerIdx)
+          ? 0 : this._coreGainCount(playerIdx, sourceInst, action);
+        for (let i = 0; i < gainN; i++) target.cores.push(1);
+        this._bumpEvent('corePlaced', playerIdx, gainN);
+        logEffect({ target: target.cardId, count: gainN });
         break;
       }
       case 'coreRemove': {
         let keep = action.keepCores || 0;
+        // 批次11：保留數量動態判定（1つ下のLvコスト／このスピリットと同じ数）
+        if (action.keepLvMinusOne) {
+          const lvls = (this.db.getCard(target.cardId).bpLevels || [])
+            .filter((l) => l.level < this.levelOf(target))
+            .sort((a, b) => b.level - a.level);
+          keep = Math.max(keep, lvls[0]?.cores ?? 0);
+        }
+        if (action.keepSameAsSource && sourceInst) {
+          keep = Math.max(keep, sourceInst.cores.length);
+        }
         // 核心下限：自身條款 + 自己場上全體條款；minCores=-1 表示最低Lv核心數
         for (const inst of owner.field) {
           for (const { clause: tc } of this._allClauses(inst)) {
@@ -2915,7 +3111,7 @@ export class Game {
         target.cores.splice(0, removed);
         if (action.to === 'trash') opp.coreTrash += removed;
         else if (action.to === 'void') { /* 核心回虛空 */ }
-        else opp.reserve += removed;
+        else this._placeReturnedCores(ownerIdx, removed, 'reserve');
         logEffect({ target: target.cardId, count: removed });
         this._vanishIfBelowMinLevel(ownerIdx, target.uid);
         break;
@@ -2941,6 +3137,11 @@ export class Game {
         const moved = Math.min(action.count, p[pool]);
         p[pool] -= moved;
         for (let i = 0; i < moved; i++) target.cores.push(1);
+        // 批次11：魂核心移動（トラッシュ/リザーブのソウルコアを置く）
+        if (action.soulCore && moved > 0 && !target.soulCore) {
+          target.soulCore = true;
+          p.soulCoreInReserve = false;
+        }
         this._bumpEvent('corePlaced', playerIdx, moved);
         logEffect({ target: target.cardId, count: moved });
         break;
@@ -3117,7 +3318,10 @@ export class Game {
       const pool = action.type === 'coreFromTrash' ? 'coreTrash' : 'reserve';
       const moved = Math.min(action.count, p[pool]);
       p[pool] -= moved;
-      if (action.dest === 'reserve') p.reserve += moved;
+      if (action.dest === 'reserve') {
+        p.reserve += moved;
+        if (action.soulCore && moved > 0) p.soulCoreInReserve = true;
+      }
       else if (action.dest === 'life') { p.life += moved; if (moved) this._bumpEvent('lifeGained', playerIdx, moved); }
       else if (action.dest === 'trash') p.coreTrash += moved;
       logEffect({ count: moved });
@@ -3159,13 +3363,35 @@ export class Game {
           this._destroy(playerIdx, sourceInst.uid, 'effect');
         }
         break;
-      case 'draw':
-        this._drawCard(playerIdx, action.count || 1);
+      case 'draw': {
+        // 批次11：Lvと同じ枚数ドロー
+        const drawN = action.perLv
+          ? (sourceInst ? this.levelOf(sourceInst) : 1) : (action.count || 1);
+        this._drawCard(playerIdx, drawN);
+        logEffect({ count: drawN });
+        break;
+      }
+      case 'drawEqualOpponent': { // 批次8：依對手手牌張數抽牌
+        const drawN = action.toOpponentHand
+          ? Math.max(0, opp.hand.length - p.hand.length) : opp.hand.length;
+        this._drawCard(playerIdx, drawN);
+        logEffect({ count: drawN });
+        break;
+      }
+      case 'deckRearrange': { // 批次11：デッキ上N枚を見て上/下に戻す（最良を上に）
+        const topN = p.deck.splice(0, Math.min(action.count || 1, p.deck.length));
+        topN.sort((a, b) => this.db.getCard(b).cost - this.db.getCard(a).cost);
+        if (topN.length) p.deck.unshift(topN.shift());
+        p.deck.push(...topN);
         logEffect({ count: action.count || 1 });
         break;
-      case 'drawEqualOpponent': // 批次8：依對手手牌張數抽牌
-        this._drawCard(playerIdx, opp.hand.length);
-        logEffect({ count: opp.hand.length });
+      }
+      case 'endMainStep': // 批次11：相手のメインステップを終了させる
+        if (['main', 'main2'].includes(this.currentStep)
+            && (!action.opponentOnly || playerIdx !== this.activePlayerIndex)) {
+          this._mainStepEndedTurn = this.turnCounter;
+        }
+        logEffect({});
         break;
       case 'combatPayRestriction': // 批次8：爆發/魔法結算型付費限制（本回合）
         if (clause.kind === 'burst' || clause.kind === 'magicMain' || clause.kind === 'magicFlash') {
@@ -3251,25 +3477,29 @@ export class Game {
             this._clauseLvActive(c, inst)
             && c.actions.some((a) => a.type === 'coreGainRedirect')
             && this._conditionMet(c, oppIdx, inst)));
+        const gainN = this._coreGainLocked(playerIdx)
+          ? 0 : this._coreGainCount(playerIdx, sourceInst, action);
         if (redirect) {
-          for (let i = 0; i < action.count; i++) redirect.cores.push(1);
-          this._bumpEvent('corePlaced', oppIdx, action.count, redirect.cardId);
-          this._bumpEvent('coreGained', oppIdx, action.count, redirect.cardId);
-          logEffect({ target: redirect.cardId, count: action.count, redirected: true });
+          for (let i = 0; i < gainN; i++) redirect.cores.push(1);
+          this._bumpEvent('corePlaced', oppIdx, gainN, redirect.cardId);
+          this._bumpEvent('coreGained', oppIdx, gainN, redirect.cardId);
+          logEffect({ target: redirect.cardId, count: gainN, redirected: true });
           break;
         }
-        p.reserve += action.count;
-        this._bumpEvent('corePlaced', playerIdx, action.count);
-        this._bumpEvent('coreGained', playerIdx, action.count);
-        logEffect({ count: action.count });
+        p.reserve += gainN;
+        this._bumpEvent('corePlaced', playerIdx, gainN);
+        this._bumpEvent('coreGained', playerIdx, gainN);
+        logEffect({ count: gainN });
         break;
       }
       case 'coreToSelf':
         if (sourceInst) {
-          for (let i = 0; i < action.count; i++) sourceInst.cores.push(1);
-          this._bumpEvent('corePlaced', playerIdx, action.count, sourceInst.cardId);
-          this._bumpEvent('coreGained', playerIdx, action.count, sourceInst.cardId);
-          logEffect({ count: action.count });
+          const gainN = this._coreGainLocked(playerIdx)
+            ? 0 : this._coreGainCount(playerIdx, sourceInst, action);
+          for (let i = 0; i < gainN; i++) sourceInst.cores.push(1);
+          this._bumpEvent('corePlaced', playerIdx, gainN, sourceInst.cardId);
+          this._bumpEvent('coreGained', playerIdx, gainN, sourceInst.cardId);
+          logEffect({ count: gainN });
         }
         break;
       case 'coreToLife': {
@@ -3300,7 +3530,8 @@ export class Game {
           gainLife(moved);
           break;
         }
-        gainLife(action.count);
+        gainLife(this._coreGainLocked(playerIdx)
+          ? 0 : this._coreGainCount(playerIdx, sourceInst, action));
         break;
       }
       case 'coreToTrash':
@@ -3322,12 +3553,31 @@ export class Game {
         break;
       case 'mill': {
         const target = action.side === 'opponent' ? opp : p;
-        const protectedDeck = this.players.some((pl, plIdx) => pl.field.some((inst) =>
-          this._allClauses(inst).some(({ clause: c }) =>
-            c.actions.some((a) => a.type === 'millProtection'
-              && (a.side === 'both' || plIdx === (action.side === 'opponent' ? oppIdx : playerIdx))))));
+        let millCap = Infinity;
+        let protectedDeck = false;
+        this.players.forEach((pl, plIdx) => pl.field.forEach((inst) => {
+          for (const { clause: c } of this._allClauses(inst)) {
+            for (const a of c.actions) {
+              if (a.type !== 'millProtection') continue;
+              if (!(a.side === 'both'
+                || plIdx === (action.side === 'opponent' ? oppIdx : playerIdx))) continue;
+              // 批次11：ターンにN枚までしか破棄されない（上限型）
+              if (a.perTurnCap != null) millCap = Math.min(millCap, a.perTurnCap);
+              else protectedDeck = true;
+            }
+          }
+        }));
         if (protectedDeck) { logEffect({ count: 0, blockedByProtection: true }); break; }
-        const milled = target.deck.splice(0, action.count);
+        let millN = action.count;
+        if (millCap !== Infinity) {
+          const targetIdx = action.side === 'opponent' ? oppIdx : playerIdx;
+          this._milledTurnCount = this._milledTurnCount || {};
+          const rec = this._milledTurnCount[targetIdx];
+          const already = rec && rec.turn === this.turnCounter ? rec.count : 0;
+          millN = Math.max(0, Math.min(millN, millCap - already));
+          this._milledTurnCount[targetIdx] = { turn: this.turnCounter, count: already + millN };
+        }
+        const milled = target.deck.splice(0, millN);
         target.cardTrash.push(...milled);
         for (const id of milled) {
           this._bumpEvent('milled', action.side === 'opponent' ? oppIdx : playerIdx, 1, id);
@@ -3456,7 +3706,7 @@ export class Game {
         opp.life -= lost;
         if (action.to === 'trash') opp.coreTrash += lost;
         else if (action.to === 'void') { /* 生命核心回虛空 */ }
-        else opp.reserve += lost;
+        else this._placeReturnedCores(oppIdx, lost, 'life');
         this._recordLifeLost(oppIdx, lost);
         logEffect({ count: lost });
         if (opp.life <= 0) this._endGame(playerIdx, '效果使對手生命核心歸零');
@@ -4820,7 +5070,11 @@ export class Game {
           for (const a of clause.actions) {
             if (a.type === 'kourinCondChange'
                 && ((a.names || []).some((n) => this._instanceNames(targetInstance).some((x) => x.includes(n)))
-                  || (a.family && this._instanceFamilies(targetInstance).includes(a.family)))) return;
+                  || (a.family && this._instanceFamilies(targetInstance).includes(a.family))
+                  || (a.color && this.instanceColors(targetInstance).includes(a.color))
+                  || ((a.costMin != null || a.lvMin != null)
+                    && (a.costMin == null || targetCard.cost >= a.costMin)
+                    && (a.lvMin == null || this.levelOf(targetInstance) >= a.lvMin)))) return;
           }
         }
       }
@@ -5572,7 +5826,7 @@ export class Game {
       this.log.push({ type: 'encore-return', player: playerIdx, cardId: inst.cardId });
       return;
     }
-    p.reserve += inst.cores.length; // 被破壞卡片身上的核心回儲備區
+    this._placeReturnedCores(playerIdx, inst.cores.length, 'destroyed'); // 被破壞卡片身上的核心回儲備區（批次11：可被轉向）
     if (bravesToRelease) { inst.bravedWith = bravesToRelease; this._releaseBraves(playerIdx, inst); }
     p.cardTrash.push(inst.cardId);
     this.log.push({ type: 'destroy', player: playerIdx, cardId: inst.cardId, uid });
@@ -5666,7 +5920,7 @@ export class Game {
         if (defP.life <= 0) break;
         defP.life -= 1;
         if (lifeToTrash) defP.coreTrash += 1;
-        else defP.reserve += 1;
+        else this._placeReturnedCores(defenderIdx, 1, 'life');
         result.lifeLost += 1;
         this._recordLifeLost(defenderIdx, 1);
         const bursts = this._fireBurstEvent(defenderIdx, 'life-reduced');

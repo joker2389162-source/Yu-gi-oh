@@ -17,6 +17,10 @@
   <link rel="modulepreload" href="js/tutorial.js" />
   <link rel="modulepreload" href="js/sound.js" />
   <link rel="modulepreload" href="js/pwa.js" />
+  <link rel="modulepreload" href="js/accessibility.js" />
+  <link rel="modulepreload" href="js/season.js" />
+  <link rel="modulepreload" href="js/achievements.js" />
+  <link rel="modulepreload" href="js/deckRecommend.js" />
   <link rel="modulepreload" href="../shared/engine/game.js" />
   <link rel="modulepreload" href="../shared/engine/effects.js" />
   <link rel="modulepreload" href="../shared/engine/ai.js" />
@@ -35,6 +39,18 @@
         <h1>Battle Spirits 線上卡牌遊戲</h1>
         <p class="sub">地基版：規則引擎／卡組編輯／單機對戰／連線對戰　—　真實卡片效果腳本尚未實作，見 README 限制</p>
       </div>
+    </div>
+    <div class="a11y-controls" aria-label="無障礙設定">
+      <label class="a11y-font">字體
+        <select id="a11y-font-size" aria-label="字體大小">
+          <option value="small">小</option>
+          <option value="medium" selected>中</option>
+          <option value="large">大</option>
+        </select>
+      </label>
+      <label class="a11y-colorblind" title="色弱模式：顏色加形狀與文字標籤（●赤、▲藍…）">
+        <input id="a11y-colorblind" type="checkbox" /> 色弱模式
+      </label>
     </div>
     <div class="sound-controls">
       <button id="sound-mute-btn" type="button" aria-pressed="false" title="音效開啟中（點擊靜音）">🔊</button>

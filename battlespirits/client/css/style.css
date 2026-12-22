@@ -13,6 +13,7 @@
   --awaken: #ff7ea8;
   --kourin: #4de0c8;
   --ultimate: #ffd166;
+  --font-scale: 1; /* 無障礙字體大小（批次10，accessibility.js 設定） */
 }
 
 * { box-sizing: border-box; }
@@ -1358,3 +1359,77 @@ body.in-battle:has(#tab-play.active) { overflow: hidden; }
 /* 懶載中的卡圖先佔位（data-src 未換成 src 前不顯示壞圖示） */
 img.bs-card-art[data-src] { background: linear-gradient(160deg, #2a313d, #1d222b); }
 .deck-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+
+/* ---- 改進批次10：無障礙（字體大小/色弱）、賽季、成就、牌組推薦、大廳聊天 ---- */
+/* 字體大小：html 字級隨 --font-scale 縮放，主要文字改 rem 跟著變；
+   戰場固定佈局的小標籤維持 px，避免大字體把盤面擠爆。 */
+html { font-size: calc(16px * var(--font-scale, 1)); }
+body { font-size: 1rem; }
+.brand h1 { font-size: 1.125rem; }
+.brand .sub, .foot, .hint-small, .bs-card-meta, .deck-desc { font-size: 0.75rem; }
+.tab-btn, .mode-btn, .chat-log { font-size: 0.875rem; }
+.hint, .chk, .bs-card--tile .bs-card-name, .deck-list-item, .deck-status,
+.play-setup label, .stats-table, .lobby-room, .deck-card-row { font-size: 0.8125rem; }
+.bs-card-id { font-size: 0.625rem; }
+.a11y-controls { margin-left: auto; display: flex; align-items: center; gap: 10px; flex-shrink: 0; font-size: 0.8125rem; color: var(--text-dim); }
+.a11y-controls select { min-height: 40px; padding: 4px 6px; background: var(--panel-2); color: var(--text); border: 1px solid var(--border); border-radius: 8px; }
+.a11y-colorblind { display: inline-flex; align-items: center; gap: 5px; min-height: 40px; cursor: pointer; white-space: nowrap; }
+.a11y-colorblind input { width: 18px; height: 18px; accent-color: var(--accent); }
+.sound-controls { margin-left: 0; }
+@media (max-width: 759px) {
+  .topbar { flex-wrap: wrap; }
+  .a11y-controls { gap: 6px; order: 3; margin-left: 0; }
+}
+/* 色弱模式：形狀＋文字顏色徽章（●赤 ▲藍 ■綠 ★黃 ◆紫 ○白），
+   平常隱藏、html[data-colorblind="on"] 才顯示，切換不用重畫。 */
+.color-badges { display: none; gap: 4px; flex-wrap: wrap; }
+html[data-colorblind="on"] .color-badges { display: inline-flex; }
+.color-badge {
+  display: inline-flex; align-items: center; padding: 0 6px; border-radius: 999px;
+  font-size: 11px; font-weight: 800; line-height: 1.6; color: #10131a;
+  border: 1px solid rgba(255,255,255,.55);
+}
+.color-badge--red { background: #ff8a80; }
+.color-badge--blue { background: #82b1ff; }
+.color-badge--green { background: #69f0ae; }
+.color-badge--yellow { background: #ffe57f; }
+.color-badge--purple { background: #d1a7ff; }
+.color-badge--white { background: #eceff1; }
+.field-card .color-badges { margin: 2px 0; }
+/* 賽季與獎勵 */
+.season-stats { margin-top: 12px; padding-top: 10px; border-top: 1px dashed var(--border); }
+.season-stats h5 { margin: 0 0 6px; font-size: 0.9375rem; }
+.season-settlement {
+  display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between;
+  padding: 10px 12px; margin-bottom: 8px; border-radius: 10px;
+  background: rgba(255,184,77,.16); border: 1px solid var(--accent-2); font-weight: 700;
+}
+.season-settlement button { min-height: 40px; padding: 6px 14px; border-radius: 8px; border: none; background: var(--accent-2); color: #221a05; font-weight: 700; cursor: pointer; }
+.season-history { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.season-history-item { padding: 3px 10px; border-radius: 999px; border: 1px solid var(--border); color: var(--text-dim); font-size: 0.75rem; }
+/* 成就徽章 */
+.achievements-stats { border: 1px solid var(--border); border-radius: 10px; background: var(--panel); padding: 10px 14px; margin-bottom: 14px; }
+.achievements-stats h4 { margin: 2px 0 8px; }
+.achievements-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 8px; margin-top: 8px; }
+.achievement-card { display: flex; gap: 10px; padding: 10px; border: 1px solid var(--border); border-radius: 10px; opacity: .72; }
+.achievement-card--unlocked { opacity: 1; border-color: var(--accent-2); background: rgba(255,184,77,.08); }
+.achievement-icon { font-size: 26px; line-height: 1.2; }
+.achievement-body { display: flex; flex-direction: column; gap: 3px; min-width: 0; font-size: 0.8125rem; }
+.achievement-body small { color: var(--text-dim); }
+.achievement-new { padding: 0 6px; border-radius: 999px; background: var(--bad); color: #fff; font-size: 11px; font-weight: 800; }
+.achievement-progress { display: block; height: 8px; border-radius: 999px; background: var(--panel-2); overflow: hidden; }
+.achievement-progress > span { display: block; height: 100%; background: linear-gradient(90deg, var(--accent), var(--accent-2)); }
+/* 牌組推薦 */
+.deck-recommend { margin-top: 16px; }
+.deck-recommend h4 { margin: 0 0 6px; }
+.recommend-card { border: 1px solid var(--border); border-radius: 10px; background: var(--panel); padding: 10px 12px; margin-bottom: 8px; }
+.recommend-card--own { border-style: dashed; }
+.recommend-head { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+.recommend-score { color: var(--accent-2); font-weight: 800; white-space: nowrap; }
+.recommend-card button { min-height: 40px; padding: 6px 12px; border-radius: 8px; border: none; background: var(--accent); color: #0b1220; font-weight: 700; cursor: pointer; }
+.recommend-card button:disabled { opacity: .55; cursor: not-allowed; }
+/* 大廳公開聊天室 */
+.lobby-chat { margin-top: 12px; padding-top: 10px; border-top: 1px dashed var(--border); }
+.lobby-chat-title { font-weight: 700; margin-bottom: 6px; }
+.lobby-chat-log { max-height: 220px; overflow-y: auto; padding: 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--panel-2); font-size: 0.875rem; }
+.lobby-chat-send { margin-top: 8px; }

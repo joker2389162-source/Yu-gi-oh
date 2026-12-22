@@ -9,7 +9,7 @@
 // - 更新：改版時 bump SHELL_CACHE 版本；不在對局中自動套用（pwa.js），對局中等使用者點「更新」
 //   （client/js/pwa.js 顯示提示）才 skipWaiting，避免對局中被換版。
 //   activate 時清掉舊版 bs-shell-* 快取，不動 bs-data-v1。
-const SHELL_CACHE = 'bs-shell-v11';
+const SHELL_CACHE = 'bs-shell-v12';
 const PRECACHE = [
   './',
   './index.html',
@@ -18,6 +18,8 @@ const PRECACHE = [
   './icons/icon-192.png',
   './icons/icon-512.png',
   './js/app.js',
+  './js/accessibility.js',
+  './js/achievements.js',
   './js/battlefield.js',
   './js/boardFx.js',
   './js/boardUx.js',
@@ -29,6 +31,7 @@ const PRECACHE = [
   './js/deckSyncClient.js',
   './js/dailyChallenge.js',
   './js/deckShareImage.js',
+  './js/deckRecommend.js',
   './js/deckUI.js',
   './js/matchRecords.js',
   './js/netClient.js',
@@ -36,6 +39,7 @@ const PRECACHE = [
   './js/profile.js',
   './js/pwa.js',
   './js/replay.js',
+  './js/season.js',
   './js/serverUrl.js',
   './js/sound.js',
   './js/statsUI.js',
