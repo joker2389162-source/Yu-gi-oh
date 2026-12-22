@@ -3344,6 +3344,7 @@ export class Game {
       life: p.life,
       reserve: p.reserve,
       coreTrash: p.coreTrash,
+      soulCoreInReserve: p.soulCoreInReserve !== false,
     });
     return {
       format: this.format,

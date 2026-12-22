@@ -537,6 +537,356 @@ code { background: var(--panel-2); padding: 1px 5px; border-radius: 4px; }
   .action-prompt { font-size:16px; padding:8px 12px; }
 }
 
+/* =========================================================
+   全屏戰場（學官方教學 App 佈局模式，CSS 自製不用官方素材）
+   對戰中 body.in-battle：隱藏網站頂欄/分頁/頁尾，戰場 fixed 全屏。
+   ========================================================= */
+body.in-battle:has(#tab-play.active) .topbar,
+body.in-battle:has(#tab-play.active) .tabs,
+body.in-battle:has(#tab-play.active) .foot,
+body.in-battle:has(#tab-play.active) #load-status { display: none; }
+body.in-battle:has(#tab-play.active) { overflow: hidden; }
+#tab-play.active:has(.battlefield) { padding: 0; }
+
+.battlefield {
+  position: fixed; inset: 0; z-index: 30; overflow: hidden;
+  background:
+    radial-gradient(ellipse 90% 70% at 50% 42%, #4a4f57 0%, #33373e 55%, #1e2126 100%);
+  color: #eef1f5;
+  font-family: "Segoe UI", "PingFang TC", "Microsoft JhengHei", sans-serif;
+  touch-action: manipulation;
+  -webkit-user-select: none; user-select: none;
+}
+
+/* 中央透視梯形場地：上下兩半（上對手、下我方），中央淡紋章 */
+.bf-field {
+  position: absolute; left: 132px; right: 132px; top: 30px; bottom: 86px;
+}
+.bf-emblem {
+  position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+  font-family: Georgia, "Times New Roman", serif; font-style: italic; font-weight: 700;
+  font-size: min(26dvh, 180px); letter-spacing: .04em;
+  color: rgba(255,255,255,.07); pointer-events: none;
+}
+.bf-half { position: absolute; left: 0; right: 0; height: 50%; }
+.bf-half--opp { top: 0; }
+.bf-half--me { bottom: 0; }
+.bf-half::before, .bf-half::after {
+  content: ""; position: absolute; inset: 3px 0;
+  clip-path: polygon(7% 0, 93% 0, 100% 100%, 0 100%);
+}
+.bf-half--me::before, .bf-half--me::after {
+  clip-path: polygon(0 0, 100% 0, 93% 100%, 7% 100%);
+}
+.bf-half::before { background: rgba(255,255,255,.38); }
+.bf-half::after { inset: 4px 1px; background: rgba(255,255,255,.05); }
+.bf-half .field {
+  position: relative; z-index: 1; height: 100%;
+  display: flex; flex-wrap: nowrap; align-items: center; justify-content: center;
+  gap: 8px; overflow-x: auto; overflow-y: hidden; padding: 4px 6%;
+  scrollbar-width: none;
+}
+.bf-half .field::-webkit-scrollbar { display: none; }
+.battlefield .field-empty { color: rgba(255,255,255,.35); font-size: 13px; margin: auto; }
+
+/* 場上卡：完整卡面不裁切，徽章疊在卡上 */
+.battlefield .field-card {
+  flex: 0 0 auto; width: clamp(58px, 20dvh, 128px); padding: 0;
+  background: none; border: none; position: relative; cursor: pointer;
+}
+.battlefield .field-card .bs-card-art,
+.battlefield .hand-card .bs-card-art {
+  width: 100%; aspect-ratio: 63/88; object-fit: contain;
+  background: #101216; border-radius: 6px; display: block; margin: 0;
+  box-shadow: 0 4px 14px rgba(0,0,0,.55);
+}
+.battlefield .fc-name {
+  position: absolute; left: 0; right: 0; bottom: 16px;
+  background: rgba(0,0,0,.72); color: #fff; font-size: 11px; font-weight: 700;
+  padding: 1px 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.battlefield .fc-badges {
+  position: absolute; left: 0; right: 0; bottom: 0; height: 16px;
+  background: rgba(0,0,0,.85); font-size: 11px; align-items: center;
+}
+.battlefield .field-card .tag { position: absolute; top: 2px; left: 2px; z-index: 2; font-size: 10px; }
+.battlefield .fc-action {
+  position: absolute; left: 0; right: 0; top: 38%; z-index: 2; margin: 0;
+}
+.battlefield .field-card--exhausted { opacity: .75; }
+.battlefield .field-card--exhausted .bs-card-art { transform: rotate(90deg) scale(.8); filter: grayscale(.6); }
+.battlefield .combine-btn, .battlefield .separate-btn {
+  position: absolute; top: 2px; right: 2px; z-index: 3;
+  min-height: 32px; padding: 4px 8px; font-size: 12px; font-weight: 700;
+  border: none; border-radius: 6px; background: var(--accent-2); color: #2a1400; cursor: pointer;
+}
+
+/* 四角區域 */
+.bf-corner {
+  position: absolute; z-index: 5; width: 124px;
+  display: flex; flex-direction: column; gap: 5px;
+}
+.bf-corner--tl { top: 8px; left: 8px; }
+.bf-corner--tr { top: 8px; right: 8px; align-items: stretch; }
+.bf-corner--bl { bottom: 8px; left: 8px; }
+.bf-corner--br { bottom: 8px; right: 8px; }
+.bf-zone {
+  border: 1px solid rgba(255,255,255,.4); background: rgba(0,0,0,.28);
+  padding: 4px 7px; font-size: 13px; line-height: 1.35;
+}
+.bf-zone strong { font-size: 17px; }
+.bf-label {
+  display: block; font-size: 11px; font-weight: 700; letter-spacing: .06em;
+  color: rgba(255,255,255,.85); text-shadow: 0 1px 2px rgba(0,0,0,.8);
+}
+.bf-sub { display: block; font-size: 11px; color: rgba(255,255,255,.65); }
+.bf-crystals { display: grid; grid-template-columns: repeat(3, 22px); gap: 3px; margin-top: 2px; }
+.bf-crystal {
+  width: 22px; height: 20px;
+  clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%);
+  background: linear-gradient(160deg, #bdeaff, #29b6f6 55%, #0277bd);
+  filter: drop-shadow(0 1px 2px rgba(0,0,0,.6));
+}
+.bf-crystal--empty { background: rgba(255,255,255,.14); filter: none; }
+.bf-reserve-row { display: flex; align-items: center; gap: 10px; margin: 2px 0; }
+.bf-core-crystal {
+  width: 40px; height: 38px; display: flex; align-items: center; justify-content: center;
+  clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%);
+  background: linear-gradient(160deg, #bdeaff, #29b6f6 55%, #0277bd);
+  color: #06283d;
+}
+.bf-core-crystal strong { font-size: 19px; }
+.bf-soul-core {
+  width: 34px; height: 34px;
+  clip-path: polygon(50% 0, 100% 38%, 81% 100%, 19% 100%, 0 38%);
+  background: radial-gradient(circle at 50% 42%, #ff8a80, #d32f2f 60%, #7f0000);
+  filter: drop-shadow(0 1px 3px rgba(0,0,0,.7));
+}
+.bf-soul-core--used { opacity: .28; filter: grayscale(.8); }
+.bf-log-btn {
+  min-height: 44px; border: none; cursor: pointer;
+  background: linear-gradient(180deg, #fdfdfd, #cfd4da); color: #14171c;
+  font-size: 15px; font-weight: 700; letter-spacing: .08em;
+  clip-path: polygon(6% 0, 100% 0, 94% 100%, 0 100%);
+}
+
+/* 頂部中央：回合晶片 + 小條行動提示 */
+.bf-topcenter {
+  position: absolute; top: 6px; left: 50%; transform: translateX(-50%);
+  z-index: 6; width: min(560px, 52vw);
+  display: flex; flex-direction: column; align-items: center; gap: 4px;
+  pointer-events: none;
+}
+.bf-turn-chip {
+  background: rgba(0,0,0,.55); border: 1px solid rgba(255,255,255,.25);
+  border-radius: 999px; padding: 3px 14px; font-size: 12px; white-space: nowrap;
+  max-width: 100%; overflow: hidden; text-overflow: ellipsis;
+}
+.battlefield .bf-prompt {
+  position: static; font-size: 15px; font-weight: 700; text-align: center;
+  padding: 6px 14px; border-radius: 999px; border-width: 1px;
+  background: rgba(20,42,74,.82);
+}
+.bf-automsg, .battlefield .bf-summary {
+  font-size: 13px; background: rgba(0,0,0,.55); border-radius: 999px; padding: 3px 12px;
+}
+
+/* 選單與下一步：右側小按鈕，不擋場地 */
+.bf-menu-btn {
+  position: absolute; top: 8px; right: 140px; z-index: 8;
+  width: 44px; height: 44px; border-radius: 10px; cursor: pointer;
+  background: rgba(0,0,0,.5); color: #fff; border: 1px solid rgba(255,255,255,.35);
+  font-size: 19px;
+}
+.bf-menu {
+  position: absolute; top: 58px; right: 140px; z-index: 9; width: 190px;
+  background: rgba(18,21,27,.96); border: 1px solid rgba(255,255,255,.3);
+  border-radius: 12px; padding: 12px; display: flex; flex-direction: column; gap: 8px;
+}
+.bf-menu #quit-btn {
+  min-height: 48px; font-size: 15px; font-weight: 700; cursor: pointer;
+  border: none; border-radius: 8px; background: var(--bad); color: #fff;
+}
+.bf-menu .board-toggle { color: #eef1f5; min-height: 44px; }
+.bf-next {
+  position: absolute; right: 8px; top: 50%; transform: translateY(-50%); z-index: 7;
+  width: 112px; min-height: 56px; padding: 8px 10px; cursor: pointer;
+  border: none; border-radius: 10px; font-size: 15px; font-weight: 800; line-height: 1.35;
+  background: linear-gradient(180deg, #5b6675, #39414d); color: #fff;
+  clip-path: polygon(8% 0, 100% 0, 92% 100%, 0 100%);
+  box-shadow: 0 4px 14px rgba(0,0,0,.5);
+}
+.bf-next:not(:disabled) { background: linear-gradient(180deg, #ffb84d, #f57c00); color: #2a1400; }
+.bf-next:disabled { opacity: .45; cursor: not-allowed; }
+
+/* 中央對話框（Flash/攔截/選目標/爆發/選擇）：疊在場地上方，不推擠版面 */
+.bf-dialogs {
+  position: absolute; left: 50%; top: 86px; transform: translateX(-50%);
+  z-index: 10; width: min(540px, 56vw);
+  display: flex; flex-direction: column; gap: 6px; pointer-events: none;
+}
+.bf-dialogs > * { pointer-events: auto; margin: 0; }
+.battlefield .game-over { display: flex; align-items: center; justify-content: center; gap: 12px; flex-wrap: wrap; }
+.battlefield .game-over button {
+  min-height: 48px; padding: 8px 16px; font-size: 15px; font-weight: 800;
+  border: none; border-radius: 8px; background: #0b1220; color: #fff; cursor: pointer;
+}
+
+/* 教學任務：左中浮框，不擋中央場地 */
+.battlefield .bf-mission {
+  position: absolute; left: 140px; bottom: 104px; z-index: 10;
+  width: min(330px, 38vw); padding: 10px 12px;
+}
+.battlefield .bf-mission .mission-text { font-size: 14px; }
+.battlefield .bf-mission .mission-nav button { min-height: 44px; font-size: 13px; }
+
+/* 手牌扇形：底部中央重疊交錯，點選抬起 */
+.bf-hand {
+  position: absolute; left: 50%; bottom: 0; transform: translateX(-50%);
+  z-index: 6; margin: 0; pointer-events: none;
+}
+.bf-fan {
+  display: flex; align-items: flex-end; justify-content: center;
+  overflow: visible; padding: 0; pointer-events: none;
+}
+.battlefield .bf-fan .hand-card {
+  flex: 0 0 auto; width: clamp(84px, 27dvh, 168px); padding: 0;
+  background: none; border: none; position: relative; cursor: pointer;
+  pointer-events: auto;
+  transform: rotate(var(--fan-rot, 0deg)) translateY(calc(16% + var(--fan-y, 0px)));
+  transform-origin: 50% 130%;
+  transition: transform .18s ease-out;
+}
+.battlefield .bf-fan .hand-card + .hand-card { margin-left: var(--fan-overlap, -24px); }
+.battlefield .bf-fan .hand-card:hover {
+  transform: rotate(0deg) translateY(-6%) scale(1.08);
+}
+.battlefield .bf-fan .hand-card--selected {
+  transform: rotate(0deg) translateY(-34%) scale(1.16);
+}
+.battlefield .bf-fan .hand-card--playable .bs-card-art {
+  box-shadow: 0 0 0 2px var(--ok), 0 0 18px rgba(76,175,125,.8), 0 6px 16px rgba(0,0,0,.6);
+}
+.battlefield .bf-fan .hand-card--unplayable { opacity: .62; }
+.battlefield .bf-fan .hc-name {
+  position: absolute; left: 0; right: 0; bottom: 0;
+  background: rgba(0,0,0,.74); color: #fff; font-size: 11px; font-weight: 700;
+  padding: 2px 4px; border-radius: 0 0 6px 6px;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.hc-cost-badge {
+  position: absolute; top: -6px; left: -6px; z-index: 2;
+  width: 26px; height: 26px; border-radius: 50%;
+  background: radial-gradient(circle at 38% 32%, #ffe082, #f9a825);
+  color: #2a1400; font-size: 14px; font-weight: 900;
+  display: flex; align-items: center; justify-content: center;
+  box-shadow: 0 2px 6px rgba(0,0,0,.6);
+}
+.bf-nohand { margin: 0 0 18px; }
+
+/* 點卡操作面板：浮在手牌上方中央 */
+.hand-sheet {
+  position: absolute; left: 50%; bottom: 30dvh; transform: translateX(-50%);
+  z-index: 12; width: min(440px, 62vw);
+  background: rgba(16,19,25,.97); border: 1px solid rgba(255,255,255,.35);
+  border-radius: 14px; padding: 12px 14px;
+  box-shadow: 0 12px 36px rgba(0,0,0,.65);
+}
+.hand-sheet-head { display: flex; align-items: center; gap: 10px; font-size: 15px; }
+.hand-sheet-head strong { font-size: 17px; }
+.hand-sheet-head span { color: var(--text-dim); font-size: 13px; flex: 1; }
+#hand-sheet-close {
+  width: 44px; height: 44px; border-radius: 8px; cursor: pointer; flex: 0 0 auto;
+  background: var(--panel-2); color: #fff; border: 1px solid var(--border); font-size: 16px;
+}
+.hand-sheet-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.hand-sheet-actions button {
+  flex: 1 1 auto; min-height: 52px; padding: 10px 16px; cursor: pointer;
+  border: none; border-radius: 10px; font-size: 16px; font-weight: 800;
+  background: var(--accent); color: #0b1220;
+}
+.hand-sheet-actions .setburst-btn { background: var(--collab); }
+.hand-sheet-actions .hand-zoom-btn { background: var(--panel-2); color: #fff; border: 1px solid var(--border); }
+.hand-sheet-actions button:disabled { opacity: .45; cursor: not-allowed; }
+
+/* Log 抽屜：左側滑出 */
+.bf-log-drawer {
+  position: absolute; left: 0; top: 0; bottom: 0; z-index: 14;
+  width: min(320px, 44vw);
+  background: rgba(14,17,22,.97); border-right: 1px solid rgba(255,255,255,.3);
+  padding: 12px; display: flex; flex-direction: column; gap: 8px;
+}
+.bf-log-head { display: flex; align-items: center; justify-content: space-between; font-size: 16px; }
+.bf-log-head button {
+  width: 44px; height: 44px; border-radius: 8px; cursor: pointer;
+  background: var(--panel-2); color: #fff; border: 1px solid var(--border);
+}
+.bf-log-rows { overflow-y: auto; font-size: 13px; line-height: 1.65; }
+.bf-log-row { padding: 4px 2px; border-bottom: 1px solid rgba(255,255,255,.08); overflow-wrap: anywhere; }
+
+/* 直式全屏旋轉提示 */
+.bf-rotate-overlay {
+  position: absolute; inset: 0; z-index: 20;
+  background: radial-gradient(ellipse at 50% 40%, #3d434d, #191c21 75%);
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 18px; text-align: center; padding: 24px;
+}
+.bf-rotate-phone { font-size: 84px; animation: bf-rotate-phone 1.6s ease-in-out infinite; }
+@keyframes bf-rotate-phone {
+  0%, 30% { transform: rotate(0deg); }
+  60%, 100% { transform: rotate(90deg); }
+}
+@media (prefers-reduced-motion: reduce) { .bf-rotate-phone { animation: none; transform: rotate(90deg); } }
+.bf-rotate-text { font-size: 26px; font-weight: 800; line-height: 1.5; }
+.bf-rotate-text span { font-size: 15px; font-weight: 600; color: rgba(255,255,255,.7); }
+#bf-rotate-dismiss {
+  min-height: 48px; padding: 10px 22px; cursor: pointer;
+  background: none; color: rgba(255,255,255,.75);
+  border: 1px solid rgba(255,255,255,.4); border-radius: 999px; font-size: 14px;
+}
+
+/* 線上聊天：右側小圖示抽屜 */
+.chat-drawer { position: fixed; right: 8px; bottom: 118px; z-index: 15; }
+.chat-toggle-btn {
+  width: 52px; height: 52px; border-radius: 50%; cursor: pointer; position: relative;
+  background: rgba(0,0,0,.6); color: #fff; border: 1px solid rgba(255,255,255,.4);
+  font-size: 23px;
+}
+.chat-unread {
+  position: absolute; top: -4px; right: -4px; min-width: 20px; height: 20px;
+  border-radius: 999px; background: var(--bad); color: #fff;
+  font-size: 12px; font-weight: 800; display: flex; align-items: center; justify-content: center;
+}
+.chat-drawer .chat-panel { display: none; }
+.chat-drawer--open .chat-panel {
+  display: block; position: absolute; right: 0; bottom: 60px;
+  width: min(340px, 72vw); margin: 0;
+  background: rgba(18,21,27,.97); border-color: rgba(255,255,255,.3);
+}
+
+/* 小高度橫式手機再收斂：四角與場地邊距縮小，卡仍完整 */
+@media (orientation: landscape) and (max-height: 450px) {
+  .bf-field { left: 112px; right: 112px; top: 24px; bottom: 72px; }
+  .bf-corner { width: 106px; gap: 4px; }
+  .bf-zone { padding: 3px 6px; font-size: 12px; }
+  .bf-crystals { grid-template-columns: repeat(3, 19px); }
+  .bf-crystal { width: 19px; height: 17px; }
+  .bf-core-crystal { width: 34px; height: 32px; }
+  .bf-soul-core { width: 29px; height: 29px; }
+  .bf-menu-btn { right: 120px; }
+  .bf-menu { right: 120px; }
+  .bf-next { width: 98px; min-height: 52px; font-size: 14px; }
+  .battlefield .bf-mission { left: 118px; bottom: 88px; }
+  .bf-dialogs { top: 72px; }
+}
+/* 桌面大螢幕：場地邊距放大，卡上限已由 clamp 控制 */
+@media (min-width: 1100px) and (min-height: 700px) {
+  .bf-field { left: 170px; right: 170px; top: 44px; bottom: 120px; }
+  .bf-corner { width: 150px; }
+  .bf-menu-btn, .bf-menu { right: 178px; }
+  .battlefield .bf-mission { left: 182px; bottom: 140px; }
+}
+
 /* ---- 對戰動畫（只用 transform/opacity，手機不卡頓；不擋操作） ---- */
 @keyframes fx-enter {
   from { opacity: 0; transform: translateY(12px) scale(.95); }
@@ -801,3 +1151,4 @@ code { background: var(--panel-2); padding: 1px 5px; border-radius: 4px; }
   .hand-card { flex-basis: 180px; width: 180px; }
   .fc-name, .hc-name { font-size: 14px; font-weight: 600; }
 }
+

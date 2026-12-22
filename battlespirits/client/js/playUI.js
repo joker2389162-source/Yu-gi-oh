@@ -12,7 +12,8 @@ import { createReplayRecorder, saveReplay, MAX_REPLAYS } from './replay.js';
 import { playSoundBatch, soundsFromLogEntries, diffRecentLog } from './sound.js';
 import { diffBoardStates, fallbackSoundsFromDiff } from './boardFx.js';
 import { EMOTES, CHAT_MAX_LENGTH, shouldShowChat } from '../../shared/engine/chat.js';
-import { actionPrompt, handCardStatus, nextStepLabel, shouldAutoAdvance, AUTO_STEP_MESSAGES, STEP_PLAIN_LABELS, combatSummary, lifeDots, nextMission, TUTORIAL_MISSIONS, shouldShowRotateHint } from './boardUx.js';
+import { actionPrompt, handCardStatus, nextStepLabel, shouldAutoAdvance, AUTO_STEP_MESSAGES, STEP_PLAIN_LABELS, combatSummary, nextMission, TUTORIAL_MISSIONS } from './boardUx.js';
+import { fanTransform, fanOverlap, lifeCrystals, shouldShowRotateOverlay, logLine } from './battlefield.js';
 
 // 提示與自動步驟偏好：預設都開（新手打開就知道要做什麼），可關並記住。
 function prefOn(key) { try { return localStorage.getItem(key) !== '0'; } catch { return true; } }
@@ -72,6 +73,30 @@ export function initPlayTab({ db, deckStore, startersData }) {
   // 煌臨／究極特殊召喚的「選擇目標」互動狀態：
   //   { type:'kourin', handIndex } 或 { type:'ultimate', handIndex, chosen: [uid,...] }
   let selectionMode = null;
+  // 全屏戰場 UI 狀態：點選的手牌（彈操作面板）、Log/選單抽屜、旋轉提示逃生門。
+  let selectedHand = null; // { index, cardId }
+  let logOpen = false;
+  let menuOpen = false;
+  let rotateOverlayDismissed = false;
+
+  function tryFullscreen() {
+    try {
+      if (!document.fullscreenElement) {
+        const r = document.documentElement.requestFullscreen?.({ navigationUI: 'hide' });
+        r?.catch?.(() => {});
+      }
+    } catch { /* iPhone Safari 不支援元素全屏，靠橫式版面本身 */ }
+  }
+  // 旋轉手機時重畫戰場（直式提示 <-> 橫式戰場自動切換）；只在方向改變時重畫，
+  // 避免手機鍵盤彈出等 resize 打斷聊天輸入。
+  let lastPortrait = window.innerHeight > window.innerWidth;
+  window.addEventListener('resize', () => {
+    const portrait = window.innerHeight > window.innerWidth;
+    if (portrait !== lastPortrait) {
+      lastPortrait = portrait;
+      if (match) renderBoard();
+    }
+  });
 
   // ---- 音效/動畫觸發狀態 ----
   // fxPrevState：上一份盤面快照（只存差異計算需要的欄位，避免本機手牌陣列
@@ -162,6 +187,10 @@ export function initPlayTab({ db, deckStore, startersData }) {
   }
 
   function renderSetup() {
+    document.body.classList.remove('in-battle');
+    selectedHand = null;
+    logOpen = false;
+    menuOpen = false;
     match = null;
     selectionMode = null;
     fxReset();
@@ -521,6 +550,8 @@ export function initPlayTab({ db, deckStore, startersData }) {
         aiDifficulty: mode === 'pve' ? aiDifficulty : null,
       }),
     };
+    rotateOverlayDismissed = false;
+    tryFullscreen();
     match.replay.captureFromEngine(game.getState(null), game.log); // 開局 frame
     selectionMode = null;
     fxReset(); // 開局第一份盤面只當基準，不播開局抽牌等音效/動畫
@@ -598,6 +629,7 @@ export function initPlayTab({ db, deckStore, startersData }) {
 
   function renderBoard() {
     if (!match) return;
+    document.body.classList.add('in-battle');
     if (match.kind === 'online') renderOnlineBoard();
     else renderLocalBoard();
   }
@@ -1065,7 +1097,9 @@ export function initPlayTab({ db, deckStore, startersData }) {
       .filter((e) => shouldShowChat({ from: e.from, myIndex: viewer, muted: net.chatMuted }))
       .map((e) => `<div class="chat-row ${e.from === viewer ? 'mine' : 'theirs'}"><span class="chat-who">${e.from === viewer ? '我' : '對手'}</span> ${e.emote ? '💬 ' : ''}${escHtml(e.text)}</div>`)
       .join('');
-    return `<div class="chat-panel">
+    return `<div class="chat-drawer${net.chatOpen ? ' chat-drawer--open' : ''}">
+      <button type="button" id="chat-toggle-btn" class="chat-toggle-btn" aria-label="對戰聊天">💬${!net.chatOpen && net.chatUnread ? `<span class="chat-unread">${net.chatUnread}</span>` : ''}</button>
+      <div class="chat-panel">
       <div class="chat-head"><span>💬 對戰聊天</span>
         <label class="chat-mute"><input type="checkbox" id="chat-muted" ${net.chatMuted ? 'checked' : ''} /> 靜音對手</label></div>
       <div class="chat-log">${rows || '<p class="hint-small">還沒有訊息。訊息只傳給同房對手，不保存、重連不重播。</p>'}</div>
@@ -1074,10 +1108,16 @@ export function initPlayTab({ db, deckStore, startersData }) {
         <input id="chat-input" type="text" maxlength="${CHAT_MAX_LENGTH}" placeholder="傳訊息給對手（最多 ${CHAT_MAX_LENGTH} 字）" value="${escHtml(net.chatDraft || '')}" />
         <button type="button" id="chat-send-btn">送出</button>
       </div>
+      </div>
     </div>`;
   }
 
   function wireChatPanel(net, viewer) {
+    root.querySelector('#chat-toggle-btn')?.addEventListener('click', () => {
+      net.chatOpen = !net.chatOpen;
+      if (net.chatOpen) net.chatUnread = 0;
+      renderBoard();
+    });
     const input = root.querySelector('#chat-input');
     if (!input) return;
     input.addEventListener('input', () => { net.chatDraft = input.value; });
@@ -1112,6 +1152,8 @@ export function initPlayTab({ db, deckStore, startersData }) {
   }
 
   async function startOnlineMatch({ url, deck, join, statusEl, resume = null, queue = false, queueUi = null, isPublic = false }) {
+    rotateOverlayDismissed = false;
+    tryFullscreen();
     fxReset();
     fxBaselinePending = true; // 第一份 state 只當音效/動畫基準
     localStorage.setItem('bs_server_url', url);
@@ -1229,6 +1271,7 @@ export function initPlayTab({ db, deckStore, startersData }) {
       statusEl.textContent = '🎉 配對成功，遊戲開始！';
     });
     const pushChat = (entry) => {
+      if (!net.chatOpen) net.chatUnread = (net.chatUnread || 0) + 1;
       net.chatLog.push(entry);
       if (net.chatLog.length > 50) net.chatLog.splice(0, net.chatLog.length - 50);
       if (match?.kind === 'online' && match.net === net) renderBoard();
@@ -1381,42 +1424,105 @@ export function initPlayTab({ db, deckStore, startersData }) {
       </div>`;
     }).join('') || '<div class="field-empty">場上還沒有精靈</div>';
 
-    // 牌墊式區域：左生命/可用核心/爆發，中場地，右牌庫/棄牌（CSS 自製，不用官方素材）
-    const matHtml = (p, owner, label) => `
-      <div class="mat mat--${owner}">
-        <div class="mat-side mat-side--left">
-          <div class="mat-who">${label}</div>
-          <div class="mat-life" title="生命（被打掉就輸）"><span class="mat-label">生命 Life</span>
-            <span class="life-dots${fx && fx.diff.lifeDelta[owner === 'me' ? ctx.viewer : (ctx.viewer === 0 ? 1 : 0)] < 0 ? ' life-value--hit' : ''}">${lifeDots(p.life)}</span>
-            <strong>${p.life}</strong></div>
-          <div class="mat-reserve" title="可用核心：出牌從這裡付"><span class="mat-label">可用核心 Reserve</span><strong class="reserve-num">${p.reserve}</strong></div>
-          <div class="mat-zone" title="爆發區（覆蓋設置的爆發卡）">💥 爆發 Burst ${p.burstZoneCount}</div>
-          <div class="mat-zone" title="付掉的核心，下回合回復">付掉 ${p.coreTrash}</div>
-        </div>
-        <div class="mat-field"><div class="field">${renderField(p, owner)}</div></div>
-        <div class="mat-side mat-side--right">
-          <div class="mat-zone mat-deck" title="牌庫">🂠 牌庫 Deck<br><strong>${p.deckCount}</strong></div>
-          <div class="mat-zone" title="棄牌區">棄牌 Trash<br><strong>${p.cardTrash?.length ?? 0}</strong></div>
-          ${owner === 'opp' ? `<div class="mat-zone" title="對手手牌">手牌<br><strong>${p.handCount}</strong></div>` : ''}
-        </div>
+    // ---- 全屏戰場佈局（學官方教學 App 佈局模式，CSS 自製不用官方素材）----
+    // 四角：左上對手 Trash/Deck、右上對手 Reserve/Life、左下我方 Log/Life/Reserve、
+    // 右下我方 Deck/Trash；中央透視梯形場地上下兩半；手牌底部扇形。
+    const crystalsHtml = (p) => `<span class="bf-crystals">${lifeCrystals(p.life).map((on) =>
+      `<span class="bf-crystal${on ? '' : ' bf-crystal--empty'}"></span>`).join('')}</span>`;
+    const reserveHtml = (p, owner) => `
+      <div class="bf-zone bf-reserve" title="可用核心 Reserve：出牌從這裡付">
+        <span class="bf-label">Reserve 可用核心</span>
+        <span class="bf-reserve-row">
+          <span class="bf-core-crystal"><strong>${p.reserve}</strong></span>
+          <span class="bf-soul-core${p.soulCoreInReserve === false ? ' bf-soul-core--used' : ''}" title="魂核心${p.soulCoreInReserve === false ? '（已用在場上）' : ''}"></span>
+        </span>
+        <span class="bf-sub">爆發 Burst ${p.burstZoneCount}・付掉 ${p.coreTrash}</span>
       </div>`;
+    const lifeHtml = (p, owner) => `
+      <div class="bf-zone bf-life" title="生命 Life（被打掉就輸）">
+        <span class="bf-label">Life 生命 <strong class="${fx && fx.diff.lifeDelta[owner === 'me' ? ctx.viewer : (ctx.viewer === 0 ? 1 : 0)] < 0 ? 'life-value--hit' : ''}">${p.life}</strong></span>
+        ${crystalsHtml(p)}
+      </div>`;
+    const deckTrashHtml = (p, owner) => `
+      <div class="bf-zone bf-deck" title="牌庫 Deck"><span class="bf-label">Deck 牌庫</span><strong>🂠 ${p.deckCount}</strong></div>
+      <div class="bf-zone bf-trash" title="棄牌區 Trash"><span class="bf-label">Trash 棄牌</span><strong>${p.cardTrash?.length ?? 0}</strong><span class="bf-sub">◆ ${p.coreTrash}</span></div>
+      ${owner === 'opp' ? `<div class="bf-zone bf-opphand" title="對手手牌"><span class="bf-label">手牌</span><strong>${p.handCount}</strong></div>` : ''}`;
 
     const showBurstPanel = state.pendingBurstHint && state.pendingBurstHint.ownerIdx === ctx.viewer;
+    const showRotate = shouldShowRotateOverlay({
+      width: window.innerWidth, height: window.innerHeight, dismissed: rotateOverlayDismissed,
+    });
+    // 點選的手牌操作面板：手牌本身只顯示完整卡圖，操作按鈕集中在面板，
+    // 不再每張卡下面掛一塊大按鈕面板。
+    const selHand = selectedHand && me.hand[selectedHand.index] === selectedHand.cardId
+      ? selectedHand : null;
+    const handActionsHtml = (card, i, status) => {
+      const needsSacrificeUI = card.type === 'ultimate' && card.summonCondition?.type === 'sacrifice';
+      return `
+        ${ctx.isMyTurnMain && !needsSacrificeUI ? `<button class="play-btn" data-idx="${i}" ${status.playable ? '' : 'disabled'}>${status.verb}</button>` : ''}
+        ${ctx.isMyTurnMain && (card.burst || /バースト[:：]/.test(card.text || '')) ? `<button class="setburst-btn" data-idx="${i}">設置爆發</button>` : ''}
+        ${(ctx.isMyTurnMain || ctx.isFlashPriority) && (card.kourin || /煌臨/.test(card.text || '')) ? `<button class="kourin-btn" data-idx="${i}">煌臨</button>` : ''}
+        ${ctx.isMyTurnMain && card.type === 'brave' ? `<button class="direct-brave-btn" data-idx="${i}" ${status.playable ? '' : 'disabled'}>合體召喚</button>` : ''}
+        ${ctx.isMyTurnMain && /ミラージュ：コスト\d+/.test(card.text || '') ? `<button class="set-mirage-btn" data-idx="${i}">設置幻影</button>` : ''}
+        ${ctx.isMyTurnMain && /顕現：「/.test(card.text || '') ? `<button class="manifest-btn" data-idx="${i}">顯現召喚</button>` : ''}
+        ${ctx.isFlashPriority && card.type === 'magic' && /フラッシュ/.test(card.text || '') ? `<button class="play-btn" data-idx="${i}" ${status.playable ? '' : 'disabled'}>用 Flash 魔法</button>` : ''}
+        ${ctx.isMyTurnMain && needsSacrificeUI ? `<button class="ultimate-btn" data-idx="${i}">召喚（需犧牲）</button>` : ''}
+        <button type="button" class="hand-zoom-btn" data-zoom-card="${card.id}">🔍 看效果</button>`;
+    };
+    let handSheetHtml = '';
+    if (selHand) {
+      const card = db.getCard(selHand.cardId);
+      const costTotal = playCostTotal(card, me);
+      const status = handCardStatus(card, {
+        isMyTurnMain: ctx.isMyTurnMain, isFlashPriority: ctx.isFlashPriority,
+        reserve: me.reserve, costTotal,
+      });
+      handSheetHtml = `<div class="hand-sheet" role="dialog" aria-label="手牌操作">
+        <div class="hand-sheet-head"><strong>${escHtml(card.nameZh || card.name)}</strong>
+          <span>費用 ${card.cost}（實付 ${costTotal}）${card.bp != null ? ` ・ BP ${card.bp}` : ''}</span>
+          <button type="button" id="hand-sheet-close" aria-label="關閉">✕</button></div>
+        ${status.playable ? '' : `<div class="hc-reason">${escHtml(status.reason)}</div>`}
+        <div class="hand-sheet-actions">${handActionsHtml(card, selHand.index, status)}</div>
+      </div>`;
+    }
+
+    const logRows = (state.recentLog || []).slice().reverse()
+      .map((e) => `<div class="bf-log-row">${escHtml(logLine(e, (id) => db.getCard(id)?.nameZh || db.getCard(id)?.name))}</div>`).join('');
 
     return `
-      <div class="board">
-        <div class="board-topbar">
-          <button id="quit-btn">← 離開</button>
-          <div class="turn-indicator">第 ${state.turnNumber} 回合・${STEP_PLAIN_LABELS[state.step] || STEP_LABELS[state.step]}・${state.activePlayerIndex === ctx.viewer ? '你的回合' : '對手回合'}${ctx.aiDifficultyLabel ? `・電腦：${ctx.aiDifficultyLabel}` : ''}</div>
-          ${roomCode ? `<div class="room-code">房號：${roomCode}</div>` : ''}
-          <label class="board-toggle"><input type="checkbox" id="hints-toggle" ${ctx.hintsOn === false ? '' : 'checked'} /> 提示</label>
-          <label class="board-toggle"><input type="checkbox" id="auto-steps-toggle" ${ctx.autoStepsOn === false ? '' : 'checked'} /> 自動步驟</label>
+      <div class="battlefield">
+        <div class="bf-field" aria-label="戰場">
+          <div class="bf-emblem" aria-hidden="true">BS</div>
+          <div class="bf-half bf-half--opp"><div class="field">${renderField(opp, 'opp')}</div></div>
+          <div class="bf-half bf-half--me"><div class="field">${renderField(me, 'me')}</div></div>
         </div>
 
-        ${shouldShowRotateHint({ width: window.innerWidth, height: window.innerHeight, dismissed: !prefOn('bs_rotate_hint') })
-          ? '<div class="rotate-hint">📱 建議把手機轉成橫式遊玩，卡圖會放大很多 <button id="rotate-hint-close" type="button">知道了</button></div>' : ''}
-        ${prompt ? `<div class="action-prompt" role="status">${prompt}</div>` : ''}
-        ${ctx.mission ? `<div class="mission-box" role="dialog" aria-label="教學任務">
+        <div class="bf-corner bf-corner--tl">${deckTrashHtml(opp, 'opp')}</div>
+        <div class="bf-corner bf-corner--tr">${reserveHtml(opp, 'opp')}${lifeHtml(opp, 'opp')}</div>
+        <div class="bf-corner bf-corner--bl">
+          <button type="button" id="bf-log-btn" class="bf-log-btn">Log 紀錄</button>
+          ${lifeHtml(me, 'me')}${reserveHtml(me, 'me')}
+        </div>
+        <div class="bf-corner bf-corner--br">${deckTrashHtml(me, 'me')}</div>
+
+        <div class="bf-topcenter">
+          <div class="bf-turn-chip">第 ${state.turnNumber} 回合・${STEP_PLAIN_LABELS[state.step] || STEP_LABELS[state.step]}・${state.activePlayerIndex === ctx.viewer ? '你的回合' : '對手回合'}${ctx.aiDifficultyLabel ? `・電腦：${ctx.aiDifficultyLabel}` : ''}${roomCode ? `・房號 ${roomCode}` : ''}</div>
+          ${prompt ? `<div class="action-prompt bf-prompt" role="status">${prompt}</div>` : ''}
+          ${ctx.autoMsg ? `<div class="auto-step-msg bf-automsg">${escHtml(ctx.autoMsg)}</div>` : ''}
+          ${summary && !state.pendingAttack ? `<div class="combat-summary bf-summary">${escHtml(summary)}</div>` : ''}
+        </div>
+
+        <button type="button" id="bf-menu-btn" class="bf-menu-btn" aria-label="選單">☰</button>
+        ${menuOpen ? `<div class="bf-menu" role="menu">
+          <button id="quit-btn">← 離開對局</button>
+          <label class="board-toggle"><input type="checkbox" id="hints-toggle" ${ctx.hintsOn === false ? '' : 'checked'} /> 行動提示</label>
+          <label class="board-toggle"><input type="checkbox" id="auto-steps-toggle" ${ctx.autoStepsOn === false ? '' : 'checked'} /> 自動步驟</label>
+          ${roomCode ? `<div class="room-code">房號：${roomCode}</div>` : ''}
+        </div>` : ''}
+
+        <button id="next-step-btn" class="bf-next" ${ctx.canAdvance ? '' : 'disabled'}>${nextStepLabel({ step: state.step, format: state.format, turnNumber: state.turnNumber, isMyTurn: state.activePlayerIndex === ctx.viewer })}</button>
+
+        ${ctx.mission ? `<div class="mission-box bf-mission" role="dialog" aria-label="教學任務">
           <div class="mission-head">🎓 ${escHtml(ctx.mission.title)}<span class="mission-count">${ctx.mission.index + 1} / ${TUTORIAL_MISSIONS.length}</span></div>
           <p class="mission-text">${escHtml(ctx.mission.text)}</p>
           <div class="mission-nav">
@@ -1426,19 +1532,16 @@ export function initPlayTab({ db, deckStore, startersData }) {
             <button id="mission-skip" type="button">跳過教學</button>
           </div>
         </div>` : ''}
-        ${ctx.autoMsg ? `<div class="auto-step-msg">${escHtml(ctx.autoMsg)}</div>` : ''}
-        ${summary && !state.pendingAttack ? `<div class="combat-summary">${escHtml(summary)}</div>` : ''}
+
+        <div class="bf-dialogs">
+        ${state.winner !== null ? `<div class="game-over${fx?.diff.winnerChanged ? ' game-over--pop' : ''}">🏆 對局結束，${state.winner === ctx.viewer ? '你' : '對手'}獲勝！<button id="quit-btn-2" type="button">回到對戰選單</button></div>` : ''}
         ${ctx.tutorialHint && ctx.tutorialHint !== prompt ? `<div class="tutorial-hint-bar"><span>${ctx.tutorialHint}</span><button id="tutorial-hint-close" type="button" title="關閉提示">✕</button></div>` : ''}
-
-        ${state.winner !== null ? `<div class="game-over${fx?.diff.winnerChanged ? ' game-over--pop' : ''}">🏆 對局結束，${state.winner === ctx.viewer ? '你' : '對手'}獲勝！</div>` : ''}
-
-        ${matHtml(opp, 'opp', '對手')}
 
         ${state.pendingAttack && ['preBlock', 'postBlock'].includes(state.pendingAttack.flashPhase) ? `
           <div class="flash-box">
             ⚡ Flash 時機（${state.pendingAttack.flashPhase === 'preBlock' ? '攔截決定前' : '攔截決定後'}）：
             ${ctx.isFlashPriority
-              ? '輪到你，可以用手牌的 Flash 魔法，或直接繼續。<button id="pass-flash-btn">不用 Flash，繼續 ▶</button>'
+              ? '輪到你，可以點手牌用 Flash 魔法，或直接繼續。<button id="pass-flash-btn">不用 Flash，繼續 ▶</button>'
               : '等待對手決定是否使用 Flash...'}
           </div>
         ` : ''}
@@ -1488,7 +1591,6 @@ export function initPlayTab({ db, deckStore, startersData }) {
           </div>
         ` : ''}
 
-        ${matHtml(me, 'me', '你')}
         ${(me.soulStateZone?.length || me.mirageZone?.length) ? `<div class="soul-mirage-zone">
           ${(me.soulStateZone || []).map((c) => `<span class="tag tag--soul">魂狀態：${escHtml((db.getCard(c.cardId).nameZh || db.getCard(c.cardId).name))}</span>
             ${ctx.isMyTurnMain ? `<button class="soul-kourin-btn" data-uid="${c.uid}">契約煌臨</button><button class="soul-summon-btn" data-uid="${c.uid}">重新召喚</button>` : ''}`).join('')}
@@ -1511,42 +1613,6 @@ export function initPlayTab({ db, deckStore, startersData }) {
           </div>
         ` : ''}
 
-        <div class="hand">
-          <h4>你的手牌（${me.hand.length}）<span class="hint-small">左右滑動看全部，點卡放大看效果</span></h4>
-          <div class="hand-cards">
-            ${me.hand.map((cardId, i) => {
-              if (cardId === null) return `<div class="hand-card hand-card--back">🂠</div>`;
-              const card = db.getCard(cardId);
-              const costTotal = playCostTotal(card, me);
-              const status = handCardStatus(card, {
-                isMyTurnMain: ctx.isMyTurnMain, isFlashPriority: ctx.isFlashPriority,
-                reserve: me.reserve, costTotal,
-              });
-              const needsSacrificeUI = card.type === 'ultimate' && card.summonCondition?.type === 'sacrifice';
-              const drawnCount = Math.min(fx?.diff.handGrewBy || 0, me.hand.length);
-              const drawnIdx = i - (me.hand.length - drawnCount);
-              const drawnClass = drawnCount > 0 && drawnIdx >= 0 ? ' hand-card--drawn' : '';
-              const drawnStyle = drawnClass ? ` style="animation-delay:${Math.min(drawnIdx, 5) * 60}ms"` : '';
-              return `<div class="hand-card${status.playable ? ' hand-card--playable' : ' hand-card--unplayable'}${drawnClass}" data-idx="${i}"${drawnStyle}>
-                <div class="hc-art" data-zoom-card="${card.id}">${cardArtHtml(card, { small: true })}</div>
-                <div class="hc-name">${escHtml(card.nameZh || card.name)}${card.contractCard ? ' <span class="tag tag--contract">契約</span>' : ''}</div>
-                <div class="hc-meta">費用 ${card.cost}（實付 ${costTotal}）${card.bp != null ? ` ・ BP ${card.bp}` : ''}</div>
-                ${status.playable ? '' : `<div class="hc-reason">${escHtml(status.reason)}</div>`}
-                <div class="hc-actions">
-                  ${ctx.isMyTurnMain && !needsSacrificeUI ? `<button class="play-btn" data-idx="${i}" ${status.playable ? '' : 'disabled'}>${status.verb}</button>` : ''}
-                  ${ctx.isMyTurnMain && (card.burst || /バースト[:：]/.test(card.text || '')) ? `<button class="setburst-btn" data-idx="${i}">設置爆發</button>` : ''}
-                  ${(ctx.isMyTurnMain || ctx.isFlashPriority) && (card.kourin || /煌臨/.test(card.text || '')) ? `<button class="kourin-btn" data-idx="${i}">煌臨</button>` : ''}
-                  ${ctx.isMyTurnMain && card.type === 'brave' ? `<button class="direct-brave-btn" data-idx="${i}" ${status.playable ? '' : 'disabled'}>合體召喚</button>` : ''}
-                  ${ctx.isMyTurnMain && /ミラージュ：コスト\d+/.test(card.text || '') ? `<button class="set-mirage-btn" data-idx="${i}">設置幻影</button>` : ''}
-                  ${ctx.isMyTurnMain && /顕現：「/.test(card.text || '') ? `<button class="manifest-btn" data-idx="${i}">顯現召喚</button>` : ''}
-                  ${ctx.isFlashPriority && card.type === 'magic' && /フラッシュ/.test(card.text || '') ? `<button class="play-btn" data-idx="${i}" ${status.playable ? '' : 'disabled'}>用 Flash 魔法</button>` : ''}
-                  ${ctx.isMyTurnMain && needsSacrificeUI ? `<button class="ultimate-btn" data-idx="${i}">召喚（需犧牲）</button>` : ''}
-                </div>
-              </div>`;
-            }).join('') || '<p class="hint-small">（沒有手牌）</p>'}
-          </div>
-        </div>
-
         ${ctx.isMyAttackStep && myAttackers.some((c) => /指定してアタック/.test(db.getCard(c.cardId).text || '')) ? `
           <div class="attack-controls">
             <h4>指定攻擊（直接打對手精靈）</h4>
@@ -1556,8 +1622,45 @@ export function initPlayTab({ db, deckStore, startersData }) {
             ).join('')}
           </div>
         ` : ''}
+        </div>
 
-        <button id="next-step-btn" class="next-step-big" ${ctx.canAdvance ? '' : 'disabled'}>${nextStepLabel({ step: state.step, format: state.format, turnNumber: state.turnNumber, isMyTurn: state.activePlayerIndex === ctx.viewer })}</button>
+        ${handSheetHtml}
+
+        <div class="hand bf-hand">
+          <div class="hand-cards bf-fan" style="--fan-overlap:${fanOverlap(me.hand.length)}px" aria-label="你的手牌 ${me.hand.length} 張">
+            ${me.hand.map((cardId, i) => {
+              const fan = fanTransform(i, me.hand.length);
+              const fanStyle = `style="--fan-rot:${fan.rotate}deg;--fan-y:${fan.translateY}px;z-index:${selHand && selHand.index === i ? 40 : fan.zIndex}"`;
+              if (cardId === null) return `<div class="hand-card hand-card--back" ${fanStyle}>🂠</div>`;
+              const card = db.getCard(cardId);
+              const costTotal = playCostTotal(card, me);
+              const status = handCardStatus(card, {
+                isMyTurnMain: ctx.isMyTurnMain, isFlashPriority: ctx.isFlashPriority,
+                reserve: me.reserve, costTotal,
+              });
+              const drawnCount = Math.min(fx?.diff.handGrewBy || 0, me.hand.length);
+              const drawnIdx = i - (me.hand.length - drawnCount);
+              const drawnClass = drawnCount > 0 && drawnIdx >= 0 ? ' hand-card--drawn' : '';
+              const selectedClass = selHand && selHand.index === i ? ' hand-card--selected' : '';
+              return `<div class="hand-card${status.playable ? ' hand-card--playable' : ' hand-card--unplayable'}${drawnClass}${selectedClass}" data-idx="${i}" data-card-id="${card.id}" ${fanStyle} title="${escHtml(card.nameZh || card.name)}（點一下操作）">
+                ${cardArtHtml(card, { small: true })}
+                <span class="hc-cost-badge" title="實付核心">${costTotal}</span>
+                <div class="hc-name">${escHtml(card.nameZh || card.name)}${card.contractCard ? ' <span class="tag tag--contract">契約</span>' : ''}</div>
+              </div>`;
+            }).join('') || '<p class="hint-small bf-nohand">（沒有手牌）</p>'}
+          </div>
+        </div>
+
+        ${logOpen ? `<div class="bf-log-drawer" role="dialog" aria-label="對戰紀錄">
+          <div class="bf-log-head"><strong>Log 對戰紀錄</strong><button type="button" id="bf-log-close">✕</button></div>
+          <div class="bf-log-rows">${logRows || '<div class="bf-log-row">（還沒有紀錄）</div>'}</div>
+        </div>` : ''}
+
+        ${showRotate ? `<div class="bf-rotate-overlay" role="dialog" aria-label="請旋轉手機">
+          <div class="bf-rotate-phone" aria-hidden="true">📱</div>
+          <div class="bf-rotate-text">請把手機轉成橫式<br><span>戰場會全屏展開，卡圖完整放大</span></div>
+          <button type="button" id="bf-rotate-dismiss">仍要直式玩</button>
+        </div>` : ''}
       </div>
     `;
   }
@@ -1567,6 +1670,20 @@ export function initPlayTab({ db, deckStore, startersData }) {
       if (confirm('確定離開對局？')) cb.onQuit();
     });
     root.querySelector('#next-step-btn')?.addEventListener('click', cb.onNextStep);
+    root.querySelector('#quit-btn-2')?.addEventListener('click', () => cb.onQuit());
+    root.querySelector('#bf-log-btn')?.addEventListener('click', () => { logOpen = !logOpen; renderBoard(); });
+    root.querySelector('#bf-log-close')?.addEventListener('click', () => { logOpen = false; renderBoard(); });
+    root.querySelector('#bf-menu-btn')?.addEventListener('click', () => { menuOpen = !menuOpen; renderBoard(); });
+    root.querySelector('#bf-rotate-dismiss')?.addEventListener('click', () => { rotateOverlayDismissed = true; renderBoard(); });
+    root.querySelector('#hand-sheet-close')?.addEventListener('click', () => { selectedHand = null; renderBoard(); });
+    root.querySelectorAll('.bf-fan .hand-card[data-card-id]').forEach((el) => {
+      el.addEventListener('click', () => {
+        const idx = Number(el.dataset.idx);
+        selectedHand = selectedHand && selectedHand.index === idx
+          ? null : { index: idx, cardId: el.dataset.cardId };
+        renderBoard();
+      });
+    });
     root.querySelector('#tutorial-hint-close')?.addEventListener('click', () => { setPref('bs_hints_on', false); cb.onCloseTutorialHint?.(); renderBoard(); });
     root.querySelector('#hints-toggle')?.addEventListener('change', (e) => { setPref('bs_hints_on', e.target.checked); renderBoard(); });
     root.querySelector('#rotate-hint-close')?.addEventListener('click', () => { setPref('bs_rotate_hint', false); renderBoard(); });
