@@ -3207,7 +3207,7 @@ export class Game {
       return { attackerUid, blockerUid, blocked: false, destroyed: [], lifeLost: 0 };
     }
     const attackerCard = this.db.getCard(attacker.cardId);
-    const result = { attackerUid, blockerUid, blocked: false, destroyed: [], lifeLost: 0 };
+    const result = { attackerUid, blockerUid, attackerIdx, defenderIdx, blocked: false, destroyed: [], lifeLost: 0 };
     // 批次5：バトルを終了する 效果使本次戰鬥無傷害結束
     if (this.pendingAttack.battleEnded) {
       this.log.push({ type: 'battle-ended-by-effect', attackerUid });

@@ -1,0 +1,158 @@
+// 對戰畫面 UX 純邏輯：行動提示、手牌可打判斷、下一步按鈕文字、
+// 自動步驟、結算說明。不碰 DOM，可在 Node 測試直接 import。
+
+export const AUTO_STEPS = ['start', 'core', 'draw', 'refresh'];
+export const AUTO_STEP_MESSAGES = {
+  start: '回合開始',
+  core: '可用核心 +1',
+  draw: '抽了 1 張牌',
+  refresh: '你的精靈回復、付掉的核心回到可用區',
+};
+export function isAutoStep(step) { return AUTO_STEPS.includes(step); }
+
+// 是否應自動推進：我的回合、自動步驟、沒有待處理攻擊/選目標/爆發、未結束。
+export function shouldAutoAdvance({ step, isMyTurn, pendingAttack, pendingEffectChoice, pendingBurstMine, winner, autoEnabled = true }) {
+  return !!autoEnabled && !!isMyTurn && isAutoStep(step)
+    && !pendingAttack && !pendingEffectChoice && !pendingBurstMine
+    && (winner === null || winner === undefined);
+}
+
+export function playVerb(card) {
+  if (!card) return '打出';
+  if (card.type === 'magic') return '使用魔法';
+  if (card.type === 'nexus') return '配置據點';
+  if (card.type === 'brave') return '召喚 Brave';
+  return '召喚';
+}
+
+// 手牌狀態：playable / 原因。ctx: { isMyTurnMain, isFlashPriority, reserve, costTotal }
+export function handCardStatus(card, { isMyTurnMain, isFlashPriority, reserve, costTotal }) {
+  const flashMagic = card?.type === 'magic' && /フラッシュ/.test(card.text || '');
+  if (!isMyTurnMain && !(isFlashPriority && flashMagic)) {
+    return { playable: false, reason: isFlashPriority ? '現在只能用 Flash 魔法' : '還沒輪到你出牌', verb: playVerb(card) };
+  }
+  if (costTotal > reserve) {
+    return { playable: false, reason: `核心不夠（需 ${costTotal}、可用 ${reserve}）`, verb: playVerb(card) };
+  }
+  return { playable: true, reason: '', verb: playVerb(card) };
+}
+
+export function nextStepLabel({ step, format, turnNumber, isMyTurn }) {
+  if (!isMyTurn) return '等對手行動…';
+  switch (step) {
+    case 'main':
+      return (turnNumber === 1) ? '結束回合 ▶' : '打完了，前往攻擊步驟 ▶';
+    case 'attack':
+      return format === 'eternal' ? '不攻擊了，結束回合 ▶' : '不攻擊了，前往第二主要步驟 ▶';
+    case 'main2': return '結束回合 ▶';
+    case 'end': return '結束回合，交給對手 ▶';
+    default: return '下一步 ▶';
+  }
+}
+
+export const STEP_PLAIN_LABELS = {
+  start: '回合開始', core: '補核心', draw: '抽牌', refresh: '回復',
+  main: '出牌階段', attack: '攻擊階段', main2: '出牌階段（第二）', end: '回合結束',
+};
+
+// 固定大字行動提示。ctx 同 stepHint 再加 playableHandCount/attackerCount/blockerCount。
+export function actionPrompt(ctx) {
+  if (!ctx) return null;
+  if (ctx.winner !== null && ctx.winner !== undefined) {
+    return ctx.winner === ctx.viewer ? '🏆 你贏了！' : '對局結束，對手獲勝';
+  }
+  if (ctx.pendingEffectChoiceMine) return '👉 點一個目標，完成效果';
+  if (ctx.pendingEffectChoice) return '⏳ 等對手選效果目標…';
+  if (ctx.pendingBurstMine) return '💥 爆發可以發動：按「發動爆發」或「先不用」';
+  if (ctx.isBlockDecision) {
+    return ctx.blockerCount > 0
+      ? '🛡️ 對手攻擊你！點場上發光的精靈攔截，或按「不攔截」承受傷害'
+      : '🛡️ 對手攻擊你！你沒有能攔截的精靈，按「不攔截」承受傷害';
+  }
+  if (ctx.flashPhase === 'preBlock' || ctx.flashPhase === 'postBlock') {
+    return ctx.isFlashPriority
+      ? '⚡ 現在可以用 Flash 魔法改變戰局；不用就按「不用 Flash，繼續」'
+      : '⏳ 等對手決定要不要用 Flash…';
+  }
+  if (ctx.pendingAttack) return '⚔️ 攻擊進行中…';
+  if (!ctx.isMyTurn) return '⏳ 對手回合，等他行動（他攻擊時會問你要不要攔截）';
+  switch (ctx.step) {
+    case 'start': case 'core': case 'draw': case 'refresh':
+      return '⏩ 自動進行中…（補核心、抽牌、回復）';
+    case 'main': case 'main2': {
+      const atk = ctx.step === 'main' && ctx.turnNumber !== 1 ? '，或按下方按鈕去攻擊' : '';
+      if (ctx.playableHandCount > 0) return `👉 你的回合：點發光的手牌${ctx.step === 'main' ? '召喚精靈' : '出牌'}${atk}`;
+      return `👉 你的回合：手牌現在都打不起${atk || '，按下方按鈕結束回合'}`;
+    }
+    case 'attack':
+      return ctx.attackerCount > 0
+        ? '⚔️ 點場上發光的精靈攻擊對手；不想打就按下方按鈕'
+        : '⚔️ 沒有能攻擊的精靈，按下方按鈕繼續';
+    case 'end': return '👉 按下方按鈕，把回合交給對手';
+    default: return null;
+  }
+}
+
+// 攻擊結算說明：從 recentLog 抓最近的破壞/生命變化。
+// entries: log 陣列；nameOf(cardId)->name；viewer 視角。
+export function combatSummary(entries, nameOf, viewer) {
+  if (!entries?.length) return null;
+  const parts = [];
+  for (const e of entries.slice(-6)) {
+    if (e.type === 'destroy') parts.push(`💥 ${nameOf(e.cardId) || e.cardId} 被破壞`);
+    if (e.type === 'vanish') parts.push(`💨 ${nameOf(e.cardId) || e.cardId} 消滅（核心不足）`);
+    if (e.type === 'combat-result' && e.lifeLost > 0) {
+      const who = e.defenderIdx === viewer ? '你' : '對手';
+      parts.push(`❤️ 沒攔住，${who}生命 -${e.lifeLost}`);
+    }
+    if (e.type === 'combat-result' && e.blocked && !(e.destroyed || []).length) {
+      parts.push('🛡️ 攔截成功，雙方都活著');
+    }
+  }
+  return parts.length ? parts.join('　') : null;
+}
+
+export function lifeDots(life, max = 5) {
+  const n = Math.max(0, Math.min(max, life || 0));
+  return '●'.repeat(n) + '○'.repeat(Math.max(0, max - n));
+}
+
+// 教學任務（原創文案）：在教學對局中依實際狀態依序觸發，一次講一個概念。
+// trigger(ctx) 判斷現在是否適合講；ctx 同 actionPrompt 再加 myLife/oppLife/myFieldCount。
+export const TUTORIAL_MISSIONS = [
+  { id: 'goal', title: '任務 1：先認識目標',
+    text: '把對手左邊的 5 點生命打到 0 就贏了。你的生命在下方牌墊左邊，紅色圓點就是剩餘生命。',
+    trigger: () => true },
+  { id: 'cores', title: '任務 2：核心就是錢',
+    text: '「可用核心」是你的錢，出牌從這裡付。每回合開始會自動補 1 點、抽 1 張、讓疲勞的精靈回復，你不用自己按。',
+    trigger: (c) => c.isMyTurn && ['main', 'main2'].includes(c.step) },
+  { id: 'summon', title: '任務 3：召喚第一隻精靈',
+    text: '點發光的手牌按「召喚」。費用之外還要把核心放到精靈身上（最低能量），所以實付會比卡面費用多一點；卡上已寫好實付數字。',
+    trigger: (c) => c.isMyTurn && c.step === 'main' && c.myFieldCount === 0 && c.playableHandCount > 0 },
+  { id: 'alleviation', title: '任務 4：同色折抵',
+    text: '場上有同色精靈時，之後的同色卡會變便宜（折抵）。先出便宜的、再出貴的，就是這個遊戲的省錢訣竅。',
+    trigger: (c) => c.isMyTurn && ['main', 'main2'].includes(c.step) && c.myFieldCount >= 1 },
+  { id: 'attack', title: '任務 5：攻擊！',
+    text: '攻擊階段點發光的精靈就能攻擊，召喚當回合也能打。攻擊後精靈會疲勞（橫置），下回合才回復。',
+    trigger: (c) => c.isMyTurn && c.step === 'attack' && c.attackerCount > 0 },
+  { id: 'block', title: '任務 6：攔截或承受',
+    text: '對手攻擊時，點你的精靈攔截：雙方比 BP，輸的被破壞。不攔截就依攻擊者符號扣生命（通常 1 點），生命核心會變成你的可用核心。',
+    trigger: (c) => !!c.isBlockDecision },
+  { id: 'flash', title: '任務 7：Flash 時機',
+    text: '攻擊結算前有 Flash 時機，可以打 Flash 魔法翻盤。沒事就按「不用 Flash，繼續」，不會卡住。',
+    trigger: (c) => !!c.isFlashPriority },
+  { id: 'life', title: '任務 8：生命被打掉之後',
+    text: '生命被打掉的核心會回到可用區，所以落後時反而有更多核心反擊。守住最後 1 點，找機會打回去！',
+    trigger: (c) => (c.myLife ?? 5) < 5 || (c.oppLife ?? 5) < 5 },
+];
+
+// 回傳下一個該講的任務（依序、未講過、trigger 成立），沒有回 null。
+export function nextMission(ctx, seenIds = []) {
+  const seen = new Set(seenIds);
+  for (const m of TUTORIAL_MISSIONS) {
+    if (seen.has(m.id)) continue;
+    // 依序教學：前面的任務還沒講完就不跳後面的（trigger 未成立就等）
+    return m.trigger(ctx) ? m : null;
+  }
+  return null;
+}

@@ -12,6 +12,13 @@ import { createReplayRecorder, saveReplay, MAX_REPLAYS } from './replay.js';
 import { playSoundBatch, soundsFromLogEntries, diffRecentLog } from './sound.js';
 import { diffBoardStates, fallbackSoundsFromDiff } from './boardFx.js';
 import { EMOTES, CHAT_MAX_LENGTH, shouldShowChat } from '../../shared/engine/chat.js';
+import { actionPrompt, handCardStatus, nextStepLabel, shouldAutoAdvance, AUTO_STEP_MESSAGES, STEP_PLAIN_LABELS, combatSummary, lifeDots, nextMission, TUTORIAL_MISSIONS } from './boardUx.js';
+
+// 提示與自動步驟偏好：預設都開（新手打開就知道要做什麼），可關並記住。
+function prefOn(key) { try { return localStorage.getItem(key) !== '0'; } catch { return true; } }
+function setPref(key, on) { try { localStorage.setItem(key, on ? '1' : '0'); } catch { /* ignore */ } }
+const hintsOn = () => prefOn('bs_hints_on');
+const autoStepsOn = () => prefOn('bs_auto_steps');
 
 function keywordLabel(k) {
   return KEYWORD_LABELS[k] || k;
@@ -240,9 +247,10 @@ export function initPlayTab({ db, deckStore, startersData }) {
           </div>
           <span class="hint-small" id="pve-difficulty-desc">${AI_DIFFICULTY_DESCRIPTIONS[aiDifficulty]}</span>
         </div>
+        <div id="pve-vs" class="vs-panel" aria-label="對戰雙方"></div>
         <div id="pve-deck-status" class="deck-status"></div>
-        <label class="chk"><input type="checkbox" id="pve-tutorial" ${tutorialSeen() ? '' : 'checked'} /> 顯示教學提示（每步驟告訴你能做什麼）</label>
-        <button id="pve-start">開始對局</button>
+        <label class="chk"><input type="checkbox" id="pve-tutorial" checked /> 顯示行動提示（每步驟大字告訴你現在要做什麼）</label>
+        <button id="pve-start" class="begin-battle-btn">⚔️ 開始對戰 Begin Battle</button>
       `;
       body.querySelectorAll('.difficulty-btn').forEach((btn) => {
         btn.onclick = () => {
@@ -259,9 +267,18 @@ export function initPlayTab({ db, deckStore, startersData }) {
       const myDeckSel = body.querySelector('#pve-my-deck');
       const aiDeckSel = body.querySelector('#pve-ai-deck');
       const statusEl = body.querySelector('#pve-deck-status');
+      function vsHtml(deck, label) {
+        const firstId = deck?.main?.[0]?.id;
+        const card = firstId && db.hasCard(firstId) ? db.getCard(firstId) : null;
+        return `<div class="vs-side"><div class="vs-who">${label}</div>
+          ${card ? cardArtHtml(card, { small: true }) : '<div class="vs-noart">🂠</div>'}
+          <div class="vs-deck-name">${escHtml(deck?.name || '未選擇')}</div></div>`;
+      }
       function checkStatus() {
         const myDeck = resolveDeck(myDeckSel.value);
         const aiDeck = startersData.starters.find((s) => s.id === aiDeckSel.value);
+        body.querySelector('#pve-vs').innerHTML =
+          vsHtml(myDeck, '你 You') + '<div class="vs-badge">VS</div>' + vsHtml(aiDeck, '對手 Opponent');
         const block = deckBlockMessage(myDeck) || deckBlockMessage(aiDeck);
         const waiting = block && block.startsWith('⏳');
         statusEl.className = 'deck-status ' + (block ? (waiting ? 'waiting' : 'bad') : 'ok');
@@ -286,8 +303,8 @@ export function initPlayTab({ db, deckStore, startersData }) {
         <label>玩家1 卡組 <select id="hs-deck-a">${deckSelectOptions()}</select></label>
         <label>玩家2 卡組 <select id="hs-deck-b">${deckSelectOptions()}</select></label>
         <div id="hs-deck-status" class="deck-status"></div>
-        <label class="chk"><input type="checkbox" id="hs-tutorial" /> 顯示教學提示</label>
-        <button id="hs-start">開始對局</button>
+        <label class="chk"><input type="checkbox" id="hs-tutorial" checked /> 顯示行動提示</label>
+        <button id="hs-start" class="begin-battle-btn">⚔️ 開始對戰 Begin Battle</button>
       `;
       const selA = body.querySelector('#hs-deck-a');
       const selB = body.querySelector('#hs-deck-b');
@@ -604,9 +621,31 @@ export function initPlayTab({ db, deckStore, startersData }) {
     saveReplay(lm.replay?.finalize({ winner: lm.game.winner, endReason: 'game-end' }));
   }
 
+  // 自動步驟：開始/補核心/抽牌/回復自動推進到出牌階段，並留下白話說明。
+  function autoAdvanceLocal(lm) {
+    const g = lm.game;
+    const msgs = [];
+    let guard = 0;
+    while (guard++ < 8 && shouldAutoAdvance({
+      step: g.currentStep,
+      isMyTurn: lm.mode === 'hotseat' || g.activePlayerIndex === 0,
+      pendingAttack: g.pendingAttack,
+      pendingEffectChoice: g.pendingEffectChoice,
+      pendingBurstMine: g.pendingBurstHint && (lm.mode === 'hotseat' || g.pendingBurstHint.ownerIdx === 0),
+      winner: g.winner,
+      autoEnabled: autoStepsOn(),
+    })) {
+      if (AUTO_STEP_MESSAGES[g.currentStep]) msgs.push(AUTO_STEP_MESSAGES[g.currentStep]);
+      g.nextStep();
+      if (lm.mode === 'pve' && g.activePlayerIndex === lm.aiIndex) { runAiUntilBlocked(); }
+    }
+    if (msgs.length) lm.autoMsg = '⏩ ' + [...new Set(msgs)].join('、');
+  }
+
   function renderLocalBoard() {
     const lm = match;
     const g = lm.game;
+    autoAdvanceLocal(lm);
     const viewer = lm.mode === 'pve' ? 0 : controllingIndex(lm);
     const state = g.getState(lm.mode === 'pve' ? 0 : null);
     // 先記重播 frame（含結束盤面）再寫戰績/存重播，順序不能顛倒。
@@ -622,7 +661,7 @@ export function initPlayTab({ db, deckStore, startersData }) {
       canAdvance: viewer === g.activePlayerIndex && !g.pendingAttack && !g.pendingEffectChoice && g.winner === null,
     };
 
-    const hint = lm.tutorial ? stepHint({
+    const hint = (lm.tutorial && hintsOn()) ? stepHint({
       winner: g.winner,
       step: g.currentStep,
       isMyTurn: viewer === g.activePlayerIndex,
@@ -644,8 +683,36 @@ export function initPlayTab({ db, deckStore, startersData }) {
     fxLogCursor = g.log.length;
     const fx = computeFx(state, viewer, newEntries, lm.mode === 'pve' ? 0 : null);
     const ghosts = captureGhosts(fx.diff.goneFieldUids);
+    // 教學任務：只在教學對局出現，依實際狀態依序講解，可上一個/自動/跳過。
+    let mission = null;
+    if (lm.recordMode === 'tutorial' && !lm.missionsSkipped) {
+      lm.missionSeen = lm.missionSeen || [];
+      const mctx = {
+        step: g.currentStep, isMyTurn: viewer === g.activePlayerIndex,
+        myFieldCount: state.players[viewer].field.length,
+        playableHandCount: state.players[viewer].hand.filter((id) => id && playCostTotal(db.getCard(id), state.players[viewer]) <= state.players[viewer].reserve).length,
+        attackerCount: state.players[viewer].field.filter((c) => ['spirit', 'ultimate', 'brave'].includes(db.getCard(c.cardId).type) && !c.exhausted).length,
+        isBlockDecision: viewFlags.isBlockDecision, isFlashPriority: viewFlags.isFlashPriority,
+        myLife: state.players[viewer].life, oppLife: state.players[viewer === 0 ? 1 : 0].life,
+      };
+      const current = lm.missionReview
+        ? TUTORIAL_MISSIONS.find((m) => m.id === lm.missionReview)
+        : nextMission(mctx, lm.missionSeen);
+      if (current) {
+        mission = { ...current, index: TUTORIAL_MISSIONS.indexOf(current), auto: !!lm.missionAuto,
+          canBack: lm.missionSeen.length > 0 };
+        if (lm.missionAuto && !lm.missionReview) {
+          clearTimeout(lm.missionTimer);
+          lm.missionTimer = setTimeout(() => {
+            if (match !== lm) return;
+            lm.missionSeen.push(current.id);
+            renderBoard();
+          }, 6000);
+        }
+      }
+    }
     root.innerHTML = boardHtml(state, {
-      viewer, mode: lm.mode, selectionMode, tutorialHint: hint, fx,
+      viewer, mode: lm.mode, selectionMode, tutorialHint: hint, fx, autoMsg: lm.autoMsg || null, hintsOn: hintsOn(), autoStepsOn: autoStepsOn(), mission,
       aiDifficultyLabel: lm.mode === 'pve' ? AI_DIFFICULTY_LABELS[lm.aiDifficulty] : null,
       ...viewFlags,
     });
@@ -907,7 +974,7 @@ export function initPlayTab({ db, deckStore, startersData }) {
     fxPrevRecentLog = state.recentLog || [];
     const fx = computeFx(state, viewer, newEntries, viewer);
     const ghosts = captureGhosts(fx.diff.goneFieldUids);
-    root.innerHTML = boardHtml(state, { viewer, mode: 'online', selectionMode, fx, ...viewFlags }, net.roomCode) + chatPanelHtml(net, viewer);
+    root.innerHTML = boardHtml(state, { viewer, mode: 'online', selectionMode, fx, autoMsg: net.autoMsg || null, hintsOn: hintsOn(), autoStepsOn: autoStepsOn(), ...viewFlags }, net.roomCode) + chatPanelHtml(net, viewer);
     spawnGhosts(ghosts);
     wireChatPanel(net, viewer);
     playSoundBatch(fx.sounds);
@@ -1212,6 +1279,19 @@ export function initPlayTab({ db, deckStore, startersData }) {
       if (m.state.winner !== null) recordOnline(m.state.winner, 'game-end');
       match = { kind: 'online', net };
       selectionMode = null;
+      // 線上自動步驟：輪到我且在自動步驟就送 next-step（每步只送一次）。
+      const st = m.state;
+      const autoKey = `${st.turnNumber}-${st.step}-${st.activePlayerIndex}`;
+      if (shouldAutoAdvance({
+        step: st.step, isMyTurn: st.activePlayerIndex === net.playerIndex,
+        pendingAttack: st.pendingAttack, pendingEffectChoice: st.pendingEffectChoice,
+        pendingBurstMine: st.pendingBurstHint && st.pendingBurstHint.ownerIdx === net.playerIndex,
+        winner: st.winner, autoEnabled: autoStepsOn(),
+      }) && net.lastAutoKey !== autoKey) {
+        net.lastAutoKey = autoKey;
+        net.autoMsg = '⏩ ' + (AUTO_STEP_MESSAGES[st.step] || '自動進行');
+        net.action('next-step');
+      }
       renderBoard();
     });
     if (resume) {
@@ -1222,78 +1302,151 @@ export function initPlayTab({ db, deckStore, startersData }) {
     else net.createRoom(deck, { isPublic });
   }
 
+  function openCardZoom(card) {
+    if (!card) return;
+    document.querySelector('.card-zoom-overlay')?.remove();
+    const overlay = document.createElement('div');
+    overlay.className = 'card-zoom-overlay';
+    overlay.innerHTML = `<div class="card-zoom-panel">
+      ${cardArtHtml(card)}
+      <div class="card-zoom-name">${escHtml(card.name)}</div>
+      <div class="card-zoom-meta">費用 ${card.cost}${card.bp != null ? ` ・ BP ${card.bp}` : ''} ・ 點任何地方關閉</div>
+      <div class="card-zoom-text">${escHtml(card.textZh || card.text || '（沒有效果文字）')}</div>
+      <button type="button" class="card-zoom-close">關閉</button>
+    </div>`;
+    overlay.addEventListener('click', () => overlay.remove());
+    document.body.appendChild(overlay);
+  }
+
   function boardHtml(state, ctx, roomCode) {
     const me = state.players[ctx.viewer];
     const opp = state.players[ctx.viewer === 0 ? 1 : 0];
     const sel = ctx.selectionMode;
-
     const fx = ctx.fx || null;
     const enterUids = new Set(fx?.diff.newFieldUids || []);
+    const isCombatType = (c) => ['spirit', 'ultimate', 'brave'].includes(db.getCard(c.cardId).type);
+    const myAttackers = me.field.filter((c) => isCombatType(c) && !c.exhausted);
+    const myBlockers = me.field.filter((c) => isCombatType(c) && !c.exhausted);
+    const playableCount = ctx.isMyTurnMain
+      ? me.hand.filter((id) => id && playCostTotal(db.getCard(id), me) <= me.reserve).length : 0;
+
+    const prompt = ctx.hintsOn === false ? null : actionPrompt({
+      winner: state.winner, viewer: ctx.viewer, step: state.step,
+      isMyTurn: state.activePlayerIndex === ctx.viewer,
+      turnNumber: state.turnNumber,
+      flashPhase: state.pendingAttack?.flashPhase || null,
+      isFlashPriority: ctx.isFlashPriority,
+      isBlockDecision: ctx.isBlockDecision,
+      pendingAttack: state.pendingAttack,
+      pendingEffectChoice: state.pendingEffectChoice,
+      pendingEffectChoiceMine: !!state.pendingEffectChoice && state.pendingEffectChoice.playerIdx === ctx.viewer,
+      pendingBurstMine: !!state.pendingBurstHint && state.pendingBurstHint.ownerIdx === ctx.viewer,
+      playableHandCount: playableCount,
+      attackerCount: myAttackers.length,
+      blockerCount: myBlockers.length,
+    });
+    const summary = combatSummary(state.recentLog || [], (id) => db.getCard(id)?.name, ctx.viewer);
+    const attackerInst = state.pendingAttack
+      ? state.players[state.activePlayerIndex].field.find((c) => c.uid === state.pendingAttack.attackerUid) : null;
+    const attackerCard = attackerInst ? db.getCard(attackerInst.cardId) : null;
+    const attackerSymbols = attackerCard
+      ? (Number.isInteger(attackerCard.symbolCount) ? attackerCard.symbolCount : 1)
+        + (attackerInst.bravedWith || []).reduce((n, b) => n + (db.getCard(b.cardId).symbolCount || 0), 0)
+      : 1;
+
     const renderField = (p, owner) => p.field.map((c) => {
       const card = db.getCard(c.cardId);
       const selectable = owner === 'me' && sel && ['kourin', 'ultimate', 'directBrave', 'combine', 'soulKourin'].includes(sel.type);
       const chosen = sel?.type === 'ultimate' && sel.chosen.includes(c.uid);
-      // 動畫標記：新上場淡入；攻擊者朝對手方向位移（我方往上、對手往下）；攔截者震動
+      const canAttack = owner === 'me' && ctx.isMyAttackStep && isCombatType(c) && !c.exhausted;
+      const canBlock = owner === 'me' && ctx.isBlockDecision && isCombatType(c) && !c.exhausted;
       const fxClass = [
         enterUids.has(c.uid) ? 'field-card--enter' : '',
         fx?.attackerUid === c.uid ? (owner === 'me' ? 'field-card--attack-up' : 'field-card--attack-down') : '',
         fx?.blockerUid === c.uid ? 'field-card--block' : '',
       ].filter(Boolean).join(' ');
-      return `<div class="field-card${selectable ? ' field-card--selectable' : ''}${chosen ? ' field-card--chosen' : ''}${fxClass ? ' ' + fxClass : ''}" data-uid="${c.uid}" data-owner="${owner}">
+      return `<div class="field-card${selectable ? ' field-card--selectable' : ''}${chosen ? ' field-card--chosen' : ''}${canAttack ? ' field-card--can-attack' : ''}${canBlock ? ' field-card--can-block' : ''}${c.exhausted ? ' field-card--exhausted' : ''}${fxClass ? ' ' + fxClass : ''}" data-uid="${c.uid}" data-owner="${owner}" data-card-id="${card.id}" title="點一下放大看效果">
         ${cardArtHtml(card, { small: true })}
-        <div class="fc-name">${card.name}</div>
-        <div class="fc-bp">BP ${c.bp}</div>
-        <div class="fc-kw">${(card.keywords || []).map(keywordLabel).join('／')}</div>
-        ${c.exhausted ? '<span class="tag">疲勞</span>' : ''}
+        <div class="fc-name">${escHtml(card.name)}</div>
+        <div class="fc-badges"><span class="fc-bp">BP ${c.bp}</span><span class="fc-cores" title="身上的核心">◆${(c.cores || []).length}</span></div>
+        ${c.exhausted ? '<span class="tag tag--exhausted">疲勞（橫置）</span>' : ''}
         ${c.awakened ? '<span class="tag tag--awaken">已轉醒</span>' : ''}
         ${c.kourinStack && c.kourinStack.length > 1 ? '<span class="tag tag--kourin">已煌臨</span>' : ''}
-        ${(c.bravedWith || []).map((b) => `<span class="tag tag--brave">合體：${db.getCard(b.cardId).name}</span>`).join('')}
+        ${(c.bravedWith || []).map((b) => `<span class="tag tag--brave">合體：${escHtml(db.getCard(b.cardId).name)}</span>`).join('')}
+        ${canAttack ? '<div class="fc-action">⚔️ 點我攻擊</div>' : ''}
+        ${canBlock ? '<div class="fc-action">🛡️ 點我攔截</div>' : ''}
         ${owner === 'me' && ctx.isMyTurnMain && card.type === 'brave' ? `<button class="combine-btn" data-uid="${c.uid}">合體</button>` : ''}
         ${owner === 'me' && ctx.isMyTurnMain && c.bravedWith?.length ? `<button class="separate-btn" data-uid="${c.uid}">分離 Brave</button>` : ''}
       </div>`;
-    }).join('') || '<p class="hint-small">（場上沒有卡片）</p>';
+    }).join('') || '<div class="field-empty">場上還沒有精靈</div>';
+
+    // 牌墊式區域：左生命/可用核心/爆發，中場地，右牌庫/棄牌（CSS 自製，不用官方素材）
+    const matHtml = (p, owner, label) => `
+      <div class="mat mat--${owner}">
+        <div class="mat-side mat-side--left">
+          <div class="mat-who">${label}</div>
+          <div class="mat-life" title="生命（被打掉就輸）"><span class="mat-label">生命 Life</span>
+            <span class="life-dots${fx && fx.diff.lifeDelta[owner === 'me' ? ctx.viewer : (ctx.viewer === 0 ? 1 : 0)] < 0 ? ' life-value--hit' : ''}">${lifeDots(p.life)}</span>
+            <strong>${p.life}</strong></div>
+          <div class="mat-reserve" title="可用核心：出牌從這裡付"><span class="mat-label">可用核心 Reserve</span><strong class="reserve-num">${p.reserve}</strong></div>
+          <div class="mat-zone" title="爆發區（覆蓋設置的爆發卡）">💥 爆發 Burst ${p.burstZoneCount}</div>
+          <div class="mat-zone" title="付掉的核心，下回合回復">付掉 ${p.coreTrash}</div>
+        </div>
+        <div class="mat-field"><div class="field">${renderField(p, owner)}</div></div>
+        <div class="mat-side mat-side--right">
+          <div class="mat-zone mat-deck" title="牌庫">🂠 牌庫 Deck<br><strong>${p.deckCount}</strong></div>
+          <div class="mat-zone" title="棄牌區">棄牌 Trash<br><strong>${p.cardTrash?.length ?? 0}</strong></div>
+          ${owner === 'opp' ? `<div class="mat-zone" title="對手手牌">手牌<br><strong>${p.handCount}</strong></div>` : ''}
+        </div>
+      </div>`;
 
     const showBurstPanel = state.pendingBurstHint && state.pendingBurstHint.ownerIdx === ctx.viewer;
 
     return `
       <div class="board">
         <div class="board-topbar">
-          <button id="quit-btn">← 離開對局</button>
-          <div class="turn-indicator">第 ${state.turnNumber} 回合・${STEP_LABELS[state.step]}・輪到 ${state.activePlayerIndex === ctx.viewer ? '你' : '對手'}${ctx.aiDifficultyLabel ? `・電腦難度：${ctx.aiDifficultyLabel}` : ''}</div>
+          <button id="quit-btn">← 離開</button>
+          <div class="turn-indicator">第 ${state.turnNumber} 回合・${STEP_PLAIN_LABELS[state.step] || STEP_LABELS[state.step]}・${state.activePlayerIndex === ctx.viewer ? '你的回合' : '對手回合'}${ctx.aiDifficultyLabel ? `・電腦：${ctx.aiDifficultyLabel}` : ''}</div>
           ${roomCode ? `<div class="room-code">房號：${roomCode}</div>` : ''}
-          <button id="next-step-btn" ${ctx.canAdvance ? '' : 'disabled'}>推進到下一步驟 ▶</button>
+          <label class="board-toggle"><input type="checkbox" id="hints-toggle" ${ctx.hintsOn === false ? '' : 'checked'} /> 提示</label>
+          <label class="board-toggle"><input type="checkbox" id="auto-steps-toggle" ${ctx.autoStepsOn === false ? '' : 'checked'} /> 自動步驟</label>
         </div>
 
-        ${ctx.tutorialHint ? `<div class="tutorial-hint-bar"><span>${ctx.tutorialHint}</span><button id="tutorial-hint-close" type="button" title="關閉教學提示">✕</button></div>` : ''}
+        ${prompt ? `<div class="action-prompt" role="status">${prompt}</div>` : ''}
+        ${ctx.mission ? `<div class="mission-box" role="dialog" aria-label="教學任務">
+          <div class="mission-head">🎓 ${escHtml(ctx.mission.title)}<span class="mission-count">${ctx.mission.index + 1} / ${TUTORIAL_MISSIONS.length}</span></div>
+          <p class="mission-text">${escHtml(ctx.mission.text)}</p>
+          <div class="mission-nav">
+            <button id="mission-back" type="button" ${ctx.mission.canBack ? '' : 'disabled'}>◀ 上一個</button>
+            <button id="mission-auto" type="button" aria-pressed="${!!ctx.mission.auto}">${ctx.mission.auto ? '⏸ 停止自動' : '▶ 自動'}</button>
+            <button id="mission-next" type="button">知道了，下一個 ▶</button>
+            <button id="mission-skip" type="button">跳過教學</button>
+          </div>
+        </div>` : ''}
+        ${ctx.autoMsg ? `<div class="auto-step-msg">${escHtml(ctx.autoMsg)}</div>` : ''}
+        ${summary && !state.pendingAttack ? `<div class="combat-summary">${escHtml(summary)}</div>` : ''}
+        ${ctx.tutorialHint && ctx.tutorialHint !== prompt ? `<div class="tutorial-hint-bar"><span>${ctx.tutorialHint}</span><button id="tutorial-hint-close" type="button" title="關閉提示">✕</button></div>` : ''}
 
-        ${state.winner !== null ? `<div class="game-over${fx?.diff.winnerChanged ? ' game-over--pop' : ''}">🏆 對局結束，玩家${state.winner + 1}（${state.winner === ctx.viewer ? '你' : '對手'}）獲勝！</div>` : ''}
+        ${state.winner !== null ? `<div class="game-over${fx?.diff.winnerChanged ? ' game-over--pop' : ''}">🏆 對局結束，${state.winner === ctx.viewer ? '你' : '對手'}獲勝！</div>` : ''}
 
-        <div class="opp-area">
-          <div class="player-stats">對手 ・ 生命Core <span class="life-value${fx && fx.diff.lifeDelta[ctx.viewer === 0 ? 1 : 0] < 0 ? ' life-value--hit' : ''}">${opp.life}</span> ・ 儲備 ${opp.reserve} ・ 棄核 ${opp.coreTrash} ・ 手牌 ${opp.handCount} 張 ・ 牌庫 ${opp.deckCount} 張 ・ 爆發區 ${opp.burstZoneCount} 張</div>
-          <div class="field">${renderField(opp, 'opp')}</div>
-        </div>
+        ${matHtml(opp, 'opp', '對手')}
 
         ${state.pendingAttack && ['preBlock', 'postBlock'].includes(state.pendingAttack.flashPhase) ? `
           <div class="flash-box">
-            ⚡ Flash 時機（${state.pendingAttack.flashPhase === 'preBlock' ? '攔截宣告前' : '攔截宣告後'}）：
+            ⚡ Flash 時機（${state.pendingAttack.flashPhase === 'preBlock' ? '攔截決定前' : '攔截決定後'}）：
             ${ctx.isFlashPriority
-              ? '輪到你，可以使用 Flash 魔法/煌臨，或放棄優先權。<button id="pass-flash-btn">放棄 Flash 優先權</button>'
+              ? '輪到你，可以用手牌的 Flash 魔法，或直接繼續。<button id="pass-flash-btn">不用 Flash，繼續 ▶</button>'
               : '等待對手決定是否使用 Flash...'}
           </div>
         ` : ''}
 
         ${state.pendingAttack ? `
           <div class="combat-box">
-            ⚔️ 攻擊中：${(() => {
-              const atkOwner = state.players[state.activePlayerIndex];
-              const atkCard = atkOwner.field.find((c) => c.uid === state.pendingAttack.attackerUid);
-              return atkCard ? db.getCard(atkCard.cardId).name + `（BP ${atkCard.bp}）` : '';
-            })()}
+            ⚔️ ${state.activePlayerIndex === ctx.viewer ? '你的' : '對手的'}「${attackerCard ? escHtml(attackerCard.name) : ''}」（BP ${attackerInst?.bp ?? ''}）攻擊中！
             ${ctx.isBlockDecision ? `
               <div class="block-choices">
-                <p>選擇要用來攔截的卡片（復甦狀態的精靈／究極／Brave，攔截後疲勞），或選擇不攔截：</p>
-                ${me.field.filter((c) => ['spirit', 'ultimate', 'brave'].includes(db.getCard(c.cardId).type) && !c.exhausted).map((c) => `<button class="block-choice-btn" data-uid="${c.uid}">${db.getCard(c.cardId).name}（BP ${c.bp}）</button>`).join('')}
-                <button class="block-choice-btn" data-uid="">不攔截，直接受到傷害</button>
+                <p>點你場上發光的精靈攔截（比 BP，輸的被破壞），或：</p>
+                <button class="block-choice-btn block-choice-btn--pass" data-uid="">不攔截，承受 ${attackerSymbols} 點生命傷害</button>
               </div>
             ` : `<p class="hint-small">${['preBlock', 'postBlock'].includes(state.pendingAttack.flashPhase) ? 'Flash 時機進行中...' : '等待對手決定是否攔截...'}</p>`}
           </div>
@@ -1302,106 +1455,106 @@ export function initPlayTab({ db, deckStore, startersData }) {
         ${state.recentLog?.some((l) => l.type === 'effect') ? `
           <div class="effect-log">
             ${state.recentLog.filter((l) => l.type === 'effect').slice(-4).map((l) =>
-              `<div>✨ ${db.getCard(l.cardId)?.name || l.cardId} 效果：${l.action}${l.target ? ' → ' + (db.getCard(l.target)?.name || l.target) : ''}${l.count ? ' ×' + l.count : ''}${l.amount ? ' BP' + (l.amount > 0 ? '+' : '') + l.amount : ''}</div>`).join('')}
+              `<div>✨ ${escHtml(db.getCard(l.cardId)?.name || l.cardId)} 效果：${escHtml(l.action)}${l.target ? ' → ' + escHtml(db.getCard(l.target)?.name || l.target) : ''}${l.count ? ' ×' + l.count : ''}${l.amount ? ' BP' + (l.amount > 0 ? '+' : '') + l.amount : ''}</div>`).join('')}
           </div>
         ` : ''}
 
         ${state.pendingEffectChoice ? `
           <div class="effect-choice-box">
             ${state.pendingEffectChoice.waiting || state.pendingEffectChoice.playerIdx !== ctx.viewer
-              ? `<p>✨ 對手正在選擇「${db.getCard(state.pendingEffectChoice.sourceCardId)?.name || ''}」的效果目標...</p>`
-              : `<p>✨ 「${db.getCard(state.pendingEffectChoice.sourceCardId)?.name || ''}」效果：選擇目標（還需選 ${state.pendingEffectChoice.remaining} 個）</p>
-                 ${state.pendingEffectChoice.candidates.map((c) => `<button class="effect-choice-btn" data-key="${c.key}">${db.getCard(c.cardId)?.name || c.cardId}${c.bp != null ? `（BP ${c.bp}）` : ''}${c.zone === 'trash' ? '（棄卻區）' : c.zone === 'hand' ? '（手牌）' : ''}</button>`).join('')}
-                 ${state.pendingEffectChoice.optional ? '<button id="skip-effect-btn">不發動／略過</button>' : ''}`}
+              ? `<p>✨ 對手正在選擇「${escHtml(db.getCard(state.pendingEffectChoice.sourceCardId)?.name || '')}」的效果目標...</p>`
+              : `<p>✨ 「${escHtml(db.getCard(state.pendingEffectChoice.sourceCardId)?.name || '')}」效果：點一個目標（還需選 ${state.pendingEffectChoice.remaining} 個）</p>
+                 ${state.pendingEffectChoice.candidates.map((c) => `<button class="effect-choice-btn" data-key="${c.key}">${escHtml(db.getCard(c.cardId)?.name || c.cardId)}${c.bp != null ? `（BP ${c.bp}）` : ''}${c.zone === 'trash' ? '（棄牌區）' : c.zone === 'hand' ? '（手牌）' : ''}</button>`).join('')}
+                 ${state.pendingEffectChoice.optional ? '<button id="skip-effect-btn">不發動這個效果</button>' : ''}`}
           </div>
         ` : ''}
 
         ${showBurstPanel ? `
           <div class="burst-box">
-            ✨ 你有可發動的爆發卡！
-            ${state.pendingBurstHint.uids.map((uid) => `<button class="burst-activate-btn" data-uid="${uid}">發動</button>`).join('')}
-            <button id="skip-burst-btn">不發動</button>
+            💥 你的爆發條件達成了！
+            ${state.pendingBurstHint.uids.map((uid) => `<button class="burst-activate-btn" data-uid="${uid}">發動爆發</button>`).join('')}
+            <button id="skip-burst-btn">先不用</button>
           </div>
         ` : ''}
 
         ${state.pendingUTriggerResult ? `
           <div class="utrigger-box">
-            🎯 U觸發：把${state.pendingUTriggerResult.defenderIdx === ctx.viewer ? '自己' : '對手'}牌庫最上面的
-            「${db.getCard(state.pendingUTriggerResult.milledCardId).name}」（費${state.pendingUTriggerResult.milledCost}）送進棄卻區，
-            比較究極卡費用（${state.pendingUTriggerResult.attackerCost}）——
-            ${state.pendingUTriggerResult.hit ? '<strong>命中！</strong>發動效果（抽1張牌）' : '未命中（費用沒有比較低）'}
+            🎯 U觸發：翻開${state.pendingUTriggerResult.defenderIdx === ctx.viewer ? '自己' : '對手'}牌庫最上面
+            「${escHtml(db.getCard(state.pendingUTriggerResult.milledCardId).name)}」（費${state.pendingUTriggerResult.milledCost}），
+            ${state.pendingUTriggerResult.hit ? '<strong>命中！</strong>效果發動（抽1張牌）' : '未命中'}
           </div>
         ` : ''}
 
-        <div class="my-area">
-          <div class="field">${renderField(me, 'me')}</div>
-          <div class="player-stats">你 ・ 生命Core <span class="life-value${fx && fx.diff.lifeDelta[ctx.viewer] < 0 ? ' life-value--hit' : ''}">${me.life}</span> ・ 儲備 ${me.reserve} ・ 棄核 ${me.coreTrash} ・ 牌庫 ${me.deckCount} 張 ・ 爆發區 ${me.burstZoneCount} 張</div>
-          ${(me.soulStateZone?.length || me.mirageZone?.length) ? `<div class="soul-mirage-zone">
-            ${(me.soulStateZone || []).map((c) => `<span class="tag tag--soul">魂狀態：${db.getCard(c.cardId).name}</span>
-              ${ctx.isMyTurnMain ? `<button class="soul-kourin-btn" data-uid="${c.uid}">契約煌臨</button><button class="soul-summon-btn" data-uid="${c.uid}">重新召喚</button>` : ''}`).join('')}
-            ${(me.mirageZone || []).map((c) => `<span class="tag tag--mirage">ミラージュ設置中：${db.getCard(c.cardId).name}</span>`).join('')}
-          </div>` : ''}
+        ${matHtml(me, 'me', '你')}
+        ${(me.soulStateZone?.length || me.mirageZone?.length) ? `<div class="soul-mirage-zone">
+          ${(me.soulStateZone || []).map((c) => `<span class="tag tag--soul">魂狀態：${escHtml(db.getCard(c.cardId).name)}</span>
+            ${ctx.isMyTurnMain ? `<button class="soul-kourin-btn" data-uid="${c.uid}">契約煌臨</button><button class="soul-summon-btn" data-uid="${c.uid}">重新召喚</button>` : ''}`).join('')}
+          ${(me.mirageZone || []).map((c) => `<span class="tag tag--mirage">ミラージュ設置中：${escHtml(db.getCard(c.cardId).name)}</span>`).join('')}
+        </div>` : ''}
 
-          ${ctx.isMyCoreStep ? '<p class="hint-small">Core步驟：已從虛空補1點核心到儲備區，推進到下一步驟即可（搬動能量在主要步驟進行）。</p>' : ''}
-
-          ${sel ? `
-            <div class="selection-box">
-              ${sel.type === 'kourin' ? (() => {
-                const k = db.getCard(me.hand[sel.handIndex]).kourin;
-                const condText = k.condition?.text || (k.targetFamily?.length ? `限 ${k.targetFamily.join('/')} 系` : '不限條件');
-                return `煌臨：請點選自己場上要疊放的目標卡片（${condText}，會消耗1點預備區能量作為靈魂能量）`;
-              })() : ''}
-              ${sel.type === 'ultimate' ? `究極召喚條件：請點選 ${db.getCard(me.hand[sel.handIndex]).summonCondition.value} 張自己場上的卡片作為犧牲（已選 ${sel.chosen.length} 張）` : ''}
-              ${sel.type === 'soulKourin' ? '契約煌臨：請點選自己場上要疊放的目標（消耗1點儲備核心）' : ''}
-              ${sel.type === 'ultimate' ? `<button id="confirm-ultimate-btn" ${sel.chosen.length >= db.getCard(me.hand[sel.handIndex]).summonCondition.value ? '' : 'disabled'}>確認召喚</button>` : ''}
-              <button id="cancel-selection-btn">取消</button>
-            </div>
-          ` : ''}
-
-          <div class="hand">
-            <h4>手牌（${me.hand.length}）</h4>
-            <div class="hand-cards">
-              ${me.hand.map((cardId, i) => {
-                if (cardId === null) return `<div class="hand-card hand-card--back">🂠</div>`;
-                const card = db.getCard(cardId);
-                const affordable = playCostTotal(card, me) <= me.reserve;
-                const needsSacrificeUI = card.type === 'ultimate' && card.summonCondition?.type === 'sacrifice';
-                // 抽牌滑入：手牌淨增加的張數視為剛抽到的牌（在手牌尾端），依序錯開滑入
-                const drawnCount = Math.min(fx?.diff.handGrewBy || 0, me.hand.length);
-                const drawnIdx = i - (me.hand.length - drawnCount);
-                const drawnClass = drawnCount > 0 && drawnIdx >= 0 ? ' hand-card--drawn' : '';
-                const drawnStyle = drawnClass ? ` style="animation-delay:${Math.min(drawnIdx, 5) * 60}ms"` : '';
-                return `<div class="hand-card${affordable ? '' : ' hand-card--unaffordable'}${drawnClass}" data-idx="${i}"${drawnStyle}>
-                  ${cardArtHtml(card, { small: true })}
-                  <div class="hc-name">${card.name}${card.contractCard ? ' <span class="tag tag--contract">契約</span>' : ''}</div>
-                  <div class="hc-meta">費${card.cost}${card.bp != null ? ` BP${card.bp}` : ''}</div>
-                  <div class="hc-text">${card.textZh || card.text || ''}</div>
-                  <div class="hc-actions">
-                    ${ctx.isMyTurnMain && !needsSacrificeUI ? `<button class="play-btn" data-idx="${i}" ${affordable ? '' : 'disabled'}>打出</button>` : ''}
-                    ${ctx.isMyTurnMain && (card.burst || /バースト[:：]/.test(card.text || '')) ? `<button class="setburst-btn" data-idx="${i}">設置爆發</button>` : ''}
-                    ${(ctx.isMyTurnMain || ctx.isFlashPriority) && (card.kourin || /煌臨/.test(card.text || '')) ? `<button class="kourin-btn" data-idx="${i}">煌臨</button>` : ''}
-                    ${ctx.isMyTurnMain && card.type === 'brave' ? `<button class="direct-brave-btn" data-idx="${i}" ${affordable ? '' : 'disabled'}>合體召喚</button>` : ''}
-                    ${ctx.isMyTurnMain && /ミラージュ：コスト\d+/.test(card.text || '') ? `<button class="set-mirage-btn" data-idx="${i}">設置ミラージュ</button>` : ''}
-                    ${ctx.isMyTurnMain && /顕現：「/.test(card.text || '') ? `<button class="manifest-btn" data-idx="${i}">顕現召喚</button>` : ''}
-                    ${ctx.isFlashPriority && card.type === 'magic' && /フラッシュ/.test(card.text || '') ? `<button class="play-btn" data-idx="${i}" ${affordable ? '' : 'disabled'}>Flash 使用</button>` : ''}
-                    ${ctx.isMyTurnMain && needsSacrificeUI ? `<button class="ultimate-btn" data-idx="${i}">召喚（需犧牲卡片）</button>` : ''}
-                  </div>
-                </div>`;
-              }).join('') || '<p class="hint-small">（沒有手牌）</p>'}
-            </div>
+        ${sel ? `
+          <div class="selection-box">
+            ${sel.type === 'kourin' ? (() => {
+              const k = db.getCard(me.hand[sel.handIndex]).kourin;
+              const condText = k.condition?.text || (k.targetFamily?.length ? `限 ${k.targetFamily.join('/')} 系` : '不限條件');
+              return `煌臨：點自己場上要疊放的精靈（${escHtml(condText)}，消耗1點可用核心）`;
+            })() : ''}
+            ${sel.type === 'ultimate' ? `究極召喚：點選 ${db.getCard(me.hand[sel.handIndex]).summonCondition.value} 張自己場上的卡作為犧牲（已選 ${sel.chosen.length} 張）` : ''}
+            ${sel.type === 'soulKourin' ? '契約煌臨：點自己場上要疊放的精靈（消耗1點可用核心）' : ''}
+            ${sel.type === 'directBrave' ? '合體召喚：點自己場上要合體的精靈' : ''}
+            ${sel.type === 'combine' ? '合體：點自己場上要合體的精靈' : ''}
+            ${sel.type === 'ultimate' ? `<button id="confirm-ultimate-btn" ${sel.chosen.length >= db.getCard(me.hand[sel.handIndex]).summonCondition.value ? '' : 'disabled'}>確認召喚</button>` : ''}
+            <button id="cancel-selection-btn">取消</button>
           </div>
+        ` : ''}
 
-          ${ctx.isMyAttackStep ? `
-            <div class="attack-controls">
-              <h4>宣告攻擊（選一張復甦狀態的精靈／究極／Brave，召喚當回合也可以攻擊）</h4>
-              ${me.field.filter((c) => ['spirit', 'ultimate', 'brave'].includes(db.getCard(c.cardId).type) && !c.exhausted).map((c) => `<button class="attack-btn" data-uid="${c.uid}">${db.getCard(c.cardId).name} 攻擊</button>`).join('') || '<p class="hint-small">沒有可攻擊的卡片。</p>'}
-              ${me.field.filter((c) => !c.exhausted && /指定してアタック/.test(db.getCard(c.cardId).text || '')).map((c) =>
-                opp.field.filter((t) => ['spirit', 'ultimate', 'brave'].includes(db.getCard(t.cardId).type))
-                  .map((t) => `<button class="attack-btn" data-uid="${c.uid}" data-designated="${t.uid}">${db.getCard(c.cardId).name} 指定攻擊 ${db.getCard(t.cardId).name}</button>`).join('')
-              ).join('')}
-            </div>
-          ` : ''}
+        <div class="hand">
+          <h4>你的手牌（${me.hand.length}）<span class="hint-small">左右滑動看全部，點卡放大看效果</span></h4>
+          <div class="hand-cards">
+            ${me.hand.map((cardId, i) => {
+              if (cardId === null) return `<div class="hand-card hand-card--back">🂠</div>`;
+              const card = db.getCard(cardId);
+              const costTotal = playCostTotal(card, me);
+              const status = handCardStatus(card, {
+                isMyTurnMain: ctx.isMyTurnMain, isFlashPriority: ctx.isFlashPriority,
+                reserve: me.reserve, costTotal,
+              });
+              const needsSacrificeUI = card.type === 'ultimate' && card.summonCondition?.type === 'sacrifice';
+              const drawnCount = Math.min(fx?.diff.handGrewBy || 0, me.hand.length);
+              const drawnIdx = i - (me.hand.length - drawnCount);
+              const drawnClass = drawnCount > 0 && drawnIdx >= 0 ? ' hand-card--drawn' : '';
+              const drawnStyle = drawnClass ? ` style="animation-delay:${Math.min(drawnIdx, 5) * 60}ms"` : '';
+              return `<div class="hand-card${status.playable ? ' hand-card--playable' : ' hand-card--unplayable'}${drawnClass}" data-idx="${i}"${drawnStyle}>
+                <div class="hc-art" data-zoom-card="${card.id}">${cardArtHtml(card, { small: true })}</div>
+                <div class="hc-name">${escHtml(card.name)}${card.contractCard ? ' <span class="tag tag--contract">契約</span>' : ''}</div>
+                <div class="hc-meta">費用 ${card.cost}（實付 ${costTotal}）${card.bp != null ? ` ・ BP ${card.bp}` : ''}</div>
+                ${status.playable ? '' : `<div class="hc-reason">${escHtml(status.reason)}</div>`}
+                <div class="hc-actions">
+                  ${ctx.isMyTurnMain && !needsSacrificeUI ? `<button class="play-btn" data-idx="${i}" ${status.playable ? '' : 'disabled'}>${status.verb}</button>` : ''}
+                  ${ctx.isMyTurnMain && (card.burst || /バースト[:：]/.test(card.text || '')) ? `<button class="setburst-btn" data-idx="${i}">設置爆發</button>` : ''}
+                  ${(ctx.isMyTurnMain || ctx.isFlashPriority) && (card.kourin || /煌臨/.test(card.text || '')) ? `<button class="kourin-btn" data-idx="${i}">煌臨</button>` : ''}
+                  ${ctx.isMyTurnMain && card.type === 'brave' ? `<button class="direct-brave-btn" data-idx="${i}" ${status.playable ? '' : 'disabled'}>合體召喚</button>` : ''}
+                  ${ctx.isMyTurnMain && /ミラージュ：コスト\d+/.test(card.text || '') ? `<button class="set-mirage-btn" data-idx="${i}">設置ミラージュ</button>` : ''}
+                  ${ctx.isMyTurnMain && /顕現：「/.test(card.text || '') ? `<button class="manifest-btn" data-idx="${i}">顕現召喚</button>` : ''}
+                  ${ctx.isFlashPriority && card.type === 'magic' && /フラッシュ/.test(card.text || '') ? `<button class="play-btn" data-idx="${i}" ${status.playable ? '' : 'disabled'}>用 Flash 魔法</button>` : ''}
+                  ${ctx.isMyTurnMain && needsSacrificeUI ? `<button class="ultimate-btn" data-idx="${i}">召喚（需犧牲）</button>` : ''}
+                </div>
+              </div>`;
+            }).join('') || '<p class="hint-small">（沒有手牌）</p>'}
+          </div>
         </div>
+
+        ${ctx.isMyAttackStep && myAttackers.some((c) => /指定してアタック/.test(db.getCard(c.cardId).text || '')) ? `
+          <div class="attack-controls">
+            <h4>指定攻擊（直接打對手精靈）</h4>
+            ${myAttackers.filter((c) => /指定してアタック/.test(db.getCard(c.cardId).text || '')).map((c) =>
+              opp.field.filter((t) => isCombatType(t))
+                .map((t) => `<button class="attack-btn" data-uid="${c.uid}" data-designated="${t.uid}">${escHtml(db.getCard(c.cardId).name)} 指定攻擊 ${escHtml(db.getCard(t.cardId).name)}</button>`).join('')
+            ).join('')}
+          </div>
+        ` : ''}
+
+        <button id="next-step-btn" class="next-step-big" ${ctx.canAdvance ? '' : 'disabled'}>${nextStepLabel({ step: state.step, format: state.format, turnNumber: state.turnNumber, isMyTurn: state.activePlayerIndex === ctx.viewer })}</button>
       </div>
     `;
   }
@@ -1411,7 +1564,40 @@ export function initPlayTab({ db, deckStore, startersData }) {
       if (confirm('確定離開對局？')) cb.onQuit();
     });
     root.querySelector('#next-step-btn')?.addEventListener('click', cb.onNextStep);
-    root.querySelector('#tutorial-hint-close')?.addEventListener('click', () => cb.onCloseTutorialHint?.());
+    root.querySelector('#tutorial-hint-close')?.addEventListener('click', () => { setPref('bs_hints_on', false); cb.onCloseTutorialHint?.(); renderBoard(); });
+    root.querySelector('#hints-toggle')?.addEventListener('change', (e) => { setPref('bs_hints_on', e.target.checked); renderBoard(); });
+    root.querySelector('#auto-steps-toggle')?.addEventListener('change', (e) => { setPref('bs_auto_steps', e.target.checked); renderBoard(); });
+    root.querySelector('#mission-next')?.addEventListener('click', () => {
+      const lm = match; if (!lm) return;
+      clearTimeout(lm.missionTimer);
+      if (lm.missionReview) { lm.missionReview = null; }
+      else {
+        const cur = root.querySelector('.mission-head')?.textContent || '';
+        const m = TUTORIAL_MISSIONS.find((x) => cur.includes(x.title));
+        if (m && !lm.missionSeen.includes(m.id)) lm.missionSeen.push(m.id);
+      }
+      renderBoard();
+    });
+    root.querySelector('#mission-back')?.addEventListener('click', () => {
+      const lm = match; if (!lm?.missionSeen?.length) return;
+      lm.missionReview = lm.missionSeen[lm.missionSeen.length - 1];
+      renderBoard();
+    });
+    root.querySelector('#mission-auto')?.addEventListener('click', () => {
+      const lm = match; if (!lm) return;
+      lm.missionAuto = !lm.missionAuto;
+      if (!lm.missionAuto) clearTimeout(lm.missionTimer);
+      renderBoard();
+    });
+    root.querySelector('#mission-skip')?.addEventListener('click', () => {
+      const lm = match; if (!lm) return;
+      clearTimeout(lm.missionTimer);
+      lm.missionsSkipped = true;
+      renderBoard();
+    });
+    root.querySelectorAll('[data-zoom-card]').forEach((el) => {
+      el.addEventListener('click', () => openCardZoom(db.getCard(el.dataset.zoomCard)));
+    });
     root.querySelectorAll('.play-btn').forEach((btn) => {
       btn.addEventListener('click', () => cb.onPlay(Number(btn.dataset.idx)));
     });
@@ -1439,8 +1625,14 @@ export function initPlayTab({ db, deckStore, startersData }) {
       el.addEventListener('click', () => {
         if (el.dataset.owner === 'me' && (cb.onSelectMyField && el.classList.contains('field-card--selectable'))) {
           cb.onSelectMyField(el.dataset.uid);
+        } else if (el.classList.contains('field-card--can-attack')) {
+          cb.onDeclareAttack(el.dataset.uid, null);
+        } else if (el.classList.contains('field-card--can-block')) {
+          cb.onDeclareBlock(el.dataset.uid);
         } else if (cb.isMyCoreStep && el.dataset.owner === 'me') {
           cb.onAttachCore(el.dataset.uid);
+        } else if (el.dataset.cardId) {
+          openCardZoom(db.getCard(el.dataset.cardId));
         }
       });
     });
