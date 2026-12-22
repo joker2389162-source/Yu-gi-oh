@@ -2,9 +2,14 @@
 // 刻意不直接 import JSON（Node ESM 的 JSON import 語法在不同版本差異大，
 // 瀏覽器端則要用 fetch），改用依賴注入方式讓 server/client 各自載入資料後傳入。
 
-export function createCardDatabase({ cardsData, setsData, banlistData }) {
+export function createCardDatabase({ cardsData, setsData, banlistData, symbolsData }) {
   const cardsById = new Map();
-  for (const c of cardsData.cards) cardsById.set(c.id, c);
+  for (const c of cardsData.cards) {
+    // 符號數獨立放在 shared/data/symbols.json（id -> 符號數），載入時合併，
+    // 讓引擎 symbolCount() 優先使用真實符號數而非顏色數近似。
+    if (symbolsData && Number.isInteger(symbolsData[c.id])) c.symbolCount = symbolsData[c.id];
+    cardsById.set(c.id, c);
+  }
 
   const setsByCode = new Map();
   for (const s of setsData.sets) setsByCode.set(s.code, s);

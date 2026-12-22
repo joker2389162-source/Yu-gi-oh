@@ -16,9 +16,10 @@ const dataDir = join(__dirname, '../../shared/data');
 const cardsData = JSON.parse(readFileSync(join(dataDir, 'cards.json'), 'utf-8'));
 const setsData = JSON.parse(readFileSync(join(dataDir, 'sets.json'), 'utf-8'));
 const banlistData = JSON.parse(readFileSync(join(dataDir, 'banlist.json'), 'utf-8'));
+const symbolsData = JSON.parse(readFileSync(join(dataDir, 'symbols.json'), 'utf-8'));
 const startersData = JSON.parse(readFileSync(join(dataDir, 'starters.json'), 'utf-8'));
 
-const db = createCardDatabase({ cardsData, setsData, banlistData });
+const db = createCardDatabase({ cardsData, setsData, banlistData, symbolsData });
 
 console.log('== 卡片資料庫 ==');
 console.log(`共 ${db.allCards().length} 張卡`);

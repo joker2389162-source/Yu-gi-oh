@@ -34,7 +34,8 @@ const dataDir = join(__dirname, '../../shared/data');
 const cardsData = JSON.parse(readFileSync(join(dataDir, 'cards.json'), 'utf-8'));
 const setsData = JSON.parse(readFileSync(join(dataDir, 'sets.json'), 'utf-8'));
 const banlistData = JSON.parse(readFileSync(join(dataDir, 'banlist.json'), 'utf-8'));
-const db = createCardDatabase({ cardsData, setsData, banlistData });
+const symbolsData = JSON.parse(readFileSync(join(dataDir, 'symbols.json'), 'utf-8'));
+const db = createCardDatabase({ cardsData, setsData, banlistData, symbolsData });
 
 const PORT = Number(process.env.PORT) || Number(process.argv[2]) || 8080;
 

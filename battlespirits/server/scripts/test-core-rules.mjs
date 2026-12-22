@@ -13,7 +13,7 @@ import { aiRunMainStep, aiRunAttackStep } from '../../shared/engine/ai.js';
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const dataDir = join(__dirname, '../../shared/data');
 const load = (f) => JSON.parse(readFileSync(join(dataDir, f), 'utf-8'));
-const db = createCardDatabase({ cardsData: load('cards.json'), setsData: load('sets.json'), banlistData: load('banlist.json') });
+const db = createCardDatabase({ cardsData: load('cards.json'), setsData: load('sets.json'), banlistData: load('banlist.json'), symbolsData: load('symbols.json') });
 const starters = load('starters.json').starters;
 const deckA = starters[0], deckB = starters[1];
 let passed = 0;
@@ -67,12 +67,14 @@ const inst = (uid, cardId, cores = [1]) => ({ uid, cardId, cores, summonedTurn: 
   ok('召喚當回合可攻擊 / 疲勞與據點限制 / 真實卡可攔截');
 }
 
-// 4. 未攔截傷害＝符號數（雙色卡扣2）
+// 4. 未攔截傷害＝符號數（雙符號單色卡扣2，符號數來自 symbols.json）
 {
   const g = new Game([deckA, deckB], db); g.start();
-  const twoColor = db.allCards().find((c) => c.type === 'spirit' && (c.colors || []).length === 2);
-  assert.ok(twoColor, '需要一張雙色精靈測符號傷害');
+  const twoColor = db.getCard('BS04-010'); // 雷帝エール・クレル：赤單色、雙符號
+  assert.equal((twoColor.colors || []).length, 1);
   assert.equal(g.symbolCount(twoColor), 2);
+  assert.equal(g.symbolCount(db.getCard('BS37-XX01')), 3); // 三符號
+  assert.equal(g.symbolCount(db.getCard('26RBS01-001')), 1); // 標準賽單符號
   g._p(0).field.push(inst('atk2', twoColor.id));
   g.stepIndex = 5;
   const lifeBefore = g._p(1).life, reserveBefore = g._p(1).reserve;
@@ -81,7 +83,7 @@ const inst = (uid, cardId, cores = [1]) => ({ uid, cardId, cores, summonedTurn: 
   assert.equal(result.lifeLost, 2);
   assert.equal(g._p(1).life, lifeBefore - 2);
   assert.equal(g._p(1).reserve, reserveBefore + 2);
-  ok('符號傷害（雙色扣2生命、核心回儲備）');
+  ok('符號傷害（雙符號單色扣2生命、核心回儲備）');
 }
 
 // 5. Brave 打出後留在場上（不是當魔法丟棄）
