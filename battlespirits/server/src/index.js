@@ -19,6 +19,17 @@
 //                                                         帳號同步上傳（牌組+暱稱/戰績/每日挑戰/段位/收藏，同一組同步碼）
 //     { type:'account_sync_download', reqId, code }       帳號同步下載
 //     { type:'spectate_room', code, nickname? }           加入觀戰（唯讀：不能操作/傳訊息，可看聊天）
+//     { type:'tourn_create', deck, nickname?, difficulty? } 建立線上錦標賽房（8 人單淘汰、AI 補位）
+//     { type:'tourn_join', code, deck, nickname? }        加入錦標賽房（賽制須與房主相同）
+//     { type:'tourn_ready', ready }                       準備/取消準備（房主開賽前全員須準備）
+//     { type:'tourn_start' }                              房主開賽：不足 8 人 AI 補位，伺服器推進賽程
+//     { type:'tourn_leave' }                              離開錦標賽（大廳移除；開賽後該場判負）
+//     { type:'tourn_rejoin', code, token }                錦標賽斷線重連（token 於 create/join 回傳）
+//     { type:'push_config', reqId }                       查 Web Push 設定（VAPID 公鑰）
+//     { type:'push_subscribe', reqId, subscription, notifyTime?, timezone? } 訂閱每日挑戰推播
+//     { type:'push_unsubscribe', reqId, endpoint }        取消推播訂閱
+//     { type:'push_done_today', reqId, endpoint, dateKey } 回報今日挑戰已完成（今天不再推）
+//     { type:'push_test', reqId, endpoint }               對自己的訂閱送一則測試推播
 //     { type:'leave_spectate' }                           離開觀戰
 //     create_room/join_room/queue_join/rejoin_room 可帶 nickname（暱稱，顯示於對戰/大廳）
 //   server -> client（同步）：
@@ -43,6 +54,12 @@
 //     { type:'spectator_joined', code, nicknames, spectatorCount, started }
 //     { type:'spectator_count', count, nicknames }        觀戰人數變化（玩家與觀戰者都收）
 //     { type:'spectator_left' } / { type:'room_closed' }  離開觀戰/房間關閉（觀戰者收）
+//     { type:'tourn_state', tournament, you }             錦標賽快照（賽程/參賽者/冠軍；you 含 entrantId/host/ready）
+//     { type:'tourn_match', tournamentCode, code, playerIndex, token, round, index, opponentName, vsAi }
+//                                                         輪到你：以 code+token 走既有 rejoin_room 進對戰房
+//     { type:'push_result', reqId, action, ok, enabled, publicKey, persisted, vapidSource, message? }
+//     錦標賽棄賽：離開對戰房/斷線逾寬限/逾時未進對戰房，該場判負（不 AI 代打）；
+//     AI vs AI 場次伺服器快速模擬，真人 vs AI 開對戰房由伺服器驅動 AI 側。
 //     state 訊息附 nicknames 與 spectatorCount；對局結束的 state 另附 deckMeta
 //     （雙方牌組名/id/主色/來源/先攻，供 client 寫戰績分析；開局不送，
 //     避免偷看對手牌組）。觀戰者的 state 雙方手牌皆隱藏
@@ -74,6 +91,8 @@ import {
 } from '../../shared/engine/profileSync.js';
 import { MAX_SPECTATORS_PER_ROOM, maskStateForSpectator } from './spectator.js';
 import { sanitizeRating, rankTierFor, pickQueueOpponent } from '../../shared/engine/rank.js';
+import { TournamentRoom, simulateAiMatch, driveServerAi, ONLINE_ROUND_NAMES } from './tournamentRoom.js';
+import { PushStore, sanitizeSubscription, duePushSubscriptions, sendPushNotification } from './pushStore.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const dataDir = join(__dirname, '../../shared/data');
@@ -81,6 +100,7 @@ const cardsData = JSON.parse(readFileSync(join(dataDir, 'cards.json'), 'utf-8'))
 const setsData = JSON.parse(readFileSync(join(dataDir, 'sets.json'), 'utf-8'));
 const banlistData = JSON.parse(readFileSync(join(dataDir, 'banlist.json'), 'utf-8'));
 const symbolsData = JSON.parse(readFileSync(join(dataDir, 'symbols.json'), 'utf-8'));
+const startersData = JSON.parse(readFileSync(join(dataDir, 'starters.json'), 'utf-8')).starters;
 // 中文翻譯覆寫（tools/build-translation.mjs 產生）；缺檔時退回原 textZh，不擋開服。
 let textZhOverridesData = null;
 try {
@@ -100,12 +120,14 @@ const PORT = Number(process.env.PORT) || Number(process.argv[2]) || 8080;
 
 /** @type {Map<string, Room>} */
 const rooms = new Map();
+// 線上錦標賽房（批次13）：code -> { room: TournamentRoom, decks/sockets/tokens: Map<entrantId, …> }
+const tournaments = new Map();
 
 function makeCode() {
   let code;
   do {
     code = randomBytes(3).toString('hex').toUpperCase().slice(0, 6);
-  } while (rooms.has(code));
+  } while (rooms.has(code) || tournaments.has(code));
   return code;
 }
 
@@ -175,10 +197,20 @@ function lobbyInfo() {
   }
   publicRooms.sort((a, b) => a.waitingSince - b.waitingSince);
   spectatableRooms.sort((a, b) => a.startedAt - b.startedAt);
+  const openTournaments = [...tournaments.values()]
+    .filter((t) => t.room.status === 'lobby')
+    .map((t) => ({
+      code: t.room.code, format: t.room.format,
+      players: t.room.humans().length,
+      hostNickname: t.room.entrant(t.room.hostId)?.name || '',
+    }))
+    .slice(0, 20);
   return {
     type: 'lobby_info', online, queues, activeGames, spectators,
     publicRooms: publicRooms.slice(0, 50),
     spectatableRooms: spectatableRooms.slice(0, 50),
+    openTournaments,
+    activeTournaments: [...tournaments.values()].filter((t) => t.room.status === 'running').length,
   };
 }
 
@@ -305,6 +337,9 @@ class Room {
     this.spectators = new Set(); // 觀戰者 ws（唯讀：不能操作/傳訊息，可看聊天）
     this.ranked = false; // 隨機配對排位場（房號房 false，不計段位分）
     this.ratings = [null, null]; // 排位場雙方段位分（配對當下）
+    this.tournamentRef = null; // 錦標賽場次 {code, round, index, entrantIds:[aId,bId]}（批次13）
+    this.aiIndex = null; // 真人 vs AI 錦標賽場：AI 側 playerIndex（伺服器驅動）
+    this.aiDifficulty = 'normal';
   }
 
   // 雙方牌組資訊（戰績分析用）：只在對局結束附上，開局送會讓對手
@@ -575,6 +610,281 @@ function removeSpectator(ws) {
   return true;
 }
 
+
+// ---- Web Push 每日挑戰提醒（批次13）----
+// VAPID 金鑰/訂閱儲存見 pushStore.js。限制（據實）：免費平台檔案系統
+// 不持久、休眠時定時器不跑——休眠期間不推播，醒來後當天補推一次；
+// 金鑰/訂閱遺失時 client 開頁自動重新訂閱。伺服器不知道本機每日挑戰
+// 完成狀態，靠 client 回報 push_done_today 跳過當天推播。
+const pushStore = new PushStore(
+  process.env.PUSH_STORE_FILE || join(__dirname, '../data/push-subscriptions.json'),
+);
+if (!pushStore.enabled) console.warn(`Web Push 已停用：${pushStore.error || 'VAPID 設定錯誤'}`);
+const pushRateLimiter = new RateLimiter(Number(process.env.PUSH_RATE_LIMIT) || 30);
+const pushTestRateLimiter = new RateLimiter(Number(process.env.PUSH_TEST_RATE_LIMIT) || 5);
+let pushTickRunning = false;
+async function pushSchedulerTick(now = Date.now()) {
+  if (!pushStore.enabled || pushTickRunning) return;
+  pushTickRunning = true;
+  try {
+    for (const { sub, localDateKey } of duePushSubscriptions(pushStore.list(), now)) {
+      pushStore.markAttempt(sub.endpoint, now);
+      try {
+        const result = await sendPushNotification(sub, {
+          title: '📅 Battle Spirits 每日挑戰',
+          body: '今日挑戰提醒：來打一場維持連勝！（已完成可忽略）',
+          url: '/client/index.html',
+          tag: 'bs-daily-challenge',
+        }, { vapid: pushStore.vapid, subject: pushStore.subject });
+        if (result.gone) pushStore.remove(sub.endpoint);
+        else if (result.ok) pushStore.markSent(sub.endpoint, localDateKey);
+        else console.warn(`push 發送失敗 status=${result.status}`);
+      } catch (err) {
+        console.warn(`push 發送錯誤：${err.message || err}`);
+      }
+    }
+  } finally {
+    pushTickRunning = false;
+  }
+}
+const pushTimer = setInterval(() => { pushSchedulerTick(); }, Number(process.env.PUSH_TICK_MS) || 60000);
+pushTimer.unref?.();
+
+function pushResult(ws, reqId, action, extra = {}) {
+  send(ws, {
+    type: 'push_result', reqId, action, ok: true,
+    enabled: pushStore.enabled,
+    publicKey: pushStore.vapid?.publicKey || null,
+    persisted: pushStore.persisted,
+    vapidSource: pushStore.vapidSource,
+    message: pushStore.error || null,
+    ...extra,
+  });
+}
+
+async function handlePush(ws, msg) {
+  const reqId = typeof msg.reqId === 'string' ? msg.reqId.slice(0, 64) : null;
+  const action = msg.type.replace('push_', '');
+  try {
+    if (!pushRateLimiter.check(ws.clientIp || 'unknown')) throw new Error('推播請求過於頻繁，請稍後再試');
+    if (msg.type === 'push_config') return pushResult(ws, reqId, action);
+    if (!pushStore.enabled) throw new Error(`伺服器 Web Push 未啟用：${pushStore.error || 'VAPID 設定錯誤'}`);
+    if (msg.type === 'push_subscribe') {
+      const clean = sanitizeSubscription(msg.subscription, {
+        notifyTime: msg.notifyTime, timezone: msg.timezone,
+      });
+      pushStore.upsert(clean);
+      return pushResult(ws, reqId, action, { endpoint: clean.endpoint });
+    }
+    const endpoint = typeof msg.endpoint === 'string' ? msg.endpoint : '';
+    if (msg.type === 'push_unsubscribe') {
+      return pushResult(ws, reqId, action, { removed: pushStore.remove(endpoint) });
+    }
+    if (msg.type === 'push_done_today') {
+      return pushResult(ws, reqId, action, { marked: pushStore.markDone(endpoint, msg.dateKey) });
+    }
+    if (msg.type === 'push_test') {
+      if (!pushTestRateLimiter.check(ws.clientIp || 'unknown')) throw new Error('測試推播過於頻繁，請稍後再試');
+      const sub = pushStore.get(endpoint);
+      if (!sub) throw new Error('找不到你的推播訂閱，請先開啟推播');
+      const result = await sendPushNotification(sub, {
+        title: '🔔 Battle Spirits 推播測試',
+        body: '推播設定成功！每日挑戰提醒會在你設定的時間送達。',
+        url: '/client/index.html',
+        tag: 'bs-push-test',
+      }, { vapid: pushStore.vapid, subject: pushStore.subject, ttlSeconds: 3600 });
+      if (result.gone) pushStore.remove(endpoint);
+      if (!result.ok) throw new Error(`推播服務回應 ${result.status}，請重新訂閱後再試`);
+      return pushResult(ws, reqId, action, { sent: true, status: result.status });
+    }
+    throw new Error('未知的推播操作');
+  } catch (err) {
+    send(ws, {
+      type: 'push_result', reqId, action, ok: false,
+      enabled: pushStore.enabled,
+      publicKey: pushStore.vapid?.publicKey || null,
+      persisted: pushStore.persisted,
+      vapidSource: pushStore.vapidSource,
+      message: err.message || String(err),
+    });
+  }
+}
+
+// ---- 線上錦標賽房（批次13）----
+// 錦標賽連線（tourn_*）與對戰房連線分開：輪到某位選手時伺服器開一般
+// 對戰房並送 tourn_match {code, token, playerIndex}，client 以既有
+// rejoin_room 流程進房（bs_online_session）。AI vs AI 伺服器快速模擬；
+// 真人 vs AI 由伺服器驅動 AI 側（driveServerAi）。棄賽判負見
+// tournamentRoom.js 檔頭說明。
+const TOURN_MATCH_JOIN_MS = Number(process.env.TOURN_MATCH_JOIN_MS) || 5 * 60 * 1000;
+const tournRateLimiter = new RateLimiter(Number(process.env.TOURN_RATE_LIMIT) || 30);
+
+function tournYou(t, entrantId) {
+  const e = t.room.entrant(entrantId);
+  return {
+    entrantId,
+    host: t.room.hostId === entrantId,
+    ready: !!e?.ready,
+    eliminated: e?.eliminatedRound !== null && e?.eliminatedRound !== undefined,
+    champion: t.room.championId === entrantId,
+  };
+}
+
+function sendTournState(ws, t, entrantId, extra = {}) {
+  send(ws, {
+    type: 'tourn_state', tournament: t.room.snapshot(),
+    you: tournYou(t, entrantId), ...extra,
+  });
+}
+
+function broadcastTournament(t) {
+  for (const e of t.room.humans()) {
+    const ws = t.sockets.get(e.id);
+    if (ws && ws.readyState === ws.OPEN) sendTournState(ws, t, e.id);
+  }
+  scheduleLobbyBroadcast();
+}
+
+function aiDecksForFormat(format) {
+  const official = startersData.filter((d) => d.group === 'standard' || d.group === 'eternal');
+  const same = official.filter((d) => d.format === format);
+  return same.length ? same : official;
+}
+
+// 為一場含真人的比賽開對戰房並通知選手進房。
+function createTournamentBattleRoom(t, match) {
+  const entrants = [t.room.entrant(match.aId), t.room.entrant(match.bId)];
+  const code = makeCode();
+  const room = new Room(code);
+  room.format = t.room.format;
+  room.decks = entrants.map((e) => t.decks.get(e.id));
+  room.nicknames = entrants.map((e) => e.name);
+  room.tournamentRef = {
+    code: t.room.code, round: match.round, index: match.index,
+    entrantIds: [match.aId, match.bId],
+  };
+  const aiIdx = entrants.findIndex((e) => e.isAi);
+  room.aiIndex = aiIdx === -1 ? null : aiIdx;
+  room.aiDifficulty = t.room.difficulty;
+  entrants.forEach((e, i) => {
+    room.tokens[i] = e.isAi ? null : randomBytes(16).toString('hex');
+  });
+  rooms.set(code, room);
+  match.roomCode = code;
+  const humanPlayers = entrants.map((e, i) => (e.isAi ? null : i)).filter((i) => i !== null);
+  room.game = new Game(room.decks, db, {
+    humanPlayers,
+    aiDifficulties: room.aiIndex !== null ? { [room.aiIndex]: room.aiDifficulty } : {},
+  });
+  room.game.start();
+  if (room.aiIndex !== null) driveServerAi(room.game, room.aiIndex, room.aiDifficulty);
+  entrants.forEach((e, i) => {
+    if (e.isAi) return;
+    const ws = t.sockets.get(e.id);
+    if (ws && ws.readyState === ws.OPEN) {
+      send(ws, {
+        type: 'tourn_match', tournamentCode: t.room.code,
+        code, playerIndex: i, token: room.tokens[i],
+        round: match.round, index: match.index,
+        roundName: ONLINE_ROUND_NAMES[match.round],
+        opponentName: entrants[i === 0 ? 1 : 0].name,
+        vsAi: entrants[i === 0 ? 1 : 0].isAi,
+        joinWithinMs: TOURN_MATCH_JOIN_MS,
+      });
+    }
+    // 逾時未進對戰房判負（rejoin_room 會清除此計時器；進房後斷線改走
+    // 既有重連寬限，逾時同樣判負）。
+    room.disconnectTimers[i] = setTimeout(() => {
+      const still = rooms.get(code);
+      if (!still || still.sockets[i] || still.game?.winner !== null) return;
+      forfeitTournamentBattle(still, i);
+    }, TOURN_MATCH_JOIN_MS);
+    room.disconnectTimers[i].unref?.();
+  });
+  if (room.game.winner !== null) checkTournamentBattleEnd(room);
+}
+
+// 推進賽程：AI vs AI 立即模擬結算（可能連鎖產生下一輪 AI 場），
+// 含真人場開對戰房。最後廣播最新賽程表。
+function advanceTournament(t) {
+  let guard = 0;
+  while (t.room.status === 'running' && guard++ < 20) {
+    let simulated = false;
+    for (const match of t.room.pendingMatches()) {
+      if (match.roomCode) continue;
+      const a = t.room.entrant(match.aId);
+      const b = t.room.entrant(match.bId);
+      if (a.isAi && b.isAi) {
+        const { winnerIndex } = simulateAiMatch(
+          t.decks.get(a.id), t.decks.get(b.id), db, { difficulty: t.room.difficulty },
+        );
+        t.room.recordResult(match.round, match.index, winnerIndex === 0 ? a.id : b.id);
+        simulated = true;
+      } else {
+        createTournamentBattleRoom(t, match);
+      }
+    }
+    if (!simulated) break;
+  }
+  broadcastTournament(t);
+  if (t.room.status === 'finished') {
+    // 冠軍產生後保留賽程表供查看，30 分鐘後回收（對戰房另有清理計時）。
+    const timer = setTimeout(() => {
+      tournaments.delete(t.room.code);
+      scheduleLobbyBroadcast();
+    }, 30 * 60 * 1000);
+    timer.unref?.();
+  }
+}
+
+// 對戰房分出勝負後寫回賽程並推進（冪等：recordResult 重複回 false）。
+function checkTournamentBattleEnd(room, { forfeit = false } = {}) {
+  const ref = room.tournamentRef;
+  if (!ref || !room.game || room.game.winner === null) return false;
+  const t = tournaments.get(ref.code);
+  if (!t) return false;
+  const winnerId = ref.entrantIds[room.game.winner];
+  if (!t.room.recordResult(ref.round, ref.index, winnerId, { forfeit })) return false;
+  for (const timer of room.disconnectTimers) if (timer) clearTimeout(timer);
+  room.disconnectTimers = [null, null];
+  // 結果盤面保留供選手查看，15 分鐘後關房回收。
+  const cleanup = setTimeout(() => { if (rooms.has(room.code)) closeRoom(room); }, 15 * 60 * 1000);
+  cleanup.unref?.();
+  advanceTournament(t);
+  return true;
+}
+
+// 棄賽判負：以投降結束對局（對手畫面看到勝利），寫回賽程推進。
+function forfeitTournamentBattle(room, loserIndex) {
+  if (!room.game || room.game.winner !== null) return checkTournamentBattleEnd(room);
+  try {
+    room.game.surrender(loserIndex);
+  } catch { /* 已結束等情況忽略，交給 checkTournamentBattleEnd */ }
+  room.broadcastState();
+  return checkTournamentBattleEnd(room, { forfeit: true });
+}
+
+// 錦標賽連線斷開：大廳階段移除參賽者；開賽後僅標記離線，
+// 該場勝負由對戰房進房逾時/斷線寬限判負（可 tourn_rejoin 回來）。
+function handleTournamentDisconnect(ws) {
+  const t = tournaments.get(ws.tournCode);
+  ws.tournCode = null;
+  const entrantId = ws.tournEntrantId;
+  ws.tournEntrantId = null;
+  if (!t || !entrantId) return;
+  if (t.sockets.get(entrantId) !== ws) return; // 已被重連取代
+  t.sockets.delete(entrantId);
+  const entrant = t.room.entrant(entrantId);
+  if (entrant) entrant.connected = false;
+  if (t.room.status === 'lobby') {
+    t.room.removeHuman(entrantId);
+    t.decks.delete(entrantId);
+    t.tokens.delete(entrantId);
+    if (!t.room.humans().length) tournaments.delete(t.room.code);
+  }
+  broadcastTournament(t);
+}
+
 // maxPayload 1MB：同步 payload 上限 512KB 在 handleDeckSync 內優雅拒絕，
 // 這裡是傳輸層硬上限，防超大訊息吃記憶體（對局訊息遠小於此）。
 // ---- 靜態前端 + 健康檢查（與 WebSocket 同 port，Render 單一服務部署）----
@@ -689,6 +999,8 @@ wss.on('connection', (ws, req) => {
   ws.nickname = '';
   ws.queueFormat = null;
   ws.lobbyWatch = false;
+  ws.tournCode = null; // 線上錦標賽房（批次13；與對戰房身分分開連線）
+  ws.tournEntrantId = null;
   ws.chatTimes = []; // 聊天頻率限制（滑動視窗）
   // 頻率限制用：部署平台 proxy 後以 x-forwarded-for 第一個為準（僅用於限流，
   // 偽造只會讓自己被限，不影響身分判定）。
@@ -710,6 +1022,10 @@ wss.on('connection', (ws, req) => {
     }
     if (msg.type === 'account_sync_upload' || msg.type === 'account_sync_download') {
       handleAccountSync(ws, msg);
+      return;
+    }
+    if (typeof msg.type === 'string' && msg.type.startsWith('push_')) {
+      handlePush(ws, msg);
       return;
     }
 
@@ -760,6 +1076,128 @@ wss.on('connection', (ws, req) => {
       if (msg.type === 'lobby_unsubscribe') {
         ws.lobbyWatch = false;
         return;
+      }
+
+
+      if (typeof msg.type === 'string' && msg.type.startsWith('tourn_')) {
+        if (!tournRateLimiter.check(ws.clientIp || 'unknown')) {
+          throw new Error('錦標賽請求過於頻繁，請稍後再試');
+        }
+        if (msg.type === 'tourn_create' || msg.type === 'tourn_join') {
+          if (ws.tournCode) throw new Error('你已經在錦標賽房裡了');
+          if (ws.roomCode) throw new Error('你已經在對戰房裡了');
+          ws.nickname = sanitizeNickname(msg.nickname);
+          const result = validateDeck(msg.deck, db);
+          if (!result.valid) throw new Error('卡組不合法：' + result.errors.join('；'));
+          let t;
+          if (msg.type === 'tourn_create') {
+            const code = makeCode();
+            t = {
+              room: new TournamentRoom(code, {
+                format: msg.deck.format, difficulty: msg.difficulty,
+              }),
+              decks: new Map(), sockets: new Map(), tokens: new Map(),
+            };
+            tournaments.set(code, t);
+          } else {
+            const code = typeof msg.code === 'string' ? msg.code.trim().toUpperCase() : '';
+            t = tournaments.get(code);
+            if (!t) throw new Error('找不到錦標賽房，請確認房號');
+            if (msg.deck.format !== t.room.format) {
+              throw new Error(`賽制不符：此錦標賽為 ${t.room.format}，你的牌組為 ${msg.deck.format}`);
+            }
+          }
+          const entrant = t.room.addHuman({
+            name: ws.nickname, deckId: msg.deck.id, deckName: msg.deck.name,
+          });
+          const token = randomBytes(16).toString('hex');
+          t.decks.set(entrant.id, msg.deck);
+          t.sockets.set(entrant.id, ws);
+          t.tokens.set(entrant.id, token);
+          ws.tournCode = t.room.code;
+          ws.tournEntrantId = entrant.id;
+          sendTournState(ws, t, entrant.id, { token });
+          broadcastTournament(t);
+          return;
+        }
+        if (msg.type === 'tourn_rejoin') {
+          const code = typeof msg.code === 'string' ? msg.code.trim().toUpperCase() : '';
+          const t = tournaments.get(code);
+          if (!t) throw new Error('找不到錦標賽房（可能已結束回收）');
+          const entrantId = [...t.tokens.entries()].find(([, tok]) => tok === msg.token)?.[0];
+          if (!entrantId || !t.room.entrant(entrantId)) throw new Error('錦標賽重連憑證無效');
+          const old = t.sockets.get(entrantId);
+          if (old && old !== ws) { try { old.close(); } catch { /* ignore */ } }
+          t.sockets.set(entrantId, ws);
+          ws.tournCode = code;
+          ws.tournEntrantId = entrantId;
+          t.room.entrant(entrantId).connected = true;
+          sendTournState(ws, t, entrantId, { token: msg.token });
+          // 若正輪到他打且對戰房已開，補送 tourn_match 讓他進房。
+          const pending = t.room.pendingMatches()
+            .find((m) => (m.aId === entrantId || m.bId === entrantId) && m.roomCode);
+          if (pending) {
+            const battle = rooms.get(pending.roomCode);
+            const idx = pending.aId === entrantId ? 0 : 1;
+            if (battle && battle.game?.winner === null) {
+              send(ws, {
+                type: 'tourn_match', tournamentCode: code,
+                code: pending.roomCode, playerIndex: idx, token: battle.tokens[idx],
+                round: pending.round, index: pending.index,
+                roundName: ONLINE_ROUND_NAMES[pending.round],
+                opponentName: t.room.entrant(idx === 0 ? pending.bId : pending.aId)?.name || '',
+                vsAi: !!t.room.entrant(idx === 0 ? pending.bId : pending.aId)?.isAi,
+                joinWithinMs: TOURN_MATCH_JOIN_MS,
+              });
+            }
+          }
+          broadcastTournament(t);
+          return;
+        }
+        const t = tournaments.get(ws.tournCode);
+        if (!t || !ws.tournEntrantId) throw new Error('你不在錦標賽房裡');
+        if (msg.type === 'tourn_ready') {
+          t.room.setReady(ws.tournEntrantId, msg.ready === true);
+          broadcastTournament(t);
+          return;
+        }
+        if (msg.type === 'tourn_start') {
+          if (t.room.hostId !== ws.tournEntrantId) throw new Error('只有房主可以開賽');
+          const addedAi = t.room.start({ aiDecks: aiDecksForFormat(t.room.format) });
+          for (const { entrant, deck } of addedAi) t.decks.set(entrant.id, deck);
+          advanceTournament(t);
+          return;
+        }
+        if (msg.type === 'tourn_leave') {
+          const entrantId = ws.tournEntrantId;
+          ws.tournCode = null;
+          ws.tournEntrantId = null;
+          t.sockets.delete(entrantId);
+          const entrant = t.room.entrant(entrantId);
+          if (entrant) entrant.connected = false;
+          if (t.room.status === 'lobby') {
+            t.room.removeHuman(entrantId);
+            t.decks.delete(entrantId);
+            t.tokens.delete(entrantId);
+            if (!t.room.humans().length) tournaments.delete(t.room.code);
+            broadcastTournament(t);
+          } else if (t.room.status === 'running') {
+            // 開賽後離開＝該場判負（對戰房已開就以投降結束該局）。
+            const pending = t.room.pendingMatches()
+              .find((m) => m.aId === entrantId || m.bId === entrantId);
+            const battle = pending?.roomCode ? rooms.get(pending.roomCode) : null;
+            if (battle && battle.game?.winner === null) {
+              forfeitTournamentBattle(battle, pending.aId === entrantId ? 0 : 1);
+            } else if (t.room.forfeitEntrant(entrantId)) {
+              advanceTournament(t);
+            } else {
+              broadcastTournament(t);
+            }
+          }
+          send(ws, { type: 'tourn_left' });
+          return;
+        }
+        throw new Error('未知的錦標賽操作');
       }
 
       if (msg.type === 'queue_join') {
@@ -920,6 +1358,10 @@ wss.on('connection', (ws, req) => {
       if (msg.type === 'leave_room') {
         const room = rooms.get(ws.roomCode);
         if (room) {
+          // 錦標賽對局中途離開＝判負晉級對手（先結算再關房）。
+          if (room.tournamentRef && room.game && room.game.winner === null) {
+            forfeitTournamentBattle(room, ws.playerIndex);
+          }
           const other = room.sockets[ws.playerIndex === 0 ? 1 : 0];
           if (other) send(other, { type: 'opponent_left' });
           closeRoom(room); // 觀戰者收到 room_closed
@@ -934,6 +1376,7 @@ wss.on('connection', (ws, req) => {
         if (ws.spectatingRoomCode) throw new Error('觀戰者不能操作（唯讀觀戰）');
         const room = rooms.get(ws.roomCode);
         if (!room || !room.game) throw new Error('不在對局中，無法再戰');
+        if (room.tournamentRef) throw new Error('錦標賽對局不能再戰一場，請回錦標賽房看賽程');
         const idx = ws.playerIndex;
         const otherIdx = idx === 0 ? 1 : 0;
         if (msg.type === 'rematch_decline') {
@@ -1012,6 +1455,12 @@ wss.on('connection', (ws, req) => {
         assertCanAct(room.game, ws.playerIndex, msg.name, msg.payload || {});
         handler(room.game, ws.playerIndex, msg.payload || {});
         room.broadcastState();
+        // 真人 vs AI 錦標賽場：伺服器驅動 AI 側（Flash/攔截/整回合），
+        // 推進後再廣播一次；分出勝負寫回錦標賽賽程。
+        if (room.aiIndex !== null && room.game.winner === null) {
+          if (driveServerAi(room.game, room.aiIndex, room.aiDifficulty)) room.broadcastState();
+        }
+        checkTournamentBattleEnd(room);
         return;
       }
     } catch (err) {
@@ -1020,6 +1469,7 @@ wss.on('connection', (ws, req) => {
   });
 
   ws.on('close', () => {
+    handleTournamentDisconnect(ws); // 錦標賽連線斷開（批次13）
     removeFromQueue(ws); // 斷線自動離開配對佇列
     removeSpectator(ws); // 觀戰者斷線：移出並通知人數變化
     scheduleLobbyBroadcast();
@@ -1039,6 +1489,10 @@ wss.on('connection', (ws, req) => {
     room.disconnectTimers[idx] = setTimeout(() => {
       const stillThere = rooms.get(room.code);
       if (!stillThere || stillThere.sockets[idx]) return;
+      // 錦標賽場斷線逾寬限＝判負（先結算賽程，再通知對手離開）。
+      if (stillThere.tournamentRef && stillThere.game && stillThere.game.winner === null) {
+        forfeitTournamentBattle(stillThere, idx);
+      }
       const otherNow = stillThere.sockets[idx === 0 ? 1 : 0];
       if (otherNow) send(otherNow, { type: 'opponent_left' });
       closeRoom(stillThere);

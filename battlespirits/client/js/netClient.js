@@ -68,7 +68,7 @@ export class NetClient {
   constructor(url) {
     this.url = url;
     this.ws = null;
-    this.handlers = { state: [], error: [], room_created: [], joined: [], rejoined: [], opponent_joined: [], opponent_left: [], opponent_disconnected: [], opponent_reconnected: [], rematch_waiting: [], rematch_requested: [], rematch_declined: [], rematch_started: [], chat: [], emote: [], queue_joined: [], queue_left: [], match_found: [], lobby_info: [], lobby_chat: [], lobby_chat_history: [], lobby_chat_reported: [], lobby_chat_removed: [], spectator_joined: [], spectator_left: [], spectator_count: [], spectator_rematch: [], room_closed: [], open: [], close: [] };
+    this.handlers = { state: [], error: [], room_created: [], joined: [], rejoined: [], opponent_joined: [], opponent_left: [], opponent_disconnected: [], opponent_reconnected: [], rematch_waiting: [], rematch_requested: [], rematch_declined: [], rematch_started: [], chat: [], emote: [], queue_joined: [], queue_left: [], match_found: [], lobby_info: [], lobby_chat: [], lobby_chat_history: [], lobby_chat_reported: [], lobby_chat_removed: [], spectator_joined: [], spectator_left: [], spectator_count: [], spectator_rematch: [], room_closed: [], tourn_state: [], tourn_match: [], tourn_left: [], push_result: [], open: [], close: [] };
   }
 
   on(type, cb) {
@@ -181,4 +181,64 @@ export class NetClient {
   rematchDecline() {
     try { this.send({ type: 'rematch_decline' }); } catch { /* ignore */ }
   }
+
+  // ---- 線上錦標賽房（批次13）：錦標賽連線與對戰房連線分開，
+  // 輪到自己時 server 送 tourn_match {code, token, playerIndex}，
+  // client 以既有 rejoin_room 流程（bs_online_session）進對戰房。----
+  tournCreate(deck, nickname = '', difficulty = 'normal') {
+    this.send({ type: 'tourn_create', deck, nickname, difficulty });
+  }
+
+  tournJoin(code, deck, nickname = '') {
+    this.send({ type: 'tourn_join', code, deck, nickname });
+  }
+
+  tournReady(ready) {
+    this.send({ type: 'tourn_ready', ready: !!ready });
+  }
+
+  tournStart() {
+    this.send({ type: 'tourn_start' });
+  }
+
+  tournLeave() {
+    try { this.send({ type: 'tourn_leave' }); } catch { /* ignore */ }
+  }
+
+  tournRejoin(code, token) {
+    this.send({ type: 'tourn_rejoin', code, token });
+  }
+
+  // ---- Web Push（批次13）：reqId 對應 push_result，Promise 化 ----
+  pushRequest(type, payload = {}) {
+    const reqId = `push_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('推播伺服器回應逾時')), 10000);
+      const handler = (msg) => {
+        if (msg.reqId !== reqId) return;
+        clearTimeout(timer);
+        const list = this.handlers.push_result || [];
+        const i = list.indexOf(handler);
+        if (i !== -1) list.splice(i, 1);
+        resolve(msg);
+      };
+      this.on('push_result', handler);
+      try {
+        this.send({ type, reqId, ...payload });
+      } catch (err) {
+        clearTimeout(timer);
+        reject(err);
+      }
+    });
+  }
+
+  pushConfig() { return this.pushRequest('push_config'); }
+  pushSubscribe(subscription, notifyTime, timezone) {
+    return this.pushRequest('push_subscribe', { subscription, notifyTime, timezone });
+  }
+  pushUnsubscribe(endpoint) { return this.pushRequest('push_unsubscribe', { endpoint }); }
+  pushDoneToday(endpoint, dateKey) {
+    return this.pushRequest('push_done_today', { endpoint, dateKey });
+  }
+  pushTest(endpoint) { return this.pushRequest('push_test', { endpoint }); }
 }

@@ -1,7 +1,9 @@
 // 每日挑戰推播提醒（批次12）：瀏覽器 Notification API。
 //
-// 限制（據實）：純前端無法在網站關閉時推播（需 Web Push + 伺服器
-// VAPID，Render 免費方案與訂閱保存另議）。本批做的是：
+// 批次13 起另有伺服器 Web Push（pushNotify.js）：推播開啟時本機通知
+// 自動讓位（maybeNotifyDaily 檢查 bs_push_v1），避免同一天兩則；
+// 推播不可用/未開啟時本機通知照常（優雅降級）。
+// 限制（據實）：純前端無法在網站關閉時推播。本批做的是：
 // - 使用者授權後，網站開啟/回前景時若今日挑戰未完成且已過提醒時間，
 //   發一則本機通知（每天最多一則）；也可設定提醒時間與開關。
 // - Service Worker 註冊存在時優先用 reg.showNotification（PWA 安裝後
@@ -106,6 +108,11 @@ export async function showDailyNotification() {
 
 // 開頁/回前景時呼叫：符合條件才發，並記下今日已提醒（避免重複）。
 export async function maybeNotifyDaily({ storage = defaultStorage(), now = new Date() } = {}) {
+  // 伺服器推播已開啟時不重複發本機通知（pushNotify 的 bs_push_v1）。
+  try {
+    const push = JSON.parse(storage?.getItem('bs_push_v1') || 'null');
+    if (push?.enabled) return false;
+  } catch { /* 解析失敗照常本機通知 */ }
   const settings = loadNotifySettings(storage);
   const records = loadDailyRecords(storage);
   if (!shouldNotifyDaily({ settings, records, now })) return false;

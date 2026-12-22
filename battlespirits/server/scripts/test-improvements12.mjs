@@ -1,4 +1,4 @@
-// 改進批次12 測試：覆蓋率正規化、錦標賽、稀有度/收集冊、每日提醒、SW v14。
+// 改進批次12 測試：覆蓋率正規化、錦標賽、稀有度/收集冊、每日提醒、SW 版本（批次13 升 v15）。
 import { readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -121,9 +121,9 @@ function fakeStorage() {
 
 // 5. UI 接線與版本
 {
-  assert.equal(APP_VERSION, 'v14-improvements12');
+  assert.equal(APP_VERSION, 'v15-improvements13');
   const sw = read('client/sw.js');
-  assert.match(sw, /bs-shell-v14/);
+  assert.match(sw, /bs-shell-v15/);
   for (const mod of ['tournament.js', 'dailyNotify.js', 'collection.js']) {
     assert.ok(sw.includes(mod), `SW 預快取 ${mod}`);
   }
@@ -133,7 +133,7 @@ function fakeStorage() {
   const cards = read('client/js/cardsUI.js');
   assert.match(cards, /card-rarity-filter/);
   assert.match(cards, /collection-book/);
-  ok('UI 接線/SW v14/版本號');
+  ok('UI 接線/SW v15/版本號');
 }
 
 console.log(`\ntest-improvements12: ${passed} passed`);

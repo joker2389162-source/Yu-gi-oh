@@ -940,6 +940,72 @@ body.in-battle:has(#tab-play.active) { overflow: hidden; }
 .app-version { color: var(--text-dim); font-size: 11px; margin-left: 8px; white-space: nowrap; }
 .pwa-banner-btn { top: 12px; bottom: auto; z-index: 80; }
 
+/* ---- 批次13：線上錦標賽房 / Web Push / 圖鑑徽章 ---- */
+.batch13-panel {
+  margin: 12px auto;
+  max-width: 1100px;
+  padding: 0 12px;
+  display: grid;
+  gap: 12px;
+}
+.batch13-panel[hidden] { display: none; }
+body.in-battle .batch13-panel { display: none; }
+.online-tourn-panel, .push-panel {
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 12px;
+  padding: 12px 14px;
+  background: rgba(255, 255, 255, 0.04);
+}
+.bs-badge-panel {
+  margin-top: 14px;
+  border-top: 1px dashed rgba(255, 255, 255, 0.18);
+  padding-top: 10px;
+}
+.bs-title-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin: 6px 0;
+}
+.bs-avatar-frame {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  font-size: 24px;
+  border-radius: 50%;
+  border: 3px solid rgba(255, 255, 255, 0.25);
+  background: rgba(255, 255, 255, 0.06);
+}
+.bs-frame-bronze { border-color: #cd7f32; box-shadow: 0 0 8px rgba(205, 127, 50, 0.55); }
+.bs-frame-silver { border-color: #c0c0c0; box-shadow: 0 0 8px rgba(192, 192, 192, 0.55); }
+.bs-frame-gold { border-color: #ffd700; box-shadow: 0 0 10px rgba(255, 215, 0, 0.65); }
+.bs-frame-rainbow {
+  border-color: #ff8ad8;
+  box-shadow: 0 0 0 2px #8ad8ff, 0 0 14px rgba(255, 138, 216, 0.75);
+}
+.bs-badge-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 4px 0 8px;
+}
+.bs-badge {
+  display: inline-block;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  font-size: 0.85em;
+  opacity: 0.65;
+}
+.bs-badge--unlocked {
+  opacity: 1;
+  border-color: rgba(255, 215, 0, 0.55);
+  background: rgba(255, 215, 0, 0.08);
+}
+
 /* ---- 對戰動畫（只用 transform/opacity，手機不卡頓；不擋操作） ---- */
 /* 召喚飛入：從手牌方向（下方）飛入場地，落地微彈 */
 @keyframes fx-enter {
@@ -1453,3 +1519,4 @@ html[data-colorblind="on"] .color-badges { display: inline-flex; }
 .collection-set { border: 1px solid var(--border); border-radius: 10px; padding: 10px; background: var(--panel); }
 .collection-bar { height: 8px; border-radius: 4px; background: var(--panel-2); overflow: hidden; margin-top: 6px; }
 .collection-bar > div { height: 100%; background: var(--accent-2, #2e7d32); }
+

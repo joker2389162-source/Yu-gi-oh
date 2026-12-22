@@ -8,6 +8,10 @@ import { openTutorial, tutorialSeen } from './tutorial.js';
 import { initSoundControls } from './sound.js';
 import { initPwa } from './pwa.js';
 import { initAccessibility } from './accessibility.js';
+import { initOnlineTournamentPanel } from './tournament.js';
+import { initCollectionBadges } from './collection.js';
+import { initPushPanel, syncPushSubscription } from './pushNotify.js';
+import { loadNickname } from './profile.js';
 
 // 音效控制（頂欄靜音/音量）與首次互動解鎖 AudioContext，
 // 在資料載入前就綁好，使用者第一下點擊就能解鎖。
@@ -94,6 +98,49 @@ async function main() {
     });
     playUIRef = initPlayTab({ db, deckStore, startersData });
     statsUIRef = initStatsTab({ db }); // 重播用 cardId 查卡名
+
+    // 批次13：線上錦標賽房＋Web Push 面板（導覽列按鈕開關）、
+    // 圖鑑徽章注入收集冊/成就區、推播訂閱開頁同步（金鑰遺失自動重訂、
+    // 今日挑戰已完成回報伺服器跳過推播）。
+    const batch13Panel = document.getElementById('batch13-panel');
+    const batch13Btn = document.getElementById('batch13-btn');
+    batch13Btn?.addEventListener('click', () => {
+      const open = batch13Panel.hidden;
+      batch13Panel.hidden = !open;
+      batch13Btn.setAttribute('aria-expanded', String(open));
+      if (open) batch13Panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+    initOnlineTournamentPanel(document.getElementById('online-tournament-root'), {
+      getDecks: () => [
+        ...deckStore.all(),
+        ...startersData.starters.filter((d) => d.group === 'standard' || d.group === 'eternal'),
+      ],
+      getNickname: () => loadNickname().name,
+      // 對戰房交接：session 已寫入 bs_online_session，切到對戰分頁後
+      // 依序點「連線對戰」與既有「回到上一場連線對局」（rejoin_room）；
+      // 找不到按鈕（已在對局中等）回 false，面板顯示手動進房指示。
+      onEnterBattle: () => {
+        if (playUIRef?.hasMatch()) return false;
+        switchTab('play');
+        if (playUIRef && !playUIRef.hasMatch()) playUIRef.renderSetup();
+        document.querySelector('.mode-btn[data-mode="online"]')?.click();
+        const resumeBtn = document.getElementById('online-resume');
+        if (!resumeBtn) return false;
+        resumeBtn.click();
+        return true;
+      },
+    });
+    initPushPanel(document.getElementById('push-root'));
+    syncPushSubscription().catch(() => { /* 推播同步失敗下次開頁再試 */ });
+    navigator.serviceWorker?.addEventListener('message', (e) => {
+      if (e.data?.type === 'bs-push-subscription-changed') {
+        syncPushSubscription().catch(() => { /* 下次開頁再同步 */ });
+      }
+    });
+    initCollectionBadges({
+      db,
+      setsByCode: new Map((setsData?.sets || []).map((x) => [x.code, x])),
+    });
 
     const startTutorial = () => {
       switchTab('play');

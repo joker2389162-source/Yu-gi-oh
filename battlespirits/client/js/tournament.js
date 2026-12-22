@@ -7,6 +7,10 @@
 // - 對戰表：八強 4 場 → 四強 2 場 → 決賽 1 場，種子序 1v8/4v5/2v7/3v6。
 // - 你的比賽由玩家親自打；其他場次由 AI 對打模擬（playUI 注入模擬函式）。
 // - 進行中賽事與歷屆冠軍存 localStorage；冠軍產生時記一筆（去重 id）。
+//
+// 批次13 線上錦標賽房：真人 8 人淘汰房（不足 AI 補位），伺服器推進
+// 賽程（server/src/tournamentRoom.js）。本檔下半部為線上賽程表渲染與
+// 面板 UI；對戰房交接走既有 bs_online_session + rejoin_room 流程。
 
 export const TOURNAMENT_KEY = 'bs_tournament_v1';
 export const TOURNAMENT_SIZE = 8;
@@ -178,4 +182,257 @@ export function tournamentSummary(t) {
     eliminated: isEliminated(t),
     yourNext: yourNextMatch(t),
   };
+}
+
+// ---- 線上錦標賽（批次13）----
+
+import { NetClient } from './netClient.js';
+import { savedOrDefaultServerUrl } from './serverUrl.js';
+
+export const ONLINE_TOURNAMENT_SESSION_KEY = 'bs_tournament_session_v1';
+
+function escTournHtml(s) {
+  return String(s ?? '').replace(/[&<>"']/g, (c) => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+  }[c]));
+}
+
+/** 線上賽程表 HTML（純字串；snapshot 為 server tourn_state.tournament）。 */
+export function onlineBracketHtml(snapshot, myEntrantId = null) {
+  if (!snapshot) return '';
+  const byId = new Map((snapshot.entrants || []).map((e) => [e.id, e]));
+  const nameOf = (id) => {
+    const e = byId.get(id);
+    if (!e) return '？';
+    return escTournHtml(e.name) + (id === myEntrantId ? '（你）' : '');
+  };
+  if (snapshot.status === 'lobby') {
+    const rows = (snapshot.entrants || []).map((e) => `<div class="tourn-match">
+      ${e.isHost ? '👑 ' : ''}${nameOf(e.id)}・${escTournHtml(e.deckName || '未命名牌組')}
+      ${e.ready ? '✅ 已準備' : '⏳ 未準備'}${e.connected ? '' : '（離線）'}</div>`).join('');
+    return `<div class="tourn-round"><b>等待開賽（${(snapshot.entrants || []).length}/8 人，不足由 AI 補位）</b>${rows}</div>`;
+  }
+  const rounds = [0, 1, 2].map((r) => {
+    const ms = (snapshot.matches || []).filter((m) => m.round === r);
+    if (!ms.length) return '';
+    return `<div class="tourn-round"><b>${ROUND_NAMES[r]}</b>${ms.map((m) => {
+      const mark = (id) => (m.winnerId === id ? ' ✅' : '');
+      const suffix = m.winnerId
+        ? (m.forfeit ? '（棄賽判負）' : '')
+        : (m.roomCode ? '（對戰中）' : '（未打）');
+      return `<div class="tourn-match">${nameOf(m.aId)}${mark(m.aId)} vs ${nameOf(m.bId)}${mark(m.bId)}${suffix}</div>`;
+    }).join('')}</div>`;
+  }).join('');
+  const champ = snapshot.championId
+    ? `<div class="daily-status">🏆 冠軍：${nameOf(snapshot.championId)}</div>` : '';
+  return rounds + champ;
+}
+
+/** 線上錦標賽狀態一句話（純函式）。 */
+export function onlineTournamentStatusText(snapshot, you = null) {
+  if (!snapshot) return '尚未加入錦標賽房';
+  if (snapshot.status === 'lobby') {
+    return you?.host ? '你是房主：全員準備後按「開賽」（不足 8 人 AI 補位）' : '等待房主開賽，請先按準備';
+  }
+  if (snapshot.status === 'finished') {
+    return you?.champion ? '🏆 你是冠軍！' : `🏆 冠軍：${snapshot.championName || '？'}`;
+  }
+  if (you?.eliminated) return `你已被淘汰，可留下來看賽程到冠軍產生（目前${snapshot.roundName}）`;
+  return `${snapshot.roundName}進行中，輪到你時會出現「進入對戰房」按鈕`;
+}
+
+export function loadOnlineTournamentSession(storage = defaultStorage()) {
+  if (!storage) return null;
+  try {
+    const parsed = JSON.parse(storage.getItem(ONLINE_TOURNAMENT_SESSION_KEY) || 'null');
+    return parsed?.code && parsed?.token ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveOnlineTournamentSession(session, storage = defaultStorage()) {
+  if (!storage) return false;
+  try {
+    if (session) storage.setItem(ONLINE_TOURNAMENT_SESSION_KEY, JSON.stringify(session));
+    else storage.removeItem(ONLINE_TOURNAMENT_SESSION_KEY);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * 線上錦標賽面板 UI（app.js 掛載）。
+ * - getDecks(): [{id,name,format,...}] 可選牌組（自組＋預組）
+ * - getNickname(): 暱稱
+ * - onEnterBattle(session): 寫好 bs_online_session 後由 app.js 切到
+ *   對戰分頁並觸發既有「回到上一場連線對局」進房；回傳 false 時
+ *   面板顯示手動進房指示。
+ */
+export function initOnlineTournamentPanel(root, {
+  getDecks, getNickname, onEnterBattle, serverUrl,
+} = {}) {
+  if (!root) return null;
+  const url = serverUrl || savedOrDefaultServerUrl();
+  let net = null;
+  let snapshot = null;
+  let you = null;
+  let pendingMatch = null;
+  let statusText = '';
+
+  const deckOptions = () => (getDecks?.() || [])
+    .map((d, i) => `<option value="${i}">${escTournHtml(d.name)}（${escTournHtml(d.format || '')}）</option>`)
+    .join('');
+
+  function render() {
+    const saved = loadOnlineTournamentSession();
+    if (!snapshot) {
+      root.innerHTML = `
+        <div class="online-tourn-panel">
+          <div class="tournament-head">🌐 線上錦標賽房（真人 8 人淘汰・AI 補位）</div>
+          <p class="daily-desc">建房或輸入房號加入，八強→四強→決賽由伺服器推進；不足 8 人 AI 補位，
+          AI 對 AI 場次伺服器快速結算，輪到你會開對戰房親自打。離開/斷線逾時該場判負。</p>
+          <div class="daily-row">
+            <select id="otourn-deck" aria-label="錦標賽牌組">${deckOptions()}</select>
+            <select id="otourn-diff" aria-label="AI 難度">
+              <option value="easy">AI 簡單</option>
+              <option value="normal" selected>AI 普通</option>
+              <option value="hard">AI 困難</option>
+            </select>
+            <button id="otourn-create" type="button">建立錦標賽房</button>
+            <input id="otourn-code" type="text" placeholder="房號" maxlength="6" style="width:7em" aria-label="錦標賽房號">
+            <button id="otourn-join" type="button">加入</button>
+            ${saved ? `<button id="otourn-rejoin" type="button">回到錦標賽房 ${escTournHtml(saved.code)}</button>` : ''}
+          </div>
+          <div class="hint-small" id="otourn-status">${escTournHtml(statusText)}</div>
+        </div>`;
+    } else {
+      const isLobby = snapshot.status === 'lobby';
+      root.innerHTML = `
+        <div class="online-tourn-panel">
+          <div class="tournament-head">🌐 線上錦標賽房 ${escTournHtml(snapshot.code)}・${escTournHtml(snapshot.roundName)}</div>
+          <p class="daily-desc">${escTournHtml(onlineTournamentStatusText(snapshot, you))}</p>
+          ${onlineBracketHtml(snapshot, you?.entrantId)}
+          <div class="daily-row">
+            ${isLobby && !you?.host ? `<button id="otourn-ready" type="button">${you?.ready ? '取消準備' : '✅ 準備好了'}</button>` : ''}
+            ${isLobby && you?.host ? '<button id="otourn-start" type="button">🏟️ 開賽（AI 補位）</button>' : ''}
+            ${pendingMatch ? `<button id="otourn-enter" type="button">⚔️ 進入對戰房（${escTournHtml(pendingMatch.roundName)} vs ${escTournHtml(pendingMatch.opponentName)}）</button>` : ''}
+            <button id="otourn-leave" type="button">${isLobby ? '離開房間' : '離開錦標賽（該場判負）'}</button>
+          </div>
+          <div class="hint-small" id="otourn-status">${escTournHtml(statusText)}</div>
+        </div>`;
+    }
+    wire();
+  }
+
+  async function ensureNet() {
+    if (net?.ws?.readyState === WebSocket.OPEN) return net;
+    net = new NetClient(url);
+    net.on('tourn_state', (m) => {
+      snapshot = m.tournament;
+      you = m.you;
+      if (m.token && snapshot?.code) {
+        saveOnlineTournamentSession({ url, code: snapshot.code, token: m.token });
+      }
+      if (snapshot?.status === 'finished') pendingMatch = null;
+      render();
+    });
+    net.on('tourn_match', (m) => {
+      pendingMatch = m;
+      statusText = `⚔️ 輪到你了：${m.roundName} vs ${m.opponentName}${m.vsAi ? '（AI）' : ''}，請在 ${Math.round((m.joinWithinMs || 300000) / 60000)} 分鐘內進入對戰房，逾時判負。`;
+      render();
+    });
+    net.on('tourn_left', () => {
+      snapshot = null; you = null; pendingMatch = null;
+      saveOnlineTournamentSession(null);
+      statusText = '已離開錦標賽房。';
+      render();
+    });
+    net.on('error', (m) => {
+      statusText = `⚠️ ${m.message || '伺服器錯誤'}`;
+      render();
+    });
+    net.on('close', () => {
+      if (snapshot && snapshot.status !== 'finished') {
+        statusText = '🔌 錦標賽連線中斷，可按「回到錦標賽房」重連（對戰房進房逾時仍會判負）。';
+        snapshot = null; you = null; pendingMatch = null;
+        render();
+      }
+    });
+    await net.connect();
+    return net;
+  }
+
+  function selectedDeck() {
+    const decks = getDecks?.() || [];
+    const idx = Number(root.querySelector('#otourn-deck')?.value || 0);
+    return decks[idx] || null;
+  }
+
+  function wire() {
+    root.querySelector('#otourn-create')?.addEventListener('click', async () => {
+      const deck = selectedDeck();
+      if (!deck) { statusText = '尚未選擇牌組'; return render(); }
+      statusText = '建立房間中…'; render();
+      try {
+        const n = await ensureNet();
+        n.tournCreate(deck, getNickname?.() || '', root.querySelector('#otourn-diff')?.value || 'normal');
+      } catch { statusText = '連線失敗，請確認伺服器位址/網路'; render(); }
+    });
+    root.querySelector('#otourn-join')?.addEventListener('click', async () => {
+      const deck = selectedDeck();
+      const code = root.querySelector('#otourn-code')?.value?.trim().toUpperCase();
+      if (!deck || !code) { statusText = '請選牌組並輸入房號'; return render(); }
+      statusText = '加入中…'; render();
+      try {
+        const n = await ensureNet();
+        n.tournJoin(code, deck, getNickname?.() || '');
+      } catch { statusText = '連線失敗，請確認伺服器位址/網路'; render(); }
+    });
+    root.querySelector('#otourn-rejoin')?.addEventListener('click', async () => {
+      const saved = loadOnlineTournamentSession();
+      if (!saved) return;
+      statusText = '重連中…'; render();
+      try {
+        const n = await ensureNet();
+        n.tournRejoin(saved.code, saved.token);
+      } catch { statusText = '連線失敗，請確認伺服器位址/網路'; render(); }
+    });
+    root.querySelector('#otourn-ready')?.addEventListener('click', () => {
+      net?.tournReady(!you?.ready);
+    });
+    root.querySelector('#otourn-start')?.addEventListener('click', () => {
+      statusText = '開賽中…';
+      net?.tournStart();
+    });
+    root.querySelector('#otourn-leave')?.addEventListener('click', () => {
+      if (snapshot?.status === 'running' && !you?.eliminated
+        && !confirm('開賽後離開，該場將判負。確定離開？')) return;
+      net?.tournLeave();
+    });
+    root.querySelector('#otourn-enter')?.addEventListener('click', () => {
+      if (!pendingMatch) return;
+      const session = {
+        url, code: pendingMatch.code, token: pendingMatch.token,
+        playerIndex: pendingMatch.playerIndex,
+        recordId: `online-tourn-${pendingMatch.tournamentCode}-${pendingMatch.round}-${pendingMatch.index}`,
+        myDeckName: null, myDeckId: null, myDeckColor: null, myDeckKind: null,
+        ranked: false,
+      };
+      try {
+        localStorage.setItem('bs_online_session', JSON.stringify(session));
+        localStorage.setItem('bs_server_url', url);
+      } catch { /* ignore */ }
+      const entered = onEnterBattle?.(session);
+      statusText = entered
+        ? '已切到對戰分頁進房；打完回這裡看賽程，下一輪會再通知。'
+        : '請切到「⚔️ 對戰」分頁 → 連線對戰 → 按「回到上一場連線對局」進入對戰房。';
+      pendingMatch = null;
+      render();
+    });
+  }
+
+  render();
+  return { render, getSnapshot: () => snapshot };
 }

@@ -9,7 +9,7 @@
 // - 更新：改版時 bump SHELL_CACHE 版本；不在對局中自動套用（pwa.js），對局中等使用者點「更新」
 //   （client/js/pwa.js 顯示提示）才 skipWaiting，避免對局中被換版。
 //   activate 時清掉舊版 bs-shell-* 快取，不動 bs-data-v1。
-const SHELL_CACHE = 'bs-shell-v14';
+const SHELL_CACHE = 'bs-shell-v15';
 const PRECACHE = [
   './',
   './index.html',
@@ -32,6 +32,7 @@ const PRECACHE = [
   './js/dailyChallenge.js',
   './js/collection.js',
   './js/dailyNotify.js',
+  './js/pushNotify.js',
   './js/tournament.js',
   './js/deckShareImage.js',
   './js/deckRecommend.js',
@@ -118,5 +119,57 @@ self.addEventListener('fetch', (event) => {
         .catch(() => hit);
       return isCode ? network : (hit || network);
     }),
+  );
+});
+
+// Web Push（批次13）：伺服器推播每日挑戰提醒。payload 為 JSON
+// {title, body, url, tag}；解析失敗退回預設文案（userVisibleOnly
+// 訂閱必須顯示通知，不能靜默吞掉）。
+self.addEventListener('push', (event) => {
+  let data = {};
+  try {
+    data = event.data ? event.data.json() : {};
+  } catch {
+    try { data = { body: event.data.text() }; } catch { data = {}; }
+  }
+  const title = data.title || '📅 Battle Spirits 每日挑戰';
+  const options = {
+    body: data.body || '今日挑戰提醒：來打一場維持連勝！',
+    icon: './icons/icon-192.png',
+    badge: './icons/icon-192.png',
+    tag: data.tag || 'bs-daily-challenge',
+    data: { url: data.url || './index.html' },
+  };
+  event.waitUntil(self.registration.showNotification(title, options));
+});
+
+// 點通知：聚焦既有分頁並導向目標，否則開新分頁。
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const target = new URL(event.notification.data?.url || './index.html', self.location.href).href;
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clients) => {
+      for (const client of clients) {
+        if (client.url.startsWith(self.location.origin) && 'focus' in client) {
+          if ('navigate' in client) client.navigate(target).catch(() => {});
+          return client.focus();
+        }
+      }
+      return self.clients.openWindow(target);
+    }),
+  );
+});
+
+// 訂閱被瀏覽器輪換：用舊金鑰重新訂閱，並通知開著的分頁把新訂閱
+// 回報伺服器（pushNotify.syncPushSubscription 開頁時也會補同步）。
+self.addEventListener('pushsubscriptionchange', (event) => {
+  const key = event.oldSubscription?.options?.applicationServerKey;
+  event.waitUntil(
+    self.registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key })
+      .then(() => self.clients.matchAll({ type: 'window', includeUncontrolled: true }))
+      .then((clients) => {
+        for (const client of clients) client.postMessage({ type: 'bs-push-subscription-changed' });
+      })
+      .catch(() => { /* 下次開頁 syncPushSubscription 會重新訂閱 */ }),
   );
 });
