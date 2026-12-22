@@ -4,7 +4,7 @@ export class NetClient {
   constructor(url) {
     this.url = url;
     this.ws = null;
-    this.handlers = { state: [], error: [], room_created: [], joined: [], rejoined: [], opponent_joined: [], opponent_left: [], opponent_disconnected: [], opponent_reconnected: [], chat: [], open: [], close: [] };
+    this.handlers = { state: [], error: [], room_created: [], joined: [], rejoined: [], opponent_joined: [], opponent_left: [], opponent_disconnected: [], opponent_reconnected: [], chat: [], emote: [], queue_joined: [], queue_left: [], match_found: [], lobby_info: [], open: [], close: [] };
   }
 
   on(type, cb) {
@@ -40,8 +40,24 @@ export class NetClient {
     this.ws.send(JSON.stringify(obj));
   }
 
-  createRoom(deck) {
-    this.send({ type: 'create_room', deck });
+  createRoom(deck, { isPublic = false } = {}) {
+    this.send({ type: 'create_room', deck, public: isPublic === true });
+  }
+
+  queueJoin(deck) {
+    this.send({ type: 'queue_join', deck });
+  }
+
+  queueLeave() {
+    try { this.send({ type: 'queue_leave' }); } catch { /* ignore */ }
+  }
+
+  lobbySubscribe() {
+    this.send({ type: 'lobby_subscribe' });
+  }
+
+  lobbyUnsubscribe() {
+    try { this.send({ type: 'lobby_unsubscribe' }); } catch { /* ignore */ }
   }
 
   joinRoom(code, deck) {
@@ -62,5 +78,9 @@ export class NetClient {
 
   chat(text) {
     this.send({ type: 'chat', text });
+  }
+
+  emote(emoteId) {
+    this.send({ type: 'emote', emoteId });
   }
 }

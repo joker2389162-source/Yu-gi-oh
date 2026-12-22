@@ -10,6 +10,7 @@ import { addMatchRecord, makeMatchRecordId } from './matchRecords.js';
 import { createReplayRecorder, saveReplay, MAX_REPLAYS } from './replay.js';
 import { playSoundBatch, soundsFromLogEntries, diffRecentLog } from './sound.js';
 import { diffBoardStates, fallbackSoundsFromDiff } from './boardFx.js';
+import { EMOTES, CHAT_MAX_LENGTH, shouldShowChat } from '../../shared/engine/chat.js';
 
 function keywordLabel(k) {
   return KEYWORD_LABELS[k] || k;
@@ -320,10 +321,24 @@ export function initPlayTab({ db, deckStore, startersData }) {
         <label>我的卡組 <select id="online-my-deck">${deckSelectOptions()}</select></label>
         ${db.isComplete() ? '' : '<p class="hint-small eternal-wait-hint">⏳ 完整卡池背景載入中：永恆賽預組需等載入完成才能用於連線對戰（對手若用全卡池卡，畫面也要等載入完成才顯示得出來）。</p>'}
         <div class="online-actions">
+          <button id="online-queue">🎲 隨機對戰（同賽制自動配對）</button>
+        </div>
+        <div id="queue-waiting" class="queue-waiting" hidden>
+          <span class="queue-spinner" aria-hidden="true"></span>
+          <span id="queue-waiting-text">配對等待中…</span>
+          <button id="queue-cancel" type="button">取消配對</button>
+        </div>
+        <div class="online-actions">
           <button id="online-create">建立房間</button>
+          <label class="public-room-label"><input id="online-public" type="checkbox" /> 公開到大廳（別人可一鍵加入；不勾＝私人房號房）</label>
           <span>或</span>
           <input id="online-code" type="text" placeholder="輸入房號" maxlength="6" style="width:8em" />
           <button id="online-join">加入房間</button>
+        </div>
+        <div class="lobby-panel">
+          <div class="lobby-title">🏠 大廳 <span id="lobby-summary" class="hint-small">連線到伺服器後顯示…</span></div>
+          <div id="lobby-rooms" class="lobby-rooms"></div>
+          <p class="hint-small">配對與大廳只在同一台伺服器內有效，沒有排名/技能分級；伺服器重啟後佇列與房間會清空。</p>
         </div>
         <div id="online-status" class="deck-status"></div>
         ${localStorage.getItem('bs_online_session') ? '<button id="online-resume">回到上一場連線對局（斷線重連）</button>' : ''}
@@ -348,13 +363,74 @@ export function initPlayTab({ db, deckStore, startersData }) {
       }
       myDeckSel.onchange = checkOnlineStatus;
       checkOnlineStatus();
+      // 大廳訂閱：獨立一條連線只收 lobby_info；開始對局/切換模式時關閉。
+      let lobbyNet = null;
+      const closeLobby = () => { try { lobbyNet?.ws?.close(); } catch { /* ignore */ } lobbyNet = null; };
+      const lobbySummary = body.querySelector('#lobby-summary');
+      const lobbyRoomsEl = body.querySelector('#lobby-rooms');
+      async function connectLobby() {
+        closeLobby();
+        const url = body.querySelector('#ws-url').value;
+        const net = new NetClient(url);
+        lobbyNet = net;
+        net.on('lobby_info', (info) => {
+          if (!body.isConnected) return closeLobby();
+          const q = info.queues || {};
+          lobbySummary.textContent = `在線 ${info.online} 人｜配對等待：標準賽 ${q.standard || 0}、永恆賽 ${q.eternal || 0}、無制限 ${q.unlimited || 0}｜進行中對局 ${info.activeGames} 場`;
+          lobbyRoomsEl.innerHTML = (info.publicRooms || []).length
+            ? info.publicRooms.map((r) => `<div class="lobby-room"><span>公開房 ${escHtml(r.code)}（${escHtml(FORMATS[r.format]?.label || r.format || '')}）房主牌組：${escHtml(r.deckName || '未命名')}</span><button type="button" data-join-public="${escHtml(r.code)}">加入</button></div>`).join('')
+            : '<p class="hint-small">目前沒有公開房間。你可以建立公開房，或按隨機對戰等配對。</p>';
+          lobbyRoomsEl.querySelectorAll('[data-join-public]').forEach((btn) => {
+            btn.onclick = async () => {
+              const deck = resolveDeck(myDeckSel.value);
+              const block = deckBlockMessage(deck);
+              if (block) return alert(block);
+              closeLobby();
+              statusEl.textContent = '連線中...';
+              try {
+                await startOnlineMatch({ url: body.querySelector('#ws-url').value, deck, join: btn.dataset.joinPublic, statusEl });
+              } catch (e) { statusEl.textContent = '連線失敗：' + e.message; }
+            };
+          });
+        });
+        try {
+          await net.connect();
+          net.lobbySubscribe();
+        } catch {
+          lobbySummary.textContent = '（尚未連上伺服器，確認位址後按隨機對戰/建立房間；大廳資訊會在連上後更新）';
+        }
+      }
+      connectLobby();
+      body.querySelector('#ws-url').addEventListener('change', connectLobby);
+
+      body.querySelector('#online-queue').onclick = async () => {
+        const deck = resolveDeck(myDeckSel.value);
+        const block = deckBlockMessage(deck);
+        if (block) return alert(block);
+        closeLobby();
+        statusEl.textContent = '連線中...';
+        try {
+          await startOnlineMatch({
+            url: body.querySelector('#ws-url').value, deck, join: null, statusEl, queue: true,
+            queueUi: {
+              panel: body.querySelector('#queue-waiting'),
+              text: body.querySelector('#queue-waiting-text'),
+              cancelBtn: body.querySelector('#queue-cancel'),
+              onCancelled: () => renderOnline(),
+            },
+          });
+        } catch (e) {
+          statusEl.textContent = '連線失敗：' + e.message;
+        }
+      };
       body.querySelector('#online-create').onclick = async () => {
         const deck = resolveDeck(myDeckSel.value);
         const block = deckBlockMessage(deck);
         if (block) return alert(block);
         statusEl.textContent = '連線中...';
         try {
-          await startOnlineMatch({ url: body.querySelector('#ws-url').value, deck, join: null, statusEl });
+          closeLobby();
+          await startOnlineMatch({ url: body.querySelector('#ws-url').value, deck, join: null, statusEl, isPublic: body.querySelector('#online-public').checked });
         } catch (e) {
           statusEl.textContent = '連線失敗：' + e.message;
         }
@@ -367,6 +443,7 @@ export function initPlayTab({ db, deckStore, startersData }) {
         if (!code) return alert('請輸入房號');
         statusEl.textContent = '連線中...';
         try {
+          closeLobby();
           await startOnlineMatch({ url: body.querySelector('#ws-url').value, deck, join: code, statusEl });
         } catch (e) {
           statusEl.textContent = '連線失敗：' + e.message;
@@ -829,8 +906,9 @@ export function initPlayTab({ db, deckStore, startersData }) {
     fxPrevRecentLog = state.recentLog || [];
     const fx = computeFx(state, viewer, newEntries, viewer);
     const ghosts = captureGhosts(fx.diff.goneFieldUids);
-    root.innerHTML = boardHtml(state, { viewer, mode: 'online', selectionMode, fx, ...viewFlags }, net.roomCode);
+    root.innerHTML = boardHtml(state, { viewer, mode: 'online', selectionMode, fx, ...viewFlags }, net.roomCode) + chatPanelHtml(net, viewer);
     spawnGhosts(ghosts);
+    wireChatPanel(net, viewer);
     playSoundBatch(fx.sounds);
     wireBoardControls({
       ...viewFlags,
@@ -914,7 +992,58 @@ export function initPlayTab({ db, deckStore, startersData }) {
     });
   }
 
-  async function startOnlineMatch({ url, deck, join, statusEl, resume = null }) {
+  function chatPanelHtml(net, viewer) {
+    const rows = (net.chatLog || [])
+      .filter((e) => shouldShowChat({ from: e.from, myIndex: viewer, muted: net.chatMuted }))
+      .map((e) => `<div class="chat-row ${e.from === viewer ? 'mine' : 'theirs'}"><span class="chat-who">${e.from === viewer ? '我' : '對手'}</span> ${e.emote ? '💬 ' : ''}${escHtml(e.text)}</div>`)
+      .join('');
+    return `<div class="chat-panel">
+      <div class="chat-head"><span>💬 對戰聊天</span>
+        <label class="chat-mute"><input type="checkbox" id="chat-muted" ${net.chatMuted ? 'checked' : ''} /> 靜音對手</label></div>
+      <div class="chat-log">${rows || '<p class="hint-small">還沒有訊息。訊息只傳給同房對手，不保存、重連不重播。</p>'}</div>
+      <div class="chat-emotes">${EMOTES.map((e) => `<button type="button" data-emote="${escHtml(e.id)}">${escHtml(e.label)}</button>`).join('')}</div>
+      <div class="chat-send">
+        <input id="chat-input" type="text" maxlength="${CHAT_MAX_LENGTH}" placeholder="傳訊息給對手（最多 ${CHAT_MAX_LENGTH} 字）" value="${escHtml(net.chatDraft || '')}" />
+        <button type="button" id="chat-send-btn">送出</button>
+      </div>
+    </div>`;
+  }
+
+  function wireChatPanel(net, viewer) {
+    const input = root.querySelector('#chat-input');
+    if (!input) return;
+    input.addEventListener('input', () => { net.chatDraft = input.value; });
+    const sendChat = () => {
+      const text = input.value.trim();
+      if (!text) return;
+      net.chat(text);
+      net.chatLog.push({ from: viewer, text });
+      if (net.chatLog.length > 50) net.chatLog.splice(0, net.chatLog.length - 50);
+      net.chatDraft = '';
+      renderBoard();
+    };
+    root.querySelector('#chat-send-btn').onclick = sendChat;
+    input.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') sendChat(); });
+    root.querySelectorAll('[data-emote]').forEach((btn) => {
+      btn.onclick = () => {
+        const emote = EMOTES.find((e) => e.id === btn.dataset.emote);
+        if (!emote) return;
+        net.emote(emote.id);
+        net.chatLog.push({ from: viewer, text: emote.label, emote: true });
+        if (net.chatLog.length > 50) net.chatLog.splice(0, net.chatLog.length - 50);
+        renderBoard();
+      };
+    });
+    root.querySelector('#chat-muted').onchange = (ev) => {
+      net.chatMuted = ev.target.checked;
+      try { localStorage.setItem('bs_chat_muted', net.chatMuted ? '1' : '0'); } catch { /* ignore */ }
+      renderBoard();
+    };
+    const log = root.querySelector('.chat-log');
+    if (log) log.scrollTop = log.scrollHeight;
+  }
+
+  async function startOnlineMatch({ url, deck, join, statusEl, resume = null, queue = false, queueUi = null, isPublic = false }) {
     fxReset();
     fxBaselinePending = true; // 第一份 state 只當音效/動畫基準
     localStorage.setItem('bs_server_url', url);
@@ -929,6 +1058,9 @@ export function initPlayTab({ db, deckStore, startersData }) {
     net.recordId = resume?.recordId || makeMatchRecordId('online');
     net.myDeckName = deck?.name || resume?.myDeckName || null;
     net.recorded = false;
+    net.chatLog = []; // 只存本場訊息（上限 50），重連不重播舊訊息
+    net.chatDraft = '';
+    net.chatMuted = localStorage.getItem('bs_chat_muted') === '1';
     // 重播記錄：只記 client 收到的 state/recentLog（對手手牌本來就沒收到，
     // 快照也只存張數）。重開頁面接回（resume）時開頭缺漏，標 partial；
     // 同頁自動重連記錄器還在，但斷線期間超過 recentLog 視窗的事件會缺漏。
@@ -992,6 +1124,49 @@ export function initPlayTab({ db, deckStore, startersData }) {
       fxBaselinePending = true; // 重連後第一份 state 不重播斷線期間的舊事件
       statusEl.textContent = '已重連，回到對局。';
     });
+    let queueTimer = null;
+    const stopQueueUi = () => {
+      if (queueTimer) clearInterval(queueTimer);
+      queueTimer = null;
+      if (queueUi?.panel) queueUi.panel.hidden = true;
+    };
+    net.on('queue_joined', (m) => {
+      const startedAt = Date.now();
+      if (queueUi?.panel) queueUi.panel.hidden = false;
+      const tick = () => {
+        const sec = Math.floor((Date.now() - startedAt) / 1000);
+        const hint = sec >= 60 ? '。等超過 60 秒了：可以先取消，去打 AI 練習，或建立房號房邀朋友' : '';
+        if (queueUi?.text) queueUi.text.textContent = `🎲 配對等待中（${FORMATS[m.format]?.label || m.format}，佇列第 ${m.position} 位）已等 ${sec} 秒${hint}`;
+        statusEl.textContent = `配對等待中…已等 ${sec} 秒${hint}`;
+      };
+      tick();
+      queueTimer = setInterval(tick, 1000);
+      if (queueUi?.cancelBtn) {
+        queueUi.cancelBtn.onclick = () => {
+          stopQueueUi();
+          net.intentionalClose = true;
+          net.queueLeave();
+          net.ws?.close();
+          statusEl.textContent = '已取消配對。';
+          queueUi.onCancelled?.();
+        };
+      }
+    });
+    net.on('match_found', (m) => {
+      stopQueueUi();
+      net.roomCode = m.code;
+      net.playerIndex = m.playerIndex;
+      syncReplayMeta();
+      saveSession(m.code, m.token, m.playerIndex);
+      statusEl.textContent = '🎉 配對成功，遊戲開始！';
+    });
+    const pushChat = (entry) => {
+      net.chatLog.push(entry);
+      if (net.chatLog.length > 50) net.chatLog.splice(0, net.chatLog.length - 50);
+      if (match?.kind === 'online' && match.net === net) renderBoard();
+    };
+    net.on('chat', (m) => pushChat({ from: m.from, text: String(m.text ?? '') }));
+    net.on('emote', (m) => pushChat({ from: m.from, text: String(m.label ?? ''), emote: true }));
     net.on('opponent_joined', () => {
       statusEl.textContent = '對手已加入，遊戲開始！';
     });
@@ -1041,8 +1216,9 @@ export function initPlayTab({ db, deckStore, startersData }) {
     if (resume) {
       net.token = resume.token;
       net.rejoinRoom(resume.code, resume.token);
-    } else if (join) net.joinRoom(join, deck);
-    else net.createRoom(deck);
+    } else if (queue) net.queueJoin(deck);
+    else if (join) net.joinRoom(join, deck);
+    else net.createRoom(deck, { isPublic });
   }
 
   function boardHtml(state, ctx, roomCode) {

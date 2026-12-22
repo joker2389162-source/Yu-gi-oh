@@ -1,4 +1,5 @@
 import { validateDeck, FORMATS } from '../../shared/engine/format.js';
+import { analyzeDeck, COLOR_LABELS, TYPE_LABELS } from '../../shared/engine/deckAnalysis.js';
 import { generateSyncCode, validateSyncCode, uploadDecks, downloadDecks } from './deckSyncClient.js';
 const escHtml = (v) => String(v ?? '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
 
@@ -130,6 +131,39 @@ export function initDeckTab({ db, deckStore, startersData, setEditingDeckId, get
     if (deckStore.all().length === 0) listEl.innerHTML = '<p class="hint">尚未建立卡組。</p>';
   }
 
+  // 牌組分析面板：費用曲線/顏色/系統/折抵來源/即時提示。
+  // renderEditor 每次加減卡都會重畫，分析跟著即時更新。
+  function analysisHtml(deck) {
+    const a = analyzeDeck(deck, db);
+    if (!a.total) return '';
+    const buckets = ['0', '1', '2', '3', '4', '5', '6', '7', '8+'];
+    const max = Math.max(1, ...buckets.map((b) => a.curve[b]));
+    const bars = buckets.map((b) => `
+      <div class="curve-col">
+        <div class="curve-count">${a.curve[b] || ''}</div>
+        <div class="curve-bar" style="height:${Math.round((a.curve[b] / max) * 100)}%"></div>
+        <div class="curve-label">${b}費</div>
+      </div>`).join('');
+    const colorLine = Object.entries(a.colors).sort((x, y) => y[1] - x[1])
+      .map(([c, n]) => `${COLOR_LABELS[c]} ${n}`).join('｜') || '無';
+    const typeLine = Object.entries(a.types).sort((x, y) => y[1] - x[1])
+      .map(([t, n]) => `${TYPE_LABELS[t] || t} ${n}`).join('｜');
+    const familyLine = a.families.map((f) => `${escHtml(f.name)} ${f.count}`).join('｜') || '無';
+    const allevLine = Object.entries(a.alleviation.demand)
+      .map(([c, need]) => `${COLOR_LABELS[c]}色：需折抵 ${need} 張／來源 ${a.alleviation.sources[c] || 0} 張`)
+      .join('；') || '無折抵需求';
+    const tipIcon = { bad: '🔴', warn: '🟡', info: '🔵', ok: '🟢' };
+    return `<div class="deck-analysis">
+      <div class="analysis-title">📈 牌組分析（平均費用 ${a.avgCost.toFixed(1)}・低費≤3 共 ${a.lowCost} 張・高費≥6 共 ${a.highCost} 張）</div>
+      <div class="curve-chart">${bars}</div>
+      <div class="analysis-line">顏色：${colorLine}</div>
+      <div class="analysis-line">種類：${typeLine}</div>
+      <div class="analysis-line">系統：${familyLine}</div>
+      <div class="analysis-line">折抵：${allevLine}</div>
+      ${a.tips.map((t) => `<div class="analysis-tip tip-${t.level}">${tipIcon[t.level] || ''} ${escHtml(t.message)}</div>`).join('')}
+    </div>`;
+  }
+
   function renderEditor() {
     refreshStarterHint();
     const id = getEditingDeckId();
@@ -159,6 +193,7 @@ export function initDeckTab({ db, deckStore, startersData, setEditingDeckId, get
         ${result.errors.map((e) => `<div class="err">・${e}</div>`).join('')}
         ${result.warnings.map((w) => `<div class="warn">・${w}</div>`).join('')}
       </div>
+      ${analysisHtml(deck)}
       <div class="contract-slot">
         <strong>開局公開的契約卡（本身算在主卡組40張裡，只是洗牌前先抽出、開局改成「抽3張+公開這1張」）：</strong>
         ${deck.contractCardId

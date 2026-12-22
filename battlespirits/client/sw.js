@@ -1,0 +1,101 @@
+// Service Worker：PWA 離線支援。
+// 策略：
+// - install 預快取 app shell（HTML/CSS/JS 模組/引擎）＋精簡標準賽卡包與小資料檔，
+//   離線可開、可組牌、可打 AI（標準/示範預組）。
+// - 完整卡池 cards.json（26MB）與翻譯覆寫不進 SW 快取，仍由 dataLoader 的
+//   Cache API（bs-data-v1）stale-while-revalidate 管理，兩者不衝突；
+//   SW 對這兩個檔直接放行不攔截。
+// - 卡圖是跨來源官方圖片，不快取；離線時走既有 onerror 佔位卡框。
+// - 更新：改版時 bump SHELL_CACHE 版本；新 SW 安裝後等使用者點「更新」
+//   （client/js/pwa.js 顯示提示）才 skipWaiting，避免對局中被換版。
+//   activate 時清掉舊版 bs-shell-* 快取，不動 bs-data-v1。
+const SHELL_CACHE = 'bs-shell-v1';
+const PRECACHE = [
+  './',
+  './index.html',
+  './manifest.webmanifest',
+  './css/style.css',
+  './icons/icon-192.png',
+  './icons/icon-512.png',
+  './js/app.js',
+  './js/boardFx.js',
+  './js/cardView.js',
+  './js/cardsUI.js',
+  './js/dataLoader.js',
+  './js/deckStore.js',
+  './js/deckSyncClient.js',
+  './js/deckUI.js',
+  './js/matchRecords.js',
+  './js/netClient.js',
+  './js/playUI.js',
+  './js/pwa.js',
+  './js/replay.js',
+  './js/sound.js',
+  './js/statsUI.js',
+  './js/tutorial.js',
+  '../shared/engine/ai.js',
+  '../shared/engine/cardDatabase.js',
+  '../shared/engine/chat.js',
+  '../shared/engine/deckAnalysis.js',
+  '../shared/engine/deckCode.js',
+  '../shared/engine/deckSync.js',
+  '../shared/engine/effects.js',
+  '../shared/engine/format.js',
+  '../shared/engine/game.js',
+  '../shared/engine/rules.js',
+  '../shared/data/cards-standard.json',
+  '../shared/data/sets.json',
+  '../shared/data/banlist.json',
+  '../shared/data/starters.json',
+  '../shared/data/symbols.json',
+];
+// 由 dataLoader Cache API 管理的大檔，SW 不攔截
+const PASSTHROUGH = ['/shared/data/cards.json', '/shared/data/text-zh-overrides.json'];
+
+self.addEventListener('install', (event) => {
+  event.waitUntil(
+    caches.open(SHELL_CACHE).then((cache) => cache.addAll(PRECACHE)),
+  );
+});
+
+self.addEventListener('activate', (event) => {
+  event.waitUntil(
+    caches.keys()
+      .then((keys) => Promise.all(
+        keys.filter((k) => k.startsWith('bs-shell-') && k !== SHELL_CACHE)
+          .map((k) => caches.delete(k)),
+      ))
+      .then(() => self.clients.claim()),
+  );
+});
+
+self.addEventListener('message', (event) => {
+  if (event.data?.type === 'SKIP_WAITING') self.skipWaiting();
+});
+
+self.addEventListener('fetch', (event) => {
+  const url = new URL(event.request.url);
+  if (event.request.method !== 'GET' || url.origin !== self.location.origin) return;
+  if (PASSTHROUGH.some((p) => url.pathname.endsWith(p))) return;
+
+  if (event.request.mode === 'navigate') {
+    // 導覽：網路優先（拿新版 HTML），離線退回快取的 index.html
+    event.respondWith(
+      fetch(event.request).catch(() => caches.match('./index.html')),
+    );
+    return;
+  }
+  // 靜態資源：stale-while-revalidate（先給快取、背景更新，下次生效）
+  event.respondWith(
+    caches.open(SHELL_CACHE).then(async (cache) => {
+      const hit = await cache.match(event.request);
+      const network = fetch(event.request)
+        .then((res) => {
+          if (res.ok) cache.put(event.request, res.clone());
+          return res;
+        })
+        .catch(() => hit);
+      return hit || network;
+    }),
+  );
+});

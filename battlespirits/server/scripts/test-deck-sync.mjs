@@ -169,7 +169,7 @@ function client(port) {
 
 const PORT = 18768;
 let server = startServer(PORT);
-await wait(900);
+await wait(1600);
 try {
   const c = client(PORT);
   await c.ready;
@@ -267,7 +267,7 @@ try {
   server.kill();
   await wait(300);
   server = startServer(PORT);
-  await wait(900);
+  await wait(1600);
   const c2 = client(PORT);
   await c2.ready;
   const afterRestart = await c2.request({ type: 'deck_sync_download', code: CODE });
@@ -281,7 +281,7 @@ try {
 // ---- 頻率限制（獨立伺服器，低上限） ----
 {
   const rateServer = startServer(18769, { DECK_SYNC_RATE_LIMIT: '5', DECK_SYNC_FILE: join(tmp, 'rate.json') });
-  await wait(900);
+  await wait(1600);
   try {
     const c = client(18769);
     await c.ready;

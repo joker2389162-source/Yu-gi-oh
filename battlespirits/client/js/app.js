@@ -6,10 +6,12 @@ import { initPlayTab } from './playUI.js';
 import { initStatsTab } from './statsUI.js';
 import { openTutorial, tutorialSeen } from './tutorial.js';
 import { initSoundControls } from './sound.js';
+import { initPwa } from './pwa.js';
 
 // 音效控制（頂欄靜音/音量）與首次互動解鎖 AudioContext，
 // 在資料載入前就綁好，使用者第一下點擊就能解鎖。
 initSoundControls();
+initPwa(); // PWA 離線/安裝（不支援時靜默略過）
 
 const tabButtons = document.querySelectorAll('.tab-btn');
 const tabPanels = document.querySelectorAll('.tab-panel');

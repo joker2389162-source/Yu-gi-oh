@@ -31,7 +31,7 @@ const server = spawn(process.execPath, [join(__dirname, '../src/index.js')], {
   stdio: 'ignore',
 });
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-await wait(800);
+await wait(1600); // server 載入完整卡池約 1 秒，800ms 在慢機器會 flaky
 
 function client() {
   const ws = new WebSocket(`ws://localhost:${PORT}`);

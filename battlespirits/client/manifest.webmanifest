@@ -1,0 +1,16 @@
+{
+  "name": "Battle Spirits 線上卡牌遊戲",
+  "short_name": "Battle Spirits",
+  "description": "非官方粉絲開發版：卡片資料庫、組牌、單機對 AI 與連線對戰。離線可開可打 AI（標準賽卡包），卡圖與連線對戰需網路。",
+  "lang": "zh-Hant",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#14171c",
+  "theme_color": "#14171c",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

@@ -3,10 +3,13 @@
 //
 // 通訊協定（JSON, 一行一則訊息）：
 //   client -> server:
-//     { type:'create_room', deck }                       建立房間，回傳房號
+//     { type:'create_room', deck, public? }              建立房間（public=true 才列入大廳，預設私人）
 //     { type:'join_room', code, deck }                    加入房間，兩人到齊後自動開局
+//     { type:'queue_join', deck }                         隨機配對：依 deck.format 進佇列，同賽制兩人自動開局
+//     { type:'queue_leave' }                              離開配對佇列
+//     { type:'lobby_subscribe' } / { type:'lobby_unsubscribe' }  訂閱大廳資訊（節流廣播）
 //     { type:'action', name, payload }                    遊戲內操作，見 ACTION_HANDLERS
-//     { type:'chat', text }                                 簡易聊天（廣播給房內雙方）
+//     { type:'chat', text } / { type:'emote', emoteId }     聊天/預設表情（同房轉發、限長限頻）
 //     { type:'deck_sync_upload', reqId, code, payload }   牌組雲端同步上傳（合併進雲端）
 //     { type:'deck_sync_download', reqId, code }          牌組雲端同步下載
 //   server -> client（同步）：
@@ -16,6 +19,9 @@
 //   server -> client:
 //     { type:'room_created', code, playerIndex }
 //     { type:'joined', playerIndex }
+//     { type:'queue_joined', format, position } / { type:'queue_left' }
+//     { type:'match_found', code, playerIndex, token, format }  配對成功（接著收到 state）
+//     { type:'lobby_info', online, queues, activeGames, publicRooms }
 //     { type:'opponent_joined' }
 //     { type:'state', state }                              個人化的對局快照（會隱藏對手手牌）
 //     { type:'error', message }
@@ -32,10 +38,11 @@ import { dirname, join } from 'node:path';
 import { randomBytes } from 'node:crypto';
 
 import { createCardDatabase } from '../../shared/engine/cardDatabase.js';
-import { validateDeck } from '../../shared/engine/format.js';
+import { validateDeck, FORMATS } from '../../shared/engine/format.js';
 import { Game } from '../../shared/engine/game.js';
 import { DECK_SYNC_LIMITS, mergeCollections, sanitizeCollection } from '../../shared/engine/deckSync.js';
 import { DeckSyncStore, RateLimiter } from './deckSyncStore.js';
+import { sanitizeChatText, chatRateAllowed, emoteLabel } from '../../shared/engine/chat.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const dataDir = join(__dirname, '../../shared/data');
@@ -65,6 +72,59 @@ function makeCode() {
   return code;
 }
 
+// ---- 隨機配對佇列與大廳 ----
+// 佇列只存在本 server 記憶體：重啟清空、不同 server 之間不互通、無排名分級。
+const QUEUE_CAP_PER_FORMAT = Number(process.env.QUEUE_CAP_PER_FORMAT) || 200;
+const matchQueues = new Map(Object.keys(FORMATS).map((f) => [f, []])); // format -> [{ws, deck, enqueuedAt}]
+const queueRateLimiter = new RateLimiter(Number(process.env.QUEUE_RATE_LIMIT) || 20);
+
+function lobbyInfo() {
+  let online = 0;
+  for (const ws of wss.clients) if (ws.readyState === ws.OPEN) online++;
+  const queues = {};
+  for (const [format, list] of matchQueues) {
+    queues[format] = list.filter((e) => e.ws.readyState === e.ws.OPEN).length;
+  }
+  let activeGames = 0;
+  const publicRooms = [];
+  for (const room of rooms.values()) {
+    if (room.game && room.game.winner === null) activeGames++;
+    if (room.isPublic && !room.game && room.sockets[0] && !room.sockets[1]) {
+      publicRooms.push({
+        code: room.code,
+        format: room.format,
+        deckName: String(room.decks[0]?.name || '').slice(0, 60),
+        waitingSince: room.createdAt,
+      });
+    }
+  }
+  publicRooms.sort((a, b) => a.waitingSince - b.waitingSince);
+  return { type: 'lobby_info', online, queues, activeGames, publicRooms: publicRooms.slice(0, 50) };
+}
+
+let lobbyBroadcastTimer = null;
+function scheduleLobbyBroadcast() {
+  if (lobbyBroadcastTimer) return; // 節流：300ms 內多次變化只廣播一次
+  lobbyBroadcastTimer = setTimeout(() => {
+    lobbyBroadcastTimer = null;
+    const info = lobbyInfo();
+    for (const ws of wss.clients) {
+      if (ws.lobbyWatch && ws.readyState === ws.OPEN) send(ws, info);
+    }
+  }, 300);
+  lobbyBroadcastTimer.unref?.();
+}
+
+function removeFromQueue(ws) {
+  if (!ws.queueFormat) return false;
+  const list = matchQueues.get(ws.queueFormat) || [];
+  const i = list.findIndex((e) => e.ws === ws);
+  if (i !== -1) list.splice(i, 1);
+  ws.queueFormat = null;
+  scheduleLobbyBroadcast();
+  return i !== -1;
+}
+
 const RECONNECT_GRACE_MS = Number(process.env.RECONNECT_GRACE_MS) || 10 * 60 * 1000;
 
 // 牌組雲端同步儲存：檔案優先（DECK_SYNC_FILE 可指定路徑），寫檔失敗退回記憶體。
@@ -83,6 +143,9 @@ class Room {
     this.tokens = [null, null]; // 重連 token（每位玩家一組，勿外流）
     this.disconnectTimers = [null, null];
     this.game = null;
+    this.isPublic = false; // 房號房預設私人，房主主動勾選才公開到大廳
+    this.format = null;
+    this.createdAt = Date.now();
   }
 
   broadcastState() {
@@ -242,6 +305,9 @@ console.log(`Battle Spirits 連線對戰伺服器已啟動，監聽 port ${PORT}
 wss.on('connection', (ws, req) => {
   ws.roomCode = null;
   ws.playerIndex = null;
+  ws.queueFormat = null;
+  ws.lobbyWatch = false;
+  ws.chatTimes = []; // 聊天頻率限制（滑動視窗）
   // 頻率限制用：部署平台 proxy 後以 x-forwarded-for 第一個為準（僅用於限流，
   // 偽造只會讓自己被限，不影響身分判定）。
   const forwarded = req.headers['x-forwarded-for'];
@@ -262,12 +328,84 @@ wss.on('connection', (ws, req) => {
     }
 
     try {
+
+      if (msg.type === 'lobby_subscribe') {
+        ws.lobbyWatch = true;
+        send(ws, lobbyInfo());
+        return;
+      }
+      if (msg.type === 'lobby_unsubscribe') {
+        ws.lobbyWatch = false;
+        return;
+      }
+
+      if (msg.type === 'queue_join') {
+        if (!queueRateLimiter.check(ws.clientIp || 'unknown')) {
+          throw new Error('配對請求過於頻繁，請稍後再試');
+        }
+        if (ws.queueFormat) throw new Error('你已經在配對佇列中了');
+        if (ws.roomCode) throw new Error('你已經在房間裡了');
+        const deck = msg.deck;
+        const result = validateDeck(deck, db);
+        if (!result.valid) throw new Error('卡組不合法：' + result.errors.join('；'));
+        const format = deck.format;
+        const list = matchQueues.get(format);
+        // 清掉已斷線的殘留等待者，避免配到死連線
+        for (let i = list.length - 1; i >= 0; i--) {
+          if (list[i].ws.readyState !== list[i].ws.OPEN) {
+            list[i].ws.queueFormat = null;
+            list.splice(i, 1);
+          }
+        }
+        const waiting = list.find((e) => e.ws !== ws);
+        if (!waiting) {
+          if (list.length >= QUEUE_CAP_PER_FORMAT) throw new Error('配對佇列已滿，請稍後再試');
+          list.push({ ws, deck, enqueuedAt: Date.now() });
+          ws.queueFormat = format;
+          send(ws, { type: 'queue_joined', format, position: list.length });
+          scheduleLobbyBroadcast();
+          return;
+        }
+        // 配對成功：沿用既有房間/重連機制開局。先到者 player 0、後到者 player 1。
+        list.splice(list.indexOf(waiting), 1);
+        waiting.ws.queueFormat = null;
+        const code = makeCode();
+        const room = new Room(code);
+        room.format = format;
+        room.sockets[0] = waiting.ws;
+        room.decks[0] = waiting.deck;
+        room.tokens[0] = randomBytes(16).toString('hex');
+        room.sockets[1] = ws;
+        room.decks[1] = deck;
+        room.tokens[1] = randomBytes(16).toString('hex');
+        rooms.set(code, room);
+        waiting.ws.roomCode = code;
+        waiting.ws.playerIndex = 0;
+        ws.roomCode = code;
+        ws.playerIndex = 1;
+        send(waiting.ws, { type: 'match_found', code, playerIndex: 0, token: room.tokens[0], format });
+        send(ws, { type: 'match_found', code, playerIndex: 1, token: room.tokens[1], format });
+        room.game = new Game(room.decks, db, { humanPlayers: [0, 1] });
+        room.game.start();
+        room.broadcastState();
+        scheduleLobbyBroadcast();
+        return;
+      }
+
+      if (msg.type === 'queue_leave') {
+        removeFromQueue(ws);
+        send(ws, { type: 'queue_left' });
+        return;
+      }
+
       if (msg.type === 'create_room') {
         const deck = msg.deck;
         const result = validateDeck(deck, db);
         if (!result.valid) throw new Error('卡組不合法：' + result.errors.join('；'));
         const code = makeCode();
         const room = new Room(code);
+        room.isPublic = msg.public === true;
+        room.format = deck.format;
         room.sockets[0] = ws;
         room.decks[0] = deck;
         room.tokens[0] = randomBytes(16).toString('hex');
@@ -275,6 +413,7 @@ wss.on('connection', (ws, req) => {
         ws.roomCode = code;
         ws.playerIndex = 0;
         send(ws, { type: 'room_created', code, playerIndex: 0, token: room.tokens[0] });
+        scheduleLobbyBroadcast();
         return;
       }
 
@@ -295,6 +434,7 @@ wss.on('connection', (ws, req) => {
         room.game = new Game(room.decks, db, { humanPlayers: [0, 1] });
         room.game.start();
         room.broadcastState();
+        scheduleLobbyBroadcast();
         return;
       }
 
@@ -329,15 +469,27 @@ wss.on('connection', (ws, req) => {
         }
         ws.roomCode = null;
         ws.playerIndex = null;
+        scheduleLobbyBroadcast();
         return;
       }
 
-      if (msg.type === 'chat') {
+      if (msg.type === 'chat' || msg.type === 'emote') {
         const room = rooms.get(ws.roomCode);
-        if (!room) return;
-        for (const s of room.sockets) {
-          if (s && s !== ws) send(s, { type: 'chat', from: ws.playerIndex, text: String(msg.text).slice(0, 500) });
+        if (!room) throw new Error('不在房間裡，無法傳訊息');
+        let out;
+        if (msg.type === 'emote') {
+          const label = emoteLabel(msg.emoteId);
+          if (!label) throw new Error('未知的表情');
+          out = { type: 'emote', from: ws.playerIndex, emoteId: msg.emoteId, label };
+        } else {
+          const checked = sanitizeChatText(msg.text);
+          if (!checked.ok) throw new Error(checked.error);
+          out = { type: 'chat', from: ws.playerIndex, text: checked.text };
         }
+        if (!chatRateAllowed(ws.chatTimes)) throw new Error('訊息太頻繁，請稍等一下');
+        // 只轉發給同房對手（不回送自己，client 本地顯示）；不保存，斷線重連不重播。
+        const other = room.sockets[ws.playerIndex === 0 ? 1 : 0];
+        if (other) send(other, out);
         return;
       }
 
@@ -357,6 +509,8 @@ wss.on('connection', (ws, req) => {
   });
 
   ws.on('close', () => {
+    removeFromQueue(ws); // 斷線自動離開配對佇列
+    scheduleLobbyBroadcast();
     const room = rooms.get(ws.roomCode);
     if (!room) return;
     const idx = ws.playerIndex;
@@ -367,6 +521,7 @@ wss.on('connection', (ws, req) => {
       // 尚未開局就斷線：直接關房
       if (other) send(other, { type: 'opponent_left' });
       rooms.delete(room.code);
+      scheduleLobbyBroadcast();
       return;
     }
     if (other) send(other, { type: 'opponent_disconnected', graceMs: RECONNECT_GRACE_MS });
@@ -376,6 +531,7 @@ wss.on('connection', (ws, req) => {
       const otherNow = stillThere.sockets[idx === 0 ? 1 : 0];
       if (otherNow) send(otherNow, { type: 'opponent_left' });
       rooms.delete(room.code);
+      scheduleLobbyBroadcast();
     }, RECONNECT_GRACE_MS);
   });
 });
