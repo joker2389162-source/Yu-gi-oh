@@ -1,6 +1,11 @@
-// 排名配對段位分（批次8）：本機段位分存 localStorage（不隨同步碼備份、
-// 換裝置從青銅重新開始），線上隨機配對時把分數帶給伺服器，伺服器優先
-// 配同段位/接近分數的對手，等待越久配對範圍越寬（逾時放寬到不限）。
+// 排名配對段位分（批次8）：本機段位分存 localStorage，線上隨機配對時
+// 把分數帶給伺服器，伺服器優先配同段位/接近分數的對手，等待越久配對
+// 範圍越寬（逾時放寬到不限）。
+// 批次9 起段位隨同步碼雲端備份（profileSync 的 rank 欄位）：每場結算
+// 寫入 updatedAt，合併以「較新整包勝」為準（敗場扣分能同步、不會只升
+// 不降）；時間平手/舊資料無時間時取較高分（首次備份不被空資料洗掉）。
+// 兩台裝置同時打排位再先後同步時，後同步的較新整包勝、另一台那幾場
+// 的分數變化會被覆蓋——無帳號同步的已知限制（勝敗場數同理）。
 //
 // 計分規則（只計隨機配對的排位場，房號房/再戰/PvE/教學/雙人不計，
 // 防互刷分）：勝 +25、敗 -15、下限 0（青銅不會變負分）。
@@ -125,23 +130,71 @@ function defaultStorage() {
 }
 
 const emptyRank = () => ({ rating: 0, wins: 0, losses: 0, appliedIds: [] });
+export const emptyRankSync = () => ({ ...emptyRank(), updatedAt: 0 });
 
-export function loadRank(storage = defaultStorage()) {
-  if (!storage) return emptyRank();
+const cleanCount = (v) => (Number.isFinite(v) ? Math.min(99999, Math.max(0, Math.floor(v))) : 0);
+const cleanAppliedIds = (v) => (Array.isArray(v)
+  ? [...new Set(v.filter((id) => typeof id === 'string' && id && id.length <= 64))]
+    .slice(0, MAX_APPLIED_IDS)
+  : []);
+
+/**
+ * 清理一份可同步的段位資料（profileSync 白名單用）：任意輸入都整理成
+ * { rating, wins, losses, appliedIds, updatedAt }，不 throw。
+ * updatedAt 夾到 now + 5 分鐘（同時鐘容忍，避免錯誤時鐘永遠最新）。
+ */
+export function sanitizeRankSync(raw, { now = Date.now() } = {}) {
+  if (!raw || typeof raw !== 'object') return emptyRankSync();
+  const t = Number(raw.updatedAt);
+  return {
+    rating: sanitizeRating(raw.rating),
+    wins: cleanCount(raw.wins),
+    losses: cleanCount(raw.losses),
+    appliedIds: cleanAppliedIds(raw.appliedIds),
+    updatedAt: Number.isFinite(t) && t > 0 ? Math.min(Math.floor(t), now + 5 * 60 * 1000) : 0,
+  };
+}
+
+/**
+ * 段位合併（批次9）：updatedAt 較新整包勝；平手（含舊資料雙方都無時間）
+ * 取較高分，再平手取勝敗總場數多者，最後保留 local。
+ * 回 { rank, source: 'local'|'remote' }，不修改輸入。
+ */
+export function mergeRankSync(local, remote, { now = Date.now() } = {}) {
+  const a = sanitizeRankSync(local, { now });
+  const b = sanitizeRankSync(remote, { now });
+  let source = 'local';
+  if (b.updatedAt !== a.updatedAt) source = b.updatedAt > a.updatedAt ? 'remote' : 'local';
+  else if (b.rating !== a.rating) source = b.rating > a.rating ? 'remote' : 'local';
+  else if ((b.wins + b.losses) > (a.wins + a.losses)) source = 'remote';
+  return { rank: source === 'remote' ? b : a, source };
+}
+
+function loadRankRaw(storage) {
+  if (!storage) return emptyRankSync();
   try {
     const parsed = JSON.parse(storage.getItem(RANK_KEY) || 'null');
-    if (!parsed || typeof parsed !== 'object') return emptyRank();
-    return {
-      rating: sanitizeRating(parsed.rating),
-      wins: Number.isFinite(parsed.wins) ? Math.max(0, Math.floor(parsed.wins)) : 0,
-      losses: Number.isFinite(parsed.losses) ? Math.max(0, Math.floor(parsed.losses)) : 0,
-      appliedIds: Array.isArray(parsed.appliedIds)
-        ? parsed.appliedIds.filter((id) => typeof id === 'string').slice(0, MAX_APPLIED_IDS)
-        : [],
-    };
+    return sanitizeRankSync(parsed);
   } catch {
-    return emptyRank();
+    return emptyRankSync();
   }
+}
+
+export function loadRank(storage = defaultStorage()) {
+  const { rating, wins, losses, appliedIds } = loadRankRaw(storage);
+  return { rating, wins, losses, appliedIds };
+}
+
+/** 含 updatedAt 的本機段位（雲端備份組裝用，見 profile.js）。 */
+export function loadRankSync(storage = defaultStorage()) {
+  return loadRankRaw(storage);
+}
+
+/** 整包寫回段位（雲端合併結果還原用）。回傳實際寫入的清理後資料。 */
+export function replaceRank(raw, storage = defaultStorage()) {
+  const rank = sanitizeRankSync(raw);
+  saveRank(rank, storage);
+  return rank;
 }
 
 function saveRank(rank, storage) {
@@ -176,6 +229,7 @@ export function applyRankResult({ matchId, result } = {}, storage = defaultStora
     appliedIds: typeof matchId === 'string' && matchId
       ? [matchId, ...rank.appliedIds].slice(0, MAX_APPLIED_IDS)
       : rank.appliedIds,
+    updatedAt: Date.now(), // 雲端合併以此判定較新整包（批次9）
   };
   saveRank(next, storage);
   const tierAfter = rankTierFor(after);

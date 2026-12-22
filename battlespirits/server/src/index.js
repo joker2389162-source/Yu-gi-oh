@@ -14,7 +14,7 @@
 //     { type:'deck_sync_upload', reqId, code, payload }   牌組雲端同步上傳（合併進雲端）
 //     { type:'deck_sync_download', reqId, code }          牌組雲端同步下載
 //     { type:'account_sync_upload', reqId, code, payload:{collection, profile} }
-//                                                         帳號同步上傳（牌組+暱稱/戰績/每日挑戰，同一組同步碼）
+//                                                         帳號同步上傳（牌組+暱稱/戰績/每日挑戰/段位/收藏，同一組同步碼）
 //     { type:'account_sync_download', reqId, code }       帳號同步下載
 //     { type:'spectate_room', code, nickname? }           加入觀戰（唯讀：不能操作/傳訊息，可看聊天）
 //     { type:'leave_spectate' }                           離開觀戰
@@ -39,7 +39,9 @@
 //     { type:'spectator_joined', code, nicknames, spectatorCount, started }
 //     { type:'spectator_count', count, nicknames }        觀戰人數變化（玩家與觀戰者都收）
 //     { type:'spectator_left' } / { type:'room_closed' }  離開觀戰/房間關閉（觀戰者收）
-//     state 訊息附 nicknames 與 spectatorCount；觀戰者的 state 雙方手牌皆隱藏
+//     state 訊息附 nicknames 與 spectatorCount；對局結束的 state 另附 deckMeta
+//     （雙方牌組名/id/主色/來源/先攻，供 client 寫戰績分析；開局不送，
+//     避免偷看對手牌組）。觀戰者的 state 雙方手牌皆隱藏
 //     （伺服器權威過濾，見 spectator.js），spectating:true。
 //
 // 本伺服器是「權威端」：所有規則判定都在這裡用 shared/engine 執行，
@@ -56,7 +58,7 @@ import { randomBytes } from 'node:crypto';
 import { createCardDatabase } from '../../shared/engine/cardDatabase.js';
 import { validateDeck, FORMATS } from '../../shared/engine/format.js';
 import { Game } from '../../shared/engine/game.js';
-import { DECK_SYNC_LIMITS, mergeCollections, sanitizeCollection } from '../../shared/engine/deckSync.js';
+import { DECK_SYNC_LIMITS, mergeCollections, sanitizeCollection, dominantDeckColor, deckKindOf } from '../../shared/engine/deckSync.js';
 import { DeckSyncStore, RateLimiter } from './deckSyncStore.js';
 import { sanitizeChatText, chatRateAllowed, emoteLabel } from '../../shared/engine/chat.js';
 import {
@@ -279,9 +281,23 @@ class Room {
     this.ratings = [null, null]; // 排位場雙方段位分（配對當下）
   }
 
+  // 雙方牌組資訊（戰績分析用）：只在對局結束附上，開局送會讓對手
+  // 提前知道你的牌組/顏色。主色判定與 client 共用 deckSync 邏輯。
+  deckMeta() {
+    const getCard = (id) => (db.hasCard(id) ? db.getCard(id) : null);
+    return {
+      deckNames: this.decks.map((d) => (d?.name ? String(d.name).slice(0, 100) : null)),
+      deckIds: this.decks.map((d) => (typeof d?.id === 'string' ? d.id.slice(0, 64) : null)),
+      deckColors: this.decks.map((d) => dominantDeckColor(d, getCard)),
+      deckKinds: this.decks.map((d) => deckKindOf(d)),
+      firstPlayerIndex: 0, // 引擎固定 player 0 先攻（再戰交換座位後仍是 0）
+    };
+  }
+
   broadcastState() {
     if (!this.game) return;
     const meta = { nicknames: [...this.nicknames], spectatorCount: this.spectators.size };
+    if (this.game.winner !== null) meta.deckMeta = this.deckMeta();
     for (let i = 0; i < 2; i++) {
       const ws = this.sockets[i];
       if (ws && ws.readyState === ws.OPEN) {
@@ -456,7 +472,7 @@ async function handleDeckSync(ws, msg) {
   }
 }
 
-// 帳號同步：同一組同步碼同時備份牌組 + profile（暱稱/戰績/每日挑戰）。
+// 帳號同步：同一組同步碼同時備份牌組 + profile（暱稱/戰績/每日挑戰/段位/收藏）。
 // 與 deck_sync 共用儲存鍵與頻率限制；兩邊都聯集合併、不覆蓋較新紀錄
 // （合併語意見 shared/engine/deckSync.js 與 profileSync.js）。
 async function handleAccountSync(ws, msg) {

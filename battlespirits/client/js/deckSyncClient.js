@@ -77,7 +77,7 @@ export function downloadDecks(url, code) {
 
 /**
  * 帳號同步上傳：同一組同步碼同時備份牌組 collection 與 profile
- * （暱稱/戰績/每日挑戰，見 shared/engine/profileSync.js）。
+ * （暱稱/戰績/每日挑戰/段位分/卡片收藏，見 shared/engine/profileSync.js）。
  * server 兩邊都聯集合併後回傳，呼叫端再把結果合併回本機。
  */
 export function uploadAccount(url, code, payload) {

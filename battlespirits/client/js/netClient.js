@@ -25,6 +25,45 @@ export function reconnectBanner(status, detail = {}) {
       return null;
   }
 }
+// ---- 好友房間邀請連結（批次9）----
+// 房號產生 ?room=XXXX 邀請 URL，朋友點開直接帶入加入流程（playUI 解析
+// 參數、切到對戰分頁、預填房號並顯示邀請橫幅，按加入才真的進房——
+// 不自動加入，避免用錯牌組/誤點連結就開局）。純函式可單元測試。
+
+/** 房號正規化：去空白、轉大寫；不合法（非 4–6 碼英數）回 null。 */
+export function normalizeRoomCode(raw) {
+  const code = String(raw ?? '').trim().toUpperCase();
+  return /^[A-Z0-9]{4,6}$/.test(code) ? code : null;
+}
+
+/**
+ * 房號 -> 邀請 URL。baseUrl 可傳 location.href 或任意字串；
+ * 保留既有路徑、清掉舊的 room 參數與 hash。不合法房號回 null。
+ */
+export function buildRoomInviteUrl(code, baseUrl) {
+  const normalized = normalizeRoomCode(code);
+  if (!normalized) return null;
+  try {
+    const url = new URL(baseUrl || 'http://localhost/client/index.html');
+    url.searchParams.set('room', normalized);
+    url.hash = '';
+    return url.toString();
+  } catch {
+    return null;
+  }
+}
+
+/** 從完整 URL 或 ?a=b 查詢字串解析邀請房號；沒有/不合法回 null。 */
+export function parseRoomInvite(input) {
+  if (!input || typeof input !== 'string') return null;
+  try {
+    const url = new URL(input, 'http://localhost/');
+    return normalizeRoomCode(url.searchParams.get('room'));
+  } catch {
+    return null;
+  }
+}
+
 export class NetClient {
   constructor(url) {
     this.url = url;

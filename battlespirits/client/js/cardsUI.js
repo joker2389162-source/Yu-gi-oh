@@ -1,4 +1,5 @@
 import { renderCardCard, observeLazyCardArt } from './cardView.js';
+import { loadFavoriteCardIdSet, toggleFavoriteCard } from './profile.js';
 
 export function initCardsTab({ db, setsData, getEditingDeckId, deckStore, refreshDeckUI }) {
   const root = document.getElementById('tab-cards');
@@ -59,9 +60,10 @@ export function initCardsTab({ db, setsData, getEditingDeckId, deckStore, refres
         <option value="name">排序：卡名</option>
       </select>
       <label class="chk"><input type="checkbox" id="card-collab-filter" /> 只看合作卡</label>
+      <label class="chk"><input type="checkbox" id="card-favorite-filter" /> ⭐ 只看收藏</label>
       <label class="chk"><input type="checkbox" id="card-awoken-filter" /> 顯示轉醒背面卡（僅供查閱，不能直接加入卡組）</label>
     </div>
-    <p class="hint" id="card-count-hint">點卡快速加入目前編輯的卡組，長按（或右鍵）放大看效果。要加入卡組請先到「卡組編輯」分頁建立/選擇一副卡組。</p>
+    <p class="hint" id="card-count-hint">點卡快速加入目前編輯的卡組，長按（或右鍵）放大看效果，點卡片右上角 ☆ 收藏愛用卡（隨同步碼備份）。要加入卡組請先到「卡組編輯」分頁建立/選擇一副卡組。</p>
     <div id="card-grid" class="bs-card-grid"></div>
     <div id="card-load-more-wrap" style="text-align:center;margin:16px 0;"></div>
   `;
@@ -74,6 +76,7 @@ export function initCardsTab({ db, setsData, getEditingDeckId, deckStore, refres
   const colorEl = root.querySelector('#card-color-filter');
   const setEl = root.querySelector('#card-set-filter');
   const collabEl = root.querySelector('#card-collab-filter');
+  const favoriteEl = root.querySelector('#card-favorite-filter');
   const costEl = root.querySelector('#card-cost-filter');
   const sortEl = root.querySelector('#card-sort');
   const awokenEl = root.querySelector('#card-awoken-filter');
@@ -109,6 +112,8 @@ export function initCardsTab({ db, setsData, getEditingDeckId, deckStore, refres
     const color = colorEl.value;
     const setFilter = setEl.value;
     const collabOnly = collabEl.checked;
+    const favoriteOnly = favoriteEl.checked;
+    const favoriteIds = loadFavoriteCardIdSet(); // 每次重繪重讀（同步還原後即時反映）
     const showAwoken = awokenEl.checked;
     const editingId = getEditingDeckId();
 
@@ -120,6 +125,7 @@ export function initCardsTab({ db, setsData, getEditingDeckId, deckStore, refres
       if (color !== 'all' && !(c.colors || []).includes(color)) return false;
       if (setFilter !== 'all' && c.set !== setFilter) return false;
       if (collabOnly && !c.collab) return false;
+      if (favoriteOnly && !favoriteIds.has(c.id)) return false;
       if ((c.cost ?? 0) < costMin || (c.cost ?? 0) > costMax) return false;
       if (terms.length) {
         // haystack 每張卡只建一次並快取（全卡池每次搜尋重建約 40ms 桌面、手機更久）
@@ -184,9 +190,46 @@ export function initCardsTab({ db, setsData, getEditingDeckId, deckStore, refres
             }
           : () => alert('請先到「卡組編輯」分頁建立或選擇一副要編輯的卡組。'),
       });
+      // 收藏星號（批次9）：疊在卡圖右上角（數量徽章下方），不擋加入按鈕/長按放大；
+      // 取消收藏時若正「只看收藏」就重繪讓卡片即時消失。
+      const starred = favoriteIds.has(card.id);
+      el.style.position = 'relative';
+      const starBtn = document.createElement('button');
+      starBtn.type = 'button';
+      starBtn.className = 'card-favorite-btn';
+      starBtn.textContent = starred ? '★' : '☆';
+      starBtn.title = starred ? '取消收藏' : '收藏這張卡';
+      starBtn.setAttribute('aria-label', `${starred ? '取消收藏' : '收藏'} ${card.nameZh || card.name}`);
+      starBtn.setAttribute('aria-pressed', String(starred));
+      starBtn.style.cssText = 'position:absolute;right:6px;top:38px;z-index:2;width:34px;height:34px;'
+        + 'border-radius:999px;border:1px solid rgba(255,255,255,.35);cursor:pointer;font-size:18px;line-height:1;'
+        + (starred
+          ? 'background:rgba(245,197,66,.92);color:#221a05;'
+          : 'background:rgba(16,18,22,.72);color:#f5c542;');
+      starBtn.onclick = (ev) => {
+        ev.stopPropagation();
+        const nowStarred = toggleFavoriteCard(card.id);
+        showAddToast(nowStarred ? `★ 已收藏「${card.nameZh || card.name}」` : `☆ 已取消收藏「${card.nameZh || card.name}」`);
+        if (favoriteOnly && !nowStarred) {
+          const scrollY = window.scrollY;
+          renderNow();
+          window.scrollTo(0, scrollY);
+        } else {
+          starBtn.textContent = nowStarred ? '★' : '☆';
+          starBtn.title = nowStarred ? '取消收藏' : '收藏這張卡';
+          starBtn.setAttribute('aria-pressed', String(nowStarred));
+          starBtn.style.background = nowStarred ? 'rgba(245,197,66,.92)' : 'rgba(16,18,22,.72)';
+          starBtn.style.color = nowStarred ? '#221a05' : '#f5c542';
+        }
+      };
+      el.appendChild(starBtn);
       grid.appendChild(el);
     }
-    if (list.length === 0) grid.innerHTML = '<p class="hint">沒有符合條件的卡片。</p>';
+    if (list.length === 0) {
+      grid.innerHTML = favoriteOnly && favoriteIds.size === 0
+        ? '<p class="hint">還沒有收藏的卡片。取消「只看收藏」，點卡片右上角的 ☆ 就能收藏愛用卡；收藏會隨同步碼雲端備份。</p>'
+        : '<p class="hint">沒有符合條件的卡片。</p>';
+    }
     disconnectLazyArt = observeLazyCardArt(grid);
 
     loadMoreWrap.innerHTML = '';
@@ -217,6 +260,7 @@ export function initCardsTab({ db, setsData, getEditingDeckId, deckStore, refres
   colorEl.onchange = render;
   setEl.onchange = render;
   collabEl.onchange = render;
+  favoriteEl.onchange = render;
   awokenEl.onchange = render;
   costEl.onchange = render;
   sortEl.onchange = render;

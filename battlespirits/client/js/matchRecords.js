@@ -11,6 +11,9 @@
 // - 勝負以本機玩家視角：PvE／線上／教學 result 為 'win'|'loss'；
 //   本機雙人沒有「本機玩家」，result 為 null，改記 winnerIndex（0=玩家1）。
 
+import { DECK_COLORS, DECK_COLOR_LABELS, dominantDeckColor, deckKindOf } from '../../shared/engine/deckSync.js';
+
+export { DECK_COLORS, DECK_COLOR_LABELS, dominantDeckColor, deckKindOf };
 export const MATCH_RECORDS_KEY = 'bs_match_records_v1';
 export const MAX_MATCH_RECORDS = 200;
 
@@ -49,6 +52,15 @@ export function buildMatchRecord(input = {}) {
   const deckNames = Array.isArray(input.deckNames)
     ? [cleanName(input.deckNames[0]), cleanName(input.deckNames[1])]
     : [null, null];
+  // 批次9 分析欄位：雙方牌組 id/主色/來源與先攻玩家。舊紀錄沒有這些
+  // 欄位 → null，統計歸「未知」不硬猜；my*/opponent*/wentFirst 一律推導。
+  const cleanId = (v) => (typeof v === 'string' && v.trim() && v.length <= 64 ? v.trim() : null);
+  const pair = (v, clean) => (Array.isArray(v) ? [clean(v[0]), clean(v[1])] : [null, null]);
+  const deckIds = pair(input.deckIds, cleanId);
+  const deckColors = pair(input.deckColors, (v) => (DECK_COLORS.includes(v) ? v : null));
+  const deckKinds = pair(input.deckKinds, (v) => (v === 'starter' || v === 'own' ? v : null));
+  const firstPlayerIndex = input.firstPlayerIndex === 0 || input.firstPlayerIndex === 1
+    ? input.firstPlayerIndex : null;
   const myIndex = input.myIndex === 0 || input.myIndex === 1 ? input.myIndex : null;
   // 本機雙人雙方都是本機玩家，myIndex 無意義，一律 null。
   const effectiveMyIndex = mode === 'hotseat' ? null : (myIndex ?? 0);
@@ -71,6 +83,18 @@ export function buildMatchRecord(input = {}) {
     deckNames,
     myDeckName: effectiveMyIndex === null ? null : deckNames[effectiveMyIndex],
     opponentDeckName: effectiveMyIndex === null ? null : deckNames[effectiveMyIndex === 0 ? 1 : 0],
+    deckIds,
+    myDeckId: effectiveMyIndex === null ? null : deckIds[effectiveMyIndex],
+    opponentDeckId: effectiveMyIndex === null ? null : deckIds[effectiveMyIndex === 0 ? 1 : 0],
+    deckColors,
+    myColor: effectiveMyIndex === null ? null : deckColors[effectiveMyIndex],
+    opponentColor: effectiveMyIndex === null ? null : deckColors[effectiveMyIndex === 0 ? 1 : 0],
+    deckKinds,
+    myDeckKind: effectiveMyIndex === null ? null : deckKinds[effectiveMyIndex],
+    opponentDeckKind: effectiveMyIndex === null ? null : deckKinds[effectiveMyIndex === 0 ? 1 : 0],
+    firstPlayerIndex,
+    wentFirst: effectiveMyIndex === null || firstPlayerIndex === null
+      ? null : effectiveMyIndex === firstPlayerIndex,
     turns,
     // AI 難度只在對電腦時有意義（教學固定簡單）；雙人／線上存 null。
     aiDifficulty: mode === 'pve' || mode === 'tutorial' ? aiDifficulty : null,
@@ -149,6 +173,10 @@ const emptyBucket = () => ({ games: 0, wins: 0, losses: 0, winRate: null });
 // - byDeck：PvE／線上／教學只算自己用的牌組（對手/AI 牌組不污染戰績）；
 //   本機雙人雙方牌組都算，勝者牌組記勝、敗者牌組記敗。
 // - byDifficulty：只含 PvE＋教學（有 aiDifficulty 的紀錄）。
+// - byOpponentColor / byFirstSecond（批次9）：只算有勝負視角且欄位已知的
+//   紀錄；舊紀錄缺欄位計入 unknown*Games 供 UI 說明，不污染勝率。
+// - byDeck 以牌組 id 區分（同名不同副分開），無 id 的舊紀錄以名稱分組；
+//   kind 標示預組（starter）/自組（own）/未知。
 export function computeMatchStats(records) {
   const list = (Array.isArray(records) ? records : [])
     .map((r) => buildMatchRecord(r)).filter(Boolean);
@@ -158,10 +186,17 @@ export function computeMatchStats(records) {
     Object.keys(AI_DIFFICULTY_LABELS).map((d) => [d, emptyBucket()]),
   );
   const deckMap = new Map();
-  const deckBucket = (name) => {
-    if (!deckMap.has(name)) deckMap.set(name, { name, ...emptyBucket() });
-    return deckMap.get(name);
+  const deckBucket = (name, id = null, kind = null) => {
+    const key = id ? `id:${id}` : `name:${name}`;
+    if (!deckMap.has(key)) deckMap.set(key, { name, id, kind, ...emptyBucket() });
+    const bucket = deckMap.get(key);
+    if (!bucket.kind && kind) bucket.kind = kind;
+    return bucket;
   };
+  const colorMap = new Map(DECK_COLORS.map((c) => [c, { color: c, label: DECK_COLOR_LABELS[c], ...emptyBucket() }]));
+  const byFirstSecond = { first: emptyBucket(), second: emptyBucket() };
+  let unknownOpponentColorGames = 0;
+  let unknownFirstSecondGames = 0;
 
   let wins = 0;
   let losses = 0;
@@ -184,19 +219,39 @@ export function computeMatchStats(records) {
     if (r.mode === 'hotseat') {
       r.deckNames.forEach((name, idx) => {
         if (!name) return;
-        const b = deckBucket(name);
+        const b = deckBucket(name, r.deckIds[idx], r.deckKinds[idx]);
         b.games++;
         if (idx === r.winnerIndex) b.wins++; else b.losses++;
       });
     } else if (r.myDeckName) {
-      const b = deckBucket(r.myDeckName);
+      const b = deckBucket(r.myDeckName, r.myDeckId, r.myDeckKind);
       b.games++;
       if (r.result === 'win') b.wins++;
       if (r.result === 'loss') b.losses++;
     }
+
+    if (r.result === 'win' || r.result === 'loss') {
+      if (r.opponentColor && colorMap.has(r.opponentColor)) {
+        const b = colorMap.get(r.opponentColor);
+        b.games++;
+        if (r.result === 'win') b.wins++; else b.losses++;
+      } else {
+        unknownOpponentColorGames++;
+      }
+      if (r.wentFirst === true || r.wentFirst === false) {
+        const b = r.wentFirst ? byFirstSecond.first : byFirstSecond.second;
+        b.games++;
+        if (r.result === 'win') b.wins++; else b.losses++;
+      } else {
+        unknownFirstSecondGames++;
+      }
+    }
   }
 
-  for (const b of [...Object.values(byMode), ...Object.values(byDifficulty), ...deckMap.values()]) {
+  for (const b of [
+    ...Object.values(byMode), ...Object.values(byDifficulty), ...deckMap.values(),
+    ...colorMap.values(), byFirstSecond.first, byFirstSecond.second,
+  ]) {
     b.winRate = rate(b.wins, b.losses);
   }
 
@@ -209,6 +264,11 @@ export function computeMatchStats(records) {
     byMode,
     byDifficulty,
     byDeck: [...deckMap.values()].sort((a, b) => b.games - a.games || b.wins - a.wins),
+    byOpponentColor: [...colorMap.values()].filter((b) => b.games > 0)
+      .sort((a, b) => b.games - a.games || b.wins - a.wins),
+    unknownOpponentColorGames,
+    byFirstSecond,
+    unknownFirstSecondGames,
     recent: list, // 已是最新在前（loadMatchRecords／addMatchRecord 維持此序）
   };
 }

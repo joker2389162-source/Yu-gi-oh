@@ -118,7 +118,19 @@ function canonicalizeBody(body) {
     .replace(/自分のスピリットの「([^」]+)」がアタックしたとき/g, '自分の「$1」がアタックしたとき')
     // 系統+顏色存在句 → 系統存在句（顏色由 _conditionMet 色系統檢查另行判定，
     // 這裡只正規化「がいる間/いるとき」尾巴）
-    .replace(/(系統[:：]?「[^」]+」を持つ自分の(?:赤|緑|紫|白|青|黄)のスピリット)がいる(?:とき|間)/g, '$1がいるなら');
+    .replace(/(系統[:：]?「[^」]+」を持つ自分の(?:赤|緑|紫|白|青|黄)のスピリット)がいる(?:とき|間)/g, '$1がいるなら')
+    // ---- 批次10 條件正規化（對應 game.js _conditionMet 批次10檢查）----
+    // 具名存在變體 → 自分の「X」がいる／があるとき（魂狀態/煌臨元/契約
+    // 精靈/場上前綴都由具名存在檢查涵蓋 field+soulState+mirage 區）
+    .replace(/自分のカード名[:：]?「([^」]+)」がある間/g, '自分の「$1」があるとき')
+    .replace(/自分のフィールドに「([^」]+)」がいる(?:とき|間)/g, '自分の「$1」がいる')
+    .replace(/魂状態(?:\/煌臨元を含む|を含む)自分の「([^」]+)」(があるとき|がいる(?:とき|間)?)/g,
+      (s, n, tail) => tail.startsWith('がある') ? `自分の「${n}」があるとき` : `自分の「${n}」がいる`)
+    .replace(/魂状態\/煌臨元を含む自分の契約スピリットの「([^」]+)」がいる(?:とき|間)/g, '自分の「$1」がいる')
+    .replace(/自分の契約スピリットの「([^」]+)」がいる(?:とき|間)/g, '自分の「$1」がいる')
+    .replace(/自分の「([^」]+)」があれば/g, '自分の「$1」があるとき')
+    .replace(/自分のフィールドに系統[:：]?「([^」]+)」を持つスピリットがいる(?:とき|間)/g,
+      '系統：「$1」を持つ自分のスピリットがいるなら');
 }
 
 // 批次7：內文事件句 trigger 推斷。沒有『〜時』標記、但內文開頭就是事件句的
@@ -158,7 +170,7 @@ function stripHeaderPrefix(text) {
 // 拆成主效果＋尾巴子條款，尾巴標 deferredCondition：引擎排入佇列時不先
 // 判定，結算到尾巴時才依本回合事件計數（破壞/消滅/破棄/回手…）判定，
 // 主效果真的成功才結算追加效果。兩邊都要解析得到動作才拆。
-const TAIL_CONDITION = /、(破壊したとき|消滅したとき|破棄したとき|戻したとき|破壊できなかったとき|戻せなかったとき|重疲労したとき|疲労させたとき)、/;
+const TAIL_CONDITION = /、(破壊したとき|消滅したとき|破棄したとき|戻したとき|破壊できなかったとき|戻せなかったとき|重疲労したとき|疲労させたとき|手札に加えたとき|コアを置いたとき|破棄できなかったとき)、/;
 function splitConditionalTail(body) {
   if (body.includes('“')) return [{ body, deferredCondition: false }];
   const m = body.match(TAIL_CONDITION);
@@ -222,7 +234,7 @@ function conditionalSentenceGroups(body) {
 function isDeferredHead(body) {
   const head = body.replace(/^〔[^〕]*〕\s*/, '')
     .replace(/^(?:さらに、|その後、|また、)/, '');
-  return /^(?:この効果で|そうしたとき|そうしたなら|それが|そのカードが|ブロックされなかったとき|解封条件を満たしたとき|破壊したとき|消滅したとき|破棄したとき|戻したとき|破壊できなかったとき|戻せなかったとき)/.test(head);
+  return /^(?:この効果で|そうしたとき|そうしたなら|それが|そのカードが|ブロックされなかったとき|解封条件を満たしたとき|破壊したとき|消滅したとき|破棄したとき|破棄できなかったとき|戻したとき|戻せなかったとき|手札に加えたとき|コアを置いたとき|[^。]{0,20}を戻したなら|戻したなら)/.test(head);
 }
 
 // 把效果文字拆成條款。條款邊界：[Lv..]／［Lv..］／[メイン]／[フラッシュ]／
@@ -1213,7 +1225,10 @@ export function parseActions(clause) {
   m = B.match(/そのコストを-(\d+)する|召喚するとき[^。]{0,30}コストを-(\d+)する/);
   if (m && !has('costDown')) add('costDown', { amount: Number(m[1] || m[2]) });
   m = B.match(/(\d+)コスト余分に支払/);
-  if (m && !has('costUp')) add('costUp', { amount: Number(m[1]), side: 'opponent' });
+  // 批次10：フラッシュ効果限定の余分費用は flashCostUp（playCost 攻擊步驟限定）
+  if (m && !has('costUp') && !/フラッシュ効果を使うとき/.test(B)) {
+    add('costUp', { amount: Number(m[1]), side: 'opponent' });
+  }
   m = B.match(/合体条件をコスト(\d+)以上にする/);
   if (m) add('combineConditionUp', { costMin: Number(m[1]) });
   // 疲勞狀態召喚（自身/全體）
@@ -2000,6 +2015,380 @@ export function parseActions(clause) {
     add('costUpNamed', { name: m[1], amount: Number(m[2]) });
   }
 
+  // ---- 覆蓋率擴充批次 10：措辭變體真結算 ----
+  // 核心移動封鎖（相手は…コアを移動できない）：attach/detach/moveCore 檢查
+  if (/コアを移動できない/.test(B) && !has('coreMoveLock')) {
+    add('coreMoveLock', {
+      target: /相手は/.test(B) ? 'opponent' : 'self',
+      exhaustedOnly: /疲労状態の相手のスピリット/.test(B),
+    });
+  }
+  // Flash 封鎖（フラッシュ効果を使えない/発揮できない）：playCard 攻擊步驟檢查
+  if (/フラッシュ効果を(?:使えない|発揮できない|使用できない)/.test(B) && !has('flashLock')) {
+    add('flashLock', {
+      target: /お互い/.test(B) ? 'both' : 'opponent',
+      battleOnly: /バトルの間/.test(B),
+    });
+  }
+  // 爆發效果封鎖變體（バーストの効果／種類限定／指定コスト）
+  if (/バーストの効果を発揮できない|バースト効果を発揮できない/.test(B)) {
+    const fields = {
+      side: 'opponent',
+      cardType: /スピリットカードのバースト/.test(B) ? 'spirit'
+        : /マジックカードのバースト/.test(B) ? 'magic' : null,
+      specifiedCost: /指定したコストのバースト/.test(B),
+    };
+    const existing = actions.find((a) => a.type === 'burstLock');
+    if (existing) Object.assign(existing, fields);
+    else add('burstLock', fields);
+  }
+  if (/コスト\d+つを指定する/.test(B) && /指定したコストのバースト/.test(B)
+      && !has('chooseBurstCostLock')) {
+    add('chooseBurstCostLock', {});
+  }
+  // 神託封鎖（本来のコストがN以下の創界神ネクサスすべての《神託》は発揮されない）
+  m = B.match(/本来のコストが(\d+)以下の創界神ネクサスすべての《神託》は発揮されない/);
+  if (m && !has('shingiLock')) add('shingiLock', { costMax: Number(m[1]) });
+  // 費用視為變體：場上自身/全體（fieldOnly，_matchesSpec 判定，不折手牌費用）
+  m = B.match(/この(?:スピリット|アルティメット)をコスト(\d+)として扱う/);
+  if (m && !has('costSet')) {
+    add('costSet', { cost: Number(m[1]), fieldOnly: true, battleOnly: /バトルの間/.test(B) });
+  }
+  m = B.match(/(?:手札にあるこの(?:マジック)?カード|この(?:スピリット|マジック)カード)(?:は|を)[^。]{0,30}?コスト(\d+)として扱う/);
+  if (m && !has('costSet')) add('costSet', { cost: Number(m[1]) });
+  m = B.match(/系統[:：]?「([^」]+)」を持つ自分の(アルティメット|スピリット)すべてをコスト(\d+)として扱う/);
+  if (m && !has('costSetNamed')) {
+    add('costSetNamed', {
+      family: m[1], cardType: m[2] === 'アルティメット' ? 'ultimate' : 'spirit',
+      cost: Number(m[3]), fieldOnly: true,
+    });
+  }
+  // 費用+N 變體：自身/系統全體/顏色種類全體（fieldOnly，目標規格判定）
+  m = B.match(/この(?:スピリット|アルティメット)(?:を|の)コスト\+(\d+)する/)
+    || B.match(/このスピリットのコストを\+(\d+)する/);
+  if (m && !has('costModifySelf')) add('costModifySelf', { amount: Number(m[1]) });
+  m = B.match(/系統[:：]?「([^」]+)」を持つ自分のスピリットすべてのコストを\+(\d+)する/);
+  if (m && !has('costUpNamed')) {
+    add('costUpNamed', { family: m[1], amount: Number(m[2]), fieldOnly: true });
+  }
+  m = B.match(/自分の(赤|緑|紫|白|青|黄)の(アルティメット|スピリット)すべてのコストを\+(\d+)する/);
+  if (m && !has('costUpNamed')) {
+    add('costUpNamed', {
+      color: COLOR_JA[m[1]], cardType: m[2] === 'アルティメット' ? 'ultimate' : 'spirit',
+      amount: Number(m[3]), fieldOnly: true,
+    });
+  }
+  m = B.match(/自分の「([^」]+)」すべてのコストを\+(\d+)する/);
+  if (m && !has('costUpNamed')) {
+    add('costUpNamed', { name: m[1], amount: Number(m[2]), fieldOnly: true });
+  }
+  // 自身費用依數量減少（1体につきコスト-N、最大-M）：playCost 動態套用
+  m = B.match(/([^。]{0,60}?)1体につき、このカードのコストを-(\d+)する(?:（最大-(\d+)）)?/);
+  if (m && !has('costDownPerCount')) {
+    const kwM = m[1].match(/【([^】]+)】を持つ自分のスピリット/);
+    add('costDownPerCount', {
+      amount: Number(m[2]), cap: m[3] ? Number(m[3]) : null,
+      per: /アタック\/ブロックできない/.test(m[1]) ? 'oppLocked'
+        : kwM ? 'ownKeyword' : 'oppSpirit',
+      keyword: kwM ? kwM[1] : null,
+    });
+  }
+  // 軽減シンボル満たす變體（色付き/すべて/場上魔法枚数分/ミラージュ設置中）
+  if (/軽減シンボル[^。]{0,25}満たす/.test(B)) {
+    const cntM = B.match(/軽減シンボル(?:赤|緑|紫|白|青|黄)?(\d+)つを満たす/)
+      || B.match(/軽減シンボル\/\/(\d+)つを満たす/);
+    const perMagicM = B.match(/【([^】]+)】を持つマジックカード1枚につき/);
+    const famM = B.match(/系統[:：]?「([^」]+)」を持つ[^。]{0,30}?(?:召喚|配置|使用)/);
+    const fields = {
+      count: /軽減シンボルすべてを満たす/.test(B) ? 99 : cntM ? Number(cntM[1]) : 1,
+      perFieldMagicKeyword: perMagicM ? perMagicM[1] : null,
+      family: famM ? famM[1] : null,
+      mirageColor: (B.match(/自分の(赤|緑|紫|白|青|黄)のミラージュをセットしていれば/) || [])[1]
+        ? COLOR_JA[B.match(/自分の(赤|緑|紫|白|青|黄)のミラージュをセットしていれば/)[1]] : null,
+    };
+    const existing = actions.find((a) => a.type === 'alleviationTreat');
+    if (existing) Object.assign(existing, fields);
+    else add('alleviationTreat', fields);
+  }
+  // 符號追加變體：2色1つずつ／BPとシンボルすべて複製
+  m = B.match(/(?:赤|緑|紫|白|青|黄)と(?:赤|緑|紫|白|青|黄)のシンボル(\d+)つずつを追加する/);
+  if (m && !has('symbolAdd')) add('symbolAdd', { count: Number(m[1]) * 2 });
+  if (/BPとシンボルすべてを、このスピリットに追加できる/.test(B) && !has('symbolCopyBp')) {
+    add('symbolCopyBp', { exhaustedOnly: /疲労状態の自分のスピリット/.test(B) });
+  }
+  // 再發揮變體：指定精靈的關鍵字／ミラージュ設置時／場上魔法Flash／煌臨元攻擊時
+  m = B.match(/それの【([^】]+)】を発揮する/);
+  if (m && !has('retriggerKeyword')) {
+    add('retriggerKeyword', { keyword: m[1], targetOwn: true });
+  }
+  if (/ミラージュの『[^』]*セット時』効果\d+つを発揮できる/.test(B) && !has('retriggerMirage')) {
+    const colM = B.match(/自分の(赤|緑|紫|白|青|黄)のミラージュ/);
+    add('retriggerMirage', { color: colM ? COLOR_JA[colM[1]] : null });
+  }
+  if (/フィールドにあるマジックカード\d+枚のフラッシュ効果\d+つを発揮できる/.test(B)
+      && !has('retriggerFieldMagic')) {
+    add('retriggerFieldMagic', {});
+  }
+  if (/『このスピリットの召喚時』効果\d+つを発揮できる/.test(B) && !has('retriggerSummon')) {
+    add('retriggerSummon', { self: true });
+  }
+  if (/煌臨元[^。]{0,30}『このスピリットのアタック時』効果\d+つを発揮できる/.test(B)
+      && !has('retriggerSummon')) {
+    add('retriggerSummon', { self: true, trigger: 'attack', fromStack: true });
+  }
+  // 對手場上魔法破棄（ミラージュ區）
+  m = B.match(/相手のフィールドにあるコスト(\d+)以下のマジックカード(\d+)枚を破棄(?:する|できる)/);
+  if (m && !has('destroyOpponentFieldMagic')) {
+    add('destroyOpponentFieldMagic', { costMax: Number(m[1]), count: Number(m[2]) });
+  }
+  // 爆發內容確認後破棄（費用/種類條件）
+  m = B.match(/相手のバースト(\d+)つの内容を見て、([^。]{0,40}?)のとき、そのバーストを破棄する/);
+  if (m && !has('destroyOpponentBurst')) {
+    const costsM = m[2].match(/コスト([\d\/]+)/);
+    add('destroyOpponentBurst', {
+      count: Number(m[1]),
+      costs: costsM ? costsM[1].split('/').map(Number) : null,
+      types: /スピリットカード/.test(m[2]) && /マジックカード/.test(m[2]) ? ['spirit', 'magic']
+        : /スピリットカード/.test(m[2]) ? ['spirit']
+        : /マジックカード/.test(m[2]) ? ['magic'] : null,
+    });
+  }
+  // 生命下限（ライフは0にならない）
+  if (/ライフは[^。]{0,40}0にならない/.test(B) && !has('lifeProtection')) {
+    const atkCostM = B.match(/コスト(\d+)以下の相手の(?:スピリット|アルティメット)/)
+      || B.match(/相手のコスト(\d+)以上のスピリット/);
+    add('lifeProtection', {
+      cap: 99, floor: 1, perTurn: false,
+      attackOnly: /アタックでは|アタックによって/.test(B),
+      attackerCostMax: atkCostM && /以下/.test(atkCostM[0]) ? Number(atkCostM[1]) : null,
+      both: /お互いのライフ/.test(B),
+    });
+  }
+  // 生命增減封鎖（お互いのライフは増減できない）
+  if (/ライフは、?増減できない/.test(B) && !has('lifeChangeLock')) {
+    add('lifeChangeLock', { both: /お互いのライフ/.test(B) });
+  }
+  // 棄卻區/牌庫表向き使用許可（playCardFromZone 檢查）
+  if (/トラッシュにあるこのカードは[^。]{0,60}使用できる/.test(B) && !has('playFromZone')) {
+    add('playFromZone', { zone: 'trash' });
+  }
+  if (/デッキの表向きのこのカードは使用できる/.test(B) && !has('playFromZone')) {
+    add('playFromZone', { zone: 'deckTop' });
+  }
+  // 設置封鎖（バーストをセットできない／ミラージュ本来コスト必須）
+  if (/バーストをセットできない/.test(B) && !has('burstSetLock')) {
+    const payM = B.match(/リザーブのコア(\d+)個を[^。]{0,30}トラッシュに置かなければ/);
+    add('burstSetLock', {
+      target: /お互い/.test(B) ? 'both' : 'opponent',
+      payCores: payM ? Number(payM[1]) : 0,
+    });
+  }
+  if (/ミラージュカードをセットするとき[^。]{0,40}本来のコストを支払わなければセットできない/.test(B)
+      && !has('mirageSetCostLock')) {
+    add('mirageSetCostLock', { both: /お互い/.test(B) });
+  }
+  // Brave 容量變體：數えない／追加合體
+  if (/合体可能なブレイヴ数に数えない/.test(B) && !has('braveCapacityIgnore')) {
+    add('braveCapacityIgnore', {});
+  }
+  if (/追加で合体できる/.test(B) && !has('braveCapacity')) {
+    add('braveCapacity', { count: 3, onBrave: true });
+  }
+  // 疲勞せずにアタック/ブロックできる
+  if (/疲労せずにアタックできる/.test(B) && !has('attackWithoutExhaust')) {
+    const nameM = B.match(/カード名に「([^」]+)」を含む自分のスピリット/);
+    const famM = B.match(/系統[:：]?「([^」]+)」(?:\/「([^」]+)」)*を持つ自分のスピリット/);
+    add('attackWithoutExhaust', {
+      scope: nameM ? 'named' : famM ? 'family' : 'self',
+      name: nameM ? nameM[1] : null,
+      families: famM ? [famM[1], famM[2]].filter(Boolean) : null,
+      firstAttackOnly: /最初にアタックするとき/.test(B),
+      summonedTurnOnly: /召喚されたターンの最初/.test(B),
+    });
+  }
+  if (/疲労せずにブロックできる/.test(B) && !has('blockWithoutExhaust')) {
+    add('blockWithoutExhaust', { scope: 'self' });
+  }
+  // 牌庫破棄封鎖變體（お互いのデッキは…トラッシュに置けない）
+  if (/お互いのデッキは[^。]{0,40}トラッシュに置けない/.test(B) && !has('millProtection')) {
+    add('millProtection', { side: 'both' });
+  }
+  // 核心全移除變體（ただちに／そのスピリットのコアすべてを持ち主の〜）
+  m = B.match(/相手の[^。]{0,35}?コアすべてを(?:ただちに)?(ボイド|トラッシュ|リザーブ)に置(?:く|ける)/)
+    || B.match(/その(?:スピリット|アルティメット)(?:\/アルティメット)?のコアすべてを持ち主の(トラッシュ|リザーブ|ボイド)に置(?:く|ける)/);
+  if (m && !has('coreRemove') && !/することで/.test(B.slice(m.index, m.index + m[0].length + 4))) {
+    add('coreRemove', {
+      ...parseTargetSpec(B), side: 'opponent', count: 99, targets: 1,
+      to: m[1] === 'トラッシュ' ? 'trash' : m[1] === 'ボイド' ? 'void' : 'reserve',
+    });
+  }
+  // 手元破棄（手元≈手牌近似）／手札手元合計棄到N枚
+  m = B.match(/相手の手元にあるカード(\d+)枚を破棄(?:する|できる)/);
+  if (m && !has('discardOpponentHand')) {
+    add('discardOpponentHand', {
+      count: Number(m[1]), temoto: true,
+      perFieldMagic: /フィールドにあるマジックカード1枚につき/.test(B),
+      perBrave: /ブレイヴ1つにつき/.test(B),
+    });
+  }
+  m = B.match(/(相手|お互い|自分)[^。]{0,25}手札\/手元のカードを合計(\d+)枚以下になるように破棄/);
+  if (m && !has('discardDownTo')) {
+    add('discardDownTo', {
+      side: m[1] === '相手' ? 'opponent' : m[1] === 'お互い' ? 'both' : 'own',
+      total: Number(m[2]),
+    });
+  }
+  // 手牌全棄＋棄牌枚數分核心移除
+  if (/自分の手札を好きなだけ破棄し、破棄したカード1枚につきコア1個を/.test(B)
+      && !has('discardPerCoreRemove')) {
+    add('discardPerCoreRemove', { to: /トラッシュに置く/.test(B) ? 'trash' : 'reserve' });
+  }
+  // 時機移轉變體：系統全體ブロック時→アタック時／關鍵字效果→ブロック時
+  if (/系統[:：]?「[^」]+」を持つ自分のスピリットのブロック時効果すべてはアタック時にも発揮する/.test(B)
+      && !has('timingShift')) {
+    add('timingShift', { from: 'block', to: 'attack' });
+  }
+  m = B.match(/自分のスピリットが持つ【([^】]+)】の効果は、『このスピリットのブロック時』にも発揮される/);
+  if (m && !has('timingShift')) {
+    add('timingShift', { from: 'keywordEffect', to: 'block', keyword: m[1] });
+  }
+  // Brave 精靈狀態封鎖
+  if (/ブレイヴをスピリット状態にできない/.test(B) && !has('braveStateLock')) {
+    add('braveStateLock', { target: 'opponent' });
+  }
+  // 合體 BP 歸零（相手の合体スピリットすべての「合体時BP+」を0として扱う）
+  if (/「合体時BP\+」を0として扱う/.test(B) && !has('braveBpZero')) {
+    add('braveBpZero', {});
+  }
+  // 神技費用變更（【神技：4】を【神技：1】に変更する）
+  m = B.match(/【神技[:：](\d+)】を【神技[:：](\d+)】に変更する/);
+  if (m && !has('shingiCostSet')) {
+    add('shingiCostSet', { from: Number(m[1]), to: Number(m[2]) });
+  }
+  // Flash 額外費用（相手はフラッシュ効果を使うときNコスト余分）
+  m = B.match(/相手はフラッシュ効果を使うとき、?(\d+)コスト余分に支払わなければ使えない/);
+  if (m && !has('flashCostUp')) add('flashCostUp', { amount: Number(m[1]) });
+
+  // ---- 覆蓋率擴充批次 10b ----
+  // BP 固定/增減できる形
+  m = B.match(/相手のスピリット(?:\/アルティメット)?(\d+)体をBP(\d+)にできる/);
+  if (m && !has('bpSet')) add('bpSet', { side: 'opponent', count: Number(m[1]), bp: Number(m[2]) });
+  m = B.match(/相手のスピリット(?:\/アルティメット)?すべてをBP-(\d+)できる/);
+  if (m && !has('bpModify')) add('bpModify', { side: 'opponent', all: true, amount: -Number(m[1]) });
+  m = B.match(/相手のスピリット(?:\/アルティメット)?(\d+)体をBP-(\d+)できる/);
+  if (m && !has('bpModify')) add('bpModify', { side: 'opponent', count: Number(m[1]), amount: -Number(m[2]) });
+  // 視為/賦予（目標實例旗標，instanceColors/_instanceNames/_instanceFamilies 讀取）
+  if (/スピリット1体に、?本来持っている色とは別に、もう1色、好きな色を与える/.test(B)
+      && !has('colorGive')) {
+    add('colorGive', { scope: 'ownTarget' });
+  }
+  m = B.match(/スピリットすべては、カード名に「([^」]+)」と入っているものとして扱う/);
+  if (m && !has('nameTreat')) add('nameTreat', { name: m[1], contains: true, scope: 'ownAll' });
+  m = B.match(/相手のスピリット1体を「([^」]+)」としても扱える/);
+  if (m && !has('nameTreat')) add('nameTreat', { name: m[1], scope: 'opponentTarget' });
+  m = B.match(/系統[:：]?「([^」]+)」を持つ自分のスピリットすべてに、系統[:：]?「([^」]+)」を与える/);
+  if (m && !has('familyTreat')) add('familyTreat', { family: m[2], scope: 'ownAll', fromFamily: m[1] });
+  if (/相手のスピリット(?:\/アルティメット)?1体を最低Lvとして扱う/.test(B) && !has('lvTreat')) {
+    add('lvTreat', { minLv: true, scope: 'opponentTarget' });
+  }
+  m = B.match(/その指定した対象の色とシンボルは(赤|緑|紫|白|青|黄)として扱う/);
+  if (m && !has('colorTreat')) add('colorTreat', { colors: [COLOR_JA[m[1]]], scope: 'opponentTarget' });
+  // 生命保護變體（N以上減らされない／コストN以下から減らされない）
+  m = B.match(/自分のライフは(\d+)以上減らされない/);
+  if (m && !has('lifeProtection')) {
+    add('lifeProtection', { cap: Number(m[1]) - 1, perTurn: false, attackOnly: /アタックでは/.test(B) });
+  }
+  m = B.match(/コスト(\d+)以下の相手のスピリット(?:\/アルティメット)?から減らされない/);
+  if (m && !has('lifeProtection')) {
+    add('lifeProtection', { cap: 0, perTurn: false, attackerCostMax: Number(m[1]) });
+  }
+  // 使用限制顏色例外（相手は黄以外のカードを使用できない）
+  m = B.match(/相手は(赤|緑|紫|白|青|黄)以外のカードを使用できない/);
+  if (m && !has('playRestriction')) {
+    add('playRestriction', {
+      target: 'opponent', kind: 'any', types: null, costMax: null, costMin: null,
+      costs: null, freeOnly: false, oncePerTurn: false, colorExcept: COLOR_JA[m[1]],
+    });
+  }
+  // 手牌具名費用＝生命
+  m = B.match(/自分の手札にあるカード名に「([^」]+)」と入っている[^。]{0,30}カードすべてのコストを、?自分のライフと同じ数にする/);
+  if (m && !has('costSetNamed')) {
+    add('costSetNamed', { name: m[1], costFromLife: true });
+  }
+  // 不被攔截＋費用固定（ブロックされず、コストNになる）
+  m = B.match(/このスピリットは、ブロックされず、コスト(\d+)になる/);
+  if (m) {
+    if (!has('unblockable')) add('unblockable', { side: 'self' });
+    if (!has('costSet')) add('costSet', { cost: Number(m[1]), fieldOnly: true, battleOnly: true });
+  }
+  // スピリットソウル符號追加（關鍵字色數/究極/雙色）
+  m = B.match(/【スピリットソウル：([^】]+)】[^。]{0,40}このスピリットに[^。]{0,25}追加する/);
+  if (m && !has('symbolAdd')) {
+    const sym = m[1];
+    const count = /究極|∞/.test(sym) ? 1
+      : sym.includes('/') ? 1
+      : [...sym].filter((ch) => '赤緑紫白青黄'.includes(ch)).length || 1;
+    add('symbolAdd', { count, spiritSoul: true });
+  }
+  // 核心置ける變體
+  if (/アタックしている対象のコア1個をトラッシュに置ける/.test(B) && !has('coreRemove')) {
+    add('coreRemove', { side: 'opponent', count: 1, targets: 1, to: 'trash', attackerOnly: true });
+  }
+  if (/自分の(?:リザーブ|フィールド|トラッシュ)の以外のコア1個をライフに置ける/.test(B)
+      && !has('coreFromReserve')) {
+    add('coreFromReserve', { count: 1, dest: 'life', targets: 1 });
+  }
+  m = B.match(/コア1個を創界神ネクサスの「([^」]+)」に置ける/);
+  if (m && !has('coreToOwnSpirit')) {
+    add('coreToOwnSpirit', { count: 1, targets: 1, name: m[1] });
+  }
+  m = B.match(/コア1個を、コスト(\d+)以下の相手の創界神ネクサス1つからボイドに置ける/);
+  if (m && !has('coreRemove')) {
+    add('coreRemove', { side: 'opponent', count: 1, targets: 1, to: 'void', costMax: Number(m[1]) });
+  }
+  // 指定コスト效果封鎖
+  if (/指定したコストの手札\/フィールドの効果を発揮できない/.test(B)
+      && !has('effectNegation')) {
+    add('effectNegation', { scope: 'opponentAll', triggerOnly: null, specifiedCost: true });
+  }
+  if (/コスト1つを指定する/.test(B) && /指定したコストの/.test(B)
+      && !has('chooseEffectCostLock')) {
+    add('chooseEffectCostLock', {});
+  }
+  // 計數視為固定（相手のカウントはNとして扱い、増減できない）
+  m = B.match(/相手のカウントは、?(\d+)として扱い、増減できない/);
+  if (m && !has('counterTreat')) add('counterTreat', { value: Number(m[1]), target: 'opponent' });
+  // 儲備支付封鎖
+  if (/相手は、リザーブからコストを支払えない/.test(B) && !has('reservePayLock')) {
+    add('reservePayLock', { target: 'opponent' });
+  }
+  // 核心增益轉向
+  if (/相手が効果でボイドからコアを増やすとき、そのコアを置く場所をこのスピリットにする/.test(B)
+      && !has('coreGainRedirect')) {
+    add('coreGainRedirect', {});
+  }
+  // 攔截 Lv 合計限制
+  m = B.match(/Lv合計(\d+)以上のスピリット1体以上でないとブロックできず/);
+  if (m && !has('blockLvRestriction')) add('blockLvRestriction', { lvMin: Number(m[1]) });
+  // 爆發發動額外費用
+  m = B.match(/相手がバーストを発動するとき、相手は(\d+)コスト支払わなければ発動できない/);
+  if (m && !has('burstActivateCost')) add('burstActivateCost', { amount: Number(m[1]) });
+  // 煌臨條件變更（系統）
+  m = B.match(/条件を《系統[:：]?「([^」]+)」》にできる/);
+  if (m && !has('kourinCondChange')) add('kourinCondChange', { family: m[1] });
+  // 魔法使用支付（リザーブコアをトラッシュに置かなければ使用できない）
+  if (/相手は、マジックカード\/【[^】]+】を使用するとき[^。]{0,60}リザーブのコア1個をトラッシュに置かなければ使用できない/.test(B)
+      && !has('magicUsePay')) {
+    add('magicUsePay', { count: 1 });
+  }
+  // 手牌使用額外費用（トラッシュN枚につき1コスト余分）
+  m = B.match(/相手は、手札\/手元のカードを使用するとき、相手のトラッシュ(\d+)枚につき、1コスト余分に支払わなければ使用できない/);
+  if (m && !has('costUpPerTrash')) add('costUpPerTrash', { per: Number(m[1]) });
+  // 攻擊步驟結束封鎖變體
+  if (/効果でアタックステップを終了できない/.test(B) && !has('attackStepLock')) {
+    add('attackStepLock', { side: 'self' });
+  }
+
   clause.actions = actions;
   clause.conditionalIgnored = hasUnparsedCondition(body, clause);
   return actions;
@@ -2023,7 +2412,7 @@ function hasUnparsedCondition(body, clause = {}) {
   if (triggerPhrase) text = text.replace(triggerPhrase, '');
   const stripped = text.replace(/このターンの間|このバトルの間|その後|そうしたとき|可能なら|このとき|フィールドにいる間|BP0になったとき|この効果で破壊したとき|異なる|なければならない/g, '');
   // 批次7：なければ（不含「なら」子字串）與ある間也是條件，舊偵測漏掉
-  if (!/なら|なければ|とき|場合|している間|いる間|ある間/.test(stripped)) return false;
+  if (!/なら|なければ|とき|場合|している間|いる間|ある間|あれば|いれば/.test(stripped)) return false;
   const known = [
     /疲労状態の自分の.+スピリットがいるなら/,
     /自分の.+スピリットがいるなら/,
@@ -2148,7 +2537,7 @@ function hasUnparsedCondition(body, clause = {}) {
     /でしか使えない/,
     // ---- 批次9 條件真判定（game.js _conditionMet 同步實作）----
     // 前段效果結果（延遲判定：本回合事件計數）
-    /この効果で[^。]{0,40}(?:破棄したとき|消滅したとき|手札に加えたとき|ブレイヴが召喚されたとき|戻したとき|回復したとき|召喚したとき|破壊したとき|コアを\d*個?以上?置いたとき|バーストをセットしたとき)/,
+    /この効果で[^。]{0,40}(?:破棄したとき|消滅したとき|手札に加えたとき|ブレイヴが召喚されたとき|戻したとき|回復したとき|召喚したとき|破壊したとき|コアを(?:\d+個以上|\d*個)?置いたとき|バーストをセットしたとき)/,
     /(?:^|、)(?:破壊したとき|消滅したとき|破棄したとき|戻したとき|破壊できなかったとき|戻せなかったとき|重疲労したとき|疲労させたとき)、/,
     /バーストをセットしたとき/,
     // 開啟/命中卡判定（最後開啟卡/牌庫頂/U觸發棄牌）
@@ -2195,6 +2584,113 @@ function hasUnparsedCondition(body, clause = {}) {
     /自分のスピリットが疲労したとき/,
     /このスピリットが[^。]{0,25}疲労したとき/,
     /重疲労したとき/,
+    // ---- 批次10 條件真判定（game.js _conditionMet 同步實作）----
+    // 前段效果結果延遲判定擴充（そうしたとき/なら、戻したなら、手札に加えたとき等）
+    /(?:^|、|。)(?:さらに、|その後、)?(?:そうしたとき|そうしたなら|戻したなら|手札に加えたとき|コアを置いたとき|破棄できなかったとき)、/,
+    /[^。]{0,25}を戻したなら、/,
+    /この効果で[^。]{0,45}(?:できなかったとき|されたとき|疲労したとき|消滅\/破壊したとき)/,
+    // 存在條件擴充（系統多重/卡名包含/契約/神話Brave/場上關鍵字魔法/符號體）
+    /系統[:：]?「[^」]+」(?:\/「[^」]+」|と「[^」]+」)*を持つ自分の(?:スピリット|アルティメット|契約スピリット|スピリット\/ネクサス)(?:がいる(?:とき|間|なら)|があるなら)/,
+    /魂状態\/煌臨元を含む系統[:：]?「[^」]+」を持つ自分の契約スピリットがいる(?:とき|間)/,
+    /カード名に「[^」]+」(?:\/「[^」]+」)*を含む自分のスピリットがいる(?:とき|間)/,
+    /このスピリット以外の系統[:：]?「[^」]+」を持つ自分のスピリット\/ネクサスがあるなら/,
+    /自分の(?:赤|緑|紫|白|青|黄)\d色の神話ブレイヴがあるとき|自分の神話ブレイヴがあるとき/,
+    /(?:自分か相手の|自分の|相手の)アルティメットがいる(?:間|とき)/,
+    /自分のフィールドに【[^】]+】を持つ[^。]{0,25}が\d+枚以上あるとき/,
+    /フィールドにシンボル\d+つ以上のスピリットがいるとき/,
+    /自分のトラッシュに「[^」]+」が\d+枚以上ある間/,
+    /自分の(?:フィールド|トラッシュ)が【(?:赤|緑|紫|白|青|黄)シンボルのみ＆\d+つ以上】のとき/,
+    /自分のフィールドに系統[:：]?「[^」]+」を持つスピリットが\d+体以上いる(?:間|とき)/,
+    /自分のフィールドに系統[:：]?「[^」]+」を持つスピリット\/アルティメットしかいないとき/,
+    // 回合/計數/設置/手牌合計/自身卡名
+    /(?:自分の|相手の)ターンなら/,
+    /自分のカウント\d+\/\d+のとき/,
+    /(?:相手の|自分の)バーストがセットされているとき/,
+    /(?:自分の|相手の)手札\/手元(?:にあるカード)?の?合計枚数が相手と同じか(?:少ない|多い)とき/,
+    /相手の手札\/手元のカードが合計\d+枚以上のとき/,
+    /このスピリットが「[^」]+」なら/,
+    /(?:自分の)?(?:赤|緑|紫|白|青|黄)のミラージュをセットしていれば|ミラージュをセットしていれば/,
+    /自分の「[^」]+」があるとき/,
+    // 召喚來源/方式（summonedFrom/summonedStep/paidFullCost 旗標）
+    /(?:デッキ|手元|トラッシュ)から召喚(?:したとき|していたとき)/,
+    /手札から配置したとき/,
+    /本来のコストを支払って召喚(?:したとき|されたとき|され)/,
+    /バースト効果で召喚されたとき/,
+    /『お互いのアタックステップ』で召喚されたとき/,
+    /トラッシュから使用していたとき/,
+    /(?:手札にある)?このカードを使用するとき/,
+    // 事件條件（本回合事件計數/事件卡）
+    /(?:系統[:：]?「[^」]+」を持つ)?自分の(?:アルティメット|ブレイヴ)が召喚されたとき/,
+    /自分のネクサスが配置されたとき/,
+    /(?:自分の|相手の)アルティメットがアタックしたとき/,
+    /相手のスピリットが消滅したとき/,
+    /(?:自分の[^。]{0,30})?消滅\/破壊されたとき/,
+    /相手によって破壊されたとき/,
+    /(?:自分の)?ライフが増えたとき/,
+    /(?:自分か相手の|相手の|自分の)ライフが減(?:ったとき|るとき)/,
+    /相手の「デッキ破棄効果」が発揮するとき/,
+    /カウントが増えたとき/,
+    /(?:自分の|相手の)?スピリットが(?:効果で)?回復したとき|アタックしたスピリット\/アルティメットが効果で回復したとき/,
+    /(?:相手のスピリット\/アルティメット|自分の「[^」]+」)が[^。]{0,20}疲労したとき/,
+    /オープンされたとき/,
+    /手元に置かれたとき|手元にカードが置かれたとき/,
+    /(?:ミラージュ|バースト)をセットしたとき/,
+    /(?:相手のスピリット|対象と|このスピリットが[^。]{0,20})合体したとき/,
+    /【[^】]+】を発揮したとき/,
+    /召喚を\d+回以上していたとき/,
+    /(?:自分の「[^」]+」|自分のスピリット)がアタックしていたとき/,
+    /自分が系統[:：]?「[^」]+」を持つ[^。]{0,35}を(?:召喚|配置)するとき/,
+    /自分がアルティメットカードを召喚するとき/,
+    // 付費限制（canCombat/_payCombatCost 真支付，條件即支付本身）
+    /(?:破棄しなければ|疲労させなければ|破壊しなければ)(?:ブロック|アタック)できない/,
+    /指定する時、\d+コスト支払わなければ指定できない/,
+    /フラッシュ効果を使うとき、?\d+コスト余分に支払わなければ使えない/,
+    // ---- 批次10b 條件真判定 ----
+    /内容を見て、[^。]{0,35}のとき、そのバーストを破棄/,
+    /この効果で[^。]{0,40}(?:戻せなかったとき|破棄できなかったとき)/,
+    /自分が系統[:：]?「[^」]+」を持つ[^。]{0,40}を(?:召喚\/配置\/使用|召喚\/配置|召喚|配置|使用)するとき/,
+    /自分のフィールドに(?:赤|緑|紫|白|青|黄)のスピリットがいるとき/,
+    /自分の「[^」]+」(?:と「[^」]+」|\/「[^」]+」)+がいる(?:とき|間)/,
+    /自分の「[^」]+」(?:\/「[^」]+」)+がアタックしている間/,
+    /このスピリットのコアが\d+個以上のとき/,
+    /このスピリットの煌臨元に「[^」]+」があるとき/,
+    /(?:相手の|自分の)?トラッシュが\d+枚以上あるとき/,
+    /自分の手札が\d+枚のとき/,
+    /相手のスピリットが破壊されたとき/,
+    /^効果で召喚されたとき/,
+    /トラッシュにある間/,
+    /^このとき、/,
+    /ライフが減っていたなら/,
+    /バトル解決時[^。]{0,60}(?:BP\d+以下のとき|Lvが[^。]{0,30}以上のとき)/,
+    /系統[:：]?「[^」]+」を持つコスト\d+以上の自分のスピリットがアタックしている間/,
+    /カード名に「[^」]+」を含むカードを《[^》]*煌臨》するとき/,
+    /《煌臨》で系統[:：]?「[^」]+」を持つカードを重ねるとき/,
+    /(?:自分の「[^」]+」が|このスピリットに「[^」]+」(?:\/「[^」]+」)*を)《契約煌臨》(?:したとき|するとき)/,
+    /【[^】]+】で入れ替えるとき/,
+    /《神託》か効果でボイドからコアが増えたとき/,
+    /自分のネクサスが、?[^。]{0,35}効果で破壊されたとき/,
+    /バースト効果を持つカードが破棄されたとき|バーストカードが破棄されたとき/,
+    /この効果でそのスピリットのコアが0個になったとき/,
+    /バトルしている相手のスピリットを消滅\/破壊したとき/,
+    /《零転醒：自分のカウント\d+/,
+    /このスピリットを【[^】]+】で並べたとき/,
+    /自分のデッキの表向きのこのカードをドローするとき/,
+    /自分が《封印》したとき/,
+    /《顕現》していたとき/,
+    /この効果で系統[:：]?「[^」]+」(?:\/「[^」]+」|と「[^」]+」)*を持つカードを置いたとき/,
+    /手札にあるこのカードは、[^。]{0,70}効果で破棄されるとき/,
+    /(?:このカード|このスピリットカード)が相手の「[^」]+」で破棄されたとき/,
+    /相手のＵトリガー\/「[^」]+」によって自分のデッキからトラッシュに置かれたとき/,
+    /自分の(?:赤|緑|紫|白|青|黄)のミラージュ効果でトラッシュに置かれたとき/,
+    /カード名に「[^」]+」を含む自分のスピリットがいれば/,
+    /手元に置き、置いたとき/,
+    /相手の効果が発揮したとき/,
+    /相手の効果で手札かデッキに戻るとき/,
+    /自分のネクサスすべてが(?:赤|緑|紫|白|青|黄)なら/,
+    /自分がカード名に「[^」]+」を含むネクサスカードを配置するとき/,
+    /セットしているこのカードは、自分で破棄するとき/,
+    /このスピリットは、カード名に「[^」]+」を含むコスト\d+以下のカードの煌臨元になるとき/,
+    /自分のフィールドに【[^】]+】を持つマジックカードがある間/,
   ];
   return !known.some((re) => re.test(stripped));
 }

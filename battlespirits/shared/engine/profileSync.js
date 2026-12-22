@@ -10,6 +10,8 @@
 //                                         // 不含重播；勝敗統計由紀錄推導，不另存計數，
 //                                         // 避免兩台裝置合併時重複計數）
 //   dailyRecords: { [dateKey]: record },  // 每日挑戰（連勝由紀錄推導）
+//   rank: { rating, wins, losses, appliedIds, updatedAt }, // 段位分（批次9）
+//   favoriteCards: { [cardId]: { starred, updatedAt } },   // 卡片收藏（批次9）
 //   updatedAt,
 // }
 //
@@ -22,17 +24,27 @@
 //     不能讓練習場洗掉正式勝負/連勝。finishedAt 缺失者輸給有時間者，平手保留 local。
 //   - nickname 以 nicknameUpdatedAt 較新者勝（平手保留 local）；從未設定過的
 //     裝置（空暱稱、時間 0）不會覆蓋雲端暱稱；主動清空（時間較新）則會同步清空。
+//   - rank 以 updatedAt 較新整包勝（敗場扣分能同步）；平手/舊資料無時間
+//     取較高分，空裝置（0 分、時間 0）不會洗掉雲端段位（見 rank.js）。
+//   - favoriteCards 逐卡以 updatedAt 較新者勝，取消收藏（starred:false）
+//     是墓碑、會傳播到其他裝置；平手保留收藏（starred 勝）。
 //   - 已知限制：本機刪除戰績（戰績頁清除）不會傳播，雲端還有的紀錄下次下載會
 //     合併回來（無墓碑設計）；UI 文案有說明。
+
+import { sanitizeRankSync, mergeRankSync, emptyRankSync } from './rank.js';
+import { DECK_COLORS } from './deckSync.js';
 
 export const PROFILE_SYNC_LIMITS = {
   maxNicknameLength: 24,
   maxMatchRecords: 200,
   maxDailyDays: 730,
+  maxFavoriteCards: 1000, // 收藏＋取消墓碑合計上限（超過保留最新 1000 筆）
   maxPayloadBytes: 384 * 1024, // profile 部分 JSON 上限（牌組部分另有 deckSync 上限）
 };
 
 const MATCH_MODES = ['pve', 'hotseat', 'online', 'tutorial'];
+const DECK_KINDS = ['starter', 'own'];
+const CARD_ID_RE = /^[^\s\u0000-\u001f]{1,32}$/;
 const AI_DIFFICULTIES = ['easy', 'normal', 'hard'];
 const ID_RE = /^[^\s\u0000-\u001f]{1,64}$/;
 const DATE_KEY_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -78,6 +90,8 @@ export function emptyProfile() {
     nicknameUpdatedAt: 0,
     matchRecords: [],
     dailyRecords: {},
+    rank: emptyRankSync(),
+    favoriteCards: {},
     updatedAt: 0,
   };
 }
@@ -99,6 +113,14 @@ function sanitizeMatchRecord(raw) {
   const deckNames = Array.isArray(raw.deckNames)
     ? [cleanString(raw.deckNames[0], 100), cleanString(raw.deckNames[1], 100)]
     : [null, null];
+  // 批次9 分析欄位（舊紀錄沒有 → null，統計歸未知不硬猜）：
+  // 雙方牌組 id/主色/來源（預組或自組）與先攻玩家。
+  const pair = (v, clean) => (Array.isArray(v) ? [clean(v[0]), clean(v[1])] : [null, null]);
+  const deckIds = pair(raw.deckIds, (v) => (typeof v === 'string' && ID_RE.test(v) ? v : null));
+  const deckColors = pair(raw.deckColors, (v) => (DECK_COLORS.includes(v) ? v : null));
+  const deckKinds = pair(raw.deckKinds, (v) => (DECK_KINDS.includes(v) ? v : null));
+  const firstPlayerIndex = raw.firstPlayerIndex === 0 || raw.firstPlayerIndex === 1
+    ? raw.firstPlayerIndex : null;
   // 白名單重建：未知欄位一律丟棄，伺服器不儲存任意夾帶資料。
   // result/myDeckName/opponentDeckName 一律由 winnerIndex/myIndex/deckNames 推導，
   // 不信任上傳值，避免不一致的摘要污染統計。
@@ -112,6 +134,17 @@ function sanitizeMatchRecord(raw) {
     deckNames,
     myDeckName: myIndex === null ? null : deckNames[myIndex],
     opponentDeckName: myIndex === null ? null : deckNames[myIndex === 0 ? 1 : 0],
+    deckIds,
+    myDeckId: myIndex === null ? null : deckIds[myIndex],
+    opponentDeckId: myIndex === null ? null : deckIds[myIndex === 0 ? 1 : 0],
+    deckColors,
+    myColor: myIndex === null ? null : deckColors[myIndex],
+    opponentColor: myIndex === null ? null : deckColors[myIndex === 0 ? 1 : 0],
+    deckKinds,
+    myDeckKind: myIndex === null ? null : deckKinds[myIndex],
+    opponentDeckKind: myIndex === null ? null : deckKinds[myIndex === 0 ? 1 : 0],
+    firstPlayerIndex,
+    wentFirst: myIndex === null || firstPlayerIndex === null ? null : myIndex === firstPlayerIndex,
     turns: Number.isFinite(raw.turns) && raw.turns > 0 ? Math.min(999, Math.floor(raw.turns)) : null,
     aiDifficulty: AI_DIFFICULTIES.includes(raw.aiDifficulty) ? raw.aiDifficulty : null,
     endReason: cleanString(raw.endReason, 32) || 'game-end',
@@ -137,6 +170,41 @@ function sanitizeDailyRecord(key, raw) {
     difficulty: AI_DIFFICULTIES.includes(raw.difficulty) ? raw.difficulty : null,
     turns: Number.isFinite(raw.turns) && raw.turns > 0 ? Math.min(999, Math.floor(raw.turns)) : null,
   };
+}
+
+/**
+ * 清理卡片收藏：{ [cardId]: { starred, updatedAt } }。
+ * 也接受陣列形狀（['BS01-001', ...] 視為 starred、時間 0）方便舊/手寫資料。
+ * 壞 id/壞值丟棄；超過上限保留 updatedAt 最新者（墓碑太舊被裁掉時，
+ * 其他裝置的舊收藏可能復活——與牌組墓碑相同的已知限制）。
+ */
+export function sanitizeFavoriteCards(raw, { now = Date.now() } = {}) {
+  const entries = [];
+  if (Array.isArray(raw)) {
+    for (const id of raw) {
+      if (typeof id === 'string' && CARD_ID_RE.test(id)) entries.push([id, { starred: true, updatedAt: 0 }]);
+    }
+  } else if (raw && typeof raw === 'object') {
+    for (const [id, value] of Object.entries(raw)) {
+      if (!CARD_ID_RE.test(id)) continue;
+      if (value === true || value === false) {
+        entries.push([id, { starred: value, updatedAt: 0 }]);
+      } else if (value && typeof value === 'object' && typeof value.starred === 'boolean') {
+        entries.push([id, { starred: value.starred, updatedAt: cleanTimestamp(value.updatedAt, now) }]);
+      }
+    }
+  }
+  entries.sort((a, b) => b[1].updatedAt - a[1].updatedAt);
+  const out = {};
+  for (const [id, entry] of entries.slice(0, PROFILE_SYNC_LIMITS.maxFavoriteCards)) {
+    if (!(id in out)) out[id] = entry;
+  }
+  return out;
+}
+
+export function favoriteCardIds(favoriteCards) {
+  return Object.entries(sanitizeFavoriteCards(favoriteCards))
+    .filter(([, e]) => e.starred).map(([id]) => id);
 }
 
 function sortMatchRecords(records) {
@@ -185,6 +253,8 @@ export function sanitizeProfile(raw, { now = Date.now() } = {}) {
     nicknameUpdatedAt: cleanTimestamp(raw.nicknameUpdatedAt, now),
     matchRecords: sortMatchRecords([...recordById.values()]),
     dailyRecords,
+    rank: sanitizeRankSync(raw.rank, { now }),
+    favoriteCards: sanitizeFavoriteCards(raw.favoriteCards, { now }),
     updatedAt: cleanTimestamp(raw.updatedAt, now),
   };
 }
@@ -235,12 +305,31 @@ export function mergeProfiles(local, remote, { now = Date.now() } = {}) {
     delete dailyRecords[key]; // 超過上限刪最舊日期
   }
 
+  const { rank, source: rankFrom } = mergeRankSync(a.rank, b.rank, { now });
+
+  const favoriteCards = { ...a.favoriteCards };
+  let favoritesAdded = 0;
+  for (const [id, entry] of Object.entries(b.favoriteCards)) {
+    const prev = favoriteCards[id];
+    if (!prev) {
+      favoriteCards[id] = entry;
+      if (entry.starred) favoritesAdded++;
+    } else if (entry.updatedAt > prev.updatedAt
+      || (entry.updatedAt === prev.updatedAt && entry.starred && !prev.starred)) {
+      if (entry.starred && !prev.starred) favoritesAdded++;
+      favoriteCards[id] = entry; // 較新勝（含取消收藏墓碑）；平手保留收藏
+    }
+  }
+  const favoritesTotal = Object.values(favoriteCards).filter((e) => e.starred).length;
+
   const profile = {
     version: 1,
     nickname: nicknameFrom === 'remote' ? b.nickname : a.nickname,
     nicknameUpdatedAt: Math.max(a.nicknameUpdatedAt, b.nicknameUpdatedAt),
     matchRecords,
     dailyRecords,
+    rank,
+    favoriteCards: sanitizeFavoriteCards(favoriteCards, { now }),
     updatedAt: Math.max(a.updatedAt, b.updatedAt, now),
   };
   return {
@@ -251,6 +340,10 @@ export function mergeProfiles(local, remote, { now = Date.now() } = {}) {
       dailyAdded,
       dailyTotal: Object.keys(dailyRecords).length,
       nicknameFrom,
+      rankFrom,
+      rankRating: rank.rating,
+      favoritesAdded,
+      favoritesTotal,
     },
   };
 }

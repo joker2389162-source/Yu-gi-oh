@@ -14,6 +14,41 @@
 //   - 墓碑保留 180 天、上限 500 筆（取最新）；超過保留期的裝置若再上傳舊牌組，
 //     已刪除的牌組可能復活——這是無帳號同步的已知限制，UI 有提示保留代碼備份。
 
+// 牌組主色（批次9 對局數據分析用，client/server 共用同一套判定）：
+// 依 main 每張卡的數量加權統計顏色（多色卡每色各計一份），取最高者；
+// 平手依 DECK_COLORS 順序（白→紫）取先者，結果穩定可重現。
+// 無色/查不到卡/空牌組回 null（分析歸「未知」不硬猜）。
+export const DECK_COLORS = ['white', 'red', 'yellow', 'blue', 'green', 'purple'];
+export const DECK_COLOR_LABELS = {
+  white: '白', red: '赤', yellow: '黃', blue: '藍', green: '綠', purple: '紫',
+};
+
+export function dominantDeckColor(deck, getCard) {
+  if (!deck || !Array.isArray(deck.main) || typeof getCard !== 'function') return null;
+  const counts = new Map(DECK_COLORS.map((c) => [c, 0]));
+  for (const entry of deck.main) {
+    let card = null;
+    try { card = getCard(entry?.id); } catch { card = null; }
+    if (!card) continue;
+    const qty = Number.isFinite(entry.qty) && entry.qty > 0 ? entry.qty : 1;
+    for (const color of card.colors || []) {
+      if (counts.has(color)) counts.set(color, counts.get(color) + qty);
+    }
+  }
+  let best = null;
+  let bestCount = 0;
+  for (const color of DECK_COLORS) {
+    if (counts.get(color) > bestCount) { best = color; bestCount = counts.get(color); }
+  }
+  return best;
+}
+
+// 牌組來源：預組物件帶 group（standard/eternal/demo），自組牌組沒有。
+export function deckKindOf(deck) {
+  if (!deck || typeof deck !== 'object') return null;
+  return deck.group ? 'starter' : 'own';
+}
+
 export const DECK_SYNC_LIMITS = {
   maxDecks: 200, // 單一同步碼的牌組上限（上傳與合併後都檢查）
   maxTombstones: 500,

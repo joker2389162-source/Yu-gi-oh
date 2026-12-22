@@ -1,7 +1,7 @@
-// 「戰績」分頁：本機對戰紀錄統計＋對戰重播＋帳號雲端備份。
+// 「戰績」分頁：本機對戰紀錄統計＋勝率圖表＋對戰重播＋帳號雲端備份。
 // 資料預設只存在這台裝置的 localStorage（戰績 bs_match_records_v1、
 // 重播 bs_match_replays_v1）；使用者主動用同步碼備份時，暱稱/戰績摘要/
-// 每日挑戰才上傳（重播不上傳）。清除按鈕刪本機戰績與重播，雲端副本還在，
+// 每日挑戰/段位分/卡片收藏才上傳（重播不上傳）。清除按鈕刪本機資料，雲端副本還在，
 // 下次下載合併會回來（無刪除傳播，文案有說明）。
 // 重播只保留最近 MAX_REPLAYS 場（容量淘汰只刪重播、不影響戰績），
 // 舊紀錄／已被淘汰的場次顯示「無重播」。
@@ -50,6 +50,52 @@ function bucketRow(label, b, extra = '') {
     <td>${b.games}</td><td>${b.wins}</td><td>${b.losses}</td>
     <td>${formatWinRate(b.winRate)}</td>
   </tr>`;
+}
+
+// ---- 對局數據分析圖表（批次9）：純 CSS 橫條（inline style 寬度），不引外部庫 ----
+// 每列：標籤｜勝率條（寬度=勝率，50% 處有刻度）｜勝率%（勝-敗/場次）。
+// 場次 <5 標「樣本少」提醒不要過度解讀。
+const COLOR_BAR_HEX = {
+  white: '#d8d8d8', red: '#e5484d', yellow: '#f5c542',
+  blue: '#3e8ef7', green: '#46a758', purple: '#9e6bd8',
+};
+function winRateBarRow(label, b, hex = '#4f9cf9') {
+  const pct = b.winRate === null ? 0 : Math.round(b.winRate * 100);
+  return `<div style="display:flex;align-items:center;gap:8px;margin:5px 0;font-size:13px">
+    <span style="flex:0 0 34%;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${escHtml(label)}">${escHtml(label)}</span>
+    <span style="flex:1 1 auto;position:relative;height:14px;border-radius:7px;background:rgba(127,127,127,.22);overflow:hidden" role="img" aria-label="${escHtml(label)} 勝率 ${formatWinRate(b.winRate)}，${b.wins} 勝 ${b.losses} 敗">
+      <span style="display:block;height:100%;width:${pct}%;background:${hex};border-radius:7px"></span>
+      <span style="position:absolute;left:50%;top:0;bottom:0;width:1px;background:rgba(0,0,0,.35)"></span>
+    </span>
+    <span style="flex:0 0 auto;min-width:118px;text-align:right">${formatWinRate(b.winRate)}（${b.wins}勝${b.losses}敗/${b.games}場）${b.games < 5 ? ' <span class="hint-small">樣本少</span>' : ''}</span>
+  </div>`;
+}
+
+function analysisSectionHtml(s) {
+  const deckRows = s.byDeck.slice(0, 10).map((b) => winRateBarRow(
+    `${b.kind === 'starter' ? '預組・' : b.kind === 'own' ? '自組・' : ''}${b.name}`, b,
+  )).join('');
+  const colorRows = s.byOpponentColor.map((b) =>
+    winRateBarRow(`對手${b.label}色`, b, COLOR_BAR_HEX[b.color])).join('');
+  const firstRows = [
+    winRateBarRow('先攻', s.byFirstSecond.first, '#f5c542'),
+    winRateBarRow('後攻', s.byFirstSecond.second, '#9e6bd8'),
+  ].join('');
+  const unknownNotes = [
+    s.unknownOpponentColorGames ? `對手顏色未知 ${s.unknownOpponentColorGames} 場（舊紀錄或對手未結束離開）` : '',
+    s.unknownFirstSecondGames ? `先後攻未知 ${s.unknownFirstSecondGames} 場（舊紀錄）` : '',
+  ].filter(Boolean).join('；');
+  return `<div class="stats-analysis">
+    <h4>📈 對局數據分析（勝率圖表）</h4>
+    <p class="hint-small">橫條長度＝勝率，中間刻度是 50%。只算你的勝負視角（本機雙人不計入對手顏色/先後攻）。</p>
+    <h5 style="margin:12px 0 4px">依牌組／預組${s.byDeck.length > 10 ? `（顯示場次前 10，共 ${s.byDeck.length} 副）` : ''}</h5>
+    ${deckRows || '<p class="hint-small">尚無牌組戰績。</p>'}
+    <h5 style="margin:12px 0 4px">依對手顏色（對手牌組主色）</h5>
+    ${colorRows || '<p class="hint-small">尚無對手顏色資料（新對局結束後會自動記錄）。</p>'}
+    <h5 style="margin:12px 0 4px">依先攻／後攻</h5>
+    ${firstRows}
+    ${unknownNotes ? `<p class="hint-small">${unknownNotes}，未計入上方圖表。</p>` : ''}
+  </div>`;
 }
 
 const REPLAY_SPEEDS = [0.5, 1, 2, 4];
@@ -241,7 +287,7 @@ export function initStatsTab({ db = null } = {}) {
         <div class="rank-progress-bar" style="width:${Math.round(tier.progress * 100)}%"></div>
       </div>
       <div class="rank-ladder">${ladder}</div>
-      <p class="hint-small">隨機對戰勝 +${RANK_WIN_POINTS} 分、敗 -${RANK_LOSS_POINTS} 分（下限 0）；配對優先找接近分數的對手，等越久範圍越寬。房號房、再戰、單機與教學不計分。段位分只存在這台裝置，不隨同步碼備份，換裝置從青銅重新開始。</p>
+      <p class="hint-small">隨機對戰勝 +${RANK_WIN_POINTS} 分、敗 -${RANK_LOSS_POINTS} 分（下限 0）；配對優先找接近分數的對手，等越久範圍越寬。房號房、再戰、單機與教學不計分。段位分會隨下方同步碼雲端備份：換裝置輸入同一組同步碼下載還原即可接續（合併以較新的段位整包為準，敗場扣分也會同步；兩台同時打排位再同步，後同步者勝）。</p>
     </div>`;
   }
 
@@ -327,7 +373,7 @@ export function initStatsTab({ db = null } = {}) {
     try { remembered = localStorage.getItem('bs_deck_sync_code') || ''; } catch { /* ignore */ }
     return `<div class="account-sync deck-sync">
       <h4>👤 帳號與雲端戰績</h4>
-      <p class="deck-sync-warn">⚠️ 同步碼等同密碼，不要分享給任何人（拿到的人能讀寫你的全部牌組、暱稱與戰績）。伺服器重啟或部署平台清理可能遺失雲端資料，同步不是備份——請保留同步碼。合併規則：戰績與每日挑戰聯集合併、不覆蓋較新紀錄；本機清除戰績不會刪雲端副本，下次下載會合併回來。</p>
+      <p class="deck-sync-warn">⚠️ 同步碼等同密碼，不要分享給任何人（拿到的人能讀寫你的全部牌組、暱稱、戰績、段位與收藏）。伺服器重啟或部署平台清理可能遺失雲端資料，同步不是備份——請保留同步碼。合併規則：戰績與每日挑戰聯集合併、不覆蓋較新紀錄；段位以較新整包為準；收藏逐卡較新勝（取消收藏也會同步）；本機清除不會刪雲端副本，下次下載會合併回來。</p>
       <label>暱稱（顯示於線上對戰與大廳）
         <span class="deck-sync-row">
           <input id="account-nickname" type="text" maxlength="24" placeholder="未設定（顯示為玩家1/玩家2）" value="${escHtml(name)}" />
@@ -341,7 +387,7 @@ export function initStatsTab({ db = null } = {}) {
         <label class="deck-sync-check"><input id="account-sync-remember" type="checkbox" ${remembered ? 'checked' : ''} /> 在這台裝置記住同步碼（共用裝置請勿勾選）</label>
       </div>
       <div class="deck-sync-row">
-        <button id="account-sync-upload" type="button">⬆ 上傳備份（牌組＋戰績）</button>
+        <button id="account-sync-upload" type="button">⬆ 上傳備份（牌組＋戰績＋段位＋收藏）</button>
         <button id="account-sync-download" type="button">⬇ 下載還原/合併</button>
       </div>
       <p class="deck-sync-status" id="account-sync-status" aria-live="polite">${escHtml(accountStatus)}</p>
@@ -398,8 +444,8 @@ export function initStatsTab({ db = null } = {}) {
         } catch { /* ignore */ }
         const nickname = loadNickname().name;
         let text = action === 'upload'
-          ? `✅ 備份完成：牌組共 ${deckStore.all().length} 副、戰績 ${profileStats.recordsTotal} 場、每日挑戰 ${profileStats.dailyTotal} 天${nickname ? `、暱稱「${nickname}」` : ''}。換裝置輸入同一組同步碼即可還原。`
-          : `✅ 還原/合併完成：牌組共 ${deckStore.all().length} 副（新增 ${deckStats.added}）、戰績 ${profileStats.recordsTotal} 場（新增 ${profileStats.recordsAdded}）、每日挑戰 ${profileStats.dailyTotal} 天（新增 ${profileStats.dailyAdded}）${nickname ? `、暱稱「${nickname}」` : ''}。本機獨有紀錄保留、不覆蓋較新紀錄。`;
+          ? `✅ 備份完成：牌組共 ${deckStore.all().length} 副、戰績 ${profileStats.recordsTotal} 場、每日挑戰 ${profileStats.dailyTotal} 天、段位 ${profileStats.rankRating} 分、收藏 ${profileStats.favoritesTotal} 張${nickname ? `、暱稱「${nickname}」` : ''}。換裝置輸入同一組同步碼即可還原。`
+          : `✅ 還原/合併完成：牌組共 ${deckStore.all().length} 副（新增 ${deckStats.added}）、戰績 ${profileStats.recordsTotal} 場（新增 ${profileStats.recordsAdded}）、每日挑戰 ${profileStats.dailyTotal} 天（新增 ${profileStats.dailyAdded}）、段位 ${profileStats.rankRating} 分、收藏 ${profileStats.favoritesTotal} 張（新增 ${profileStats.favoritesAdded}）${nickname ? `、暱稱「${nickname}」` : ''}。本機獨有紀錄保留、不覆蓋較新紀錄。`;
         if (action === 'upload' && result.persisted === false) {
           text += ' ⚠️ 伺服器未能寫入檔案，目前只存在記憶體，伺服器重啟後會遺失。';
         }
@@ -456,6 +502,8 @@ export function initStatsTab({ db = null } = {}) {
         紀錄預設只存在這台裝置的瀏覽器，用上方同步碼備份才上傳（重播不上傳）；最多保留最近 ${MAX_MATCH_RECORDS} 場，超出自動刪最舊。
         重播保留最近 ${MAX_REPLAYS} 場（容量不足時先淘汰舊重播，不影響戰績統計）。</p>
 
+        ${analysisSectionHtml(s)}
+
         <h4>各模式</h4>
         <div class="stats-table-wrap"><table class="stats-table">
           <thead><tr><th>模式</th><th>場次</th><th>勝</th><th>敗</th><th>勝率</th></tr></thead>
@@ -510,7 +558,7 @@ export function initStatsTab({ db = null } = {}) {
     });
 
     root.querySelector('#stats-clear')?.addEventListener('click', () => {
-      if (!confirm(`確定清除本機全部 ${records.length} 場對戰紀錄、重播、每日挑戰紀錄（含連勝）與段位分？此動作無法復原，段位會回到青銅 0 分。注意：已用同步碼備份到雲端的戰績副本不會被刪，下次下載合併會回來（段位分不上雲端，刪了就沒了）。`)) return;
+      if (!confirm(`確定清除本機全部 ${records.length} 場對戰紀錄、重播、每日挑戰紀錄（含連勝）與段位分？此動作無法復原，段位會回到青銅 0 分。注意：已用同步碼備份到雲端的戰績與段位副本不會被刪，下次下載合併會回來（卡片收藏不在清除範圍）。`)) return;
       if (!confirm('再次確認：真的要把本機戰績、重播、每日挑戰與段位分全部刪掉嗎？')) return;
       stopPlaying();
       openReplay = null;

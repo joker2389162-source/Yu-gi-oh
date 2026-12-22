@@ -1,16 +1,21 @@
-// 本機帳號資料：暱稱＋雲端備份的 profile 組裝/合併寫回。
+// 本機帳號資料：暱稱＋卡片收藏＋雲端備份的 profile 組裝/合併寫回。
 // 暱稱存 localStorage（bs_nickname_v1，含更新時間供合併判定）；
+// 收藏存 bs_favorite_cards_v1（逐卡 { starred, updatedAt }，取消是墓碑、
+// 會隨同步碼傳播）；段位沿用 rank.js 的 bs_rank_v1（含 updatedAt）。
 // 戰績/每日挑戰沿用 matchRecords.js / dailyChallenge.js 的本機紀錄，
-// 這裡只負責把三者組裝成 shared/engine/profileSync.js 的 profile 形狀上傳，
+// 這裡負責把全部組裝成 shared/engine/profileSync.js 的 profile 形狀上傳，
 // 以及把雲端合併結果寫回本機（聯集合併，不覆蓋較新紀錄）。
 // storage 可注入假物件，方便 Node 測試。
 import {
   sanitizeNickname, validateNickname, sanitizeProfile, mergeProfiles,
+  sanitizeFavoriteCards, favoriteCardIds,
 } from '../../shared/engine/profileSync.js';
+import { loadRankSync, replaceRank } from '../../shared/engine/rank.js';
 import { loadMatchRecords, replaceMatchRecords } from './matchRecords.js';
 import { loadDailyRecords, replaceDailyRecords } from './dailyChallenge.js';
 
 export const NICKNAME_KEY = 'bs_nickname_v1';
+export const FAVORITE_CARDS_KEY = 'bs_favorite_cards_v1';
 export { validateNickname };
 
 function defaultStorage() {
@@ -61,7 +66,56 @@ export function saveNickname(raw, storage = defaultStorage(), now = Date.now()) 
   return { ok: true, name, error: null };
 }
 
-/** 組裝上傳用 profile：暱稱＋戰績摘要＋每日挑戰（連勝由紀錄推導）。 */
+/** 讀卡片收藏原始表 { [cardId]: { starred, updatedAt } }（含取消墓碑）。 */
+export function loadFavoriteCards(storage = defaultStorage()) {
+  if (!storage) return {};
+  try {
+    return sanitizeFavoriteCards(JSON.parse(storage.getItem(FAVORITE_CARDS_KEY) || 'null'));
+  } catch {
+    return {};
+  }
+}
+
+function writeFavoriteCards(favoriteCards, storage) {
+  if (!storage) return false;
+  try {
+    storage.setItem(FAVORITE_CARDS_KEY, JSON.stringify(sanitizeFavoriteCards(favoriteCards)));
+    return true;
+  } catch {
+    return false; // 配額滿/隱私模式：收藏寫不進去不影響查卡
+  }
+}
+
+/** 目前收藏中的卡 id 集合（篩選/星號顯示用）。 */
+export function loadFavoriteCardIdSet(storage = defaultStorage()) {
+  return new Set(favoriteCardIds(loadFavoriteCards(storage)));
+}
+
+export function isFavoriteCard(cardId, storage = defaultStorage()) {
+  return loadFavoriteCards(storage)[cardId]?.starred === true;
+}
+
+/**
+ * 標星/取消收藏一張卡。取消寫墓碑（starred:false＋時間），同步時能
+ * 傳播到其他裝置、不會被舊收藏復活。回傳切換後是否收藏中。
+ */
+export function toggleFavoriteCard(cardId, storage = defaultStorage(), now = Date.now()) {
+  if (typeof cardId !== 'string' || !cardId) return false;
+  const favorites = loadFavoriteCards(storage);
+  const starred = favorites[cardId]?.starred !== true;
+  favorites[cardId] = { starred, updatedAt: now };
+  writeFavoriteCards(favorites, storage);
+  return starred;
+}
+
+/** 整包取代本機收藏（雲端合併結果寫回用）。 */
+export function replaceFavoriteCards(favoriteCards, storage = defaultStorage()) {
+  const cleaned = sanitizeFavoriteCards(favoriteCards);
+  writeFavoriteCards(cleaned, storage);
+  return cleaned;
+}
+
+/** 組裝上傳用 profile：暱稱＋戰績＋每日挑戰＋段位分＋卡片收藏。 */
 export function exportProfilePayload(storage = defaultStorage()) {
   const { name, updatedAt } = loadNickname(storage);
   return sanitizeProfile({
@@ -70,6 +124,8 @@ export function exportProfilePayload(storage = defaultStorage()) {
     nicknameUpdatedAt: updatedAt,
     matchRecords: loadMatchRecords(storage),
     dailyRecords: loadDailyRecords(storage),
+    rank: loadRankSync(storage),
+    favoriteCards: loadFavoriteCards(storage),
     updatedAt: Date.now(),
   });
 }
@@ -84,6 +140,8 @@ export function mergeRemoteProfile(remote, storage = defaultStorage()) {
   const { profile, stats } = mergeProfiles(local, sanitizeProfile(remote));
   replaceMatchRecords(profile.matchRecords, storage);
   replaceDailyRecords(profile.dailyRecords, storage);
+  replaceRank(profile.rank, storage); // 段位較新整包勝（見 rank.js mergeRankSync）
+  replaceFavoriteCards(profile.favoriteCards, storage);
   // 暱稱連同它的更新時間一起寫回，之後再上傳不會把舊暱稱當新暱稱壓回去。
   writeNickname(profile.nickname, profile.nicknameUpdatedAt, storage);
   return stats;
