@@ -1,3 +1,5 @@
+import { encodeDeck, decodeDeck } from '../../shared/engine/deckCode.js';
+
 const KEY = 'bs_decks_v1';
 
 function load() {
@@ -50,6 +52,41 @@ export const deckStore = {
   remove(id) {
     cache = cache.filter((d) => d.id !== id);
     save(cache);
+  },
+  exportCode(id) {
+    const deck = this.get(id);
+    return deck ? encodeDeck(deck) : null;
+  },
+  importCode(code) {
+    const parsed = decodeDeck(code);
+    const deck = {
+      id: `deck_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
+      ...parsed,
+    };
+    cache.push(deck);
+    save(cache);
+    return deck;
+  },
+  exportAllJson() {
+    return JSON.stringify(cache, null, 2);
+  },
+  importAllJson(text) {
+    const parsed = JSON.parse(text);
+    if (!Array.isArray(parsed)) throw new Error('備份檔格式錯誤');
+    let added = 0;
+    for (const d of parsed) {
+      if (!d || !Array.isArray(d.main)) continue;
+      cache.push({
+        id: `deck_${Date.now()}_${Math.floor(Math.random() * 100000)}_${added}`,
+        name: d.name || '匯入的牌組',
+        format: d.format || 'standard',
+        main: d.main,
+        contractCardId: d.contractCardId || null,
+      });
+      added++;
+    }
+    save(cache);
+    return added;
   },
   addCard(deckId, cardId, delta = 1) {
     const d = this.get(deckId);

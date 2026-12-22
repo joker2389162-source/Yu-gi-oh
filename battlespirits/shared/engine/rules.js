@@ -17,7 +17,7 @@ export const COLOR_LABELS = {
 
 export const TURN_STEPS = [
   'start', // 開始步驟：回合開始時效果觸發
-  'core', // Core步驟：可從儲備區移動1個核心到場上卡片
+  'core', // Core步驟：從虛空放1個核心到儲備區（先攻第一回合跳過）
   'draw', // 抽牌步驟：抽1張牌
   'refresh', // 復甦步驟：棄核區核心全數移回儲備區
   'main', // 主要步驟：召喚／使用魔法／設置爆發卡

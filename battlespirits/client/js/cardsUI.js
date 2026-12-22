@@ -20,7 +20,7 @@ export function initCardsTab({ db, setsData, getEditingDeckId, deckStore, refres
 
   root.innerHTML = `
     <div class="toolbar">
-      <input id="card-search" type="search" placeholder="搜尋卡名或效果文字關鍵字" />
+      <input id="card-search" type="search" placeholder="搜尋卡名/卡號/系統/效果（空格分隔多關鍵字）" />
       <select id="card-type-filter">
         <option value="all">全部種類</option>
         <option value="spirit">Spirit</option>
@@ -42,6 +42,19 @@ export function initCardsTab({ db, setsData, getEditingDeckId, deckStore, refres
         <option value="all">全部卡包／系列</option>
         ${setOptionsHtml}
       </select>
+      <select id="card-cost-filter">
+        <option value="all">全部費用</option>
+        <option value="0-2">費用 0-2</option>
+        <option value="3-4">費用 3-4</option>
+        <option value="5-6">費用 5-6</option>
+        <option value="7-99">費用 7+</option>
+      </select>
+      <select id="card-sort">
+        <option value="set">排序：卡包</option>
+        <option value="cost">排序：費用低→高</option>
+        <option value="bp">排序：BP高→低</option>
+        <option value="name">排序：卡名</option>
+      </select>
       <label class="chk"><input type="checkbox" id="card-collab-filter" /> 只看合作卡</label>
       <label class="chk"><input type="checkbox" id="card-awoken-filter" /> 顯示轉醒背面卡（僅供查閱，不能直接加入卡組）</label>
     </div>
@@ -58,6 +71,8 @@ export function initCardsTab({ db, setsData, getEditingDeckId, deckStore, refres
   const colorEl = root.querySelector('#card-color-filter');
   const setEl = root.querySelector('#card-set-filter');
   const collabEl = root.querySelector('#card-collab-filter');
+  const costEl = root.querySelector('#card-cost-filter');
+  const sortEl = root.querySelector('#card-sort');
   const awokenEl = root.querySelector('#card-awoken-filter');
 
   // 卡池已成長到上萬張，一次把符合條件的卡全部畫成DOM節點＋外部卡圖請求會非常卡，
@@ -75,23 +90,30 @@ export function initCardsTab({ db, setsData, getEditingDeckId, deckStore, refres
     const showAwoken = awokenEl.checked;
     const editingId = getEditingDeckId();
 
+    const terms = q.split(/\s+/).filter(Boolean);
+    const [costMin, costMax] = costEl.value === 'all' ? [0, 99] : costEl.value.split('-').map(Number);
     const list = db.allCards().filter((c) => {
       if (!showAwoken && c.awokenForm) return false;
       if (type !== 'all' && c.type !== type) return false;
       if (color !== 'all' && !(c.colors || []).includes(color)) return false;
       if (setFilter !== 'all' && c.set !== setFilter) return false;
       if (collabOnly && !c.collab) return false;
-      if (
-        q &&
-        !(
-          c.name.toLowerCase().includes(q) ||
-          (c.textZh || '').toLowerCase().includes(q) ||
-          (c.text || '').toLowerCase().includes(q)
-        )
-      )
-        return false;
+      if ((c.cost ?? 0) < costMin || (c.cost ?? 0) > costMax) return false;
+      if (terms.length) {
+        const haystack = [
+          c.id, c.name, c.set, c.rarity,
+          ...(c.family || []),
+          c.textZh || '', c.text || '',
+        ].join(' ').toLowerCase();
+        if (!terms.every((t) => haystack.includes(t))) return false;
+      }
       return true;
     });
+    const sortBy = sortEl.value;
+    if (sortBy === 'cost') list.sort((a, b) => (a.cost ?? 0) - (b.cost ?? 0) || a.id.localeCompare(b.id));
+    else if (sortBy === 'bp') list.sort((a, b) => (b.bp ?? 0) - (a.bp ?? 0) || a.id.localeCompare(b.id));
+    else if (sortBy === 'name') list.sort((a, b) => a.name.localeCompare(b.name, 'ja'));
+    else list.sort((a, b) => a.id.localeCompare(b.id));
 
     const visible = list.slice(0, shownCount);
     countHint.textContent = `符合條件共 ${list.length} 張，目前顯示 ${visible.length} 張。要加入卡組請先到「卡組編輯」分頁建立/選擇一副卡組。`;
@@ -106,7 +128,9 @@ export function initCardsTab({ db, setsData, getEditingDeckId, deckStore, refres
         onAdd: editingId
           ? () => {
               deckStore.addCard(editingId, card.id, 1);
+              const scrollY = window.scrollY;
               renderNow();
+              window.scrollTo(0, scrollY);
               refreshDeckUI();
             }
           : () => alert('請先到「卡組編輯」分頁建立或選擇一副要編輯的卡組。'),
@@ -157,6 +181,8 @@ export function initCardsTab({ db, setsData, getEditingDeckId, deckStore, refres
   setEl.onchange = render;
   collabEl.onchange = render;
   awokenEl.onchange = render;
+  costEl.onchange = render;
+  sortEl.onchange = render;
   render();
 
   return { render };

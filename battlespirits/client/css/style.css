@@ -286,3 +286,34 @@ code { background: var(--panel-2); padding: 1px 5px; border-radius: 4px; }
   .bs-card-grid { grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); }
   .hand-card { width: 112px; }
 }
+
+/* ---- 新增面板（Flash/選目標/魂狀態/牌組備份） ---- */
+.flash-box, .effect-choice-box, .effect-log, .soul-mirage-zone {
+  margin: 8px 0; padding: 10px 12px; border-radius: 8px;
+  background: rgba(255, 193, 7, 0.12); border: 1px solid rgba(255, 193, 7, 0.45);
+  display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
+}
+.effect-choice-box { background: rgba(33, 150, 243, 0.12); border-color: rgba(33, 150, 243, 0.45); }
+.effect-log { background: rgba(76, 175, 80, 0.10); border-color: rgba(76, 175, 80, 0.4); flex-direction: column; align-items: flex-start; }
+.soul-mirage-zone { background: rgba(156, 39, 176, 0.10); border-color: rgba(156, 39, 176, 0.4); }
+.deck-backup { margin: 12px 0; display: flex; flex-direction: column; gap: 6px; }
+.deck-backup button, .deck-import-file { min-height: 36px; }
+.tag--soul { background: #7b1fa2; color: #fff; }
+.tag--mirage { background: #00838f; color: #fff; }
+.tag--brave { background: #ef6c00; color: #fff; }
+@media (max-width: 760px) {
+  .flash-box, .effect-choice-box, .soul-mirage-zone { padding: 8px; font-size: 13px; }
+  .flash-box button, .effect-choice-box button, .soul-mirage-zone button {
+    min-height: 40px; padding: 8px 12px; flex: 1 1 auto;
+  }
+  .deck-backup button { min-height: 42px; width: 100%; }
+  .toolbar { flex-wrap: wrap; }
+  .toolbar input[type="search"] { flex: 1 1 100%; font-size: 16px; min-height: 44px; }
+  .hc-actions { display: flex; flex-wrap: wrap; gap: 4px; }
+  .hc-actions button { flex: 1 1 45%; }
+  .field-card { max-width: 46vw; overflow-wrap: anywhere; }
+  .hand-card { max-width: 70vw; }
+  .player-stats { overflow-wrap: anywhere; }
+  .deck-list-item { flex-wrap: wrap; gap: 6px; }
+  .deck-list-item button { min-height: 36px; }
+}

@@ -1,4 +1,5 @@
 import { validateDeck, FORMATS } from '../../shared/engine/format.js';
+const escHtml = (v) => String(v ?? '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
 
 export function initDeckTab({ db, deckStore, startersData, setEditingDeckId, getEditingDeckId, cardsUIRef }) {
   const root = document.getElementById('tab-deck');
@@ -13,6 +14,12 @@ export function initDeckTab({ db, deckStore, startersData, setEditingDeckId, get
             ${Object.values(FORMATS).map((f) => `<option value="${f.id}">${f.label}</option>`).join('')}
           </select>
           <button id="new-deck-btn">＋ 新增空白卡組</button>
+        </div>
+        <div class="deck-backup">
+          <h4>牌組代碼／備份</h4>
+          <button id="deck-import-code-btn">匯入牌組代碼</button>
+          <button id="deck-export-all-btn">匯出全部牌組（檔案）</button>
+          <label class="deck-import-file">匯入備份檔 <input id="deck-import-file" type="file" accept=".json" /></label>
         </div>
         <div class="starter-import">
           <h4>從現行預組匯入</h4>
@@ -37,7 +44,7 @@ export function initDeckTab({ db, deckStore, startersData, setEditingDeckId, get
       const item = document.createElement('div');
       item.className = 'deck-list-item' + (getEditingDeckId() === deck.id ? ' active' : '');
       const total = deck.main.reduce((s, e) => s + e.qty, 0);
-      item.innerHTML = `<span>${deck.name}（${FORMATS[deck.format]?.label || deck.format}・${total}張）</span>`;
+      item.innerHTML = `<span>${escHtml(deck.name)}（${FORMATS[deck.format]?.label || deck.format}・${total}張）</span>`;
       item.onclick = () => {
         setEditingDeckId(deck.id);
         renderList();
@@ -56,6 +63,19 @@ export function initDeckTab({ db, deckStore, startersData, setEditingDeckId, get
         renderEditor();
         cardsUIRef.render();
       };
+      const exportBtn = document.createElement('button');
+      exportBtn.textContent = '複製代碼';
+      exportBtn.onclick = async (e) => {
+        e.stopPropagation();
+        const code = deckStore.exportCode(deck.id);
+        try {
+          await navigator.clipboard.writeText(code);
+          alert('牌組代碼已複製，貼到另一台裝置匯入即可。');
+        } catch {
+          prompt('複製這串牌組代碼：', code);
+        }
+      };
+      item.appendChild(exportBtn);
       item.appendChild(delBtn);
       listEl.appendChild(item);
     }
@@ -78,7 +98,7 @@ export function initDeckTab({ db, deckStore, startersData, setEditingDeckId, get
 
     editorEl.innerHTML = `
       <div class="deck-editor-head">
-        <input id="deck-name-input" type="text" value="${deck.name}" />
+        <input id="deck-name-input" type="text" value="${escHtml(deck.name)}" />
         <select id="deck-format-input">
           ${Object.values(FORMATS).map((f) => `<option value="${f.id}" ${f.id === deck.format ? 'selected' : ''}>${f.label}</option>`).join('')}
         </select>
@@ -186,6 +206,42 @@ export function initDeckTab({ db, deckStore, startersData, setEditingDeckId, get
     setEditingDeckId(deck.id);
     renderList();
     renderEditor();
+  };
+
+  root.querySelector('#deck-import-code-btn').onclick = () => {
+    const code = prompt('貼上牌組代碼（BSDECK1. 開頭）：');
+    if (!code) return;
+    try {
+      const deck = deckStore.importCode(code);
+      setEditingDeckId(deck.id);
+      renderList();
+      renderEditor();
+      alert(`已匯入「${deck.name}」。`);
+    } catch (e) {
+      alert('匯入失敗：' + e.message);
+    }
+  };
+
+  root.querySelector('#deck-export-all-btn').onclick = () => {
+    const blob = new Blob([deckStore.exportAllJson()], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'battle-spirits-decks.json';
+    a.click();
+    URL.revokeObjectURL(a.href);
+  };
+
+  root.querySelector('#deck-import-file').onchange = async (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    try {
+      const added = deckStore.importAllJson(await file.text());
+      renderList();
+      alert(`已匯入 ${added} 副牌組。`);
+    } catch (err) {
+      alert('匯入失敗：' + err.message);
+    }
+    e.target.value = '';
   };
 
   renderList();

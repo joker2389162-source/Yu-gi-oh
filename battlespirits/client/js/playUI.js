@@ -1,5 +1,6 @@
 import { Game } from '../../shared/engine/game.js';
-import { aiRunMainStep, aiRunCoreStep, aiDecideBlockForOpponent, aiAutoResolveBurst } from '../../shared/engine/ai.js';
+const escHtml = (v) => String(v ?? '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+import { aiRunMainStep, aiRunCoreStep, aiDecideBlockForOpponent, aiAutoResolveBurst, aiRunFlashWindows } from '../../shared/engine/ai.js';
 import { validateDeck } from '../../shared/engine/format.js';
 import { STEP_LABELS } from '../../shared/engine/rules.js';
 import { NetClient } from './netClient.js';
@@ -9,18 +10,41 @@ function keywordLabel(k) {
   return KEYWORD_LABELS[k] || k;
 }
 
+// 與引擎 Game.playCost 相同的計算（折抵後費用＋召喚最低放置能量），
+// 讓手牌的「打得起」灰階判斷跟引擎一致，不會出現按鈕亮著卻打不出去。
+function playCostTotal(card, me) {
+  const isFieldCard = ['spirit', 'nexus', 'ultimate', 'brave'].includes(card.type);
+  let minCores = 0;
+  if (isFieldCard && Array.isArray(card.bpLevels) && card.bpLevels.length) {
+    minCores = card.type === 'ultimate'
+      ? (card.bpLevels.find((l) => l.lv === 3) || card.bpLevels[card.bpLevels.length - 1]).cores
+      : card.bpLevels[0].cores;
+  }
+  let alleviation = 0;
+  if (card.costAlleviationColor) {
+    const matching = me.field.filter((inst) => {
+      const c = dbRef.getCard(inst.cardId);
+      return (c.colors || []).includes(card.costAlleviationColor);
+    }).length;
+    alleviation = Math.min(matching, card.costAlleviationCount || 1);
+  }
+  return Math.max(0, card.cost - alleviation) + minCores;
+}
+let dbRef = null;
+
 const AI_ATTACK_BP_RATIO = 0.6;
 
 function pickAiAttacker(game, aiIdx) {
   const p = game._p(aiIdx);
   const defIdx = game.opponentIndex(aiIdx);
-  const defField = game._p(defIdx).field;
-  const bestDefBp = defField.length ? Math.max(...defField.map((c) => game.effectiveBp(c))) : 0;
-  const candidates = p.field.filter((c) => !c.attackedThisTurn && c.summonedTurn !== game.turnNumber);
-  return candidates.find((c) => game.effectiveBp(c) >= bestDefBp * AI_ATTACK_BP_RATIO || defField.length === 0) || null;
+  const defBlockers = game._p(defIdx).field.filter((c) => game.canCombat(c));
+  const bestDefBp = defBlockers.length ? Math.max(...defBlockers.map((c) => game.effectiveBp(c))) : 0;
+  const candidates = p.field.filter((c) => game.canCombat(c));
+  return candidates.find((c) => game.effectiveBp(c) >= bestDefBp * AI_ATTACK_BP_RATIO || defBlockers.length === 0) || null;
 }
 
 export function initPlayTab({ db, deckStore, startersData }) {
+  dbRef = db;
   const root = document.getElementById('tab-play');
   let match = null; // { kind:'local', game, mode, aiIndex } | { kind:'online', net }
   // 煌臨／究極特殊召喚的「選擇目標」互動狀態：
@@ -45,7 +69,7 @@ export function initPlayTab({ db, deckStore, startersData }) {
     const buttons = root.querySelectorAll('.mode-btn');
 
     function deckSelectOptions() {
-      const own = deckStore.all().map((d) => `<option value="own:${d.id}">${d.name}</option>`).join('');
+      const own = deckStore.all().map((d) => `<option value="own:${d.id}">${escHtml(d.name)}</option>`).join('');
       const starters = startersData.starters.map((s) => `<option value="starter:${s.id}">${s.name}（預組）</option>`).join('');
       return own + starters;
     }
@@ -120,7 +144,7 @@ export function initPlayTab({ db, deckStore, startersData }) {
       body.innerHTML = `
         <p class="hint">連線對戰需要你自己啟動 <code>battlespirits/server</code>（<code>npm install && npm start</code>），
         並填入該伺服器的 WebSocket 位址（例如同機測試用 <code>ws://localhost:8080</code>；若部署到雲端主機，改成你的網址）。</p>
-        <label>伺服器位址 <input id="ws-url" type="text" value="ws://localhost:8080" /></label>
+        <label>伺服器位址 <input id="ws-url" type="text" value="${localStorage.getItem('bs_server_url') || 'ws://localhost:8080'}" /></label>
         <label>我的卡組 <select id="online-my-deck">${deckSelectOptions()}</select></label>
         <div class="online-actions">
           <button id="online-create">建立房間</button>
@@ -129,10 +153,20 @@ export function initPlayTab({ db, deckStore, startersData }) {
           <button id="online-join">加入房間</button>
         </div>
         <div id="online-status" class="deck-status"></div>
+        ${localStorage.getItem('bs_online_session') ? '<button id="online-resume">回到上一場連線對局（斷線重連）</button>' : ''}
       `;
       const statusEl = body.querySelector('#online-status');
       const myDeckSel = body.querySelector('#online-my-deck');
 
+      body.querySelector('#online-resume')?.addEventListener('click', async () => {
+        try {
+          const session = JSON.parse(localStorage.getItem('bs_online_session'));
+          statusEl.textContent = '重連中...';
+          await startOnlineMatch({ url: session.url, deck: null, join: null, statusEl, resume: session });
+        } catch (e) {
+          statusEl.textContent = '重連失敗：' + e.message;
+        }
+      });
       body.querySelector('#online-create').onclick = async () => {
         const deck = resolveDeck(myDeckSel.value);
         const r = validateDeck(deck, db);
@@ -174,12 +208,21 @@ export function initPlayTab({ db, deckStore, startersData }) {
 
   // ---------------- 本機對局（PvE / Hotseat 共用）----------------
   function startLocalMatch({ mode, deckA, deckB, aiIndex }) {
-    const game = new Game([deckA, deckB], db);
+    const game = new Game([deckA, deckB], db, { humanPlayers: mode === 'pve' ? [0] : [0, 1] });
     game.start();
     match = { kind: 'local', game, mode, aiIndex };
     selectionMode = null;
     runAiUntilBlocked();
     renderBoard();
+  }
+
+  // Flash 窗口推進：AI 有優先權就自動打 Flash/放棄，AI 防守就決定攔截；
+  // 輪到人類就停下等 UI 操作。
+  function driveAiFlash() {
+    const lm = match;
+    if (!lm || lm.mode !== 'pve') return;
+    aiRunFlashWindows(lm.game, [lm.aiIndex]);
+    aiAutoResolveBurst(lm.game, lm.aiIndex);
   }
 
   // 只要輪到 AI 而且沒有卡在「等人類選攔截」的狀態，就一直自動跑下去。
@@ -190,7 +233,12 @@ export function initPlayTab({ db, deckStore, startersData }) {
     while (guard++ < 50) {
       if (g.winner !== null) return;
       if (lm.mode !== 'pve' || g.activePlayerIndex !== lm.aiIndex) return;
-      if (g.pendingAttack) return; // 等待人類玩家的攔截決定
+      if (g.pendingEffectChoice) return; // 等待人類玩家選效果目標
+      if (g.pendingAttack) {
+        driveAiFlash();
+        if (g.pendingAttack) return; // 等待人類 Flash/攔截決定
+        continue;
+      }
 
       if (g.currentStep === 'core') {
         aiRunCoreStep(g, lm.aiIndex);
@@ -219,6 +267,10 @@ export function initPlayTab({ db, deckStore, startersData }) {
 
   function controllingIndex(lm) {
     const g = lm.game;
+    if (g.pendingEffectChoice) return g.pendingEffectChoice.playerIdx;
+    if (g.pendingAttack && ['preBlock', 'postBlock'].includes(g.pendingAttack.flashPhase)) {
+      return g.pendingAttack.flashPriority;
+    }
     if (g.pendingAttack) return g.opponentIndex(g.activePlayerIndex);
     return g.activePlayerIndex;
   }
@@ -236,11 +288,12 @@ export function initPlayTab({ db, deckStore, startersData }) {
     const state = g.getState(lm.mode === 'pve' ? 0 : null);
 
     const viewFlags = {
-      isMyTurnMain: viewer === g.activePlayerIndex && ['main', 'main2'].includes(g.currentStep) && !g.pendingAttack,
-      isMyCoreStep: viewer === g.activePlayerIndex && g.currentStep === 'core' && !g.pendingAttack,
-      isMyAttackStep: viewer === g.activePlayerIndex && g.currentStep === 'attack' && !g.pendingAttack,
-      isBlockDecision: !!g.pendingAttack && controllingIndex(lm) === viewer,
-      canAdvance: viewer === g.activePlayerIndex && !g.pendingAttack && g.winner === null,
+      isMyTurnMain: viewer === g.activePlayerIndex && ['main', 'main2'].includes(g.currentStep) && !g.pendingAttack && !g.pendingEffectChoice,
+      isMyCoreStep: viewer === g.activePlayerIndex && g.currentStep === 'core' && !g.pendingAttack && !g.pendingEffectChoice,
+      isMyAttackStep: viewer === g.activePlayerIndex && g.currentStep === 'attack' && !g.pendingAttack && !g.pendingEffectChoice,
+      isBlockDecision: !!g.pendingAttack && g.pendingAttack.flashPhase === 'block' && !g.pendingEffectChoice && controllingIndex(lm) === viewer,
+      isFlashPriority: !!g.pendingAttack && ['preBlock', 'postBlock'].includes(g.pendingAttack.flashPhase) && g.pendingAttack.flashPriority === viewer && !g.pendingEffectChoice,
+      canAdvance: viewer === g.activePlayerIndex && !g.pendingAttack && !g.pendingEffectChoice && g.winner === null,
     };
 
     root.innerHTML = boardHtml(state, { viewer, mode: lm.mode, selectionMode, ...viewFlags });
@@ -252,6 +305,8 @@ export function initPlayTab({ db, deckStore, startersData }) {
         } catch (e) {
           return alert(e.message);
         }
+        driveAiFlash();
+        if (lm.mode === 'pve' && g.activePlayerIndex === lm.aiIndex && !g.pendingAttack) runAiUntilBlocked();
         renderBoard();
       },
       onSetBurst: (handIndex) => {
@@ -274,15 +329,56 @@ export function initPlayTab({ db, deckStore, startersData }) {
         selectionMode = { type: 'kourin', handIndex };
         renderBoard();
       },
+      onStartDirectBrave: (handIndex) => {
+        selectionMode = { type: 'directBrave', handIndex };
+        renderBoard();
+      },
+      onStartCombine: (braveUid) => {
+        selectionMode = { type: 'combine', braveUid };
+        renderBoard();
+      },
+      onSeparateBrave: (hostUid) => {
+        try {
+          g.separateBrave(viewer, hostUid);
+        } catch (e) {
+          return alert(e.message);
+        }
+        renderBoard();
+      },
       onStartUltimate: (handIndex) => {
         selectionMode = { type: 'ultimate', handIndex, chosen: [] };
         renderBoard();
       },
       onSelectMyField: (uid) => {
         if (!selectionMode) return;
-        if (selectionMode.type === 'kourin') {
+        if (selectionMode.type === 'soulKourin') {
+          const soulUid = selectionMode.soulUid;
+          selectionMode = null;
+          try {
+            g.kourinFromSoul(viewer, soulUid, uid);
+          } catch (e) {
+            return alert(e.message);
+          }
+          renderBoard();
+        } else if (selectionMode.type === 'kourin') {
           try {
             g.kourinPlace(viewer, selectionMode.handIndex, uid);
+          } catch (e) {
+            return alert(e.message);
+          }
+          selectionMode = null;
+          renderBoard();
+        } else if (selectionMode.type === 'directBrave') {
+          try {
+            g.playCard(viewer, selectionMode.handIndex, { braveTargetUid: uid });
+          } catch (e) {
+            return alert(e.message);
+          }
+          selectionMode = null;
+          renderBoard();
+        } else if (selectionMode.type === 'combine') {
+          try {
+            g.combineBrave(viewer, selectionMode.braveUid, uid);
           } catch (e) {
             return alert(e.message);
           }
@@ -309,17 +405,13 @@ export function initPlayTab({ db, deckStore, startersData }) {
         selectionMode = null;
         renderBoard();
       },
-      onDeclareAttack: (uid) => {
+      onDeclareAttack: (uid, designatedUid) => {
         try {
-          g.declareAttack(viewer, uid);
+          g.declareAttack(viewer, uid, designatedUid || null);
         } catch (e) {
           return alert(e.message);
         }
-        const defIdx = g.opponentIndex(viewer);
-        if (lm.mode === 'pve' && defIdx === lm.aiIndex) {
-          aiDecideBlockForOpponent(g, defIdx);
-          aiAutoResolveBurst(g, defIdx);
-        }
+        if (lm.mode === 'pve' && !g.pendingEffectChoice) driveAiFlash();
         renderBoard();
       },
       onDeclareBlock: (uid) => {
@@ -329,9 +421,50 @@ export function initPlayTab({ db, deckStore, startersData }) {
         } catch (e) {
           return alert(e.message);
         }
-        // 人類剛剛回應完AI的攻擊，如果還是AI的回合（AI可能還有下一隻攻擊者、或該推進步驟），
-        // 要繼續讓AI跑下去，不然遊戲會卡住不動。
-        if (lm.mode === 'pve' && g.activePlayerIndex === lm.aiIndex) runAiUntilBlocked();
+        driveAiFlash();
+        if (lm.mode === 'pve' && g.activePlayerIndex === lm.aiIndex && !g.pendingAttack) runAiUntilBlocked();
+        renderBoard();
+      },
+      onSoulKourin: (soulUid, targetUid) => {
+        try {
+          g.kourinFromSoul(viewer, soulUid, targetUid);
+        } catch (e) {
+          return alert(e.message);
+        }
+        renderBoard();
+      },
+      onSoulSummon: (soulUid) => {
+        try {
+          g.summonFromSoul(viewer, soulUid);
+        } catch (e) {
+          return alert(e.message);
+        }
+        renderBoard();
+      },
+      onSetMirage: (handIndex) => {
+        try {
+          g.setMirage(viewer, handIndex);
+        } catch (e) {
+          return alert(e.message);
+        }
+        renderBoard();
+      },
+      onManifest: (handIndex) => {
+        try {
+          g.manifestSummon(viewer, handIndex);
+        } catch (e) {
+          return alert(e.message);
+        }
+        renderBoard();
+      },
+      onPassFlash: () => {
+        try {
+          g.passFlash(viewer);
+        } catch (e) {
+          return alert(e.message);
+        }
+        driveAiFlash();
+        if (lm.mode === 'pve' && g.activePlayerIndex === lm.aiIndex && !g.pendingAttack) runAiUntilBlocked();
         renderBoard();
       },
       onActivateBurst: (uid) => {
@@ -340,6 +473,42 @@ export function initPlayTab({ db, deckStore, startersData }) {
           g.activateBurst(g.pendingBurstHint.ownerIdx, uid);
         } catch (e) {
           return alert(e.message);
+        }
+        if (lm.mode === 'pve' && !g.pendingEffectChoice && g.activePlayerIndex === lm.aiIndex && !g.pendingAttack) runAiUntilBlocked();
+        renderBoard();
+      },
+      onChooseEffect: (targetKey) => {
+        const ownerIdx = g.pendingEffectChoice?.playerIdx;
+        try {
+          g.chooseEffectTarget(ownerIdx, targetKey);
+        } catch (e) {
+          return alert(e.message);
+        }
+        // 選完目標後續跑被暫停的流程：AI 防守攔截、或 AI 回合繼續
+        if (lm.mode === 'pve' && !g.pendingEffectChoice) {
+          if (g.pendingAttack) {
+            driveAiFlash();
+            if (g.activePlayerIndex === lm.aiIndex && !g.pendingAttack) runAiUntilBlocked();
+          } else if (g.activePlayerIndex === lm.aiIndex && !g.pendingAttack) {
+            runAiUntilBlocked();
+          }
+        }
+        renderBoard();
+      },
+      onSkipEffect: () => {
+        const ownerIdx = g.pendingEffectChoice?.playerIdx;
+        try {
+          g.skipEffectChoice(ownerIdx);
+        } catch (e) {
+          return alert(e.message);
+        }
+        if (lm.mode === 'pve' && !g.pendingEffectChoice) {
+          if (g.pendingAttack) {
+            driveAiFlash();
+            if (g.activePlayerIndex === lm.aiIndex && !g.pendingAttack) runAiUntilBlocked();
+          } else if (g.activePlayerIndex === lm.aiIndex && !g.pendingAttack) {
+            runAiUntilBlocked();
+          }
         }
         renderBoard();
       },
@@ -368,11 +537,12 @@ export function initPlayTab({ db, deckStore, startersData }) {
     }
     const viewer = net.playerIndex;
     const viewFlags = {
-      isMyTurnMain: viewer === state.activePlayerIndex && ['main', 'main2'].includes(state.step) && !state.pendingAttack,
-      isMyCoreStep: viewer === state.activePlayerIndex && state.step === 'core' && !state.pendingAttack,
-      isMyAttackStep: viewer === state.activePlayerIndex && state.step === 'attack' && !state.pendingAttack,
-      isBlockDecision: !!state.pendingAttack && viewer !== state.activePlayerIndex,
-      canAdvance: viewer === state.activePlayerIndex && !state.pendingAttack && state.winner === null,
+      isMyTurnMain: viewer === state.activePlayerIndex && ['main', 'main2'].includes(state.step) && !state.pendingAttack && !state.pendingEffectChoice,
+      isMyCoreStep: viewer === state.activePlayerIndex && state.step === 'core' && !state.pendingAttack && !state.pendingEffectChoice,
+      isMyAttackStep: viewer === state.activePlayerIndex && state.step === 'attack' && !state.pendingAttack && !state.pendingEffectChoice,
+      isBlockDecision: !!state.pendingAttack && state.pendingAttack.flashPhase === 'block' && !state.pendingEffectChoice && viewer !== state.activePlayerIndex,
+      isFlashPriority: !!state.pendingAttack && ['preBlock', 'postBlock'].includes(state.pendingAttack.flashPhase) && state.pendingAttack.flashPriority === viewer && !state.pendingEffectChoice,
+      canAdvance: viewer === state.activePlayerIndex && !state.pendingAttack && !state.pendingEffectChoice && state.winner === null,
     };
     root.innerHTML = boardHtml(state, { viewer, mode: 'online', selectionMode, ...viewFlags }, net.roomCode);
     wireBoardControls({
@@ -380,22 +550,50 @@ export function initPlayTab({ db, deckStore, startersData }) {
       onPlay: (handIndex) => net.action('play', { handIndex }),
       onSetBurst: (handIndex) => net.action('set-burst', { handIndex }),
       onAttachCore: (uid) => net.action('attach-core', { targetUid: uid }),
-      onDeclareAttack: (uid) => net.action('declare-attack', { attackerUid: uid }),
+      onDeclareAttack: (uid, designatedUid) => net.action('declare-attack', { attackerUid: uid, designatedUid: designatedUid || null }),
       onDeclareBlock: (uid) => net.action('declare-block', { blockerUid: uid || null }),
       onActivateBurst: (uid) => net.action('activate-burst', { uid }),
+      onPassFlash: () => net.action('pass-flash'),
+      onSoulKourin: (soulUid, targetUid) => net.action('soul-kourin', { soulUid, targetUid }),
+      onSoulSummon: (soulUid) => net.action('soul-summon', { soulUid }),
+      onSetMirage: (handIndex) => net.action('set-mirage', { handIndex }),
+      onManifest: (handIndex) => net.action('manifest', { handIndex }),
+      onChooseEffect: (targetKey) => net.action('choose-effect', { targetKey }),
+      onSkipEffect: () => net.action('skip-effect'),
       onSkipBurst: () => {},
       onStartKourin: (handIndex) => {
         selectionMode = { type: 'kourin', handIndex };
         renderBoard();
       },
+      onStartDirectBrave: (handIndex) => {
+        selectionMode = { type: 'directBrave', handIndex };
+        renderBoard();
+      },
+      onStartCombine: (braveUid) => {
+        selectionMode = { type: 'combine', braveUid };
+        renderBoard();
+      },
+      onSeparateBrave: (hostUid) => net.action('separate-brave', { hostUid }),
       onStartUltimate: (handIndex) => {
         selectionMode = { type: 'ultimate', handIndex, chosen: [] };
         renderBoard();
       },
       onSelectMyField: (uid) => {
         if (!selectionMode) return;
-        if (selectionMode.type === 'kourin') {
+        if (selectionMode.type === 'soulKourin') {
+          net.action('soul-kourin', { soulUid: selectionMode.soulUid, targetUid: uid });
+          selectionMode = null;
+          renderBoard();
+        } else if (selectionMode.type === 'kourin') {
           net.action('kourin', { handIndex: selectionMode.handIndex, targetUid: uid });
+          selectionMode = null;
+          renderBoard();
+        } else if (selectionMode.type === 'directBrave') {
+          net.action('play', { handIndex: selectionMode.handIndex, braveTargetUid: uid });
+          selectionMode = null;
+          renderBoard();
+        } else if (selectionMode.type === 'combine') {
+          net.action('combine-brave', { braveUid: selectionMode.braveUid, hostUid: uid });
           selectionMode = null;
           renderBoard();
         } else if (selectionMode.type === 'ultimate') {
@@ -420,33 +618,70 @@ export function initPlayTab({ db, deckStore, startersData }) {
         net.action('next-step');
       },
       onQuit: () => {
+        net.intentionalClose = true;
+        net.leaveRoom();
+        localStorage.removeItem('bs_online_session');
         net.ws?.close();
         renderSetup();
       },
     });
   }
 
-  async function startOnlineMatch({ url, deck, join, statusEl }) {
+  async function startOnlineMatch({ url, deck, join, statusEl, resume = null }) {
+    localStorage.setItem('bs_server_url', url);
     const net = new NetClient(url);
-    net.roomCode = join;
+    net.roomCode = resume?.code || join;
     net.lastState = null;
-    net.playerIndex = join ? 1 : 0;
+    net.playerIndex = resume?.playerIndex ?? (join ? 1 : 0);
+    net.intentionalClose = false;
+    const saveSession = (code, token, playerIndex) => {
+      net.token = token;
+      localStorage.setItem('bs_online_session', JSON.stringify({ url, code, token, playerIndex }));
+    };
     await net.connect();
     net.on('error', (m) => alert('伺服器錯誤：' + m.message));
     net.on('room_created', (m) => {
       net.roomCode = m.code;
       net.playerIndex = m.playerIndex;
+      saveSession(m.code, m.token, m.playerIndex);
       statusEl.textContent = `房間已建立，房號：${m.code}（等待對手加入...）`;
     });
     net.on('joined', (m) => {
+      net.roomCode = m.code;
       net.playerIndex = m.playerIndex;
+      saveSession(m.code, m.token, m.playerIndex);
+    });
+    net.on('rejoined', (m) => {
+      net.roomCode = m.code;
+      net.playerIndex = m.playerIndex;
+      statusEl.textContent = '已重連，回到對局。';
     });
     net.on('opponent_joined', () => {
       statusEl.textContent = '對手已加入，遊戲開始！';
     });
+    net.on('opponent_disconnected', (m) => {
+      alert(`對手斷線了，等待重連中（約 ${Math.round((m.graceMs || 600000) / 60000)} 分鐘內可回來）。`);
+    });
+    net.on('opponent_reconnected', () => {
+      alert('對手已重連，繼續對局。');
+    });
     net.on('opponent_left', () => {
-      alert('對手已離線，連線中斷。');
+      localStorage.removeItem('bs_online_session');
+      alert('對手已離開，對局結束。');
       renderSetup();
+    });
+    net.on('close', async () => {
+      if (net.intentionalClose || !net.token) return;
+      // 自動重連：最多 5 次，間隔遞增
+      for (let attempt = 1; attempt <= 5; attempt++) {
+        await new Promise((r) => setTimeout(r, attempt * 2000));
+        try {
+          await net.connect();
+          net.rejoinRoom(net.roomCode, net.token);
+          return;
+        } catch { /* 繼續重試 */ }
+      }
+      alert('連線中斷且自動重連失敗。可從連線對戰頁面按「回到上一場連線對局」再試。');
     });
     net.on('state', (m) => {
       net.lastState = m.state;
@@ -454,7 +689,10 @@ export function initPlayTab({ db, deckStore, startersData }) {
       selectionMode = null;
       renderBoard();
     });
-    if (join) net.joinRoom(join, deck);
+    if (resume) {
+      net.token = resume.token;
+      net.rejoinRoom(resume.code, resume.token);
+    } else if (join) net.joinRoom(join, deck);
     else net.createRoom(deck);
   }
 
@@ -465,16 +703,19 @@ export function initPlayTab({ db, deckStore, startersData }) {
 
     const renderField = (p, owner) => p.field.map((c) => {
       const card = db.getCard(c.cardId);
-      const selectable = owner === 'me' && sel && (sel.type === 'kourin' || sel.type === 'ultimate');
+      const selectable = owner === 'me' && sel && ['kourin', 'ultimate', 'directBrave', 'combine', 'soulKourin'].includes(sel.type);
       const chosen = sel?.type === 'ultimate' && sel.chosen.includes(c.uid);
       return `<div class="field-card${selectable ? ' field-card--selectable' : ''}${chosen ? ' field-card--chosen' : ''}" data-uid="${c.uid}" data-owner="${owner}">
         ${cardArtHtml(card, { small: true })}
         <div class="fc-name">${card.name}</div>
         <div class="fc-bp">BP ${c.bp}</div>
         <div class="fc-kw">${(card.keywords || []).map(keywordLabel).join('／')}</div>
-        ${c.attackedThisTurn ? '<span class="tag">已攻擊</span>' : ''}
+        ${c.exhausted ? '<span class="tag">疲勞</span>' : ''}
         ${c.awakened ? '<span class="tag tag--awaken">已轉醒</span>' : ''}
         ${c.kourinStack && c.kourinStack.length > 1 ? '<span class="tag tag--kourin">已煌臨</span>' : ''}
+        ${(c.bravedWith || []).map((b) => `<span class="tag tag--brave">合體：${db.getCard(b.cardId).name}</span>`).join('')}
+        ${owner === 'me' && ctx.isMyTurnMain && card.type === 'brave' ? `<button class="combine-btn" data-uid="${c.uid}">合體</button>` : ''}
+        ${owner === 'me' && ctx.isMyTurnMain && c.bravedWith?.length ? `<button class="separate-btn" data-uid="${c.uid}">分離 Brave</button>` : ''}
       </div>`;
     }).join('') || '<p class="hint-small">（場上沒有卡片）</p>';
 
@@ -496,6 +737,15 @@ export function initPlayTab({ db, deckStore, startersData }) {
           <div class="field">${renderField(opp, 'opp')}</div>
         </div>
 
+        ${state.pendingAttack && ['preBlock', 'postBlock'].includes(state.pendingAttack.flashPhase) ? `
+          <div class="flash-box">
+            ⚡ Flash 時機（${state.pendingAttack.flashPhase === 'preBlock' ? '攔截宣告前' : '攔截宣告後'}）：
+            ${ctx.isFlashPriority
+              ? '輪到你，可以使用 Flash 魔法/煌臨，或放棄優先權。<button id="pass-flash-btn">放棄 Flash 優先權</button>'
+              : '等待對手決定是否使用 Flash...'}
+          </div>
+        ` : ''}
+
         ${state.pendingAttack ? `
           <div class="combat-box">
             ⚔️ 攻擊中：${(() => {
@@ -505,11 +755,28 @@ export function initPlayTab({ db, deckStore, startersData }) {
             })()}
             ${ctx.isBlockDecision ? `
               <div class="block-choices">
-                <p>選擇要用來攔截的卡片（需有 Blocker 能力），或選擇不攔截：</p>
-                ${me.field.map((c) => `<button class="block-choice-btn" data-uid="${c.uid}">${db.getCard(c.cardId).name}（BP ${c.bp}）</button>`).join('')}
+                <p>選擇要用來攔截的卡片（復甦狀態的精靈／究極／Brave，攔截後疲勞），或選擇不攔截：</p>
+                ${me.field.filter((c) => ['spirit', 'ultimate', 'brave'].includes(db.getCard(c.cardId).type) && !c.exhausted).map((c) => `<button class="block-choice-btn" data-uid="${c.uid}">${db.getCard(c.cardId).name}（BP ${c.bp}）</button>`).join('')}
                 <button class="block-choice-btn" data-uid="">不攔截，直接受到傷害</button>
               </div>
-            ` : '<p class="hint-small">等待對手決定是否攔截...</p>'}
+            ` : `<p class="hint-small">${['preBlock', 'postBlock'].includes(state.pendingAttack.flashPhase) ? 'Flash 時機進行中...' : '等待對手決定是否攔截...'}</p>`}
+          </div>
+        ` : ''}
+
+        ${state.recentLog?.some((l) => l.type === 'effect') ? `
+          <div class="effect-log">
+            ${state.recentLog.filter((l) => l.type === 'effect').slice(-4).map((l) =>
+              `<div>✨ ${db.getCard(l.cardId)?.name || l.cardId} 效果：${l.action}${l.target ? ' → ' + (db.getCard(l.target)?.name || l.target) : ''}${l.count ? ' ×' + l.count : ''}${l.amount ? ' BP' + (l.amount > 0 ? '+' : '') + l.amount : ''}</div>`).join('')}
+          </div>
+        ` : ''}
+
+        ${state.pendingEffectChoice ? `
+          <div class="effect-choice-box">
+            ${state.pendingEffectChoice.waiting || state.pendingEffectChoice.playerIdx !== ctx.viewer
+              ? `<p>✨ 對手正在選擇「${db.getCard(state.pendingEffectChoice.sourceCardId)?.name || ''}」的效果目標...</p>`
+              : `<p>✨ 「${db.getCard(state.pendingEffectChoice.sourceCardId)?.name || ''}」效果：選擇目標（還需選 ${state.pendingEffectChoice.remaining} 個）</p>
+                 ${state.pendingEffectChoice.candidates.map((c) => `<button class="effect-choice-btn" data-key="${c.key}">${db.getCard(c.cardId)?.name || c.cardId}${c.bp != null ? `（BP ${c.bp}）` : ''}${c.zone === 'trash' ? '（棄卻區）' : c.zone === 'hand' ? '（手牌）' : ''}</button>`).join('')}
+                 ${state.pendingEffectChoice.optional ? '<button id="skip-effect-btn">不發動／略過</button>' : ''}`}
           </div>
         ` : ''}
 
@@ -533,8 +800,13 @@ export function initPlayTab({ db, deckStore, startersData }) {
         <div class="my-area">
           <div class="field">${renderField(me, 'me')}</div>
           <div class="player-stats">你 ・ 生命Core ${me.life} ・ 儲備 ${me.reserve} ・ 棄核 ${me.coreTrash} ・ 牌庫 ${me.deckCount} 張 ・ 爆發區 ${me.burstZoneCount} 張</div>
+          ${(me.soulStateZone?.length || me.mirageZone?.length) ? `<div class="soul-mirage-zone">
+            ${(me.soulStateZone || []).map((c) => `<span class="tag tag--soul">魂狀態：${db.getCard(c.cardId).name}</span>
+              ${ctx.isMyTurnMain ? `<button class="soul-kourin-btn" data-uid="${c.uid}">契約煌臨</button><button class="soul-summon-btn" data-uid="${c.uid}">重新召喚</button>` : ''}`).join('')}
+            ${(me.mirageZone || []).map((c) => `<span class="tag tag--mirage">ミラージュ設置中：${db.getCard(c.cardId).name}</span>`).join('')}
+          </div>` : ''}
 
-          ${ctx.isMyCoreStep ? '<p class="hint-small">Core步驟：點選場上一張自己的卡片，從儲備區貼1點能量上去（有官方BP門檻資料的卡會依門檻表變化BP，其餘卡維持每貼1點+1000BP的簡化規則）。</p>' : ''}
+          ${ctx.isMyCoreStep ? '<p class="hint-small">Core步驟：已從虛空補1點核心到儲備區，推進到下一步驟即可（搬動能量在主要步驟進行）。</p>' : ''}
 
           ${sel ? `
             <div class="selection-box">
@@ -544,6 +816,7 @@ export function initPlayTab({ db, deckStore, startersData }) {
                 return `煌臨：請點選自己場上要疊放的目標卡片（${condText}，會消耗1點預備區能量作為靈魂能量）`;
               })() : ''}
               ${sel.type === 'ultimate' ? `究極召喚條件：請點選 ${db.getCard(me.hand[sel.handIndex]).summonCondition.value} 張自己場上的卡片作為犧牲（已選 ${sel.chosen.length} 張）` : ''}
+              ${sel.type === 'soulKourin' ? '契約煌臨：請點選自己場上要疊放的目標（消耗1點儲備核心）' : ''}
               ${sel.type === 'ultimate' ? `<button id="confirm-ultimate-btn" ${sel.chosen.length >= db.getCard(me.hand[sel.handIndex]).summonCondition.value ? '' : 'disabled'}>確認召喚</button>` : ''}
               <button id="cancel-selection-btn">取消</button>
             </div>
@@ -555,17 +828,21 @@ export function initPlayTab({ db, deckStore, startersData }) {
               ${me.hand.map((cardId, i) => {
                 if (cardId === null) return `<div class="hand-card hand-card--back">🂠</div>`;
                 const card = db.getCard(cardId);
-                const affordable = card.cost <= me.reserve;
+                const affordable = playCostTotal(card, me) <= me.reserve;
                 const needsSacrificeUI = card.type === 'ultimate' && card.summonCondition?.type === 'sacrifice';
                 return `<div class="hand-card${affordable ? '' : ' hand-card--unaffordable'}" data-idx="${i}">
                   ${cardArtHtml(card, { small: true })}
                   <div class="hc-name">${card.name}${card.contractCard ? ' <span class="tag tag--contract">契約</span>' : ''}</div>
                   <div class="hc-meta">費${card.cost}${card.bp != null ? ` BP${card.bp}` : ''}</div>
-                  <div class="hc-text">${card.text}</div>
+                  <div class="hc-text">${card.textZh || card.text || ''}</div>
                   <div class="hc-actions">
                     ${ctx.isMyTurnMain && !needsSacrificeUI ? `<button class="play-btn" data-idx="${i}" ${affordable ? '' : 'disabled'}>打出</button>` : ''}
-                    ${ctx.isMyTurnMain && card.burst ? `<button class="setburst-btn" data-idx="${i}">設置爆發</button>` : ''}
-                    ${ctx.isMyTurnMain && card.kourin ? `<button class="kourin-btn" data-idx="${i}">煌臨</button>` : ''}
+                    ${ctx.isMyTurnMain && (card.burst || /バースト[:：]/.test(card.text || '')) ? `<button class="setburst-btn" data-idx="${i}">設置爆發</button>` : ''}
+                    ${(ctx.isMyTurnMain || ctx.isFlashPriority) && (card.kourin || /煌臨/.test(card.text || '')) ? `<button class="kourin-btn" data-idx="${i}">煌臨</button>` : ''}
+                    ${ctx.isMyTurnMain && card.type === 'brave' ? `<button class="direct-brave-btn" data-idx="${i}" ${affordable ? '' : 'disabled'}>合體召喚</button>` : ''}
+                    ${ctx.isMyTurnMain && /ミラージュ：コスト\d+/.test(card.text || '') ? `<button class="set-mirage-btn" data-idx="${i}">設置ミラージュ</button>` : ''}
+                    ${ctx.isMyTurnMain && /顕現：「/.test(card.text || '') ? `<button class="manifest-btn" data-idx="${i}">顕現召喚</button>` : ''}
+                    ${ctx.isFlashPriority && card.type === 'magic' && /フラッシュ/.test(card.text || '') ? `<button class="play-btn" data-idx="${i}" ${affordable ? '' : 'disabled'}>Flash 使用</button>` : ''}
                     ${ctx.isMyTurnMain && needsSacrificeUI ? `<button class="ultimate-btn" data-idx="${i}">召喚（需犧牲卡片）</button>` : ''}
                   </div>
                 </div>`;
@@ -575,8 +852,12 @@ export function initPlayTab({ db, deckStore, startersData }) {
 
           ${ctx.isMyAttackStep ? `
             <div class="attack-controls">
-              <h4>宣告攻擊（選一張還沒攻擊過的場上卡片）</h4>
-              ${me.field.filter((c) => !c.attackedThisTurn && c.summonedTurn !== state.turnNumber).map((c) => `<button class="attack-btn" data-uid="${c.uid}">${db.getCard(c.cardId).name} 攻擊</button>`).join('') || '<p class="hint-small">沒有可攻擊的卡片。</p>'}
+              <h4>宣告攻擊（選一張復甦狀態的精靈／究極／Brave，召喚當回合也可以攻擊）</h4>
+              ${me.field.filter((c) => ['spirit', 'ultimate', 'brave'].includes(db.getCard(c.cardId).type) && !c.exhausted).map((c) => `<button class="attack-btn" data-uid="${c.uid}">${db.getCard(c.cardId).name} 攻擊</button>`).join('') || '<p class="hint-small">沒有可攻擊的卡片。</p>'}
+              ${me.field.filter((c) => !c.exhausted && /指定してアタック/.test(db.getCard(c.cardId).text || '')).map((c) =>
+                opp.field.filter((t) => ['spirit', 'ultimate', 'brave'].includes(db.getCard(t.cardId).type))
+                  .map((t) => `<button class="attack-btn" data-uid="${c.uid}" data-designated="${t.uid}">${db.getCard(c.cardId).name} 指定攻擊 ${db.getCard(t.cardId).name}</button>`).join('')
+              ).join('')}
             </div>
           ` : ''}
         </div>
@@ -594,6 +875,15 @@ export function initPlayTab({ db, deckStore, startersData }) {
     });
     root.querySelectorAll('.setburst-btn').forEach((btn) => {
       btn.addEventListener('click', () => cb.onSetBurst(Number(btn.dataset.idx)));
+    });
+    root.querySelectorAll('.direct-brave-btn').forEach((btn) => {
+      btn.addEventListener('click', () => cb.onStartDirectBrave(Number(btn.dataset.idx)));
+    });
+    root.querySelectorAll('.combine-btn').forEach((btn) => {
+      btn.addEventListener('click', (e) => { e.stopPropagation(); cb.onStartCombine(btn.dataset.uid); });
+    });
+    root.querySelectorAll('.separate-btn').forEach((btn) => {
+      btn.addEventListener('click', (e) => { e.stopPropagation(); cb.onSeparateBrave(btn.dataset.uid); });
     });
     root.querySelectorAll('.kourin-btn').forEach((btn) => {
       btn.addEventListener('click', () => cb.onStartKourin(Number(btn.dataset.idx)));
@@ -613,7 +903,7 @@ export function initPlayTab({ db, deckStore, startersData }) {
       });
     });
     root.querySelectorAll('.attack-btn').forEach((btn) => {
-      btn.addEventListener('click', () => cb.onDeclareAttack(btn.dataset.uid));
+      btn.addEventListener('click', () => cb.onDeclareAttack(btn.dataset.uid, btn.dataset.designated || null));
     });
     root.querySelectorAll('.block-choice-btn').forEach((btn) => {
       btn.addEventListener('click', () => cb.onDeclareBlock(btn.dataset.uid || null));
@@ -622,6 +912,18 @@ export function initPlayTab({ db, deckStore, startersData }) {
       btn.addEventListener('click', () => cb.onActivateBurst(btn.dataset.uid));
     });
     root.querySelector('#skip-burst-btn')?.addEventListener('click', cb.onSkipBurst);
+    root.querySelector('#pass-flash-btn')?.addEventListener('click', cb.onPassFlash);
+    root.querySelectorAll('.soul-summon-btn').forEach((btn) => btn.addEventListener('click', () => cb.onSoulSummon(btn.dataset.uid)));
+    root.querySelectorAll('.soul-kourin-btn').forEach((btn) => btn.addEventListener('click', () => {
+      selectionMode = { type: 'soulKourin', soulUid: btn.dataset.uid };
+      renderBoard();
+    }));
+    root.querySelectorAll('.set-mirage-btn').forEach((btn) => btn.addEventListener('click', () => cb.onSetMirage(Number(btn.dataset.idx))));
+    root.querySelectorAll('.manifest-btn').forEach((btn) => btn.addEventListener('click', () => cb.onManifest(Number(btn.dataset.idx))));
+    root.querySelectorAll('.effect-choice-btn').forEach((btn) => {
+      btn.addEventListener('click', () => cb.onChooseEffect(btn.dataset.key));
+    });
+    root.querySelector('#skip-effect-btn')?.addEventListener('click', cb.onSkipEffect);
   }
 
   renderSetup();

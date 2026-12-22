@@ -4,7 +4,7 @@ export class NetClient {
   constructor(url) {
     this.url = url;
     this.ws = null;
-    this.handlers = { state: [], error: [], room_created: [], joined: [], opponent_joined: [], opponent_left: [], chat: [], open: [], close: [] };
+    this.handlers = { state: [], error: [], room_created: [], joined: [], rejoined: [], opponent_joined: [], opponent_left: [], opponent_disconnected: [], opponent_reconnected: [], chat: [], open: [], close: [] };
   }
 
   on(type, cb) {
@@ -46,6 +46,14 @@ export class NetClient {
 
   joinRoom(code, deck) {
     this.send({ type: 'join_room', code, deck });
+  }
+
+  rejoinRoom(code, token) {
+    this.send({ type: 'rejoin_room', code, token });
+  }
+
+  leaveRoom() {
+    try { this.send({ type: 'leave_room' }); } catch { /* ignore */ }
   }
 
   action(name, payload = {}) {

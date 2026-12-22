@@ -133,6 +133,7 @@ console.log('\n== 手動測試：煌臨（Kourin）====');
   p.hand.unshift('DEMO-037');
   p.reserve = 10;
   const before = g3.effectiveBp(p.field.find((c) => c.uid === 'test-target'));
+  while (g3.currentStep !== 'main') g3.nextStep(); // 煌臨在主要步驟進行
   g3.kourinPlace(0, 0, 'test-target');
   const after = p.field.find((c) => c.uid === 'test-target');
   console.log(`煌臨前 cardId=DEMO-001 bp=${before} -> 煌臨後 cardId=${after.cardId} bp=${g3.effectiveBp(after)} stack=${JSON.stringify(after.kourinStack)}`);
@@ -193,8 +194,8 @@ console.log('\n== 手動測試：U觸發（攻擊時棄對手牌庫頂並比較�
   const p0 = g6._p(0);
   const p1 = g6._p(1);
   p0.field.push({ uid: 'ult1', cardId: 'DEMO-038', cores: [], summonedTurn: 0, blockedThisTurn: false, attackedThisTurn: false, awakened: false, kourinStack: ['DEMO-038'] }); // cost 6
-  p1.deck.unshift('DEMO-001'); // cost 1 < 6，應該命中
   while (g6.activePlayerIndex !== 0 || g6.currentStep !== 'attack') g6.nextStep();
+  p1.deck.unshift('DEMO-001'); // cost 1 < 6，應該命中（要在攻擊步驟才放，避免被抽牌步驟抽走）
   const handCountBefore = p0.hand.length; // 一定要在攻擊步驟才抓，避免把回合中的抽牌步驟也算進去
   g6.declareAttack(0, 'ult1');
   console.log('pendingUTriggerResult:', g6.pendingUTriggerResult);
@@ -208,8 +209,8 @@ console.log('\n== 手動測試：U觸發（攻擊時棄對手牌庫頂並比較�
   const q0 = g7._p(0);
   const q1 = g7._p(1);
   q0.field.push({ uid: 'ult2', cardId: 'DEMO-038', cores: [], summonedTurn: 0, blockedThisTurn: false, attackedThisTurn: false, awakened: false, kourinStack: ['DEMO-038'] });
-  q1.deck.unshift('DEMO-038'); // cost 6，跟攻擊方同費用，同費用不算命中
   while (g7.activePlayerIndex !== 0 || g7.currentStep !== 'attack') g7.nextStep();
+  q1.deck.unshift('DEMO-038'); // cost 6，跟攻擊方同費用，同費用不算命中
   g7.declareAttack(0, 'ult2');
   console.log('同費用情境 pendingUTriggerResult:', g7.pendingUTriggerResult);
   if (g7.pendingUTriggerResult.hit) { console.error('同費用不應該算命中！'); process.exitCode = 1; }
