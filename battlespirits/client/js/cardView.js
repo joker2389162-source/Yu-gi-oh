@@ -107,36 +107,58 @@ export function cardTitleLine(card) {
   return `${cardDisplayName(card)}（${TYPE_LABELS[card.type] || card.type}／${colors}／費${card.cost}${bp}）`;
 }
 
+function escHtml(s) {
+  return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+// 點卡放大：完整卡面＋中文效果（搜尋格子只放卡面，效果不在格子裡擠）。
+export function openCardZoom(card) {
+  if (typeof document === 'undefined' || !card) return;
+  document.querySelector('.card-zoom-overlay')?.remove();
+  const overlay = document.createElement('div');
+  overlay.className = 'card-zoom-overlay';
+  overlay.innerHTML = `<div class="card-zoom-panel">
+      ${cardArtHtml(card)}
+      <div class="card-zoom-name">${escHtml(cardDisplayName(card))}</div>
+      ${card.nameZh && card.nameZh !== card.name ? `<div class="card-zoom-jpname">${escHtml(card.name)}</div>` : ''}
+      <div class="card-zoom-meta">${escHtml(cardTitleLine(card))} ・ ${escHtml(card.id)} ・ 點任何地方關閉</div>
+      <div class="card-zoom-text">${escHtml(card.textZh || card.text || '（沒有效果文字）')}</div>
+      <button type="button" class="card-zoom-close">關閉</button>
+    </div>`;
+  overlay.addEventListener('click', () => overlay.remove());
+  document.body.appendChild(overlay);
+}
+
+// 搜尋/資料庫格子：以完整卡面為主（63/88、contain 不裁切），
+// 中文名小字在卡下、費用徽章疊卡角、效果點卡放大看。
 export function renderCardCard(card, { onAdd, showQty, onAddContract, isContractSelected } = {}) {
   const el = document.createElement('div');
-  el.className = 'bs-card';
+  el.className = 'bs-card bs-card--tile';
   if (card.collab) el.classList.add('bs-card--collab');
   if (card.awokenForm) el.classList.add('bs-card--awoken-form');
+  const tags = [
+    card.contractCard ? '<span class="tag tag--contract">契約</span>' : '',
+    card.collab ? '<span class="tag tag--collab">合作</span>' : '',
+    card.awakening ? '<span class="tag tag--awaken">轉醒</span>' : '',
+    card.awokenForm ? '<span class="tag tag--awaken">轉醒後</span>' : '',
+    card.kourin ? '<span class="tag tag--kourin">煌臨</span>' : '',
+    card.uTrigger ? '<span class="tag tag--ultimate">U觸發</span>' : '',
+  ].filter(Boolean).join(' ');
   el.innerHTML = `
-    ${cardArtHtml(card)}
-    <div class="bs-card-head">
-      <span class="bs-card-name">${cardDisplayName(card)}</span>
-      <span class="bs-card-cost">${card.cost}</span>
-    </div>
-    <div class="bs-card-meta">
-      ${TYPE_LABELS[card.type] || card.type} ・ ${(card.colors || []).map((c) => COLOR_LABELS[c] || c).join('/') || '無色'}
-      ${card.bp != null ? ` ・ BP ${card.bp}` : ''}
-      ${card.contractCard ? ' ・ <span class="tag tag--contract">契約卡（算入主卡組40張，一副卡組只能收錄同一種）</span>' : ''}
-      ${card.collab ? ` ・ <span class="tag tag--collab">合作卡：${card.collabSeries || ''}</span>` : ''}
-      ${card.awakening ? ' ・ <span class="tag tag--awaken">轉醒</span>' : ''}
-      ${card.awokenForm ? ' ・ <span class="tag tag--awaken">轉醒後（不可直接入卡組）</span>' : ''}
-      ${card.kourin ? ` ・ <span class="tag tag--kourin">煌臨（消耗1點靈魂能量）${kourinConditionLabel(card.kourin)}</span>` : ''}
-      ${summonConditionTag(card)}
-      ${card.uTrigger ? ' ・ <span class="tag tag--ultimate">U觸發</span>' : ''}
-    </div>
-    <div class="bs-card-keywords">${(card.keywords || []).map(keywordLabel).join(' ／ ')}</div>
-    <div class="bs-card-text">${card.textZh || card.text || ''}</div>
-    <div class="bs-card-id">${card.id} ・ ${card.set}</div>
+    <button type="button" class="bs-card-art-btn" title="點卡放大看中文效果" aria-label="${escHtml(cardDisplayName(card))}，點卡放大看效果">
+      ${cardArtHtml(card)}
+      <span class="bs-card-cost bs-card-cost--overlay">${card.cost}</span>
+      ${showQty ? `<span class="bs-card-qty">×${showQty}</span>` : ''}
+    </button>
+    <div class="bs-card-name" title="${escHtml(cardDisplayName(card))}">${escHtml(cardDisplayName(card))}</div>
+    <div class="bs-card-meta">${TYPE_LABELS[card.type] || card.type} ・ ${(card.colors || []).map((c) => COLOR_LABELS[c] || c).join('/') || '無色'}${card.bp != null ? ` ・ BP ${card.bp}` : ''}${tags ? ` ${tags}` : ''}</div>
+    <div class="bs-card-id">${escHtml(card.id)}</div>
   `;
+  el.querySelector('.bs-card-art-btn').addEventListener('click', () => openCardZoom(card));
   if (card.awokenForm) {
     const note = document.createElement('p');
     note.className = 'hint-small';
-    note.textContent = '此為轉醒後的背面卡，只能透過轉醒抵達，不能直接加入卡組。';
+    note.textContent = '轉醒背面卡，不能直接加入卡組。';
     el.appendChild(note);
   } else {
     if (onAdd) {
@@ -149,7 +171,7 @@ export function renderCardCard(card, { onAdd, showQty, onAddContract, isContract
     if (card.contractCard && onAddContract) {
       const btn = document.createElement('button');
       btn.className = 'bs-add-btn bs-add-btn--contract';
-      btn.textContent = isContractSelected ? '✓ 已設為開局公開的契約卡' : '設為開局公開的契約卡';
+      btn.textContent = isContractSelected ? '✓ 已設為契約卡' : '設為開局契約卡';
       btn.disabled = !!isContractSelected;
       btn.onclick = () => onAddContract(card);
       el.appendChild(btn);

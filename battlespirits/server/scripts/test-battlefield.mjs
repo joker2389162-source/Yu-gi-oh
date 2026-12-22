@@ -60,7 +60,7 @@ const ok = (name) => { passed++; console.log('ok -', name); };
 // 5. 戰場 HTML 結構稽核（playUI）
 {
   const play = read('client/js/playUI.js');
-  for (const kw of ['class="battlefield"', 'bf-corner--tl', 'bf-corner--tr', 'bf-corner--bl', 'bf-corner--br',
+  for (const kw of ['class="battlefield', 'bf-corner--tl', 'bf-corner--tr', 'bf-corner--bl', 'bf-corner--br',
     'bf-half--opp', 'bf-half--me', 'bf-emblem', 'bf-fan', 'hand-sheet', 'bf-log-drawer',
     'bf-rotate-overlay', '請把手機轉成橫式', 'chat-drawer', 'bf-next', 'bf-menu-btn',
     "classList.add('in-battle')", "classList.remove('in-battle')",
@@ -94,9 +94,9 @@ const ok = (name) => { passed++; console.log('ok -', name); };
 // 7. SW 快取升版 + 新模組預快取
 {
   const sw = read('client/sw.js');
-  assert.match(sw, /bs-shell-v5/);
+  assert.match(sw, /bs-shell-v[6-9]/);
   assert.ok(sw.includes("'./js/battlefield.js'"), 'battlefield.js 需預快取');
-  ok('SW v5 並預快取 battlefield.js');
+  ok('SW 已升版並預快取 battlefield.js');
 }
 
 console.log(`\ntest-battlefield: ${passed} passed`);

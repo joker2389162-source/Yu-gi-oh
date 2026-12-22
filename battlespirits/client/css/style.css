@@ -68,8 +68,13 @@ body {
 .hint { color: var(--text-dim); font-size: 13px; }
 .hint-small { color: var(--text-dim); font-size: 12px; margin: 4px 0; }
 
-.bs-card-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; }
-.bs-card { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 10px; display: flex; flex-direction: column; gap: 4px; }
+.bs-card-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+.bs-card { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 6px; display: flex; flex-direction: column; gap: 4px; }
+.bs-card-art-btn { position: relative; padding: 0; border: none; background: none; cursor: zoom-in; display: block; width: 100%; }
+.bs-card--tile .bs-card-art { width: 100%; height: auto; aspect-ratio: 63/88; object-fit: contain; background: #101216; border-radius: 6px; margin: 0; display: block; }
+.bs-card-cost--overlay { position: absolute; top: 4px; left: 4px; width: 26px; height: 26px; font-size: 14px; font-weight: 900; box-shadow: 0 2px 6px rgba(0,0,0,.6); }
+.bs-card-qty { position: absolute; top: 4px; right: 4px; background: rgba(0,0,0,.78); color: #fff; border-radius: 999px; padding: 2px 8px; font-size: 12px; font-weight: 800; }
+.bs-card--tile .bs-card-name { font-size: 13px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .bs-card--collab { border-color: var(--collab); }
 .bs-card-head { display: flex; justify-content: space-between; font-weight: 600; }
 .bs-card-cost { background: var(--accent-2); color: #221a05; border-radius: 50%; width: 22px; height: 22px; display: flex; align-items: center; justify-content: center; font-size: 12px; }
@@ -228,8 +233,7 @@ code { background: var(--panel-2); padding: 1px 5px; border-radius: 4px; }
     min-height: 40px;
     font-size: 14px;
   }
-  .bs-card-grid { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
-  .bs-card-art { height: 70px; }
+  .bs-card-grid { grid-template-columns: repeat(3, 1fr); gap: 8px; }
   .bs-add-btn { min-height: 38px; font-size: 13px; }
 
   /* ---- 卡組編輯：清單與編輯區改成上下堆疊 ---- */
@@ -309,7 +313,7 @@ code { background: var(--panel-2); padding: 1px 5px; border-radius: 4px; }
 /* 更小的螢幕（多數直立手機）再收斂一階 */
 @media (max-width: 400px) {
   .brand h1 { font-size: 13px; }
-  .bs-card-grid { grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); }
+  .bs-card-grid { grid-template-columns: repeat(3, 1fr); gap: 6px; }
   .hand-card { width: 112px; }
 }
 
@@ -506,7 +510,7 @@ code { background: var(--panel-2); padding: 1px 5px; border-radius: 4px; }
   background: var(--panel); border-radius: 14px; padding: 16px;
   width: 100%; max-width: 380px; max-height: 92vh; overflow-y: auto; text-align: center;
 }
-.card-zoom-panel .bs-card-art { width: 100%; aspect-ratio: 5/7; object-fit: cover; border-radius: 10px; }
+.card-zoom-panel .bs-card-art { width: 100%; height: auto; aspect-ratio: 63/88; object-fit: contain; background: #101216; border-radius: 10px; }
 .card-zoom-name { font-size: 20px; font-weight: 700; margin-top: 10px; }
 .card-zoom-meta { color: var(--text-dim); font-size: 13px; margin: 4px 0; }
 .card-zoom-text { text-align: left; font-size: 15px; line-height: 1.6; white-space: pre-wrap; }
@@ -721,8 +725,8 @@ body.in-battle:has(#tab-play.active) { overflow: hidden; }
 
 /* 中央對話框（Flash/攔截/選目標/爆發/選擇）：疊在場地上方，不推擠版面 */
 .bf-dialogs {
-  position: absolute; left: 50%; top: 86px; transform: translateX(-50%);
-  z-index: 10; width: min(540px, 56vw);
+  position: absolute; left: 50%; top: 108px; transform: translateX(-50%);
+  z-index: 10; width: min(540px, 52vw);
   display: flex; flex-direction: column; gap: 6px; pointer-events: none;
 }
 .bf-dialogs > * { pointer-events: auto; margin: 0; }
@@ -886,6 +890,42 @@ body.in-battle:has(#tab-play.active) { overflow: hidden; }
   .bf-menu-btn, .bf-menu { right: 178px; }
   .battlefield .bf-mission { left: 182px; bottom: 140px; }
 }
+
+
+/* 直式戰場（使用者選「仍要直式玩」或旋轉提示未擋下時）：重排不重疊。
+   根因：橫式絕對定位（四角 124px＋場地左右 132px＋手牌 27dvh）在直式全擠在一起。 */
+@media (orientation: portrait) and (max-width: 900px) {
+  .battlefield--portrait .bf-topcenter { width: calc(100% - 16px); top: 6px; }
+  .battlefield--portrait .bf-prompt { font-size: 14px; padding: 6px 10px; border-radius: 12px; }
+  .battlefield--portrait .bf-turn-chip { font-size: 11px; }
+  .battlefield--portrait .bf-corner { width: calc(50% - 12px); flex-direction: row; flex-wrap: wrap; gap: 4px; }
+  .battlefield--portrait .bf-corner--tl { top: 104px; left: 8px; }
+  .battlefield--portrait .bf-corner--tr { top: 104px; right: 8px; }
+  .battlefield--portrait .bf-corner--bl { bottom: 8px; left: 8px; align-items: stretch; }
+  .battlefield--portrait .bf-corner--br { bottom: 8px; right: 8px; }
+  .battlefield--portrait .bf-zone { flex: 1 1 44%; padding: 3px 5px; font-size: 11px; min-width: 0; }
+  .battlefield--portrait .bf-zone strong { font-size: 14px; }
+  .battlefield--portrait .bf-label { font-size: 10px; }
+  .battlefield--portrait .bf-sub { font-size: 10px; }
+  .battlefield--portrait .bf-crystals { grid-template-columns: repeat(3, 16px); }
+  .battlefield--portrait .bf-crystal { width: 16px; height: 15px; }
+  .battlefield--portrait .bf-core-crystal { width: 30px; height: 28px; }
+  .battlefield--portrait .bf-soul-core { width: 26px; height: 26px; }
+  .battlefield--portrait .bf-log-btn { flex: 1 1 100%; min-height: 44px; font-size: 13px; }
+  .battlefield--portrait .bf-field { left: 8px; right: 8px; top: 216px; bottom: 292px; }
+  .battlefield--portrait .field-card { width: clamp(52px, 17vw, 84px); }
+  .battlefield--portrait .bf-hand { bottom: 150px; max-width: 100vw; }
+  .battlefield--portrait .bf-fan .hand-card { width: clamp(62px, 21vw, 96px); }
+  .battlefield--portrait .bf-menu-btn { top: auto; right: 8px; bottom: 292px; }
+  .battlefield--portrait .bf-menu { top: auto; right: 8px; bottom: 344px; }
+  .battlefield--portrait .bf-next { top: auto; right: 8px; bottom: 216px; transform: none; width: 104px; }
+  .battlefield--portrait .bf-dialogs { top: 216px; width: calc(100% - 16px); max-height: 34dvh; overflow-y: auto; }
+  .battlefield--portrait .bf-mission { left: 8px; right: 8px; width: auto; bottom: 292px; max-height: 30dvh; overflow-y: auto; }
+  .battlefield--portrait .hand-sheet { bottom: 292px; width: calc(100% - 16px); }
+  .battlefield--portrait .bf-log-drawer { width: min(320px, 86vw); }
+}
+.app-version { color: var(--text-dim); font-size: 11px; margin-left: 8px; white-space: nowrap; }
+.pwa-banner-btn { top: 12px; bottom: auto; z-index: 80; }
 
 /* ---- 對戰動畫（只用 transform/opacity，手機不卡頓；不擋操作） ---- */
 @keyframes fx-enter {

@@ -1,33 +1,50 @@
-// PWA：註冊 service worker、安裝提示、更新提示。
-// 需要 https 或 localhost；不支援的瀏覽器靜默略過，遊戲照常。
-// 離線能力：app shell＋精簡標準賽卡包預快取，離線可開可打 AI；
-// 卡圖（官方跨來源）與連線對戰/雲端同步需要網路，離線退回佔位卡框。
+// PWA：註冊 service worker、安裝提示、更新。
+// 更新策略（修 Safari 停舊版）：註冊後主動 reg.update()，回前景與每 30 分鐘再查；
+// 有新版且不在對局中就自動 skipWaiting+reload 一次，對局中才顯示「有新版，點此更新」。
+export const APP_VERSION = 'v6-cardgrid';
+
+export function shouldAutoApplyUpdate({ inBattle = false, hasWaiting = false } = {}) {
+  return !!hasWaiting && !inBattle;
+}
 
 export function initPwa() {
+  const verEl = document.getElementById('app-version');
+  if (verEl) verEl.textContent = `版本 ${APP_VERSION}`;
   if (!('serviceWorker' in navigator)) return;
-  // file:// 或非 secure context 註冊會失敗，catch 掉不影響遊戲
   navigator.serviceWorker.register('./sw.js').then((reg) => {
+    const inBattle = () => document.body.classList.contains('in-battle');
     const promptUpdate = (worker) => {
       if (!worker || document.getElementById('pwa-update-btn')) return;
       const btn = document.createElement('button');
       btn.id = 'pwa-update-btn';
       btn.type = 'button';
       btn.className = 'pwa-banner-btn';
-      btn.textContent = '🔄 有新版本，點此更新（對局中請打完再按）';
-      btn.onclick = () => {
-        worker.postMessage({ type: 'SKIP_WAITING' });
-      };
+      btn.textContent = '🔄 有新版，點此更新（對局中請打完再按）';
+      btn.onclick = () => worker.postMessage({ type: 'SKIP_WAITING' });
       document.body.appendChild(btn);
     };
-    if (reg.waiting && navigator.serviceWorker.controller) promptUpdate(reg.waiting);
+    const handleWaiting = (worker) => {
+      if (!worker || !navigator.serviceWorker.controller) return;
+      if (shouldAutoApplyUpdate({ inBattle: inBattle(), hasWaiting: true })) {
+        worker.postMessage({ type: 'SKIP_WAITING' });
+      } else {
+        promptUpdate(worker);
+      }
+    };
+    if (reg.waiting) handleWaiting(reg.waiting);
     reg.addEventListener('updatefound', () => {
       const worker = reg.installing;
       worker?.addEventListener('statechange', () => {
-        if (worker.state === 'installed' && navigator.serviceWorker.controller) {
-          promptUpdate(worker);
-        }
+        if (worker.state === 'installed') handleWaiting(worker);
       });
     });
+    // Safari 不一定在每次開頁檢查 SW 更新，主動查
+    const checkUpdate = () => reg.update().catch(() => {});
+    checkUpdate();
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') checkUpdate();
+    });
+    setInterval(checkUpdate, 30 * 60 * 1000);
     let reloading = false;
     navigator.serviceWorker.addEventListener('controllerchange', () => {
       if (reloading) return;
@@ -36,7 +53,6 @@ export function initPwa() {
     });
   }).catch(() => { /* 非 https/localhost 等情況：無離線支援，遊戲照常 */ });
 
-  // 安裝提示（Chrome/Android 的 beforeinstallprompt；iOS 需手動「加入主畫面」）
   let deferredPrompt = null;
   window.addEventListener('beforeinstallprompt', (ev) => {
     ev.preventDefault();

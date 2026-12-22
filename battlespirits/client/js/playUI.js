@@ -13,7 +13,7 @@ import { playSoundBatch, soundsFromLogEntries, diffRecentLog } from './sound.js'
 import { diffBoardStates, fallbackSoundsFromDiff } from './boardFx.js';
 import { EMOTES, CHAT_MAX_LENGTH, shouldShowChat } from '../../shared/engine/chat.js';
 import { actionPrompt, handCardStatus, nextStepLabel, shouldAutoAdvance, AUTO_STEP_MESSAGES, STEP_PLAIN_LABELS, combatSummary, nextMission, TUTORIAL_MISSIONS } from './boardUx.js';
-import { fanTransform, fanOverlap, lifeCrystals, shouldShowRotateOverlay, logLine } from './battlefield.js';
+import { fanTransform, fanOverlap, lifeCrystals, shouldShowRotateOverlay, isPortraitViewport, logLine } from './battlefield.js';
 
 // 提示與自動步驟偏好：預設都開（新手打開就知道要做什麼），可關並記住。
 function prefOn(key) { try { return localStorage.getItem(key) !== '0'; } catch { return true; } }
@@ -89,14 +89,21 @@ export function initPlayTab({ db, deckStore, startersData }) {
   }
   // 旋轉手機時重畫戰場（直式提示 <-> 橫式戰場自動切換）；只在方向改變時重畫，
   // 避免手機鍵盤彈出等 resize 打斷聊天輸入。
-  let lastPortrait = window.innerHeight > window.innerWidth;
-  window.addEventListener('resize', () => {
-    const portrait = window.innerHeight > window.innerWidth;
+  const viewportSize = () => ({
+    width: window.visualViewport?.width || window.innerWidth,
+    height: window.visualViewport?.height || window.innerHeight,
+  });
+  let lastPortrait = isPortraitViewport(viewportSize());
+  const onViewportChange = () => {
+    const portrait = isPortraitViewport(viewportSize());
     if (portrait !== lastPortrait) {
       lastPortrait = portrait;
       if (match) renderBoard();
     }
-  });
+  };
+  window.addEventListener('resize', onViewportChange);
+  window.addEventListener('orientationchange', () => setTimeout(onViewportChange, 60));
+  window.visualViewport?.addEventListener('resize', onViewportChange);
 
   // ---- 音效/動畫觸發狀態 ----
   // fxPrevState：上一份盤面快照（只存差異計算需要的欄位，避免本機手牌陣列
@@ -1449,8 +1456,10 @@ export function initPlayTab({ db, deckStore, startersData }) {
       ${owner === 'opp' ? `<div class="bf-zone bf-opphand" title="對手手牌"><span class="bf-label">手牌</span><strong>${p.handCount}</strong></div>` : ''}`;
 
     const showBurstPanel = state.pendingBurstHint && state.pendingBurstHint.ownerIdx === ctx.viewer;
+    const vp = viewportSize();
+    const isPortrait = isPortraitViewport(vp);
     const showRotate = shouldShowRotateOverlay({
-      width: window.innerWidth, height: window.innerHeight, dismissed: rotateOverlayDismissed,
+      width: vp.width, height: vp.height, dismissed: rotateOverlayDismissed,
     });
     // 點選的手牌操作面板：手牌本身只顯示完整卡圖，操作按鈕集中在面板，
     // 不再每張卡下面掛一塊大按鈕面板。
@@ -1490,7 +1499,7 @@ export function initPlayTab({ db, deckStore, startersData }) {
       .map((e) => `<div class="bf-log-row">${escHtml(logLine(e, (id) => db.getCard(id)?.nameZh || db.getCard(id)?.name))}</div>`).join('');
 
     return `
-      <div class="battlefield">
+      <div class="battlefield${isPortrait ? ' battlefield--portrait' : ''}" data-orientation="${isPortrait ? 'portrait' : 'landscape'}">
         <div class="bf-field" aria-label="戰場">
           <div class="bf-emblem" aria-hidden="true">BS</div>
           <div class="bf-half bf-half--opp"><div class="field">${renderField(opp, 'opp')}</div></div>
@@ -1535,7 +1544,7 @@ export function initPlayTab({ db, deckStore, startersData }) {
 
         <div class="bf-dialogs">
         ${state.winner !== null ? `<div class="game-over${fx?.diff.winnerChanged ? ' game-over--pop' : ''}">🏆 對局結束，${state.winner === ctx.viewer ? '你' : '對手'}獲勝！<button id="quit-btn-2" type="button">回到對戰選單</button></div>` : ''}
-        ${ctx.tutorialHint && ctx.tutorialHint !== prompt ? `<div class="tutorial-hint-bar"><span>${ctx.tutorialHint}</span><button id="tutorial-hint-close" type="button" title="關閉提示">✕</button></div>` : ''}
+        ${ctx.tutorialHint && !ctx.mission && ctx.tutorialHint !== prompt ? `<div class="tutorial-hint-bar"><span>${ctx.tutorialHint}</span><button id="tutorial-hint-close" type="button" title="關閉提示">✕</button></div>` : ''}
 
         ${state.pendingAttack && ['preBlock', 'postBlock'].includes(state.pendingAttack.flashPhase) ? `
           <div class="flash-box">

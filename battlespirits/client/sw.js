@@ -6,10 +6,10 @@
 //   Cache API（bs-data-v1）stale-while-revalidate 管理，兩者不衝突；
 //   SW 對這兩個檔直接放行不攔截。
 // - 卡圖是跨來源官方圖片，不快取；離線時走既有 onerror 佔位卡框。
-// - 更新：改版時 bump SHELL_CACHE 版本；新 SW 安裝後等使用者點「更新」
+// - 更新：改版時 bump SHELL_CACHE 版本；不在對局中自動套用（pwa.js），對局中等使用者點「更新」
 //   （client/js/pwa.js 顯示提示）才 skipWaiting，避免對局中被換版。
 //   activate 時清掉舊版 bs-shell-* 快取，不動 bs-data-v1。
-const SHELL_CACHE = 'bs-shell-v5';
+const SHELL_CACHE = 'bs-shell-v6';
 const PRECACHE = [
   './',
   './index.html',
@@ -53,7 +53,7 @@ const PRECACHE = [
   '../shared/data/symbols.json',
 ];
 // 由 dataLoader Cache API 管理的大檔，SW 不攔截
-const PASSTHROUGH = ['/shared/data/cards.json', '/shared/data/text-zh-overrides.json'];
+const PASSTHROUGH = ['/shared/data/cards.json', '/shared/data/text-zh-overrides.json', '/shared/data/name-zh-overrides.json'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -88,7 +88,9 @@ self.addEventListener('fetch', (event) => {
     );
     return;
   }
-  // 靜態資源：stale-while-revalidate（先給快取、背景更新，下次生效）
+  // 程式碼（JS/CSS/HTML）：網路優先，避免新 HTML 配舊 JS 的版本混雜（Safari 停舊版主因）；
+  // 離線退回快取。其他靜態資源 stale-while-revalidate。
+  const isCode = /\.(?:js|css|html)$/.test(url.pathname);
   event.respondWith(
     caches.open(SHELL_CACHE).then(async (cache) => {
       const hit = await cache.match(event.request);
@@ -98,7 +100,7 @@ self.addEventListener('fetch', (event) => {
           return res;
         })
         .catch(() => hit);
-      return hit || network;
+      return isCode ? network : (hit || network);
     }),
   );
 });

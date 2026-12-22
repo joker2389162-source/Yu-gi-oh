@@ -35,10 +35,15 @@ export function lifeCrystals(life) {
 
 // 直式手機進對戰：全屏提示旋轉（橫過來自動消失）。
 // 桌面窄視窗（寬 > 900）不擋；使用者按過「仍要直式玩」就不再擋。
+export function isPortraitViewport({ width, height } = {}) {
+  if (!width || !height) return false;
+  return height > width;
+}
+
 export function shouldShowRotateOverlay({ width, height, dismissed = false } = {}) {
   if (dismissed) return false;
   if (!width || !height) return false;
-  return height > width && width <= 900;
+  return isPortraitViewport({ width, height }) && width <= 900;
 }
 
 const LOG_TYPE_LABELS = {
