@@ -2,7 +2,7 @@
 // 刻意不直接 import JSON（Node ESM 的 JSON import 語法在不同版本差異大，
 // 瀏覽器端則要用 fetch），改用依賴注入方式讓 server/client 各自載入資料後傳入。
 
-export function createCardDatabase({ cardsData, setsData, banlistData, symbolsData, textZhOverridesData, complete: initiallyComplete = false }) {
+export function createCardDatabase({ cardsData, setsData, banlistData, symbolsData, textZhOverridesData, nameZhOverridesData, complete: initiallyComplete = false }) {
   const cardsById = new Map();
   // 中文翻譯覆寫（shared/data/text-zh-overrides.json，tools/build-translation.mjs 產生）：
   // cards.json 的 textZh 仍含專有名詞假名，覆寫在載入時蓋過 textZh；
@@ -15,6 +15,14 @@ export function createCardDatabase({ cardsData, setsData, banlistData, symbolsDa
   function applyTextZhOverride(c) {
     if (textZhOverrides && Object.prototype.hasOwnProperty.call(textZhOverrides, c.id)) {
       c.textZh = textZhOverrides[c.id];
+    }
+  }
+  // 卡名中文覆寫（shared/data/name-zh-overrides.json，tools/build-name-translation.mjs 產生）：
+  // 合併成 nameZh 供 UI 顯示；日文 name 不動，效果判定與日文搜尋不受影響。
+  let nameZhOverrides = normalizeTextZhOverrides(nameZhOverridesData);
+  function applyNameZhOverride(c) {
+    if (nameZhOverrides && Object.prototype.hasOwnProperty.call(nameZhOverrides, c.id)) {
+      c.nameZh = nameZhOverrides[c.id];
     }
   }
   // client 首次載入先用精簡標準賽包（cards-standard.json，見 tools/build-client-data.mjs），
@@ -42,9 +50,11 @@ export function createCardDatabase({ cardsData, setsData, banlistData, symbolsDa
       Object.assign(existing, c);
       // 完整資料的 textZh 是未修正版，合併後重新套翻譯覆寫蓋回去。
       applyTextZhOverride(existing);
+      applyNameZhOverride(existing);
       return existing;
     }
     applyTextZhOverride(c);
+    applyNameZhOverride(c);
     cardsById.set(c.id, c);
     allCardsList.push(c);
     return c;
@@ -60,6 +70,19 @@ export function createCardDatabase({ cardsData, setsData, banlistData, symbolsDa
       const before = c.textZh;
       applyTextZhOverride(c);
       if (c.textZh !== before) changed += 1;
+    }
+    return changed;
+  }
+
+  // client 背景載入卡名覆寫檔後呼叫：更新已載入卡片的 nameZh。回傳變更張數。
+  function applyNameZhOverrides(data) {
+    nameZhOverrides = normalizeTextZhOverrides(data);
+    if (!nameZhOverrides) return 0;
+    let changed = 0;
+    for (const c of allCardsList) {
+      const before = c.nameZh;
+      applyNameZhOverride(c);
+      if (c.nameZh !== before) changed += 1;
     }
     return changed;
   }
@@ -161,5 +184,5 @@ export function createCardDatabase({ cardsData, setsData, banlistData, symbolsDa
     return 3;
   }
 
-  return { getCard, allCards, getSet, isCardLegal, maxCopiesFor, banEntry, addCards, hasCard, isComplete, applyTextZhOverrides };
+  return { getCard, allCards, getSet, isCardLegal, maxCopiesFor, banEntry, addCards, hasCard, isComplete, applyTextZhOverrides, applyNameZhOverrides };
 }

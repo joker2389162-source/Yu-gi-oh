@@ -9,7 +9,7 @@
 // - 更新：改版時 bump SHELL_CACHE 版本；新 SW 安裝後等使用者點「更新」
 //   （client/js/pwa.js 顯示提示）才 skipWaiting，避免對局中被換版。
 //   activate 時清掉舊版 bs-shell-* 快取，不動 bs-data-v1。
-const SHELL_CACHE = 'bs-shell-v3';
+const SHELL_CACHE = 'bs-shell-v4';
 const PRECACHE = [
   './',
   './index.html',

@@ -50,7 +50,8 @@ export function initStatsTab({ db = null } = {}) {
   const nameOf = (cardId) => {
     if (!cardId) return '';
     try {
-      return (db?.hasCard(cardId) ? db.getCard(cardId)?.name : null) || cardId;
+      const c = db?.hasCard(cardId) ? db.getCard(cardId) : null;
+      return (c ? (c.nameZh || c.name) : null) || cardId;
     } catch {
       return cardId; // 完整卡池未載入等情況：先顯示 cardId，不崩潰
     }

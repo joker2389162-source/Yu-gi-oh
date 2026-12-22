@@ -10,6 +10,11 @@ export const KEYWORD_LABELS = {
   encore: 'Encore（回手牌）',
 };
 
+// 顯示用卡名：中文名優先（nameZh 覆寫），日文原名保留在 card.name 供搜尋/判定。
+export function cardDisplayName(card) {
+  return card?.nameZh || card?.name || '';
+}
+
 function keywordLabel(k) {
   return KEYWORD_LABELS[k] || k;
 }
@@ -45,13 +50,13 @@ function placeholderArtHtml(card, small) {
   const typeLabel = TYPE_LABELS[card.type] || card.type;
   return `<div class="bs-card-art bs-card-art--placeholder" style="background:${grad}">
     <span class="art-type">${typeLabel}</span>
-    ${!small ? `<span class="art-name">${card.name}</span>` : ''}
+    ${!small ? `<span class="art-name">${cardDisplayName(card)}</span>` : ''}
   </div>`;
 }
 
 // 官方圖片伺服器上少數卡片的圖檔實際上載不出來（連結失效／尚未上架等），單純顯示壞圖示對
 // 使用者沒有意義，所以載入失敗時自動退回跟「沒有圖」時一樣的佔位卡框。
-window.__bsCardArtFallback = function bsCardArtFallback(imgEl) {
+if (typeof window !== 'undefined') window.__bsCardArtFallback = function bsCardArtFallback(imgEl) {
   const card = {
     name: imgEl.dataset.cardName,
     type: imgEl.dataset.cardType,
@@ -67,8 +72,8 @@ export function cardArtHtml(card, { small } = {}) {
     // 官方圖片伺服器會依 Referer 擋掉非官方網域的請求（防盜連結），
     // 不送 Referer 就能正常載入；少數卡片的圖檔本身在官方伺服器上就載不出來，
     // 這種情況用 onerror 退回佔位卡框，而不是顯示壞掉的圖示。
-    return `<img class="bs-card-art" src="${card.image}" alt="${card.name}" loading="lazy" referrerpolicy="no-referrer"
-      data-card-name="${card.name}" data-card-type="${card.type}" data-card-colors="${(card.colors || []).join(',')}"
+    return `<img class="bs-card-art" src="${card.image}" alt="${cardDisplayName(card)}" loading="lazy" referrerpolicy="no-referrer"
+      data-card-name="${cardDisplayName(card)}" data-card-type="${card.type}" data-card-colors="${(card.colors || []).join(',')}"
       data-small="${small ? '1' : '0'}" onerror="window.__bsCardArtFallback(this)" />`;
   }
   return placeholderArtHtml(card, small);
@@ -99,7 +104,7 @@ function kourinConditionLabel(kourin) {
 export function cardTitleLine(card) {
   const colors = (card.colors || []).map((c) => COLOR_LABELS[c] || c).join('/') || '無色';
   const bp = card.bp != null ? ` BP${card.bp}` : '';
-  return `${card.name}（${TYPE_LABELS[card.type] || card.type}／${colors}／費${card.cost}${bp}）`;
+  return `${cardDisplayName(card)}（${TYPE_LABELS[card.type] || card.type}／${colors}／費${card.cost}${bp}）`;
 }
 
 export function renderCardCard(card, { onAdd, showQty, onAddContract, isContractSelected } = {}) {
@@ -110,7 +115,7 @@ export function renderCardCard(card, { onAdd, showQty, onAddContract, isContract
   el.innerHTML = `
     ${cardArtHtml(card)}
     <div class="bs-card-head">
-      <span class="bs-card-name">${card.name}</span>
+      <span class="bs-card-name">${cardDisplayName(card)}</span>
       <span class="bs-card-cost">${card.cost}</span>
     </div>
     <div class="bs-card-meta">

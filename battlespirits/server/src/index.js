@@ -59,7 +59,13 @@ try {
 } catch {
   console.warn('text-zh-overrides.json 不存在，暫用原 textZh');
 }
-const db = createCardDatabase({ cardsData, setsData, banlistData, symbolsData, textZhOverridesData, complete: true });
+let nameZhOverridesData = null;
+try {
+  nameZhOverridesData = JSON.parse(readFileSync(join(dataDir, 'name-zh-overrides.json'), 'utf-8'));
+} catch {
+  console.warn('name-zh-overrides.json 不存在，暫用日文卡名');
+}
+const db = createCardDatabase({ cardsData, setsData, banlistData, symbolsData, textZhOverridesData, nameZhOverridesData, complete: true });
 
 const PORT = Number(process.env.PORT) || Number(process.argv[2]) || 8080;
 

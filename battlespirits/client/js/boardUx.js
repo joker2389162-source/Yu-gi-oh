@@ -17,6 +17,13 @@ export function shouldAutoAdvance({ step, isMyTurn, pendingAttack, pendingEffect
     && (winner === null || winner === undefined);
 }
 
+// 直式小螢幕提示旋轉橫式（官方教學 App 為橫式大卡圖）；桌機大螢幕不提示。
+export function shouldShowRotateHint({ width, height, dismissed = false } = {}) {
+  if (dismissed) return false;
+  if (!width || !height) return false;
+  return height > width && width <= 820;
+}
+
 export function playVerb(card) {
   if (!card) return '打出';
   if (card.type === 'magic') return '使用魔法';

@@ -745,3 +745,59 @@ code { background: var(--panel-2); padding: 1px 5px; border-radius: 4px; }
 /* PWA 安裝/更新提示 */
 .pwa-banner-btn { position: fixed; left: 12px; right: 12px; bottom: 12px; z-index: 60; min-height: 48px; padding: 12px; border-radius: 10px; border: 1px solid var(--accent-2); background: var(--panel-2); color: var(--text); font-size: 15px; cursor: pointer; }
 
+
+/* ---- 橫式大卡圖（學官方教學 App 橫式場地；CSS 自製） ---- */
+.rotate-hint {
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+  background: rgba(255,184,77,.16); border: 1px solid var(--accent-2);
+  border-radius: 10px; padding: 10px 12px; font-size: 15px; font-weight: 600;
+}
+.rotate-hint button { min-height: 44px; padding: 8px 16px; font-weight: 700; border-radius: 8px; cursor: pointer; }
+.card-zoom-jpname { color: var(--text-dim); font-size: 13px; margin-top: 2px; }
+
+/* 直式手機：卡圖也盡量放大，文字精簡（效果點卡放大看） */
+@media (orientation: portrait) and (max-width: 820px) {
+  .tab-panel { padding: 10px 8px; }
+  .mat { grid-template-columns: 58px 1fr 44px; gap: 4px; padding: 4px; }
+  .field { gap: 6px; min-height: 0; }
+  .field-card { width: min(31vw, 150px); padding: 3px; }
+  .fc-name { font-size: 13px; font-weight: 600; }
+  .hand-card { flex-basis: min(44vw, 190px); width: min(44vw, 190px); }
+  .hc-name { font-size: 14px; font-weight: 600; }
+  .hc-meta { font-size: 13px; }
+}
+
+/* 橫式手機：場地鋪滿寬度，場上卡約 19vw、手牌約 22vw，四角區域標籤清楚 */
+@media (orientation: landscape) and (max-height: 600px) {
+  .topbar { padding: 6px 12px; }
+  .brand h1 { font-size: 15px; }
+  .logo { width: 32px; height: 32px; }
+  .tab-btn, .mode-btn { padding: 8px 12px; min-height: 44px; }
+  .tab-panel { padding: 6px 8px; }
+  .board-topbar { font-size: 13px; }
+  .action-prompt { font-size: 15px; padding: 7px 12px; }
+  .rotate-hint { display: none; }
+  .mat { grid-template-columns: 92px 1fr 72px; gap: 6px; padding: 6px; }
+  .mat-side { font-size: 12px; }
+  .reserve-num { font-size: 24px; }
+  .field { flex-wrap: nowrap; overflow-x: auto; min-height: 0; padding-bottom: 4px; -webkit-overflow-scrolling: touch; }
+  .field-card { flex: 0 0 auto; width: clamp(110px, 19vw, 190px); padding: 4px; }
+  .fc-name { font-size: 13px; font-weight: 600; }
+  .fc-badges { font-size: 13px; }
+  .hand h4 { margin: 2px 0 4px; font-size: 14px; }
+  .hand-card { flex-basis: clamp(130px, 22vw, 220px); width: clamp(130px, 22vw, 220px); }
+  .hc-name { font-size: 14px; font-weight: 600; }
+  .hc-meta { font-size: 13px; }
+  .next-step-big { position: sticky; bottom: 6px; z-index: 6; min-height: 48px; font-size: 16px; }
+  .mission-box { padding: 8px 12px; }
+  .mission-text { font-size: 14px; margin: 4px 0; }
+  .card-zoom-panel { max-width: min(92vw, 560px); }
+  .card-zoom-panel .bs-card-art { max-height: 62vh; width: auto; max-width: 100%; margin: 0 auto; display: block; }
+}
+
+/* 橫式大螢幕（平板/桌機）：卡圖同步放大 */
+@media (orientation: landscape) and (min-width: 821px) {
+  .field-card { width: 150px; }
+  .hand-card { flex-basis: 180px; width: 180px; }
+  .fc-name, .hc-name { font-size: 14px; font-weight: 600; }
+}

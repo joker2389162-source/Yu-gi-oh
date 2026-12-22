@@ -201,7 +201,7 @@ export function initDeckTab({ db, deckStore, startersData, setEditingDeckId, get
           ? (() => {
               try {
                 const cc = db.getCard(deck.contractCardId);
-                return `${cc.name}（${cc.id}） <button id="deck-clear-contract" class="danger-small">取消（改成正常洗進卡組）</button>`;
+                return `${cc.nameZh || cc.name}（${cc.id}） <button id="deck-clear-contract" class="danger-small">取消（改成正常洗進卡組）</button>`;
               } catch {
                 return `未知卡片：${deck.contractCardId} <button id="deck-clear-contract" class="danger-small">取消</button>`;
               }
@@ -230,7 +230,7 @@ export function initDeckTab({ db, deckStore, startersData, setEditingDeckId, get
       renderList();
     };
     root.querySelector('#deck-export-btn').onclick = () => {
-      const nameOf = (id) => (db.hasCard(id) ? db.getCard(id).name : id);
+      const nameOf = (id) => { const c = db.hasCard(id) ? db.getCard(id) : null; return c ? (c.nameZh || c.name) : id; };
       const lines = deck.main.map((e) => `${e.qty}x ${nameOf(e.id)}（${e.id}）`);
       const contractLine = deck.contractCardId ? `契約卡：${nameOf(deck.contractCardId)}（${deck.contractCardId}）` : '';
       const text = [`${deck.name}`, contractLine, ...lines].filter(Boolean).join('\n');
@@ -249,7 +249,7 @@ export function initDeckTab({ db, deckStore, startersData, setEditingDeckId, get
       const row = document.createElement('div');
       row.className = 'deck-card-row';
       row.innerHTML = `
-        <span class="dc-name">${card.name}</span>
+        <span class="dc-name">${card.nameZh || card.name}</span>
         <span class="dc-meta">費${card.cost}${card.bp != null ? ` BP${card.bp}` : ''}</span>
         <span class="dc-qty">${entry.qty}</span>
       `;

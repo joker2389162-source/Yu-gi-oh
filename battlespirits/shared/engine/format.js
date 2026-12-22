@@ -42,7 +42,7 @@ export function validateDeck(deck, db) {
       continue;
     }
     if (entry.qty <= 0) {
-      errors.push(`${card.name} 張數必須大於 0`);
+      errors.push(`${card.nameZh || card.name} 張數必須大於 0`);
       continue;
     }
     total += entry.qty;
@@ -53,7 +53,7 @@ export function validateDeck(deck, db) {
     }
 
     if (!db.isCardLegal(entry.id, deck.format)) {
-      errors.push(`${card.name}（${entry.id}）在「${FORMATS[deck.format].label}」中不合法（輪替範圍外或已被禁止）`);
+      errors.push(`${card.nameZh || card.name}（${entry.id}）在「${FORMATS[deck.format].label}」中不合法（輪替範圍外或已被禁止）`);
     }
 
     // 「デッキに何枚でも入れることができる」卡不受同名張數上限
@@ -61,12 +61,12 @@ export function validateDeck(deck, db) {
       cl.actions.some((a) => a.type === 'deckLimitExempt'));
     const maxCopies = exempt ? Infinity : db.maxCopiesFor(entry.id, deck.format);
     if ((seen.get(entry.id) || 0) > maxCopies) {
-      errors.push(`${card.name} 超過張數限制（最多 ${maxCopies} 張）`);
+      errors.push(`${card.nameZh || card.name} 超過張數限制（最多 ${maxCopies} 張）`);
     }
   }
 
   if (contractCardNamesInMain.size > 1) {
-    const names = [...contractCardNamesInMain].map((id) => db.getCard(id).name).join('、');
+    const names = [...contractCardNamesInMain].map((id) => (db.getCard(id).nameZh || db.getCard(id).name)).join('、');
     errors.push(`卡組只能收錄同一種契約卡，目前混入了多種：${names}`);
   }
 
@@ -75,11 +75,11 @@ export function validateDeck(deck, db) {
     try {
       contractCard = db.getCard(deck.contractCardId);
       if (!contractCard.contractCard) {
-        errors.push(`${contractCard.name} 不是契約卡，不能指定為開局公開的契約卡`);
+        errors.push(`${contractCard.nameZh || contractCard.name} 不是契約卡，不能指定為開局公開的契約卡`);
       } else if (!db.isCardLegal(deck.contractCardId, deck.format)) {
-        errors.push(`${contractCard.name}（${deck.contractCardId}）在「${FORMATS[deck.format].label}」中不合法`);
+        errors.push(`${contractCard.nameZh || contractCard.name}（${deck.contractCardId}）在「${FORMATS[deck.format].label}」中不合法`);
       } else if (!contractCardNamesInMain.has(deck.contractCardId)) {
-        errors.push(`${contractCard.name} 要先放進主卡組（main）裡至少1張，才能指定為開局公開的契約卡`);
+        errors.push(`${contractCard.nameZh || contractCard.name} 要先放進主卡組（main）裡至少1張，才能指定為開局公開的契約卡`);
       }
     } catch {
       errors.push(`未知的契約卡編號: ${deck.contractCardId}`);

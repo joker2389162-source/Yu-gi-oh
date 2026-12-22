@@ -62,15 +62,17 @@ export async function loadDatabase({ onFullPoolLoaded, onTextZhOverridesLoaded }
   }
 
   if (!standardData) {
-    const [cardsData, textZhOverridesData] = await Promise.all([
+    const [cardsData, textZhOverridesData, nameZhOverridesData] = await Promise.all([
       fetchJsonCached('../shared/data/cards.json'),
       fetchJsonCached('../shared/data/text-zh-overrides.json').catch(() => null),
+      fetchJsonCached('../shared/data/name-zh-overrides.json').catch(() => null),
     ]);
-    const db = createCardDatabase({ cardsData, setsData, banlistData, symbolsData, textZhOverridesData, complete: true });
+    const db = createCardDatabase({ cardsData, setsData, banlistData, symbolsData, textZhOverridesData, nameZhOverridesData, complete: true });
     return { db, startersData, setsData };
   }
 
   const db = createCardDatabase({ cardsData: standardData, setsData, banlistData, symbolsData });
+  // 效果文與卡名中文覆寫都背景載入，任一到達就通知 UI 重畫（卡名先到先中文）。
   fetchJsonCached('../shared/data/text-zh-overrides.json')
     .then((textZhOverridesData) => {
       if (db.applyTextZhOverrides(textZhOverridesData) > 0 && onTextZhOverridesLoaded) {
@@ -78,6 +80,13 @@ export async function loadDatabase({ onFullPoolLoaded, onTextZhOverridesLoaded }
       }
     })
     .catch((err) => console.warn('中文翻譯覆寫背景載入失敗，暫用原 textZh', err));
+  fetchJsonCached('../shared/data/name-zh-overrides.json')
+    .then((nameZhOverridesData) => {
+      if (db.applyNameZhOverrides(nameZhOverridesData) > 0 && onTextZhOverridesLoaded) {
+        onTextZhOverridesLoaded(db);
+      }
+    })
+    .catch((err) => console.warn('卡名中文覆寫背景載入失敗，暫用日文卡名', err));
   fetchJsonCached('../shared/data/cards.json')
     .then((cardsData) => {
       db.addCards(cardsData.cards, { markComplete: true });

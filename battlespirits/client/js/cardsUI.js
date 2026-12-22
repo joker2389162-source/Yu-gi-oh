@@ -104,9 +104,11 @@ export function initCardsTab({ db, setsData, getEditingDeckId, deckStore, refres
       if ((c.cost ?? 0) < costMin || (c.cost ?? 0) > costMax) return false;
       if (terms.length) {
         // haystack 每張卡只建一次並快取（全卡池每次搜尋重建約 40ms 桌面、手機更久）
-        if (!c._haystack) {
+        // 中文名覆寫背景載入後 haystack 要重建，中文名才搜得到（日文原名保留）。
+        if (!c._haystack || c._haystackNameZh !== (c.nameZh || '')) {
+          c._haystackNameZh = c.nameZh || '';
           c._haystack = [
-            c.id, c.name, c.set, c.rarity,
+            c.id, c.name, c.nameZh || '', c.set, c.rarity,
             ...(c.family || []),
             c.textZh || '', c.text || '',
           ].join(' ').toLowerCase();
@@ -118,7 +120,7 @@ export function initCardsTab({ db, setsData, getEditingDeckId, deckStore, refres
     const sortBy = sortEl.value;
     if (sortBy === 'cost') list.sort((a, b) => (a.cost ?? 0) - (b.cost ?? 0) || a.id.localeCompare(b.id));
     else if (sortBy === 'bp') list.sort((a, b) => (b.bp ?? 0) - (a.bp ?? 0) || a.id.localeCompare(b.id));
-    else if (sortBy === 'name') list.sort((a, b) => a.name.localeCompare(b.name, 'ja'));
+    else if (sortBy === 'name') list.sort((a, b) => (a.nameZh || a.name).localeCompare(b.nameZh || b.name, 'zh-Hant'));
     else list.sort((a, b) => a.id.localeCompare(b.id));
 
     const visible = list.slice(0, shownCount);
