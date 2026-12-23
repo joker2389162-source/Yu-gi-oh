@@ -35,11 +35,14 @@ export const ACHIEVEMENTS = [
   { id: 'rank-gold', icon: '🥇', title: '黃金段位', desc: '段位分達 400（黃金）', metric: 'rating', target: 400, unit: '分' },
   { id: 'rank-diamond', icon: '💠', title: '鑽石段位', desc: '段位分達 800（鑽石）', metric: 'rating', target: 800, unit: '分' },
   { id: 'rank-master', icon: '👑', title: '大師段位', desc: '段位分達 1000（大師）', metric: 'rating', target: 1000, unit: '分' },
-  // 故事模式稱號（批次15）：metric storyCleared 由 story.js 進度提供，
-  // 與 story.js 的 STORY_TITLES 對應（點燈人/六色巡禮者/第七色的見證者）。
+  // 故事模式稱號（批次15 第一部＋批次16 第二部）：metric storyCleared
+  // 由 story.js 進度提供（進度隨同步碼雲端備份，換裝置還原後自動回來），
+  // 與 story.js 的 STORY_TITLES 對應。
   { id: 'story-1', icon: '🕯️', title: '點燈人', desc: '通關故事模式第 1 關', metric: 'storyCleared', target: 1, unit: '關' },
   { id: 'story-5', icon: '🏮', title: '六色巡禮者', desc: '通關故事模式 5 關', metric: 'storyCleared', target: 5, unit: '關' },
-  { id: 'story-10', icon: '🌈', title: '第七色的見證者', desc: '通關故事模式全部 10 關', metric: 'storyCleared', target: 10, unit: '關' },
+  { id: 'story-10', icon: '🌈', title: '第七色的見證者', desc: '通關故事模式第一部 10 關', metric: 'storyCleared', target: 10, unit: '關' },
+  { id: 'story-15', icon: '🧭', title: '霧海領航者', desc: '通關故事模式 15 關', metric: 'storyCleared', target: 15, unit: '關' },
+  { id: 'story-20', icon: '🌌', title: '第八色的守燈人', desc: '通關故事模式全部 20 關', metric: 'storyCleared', target: 20, unit: '關' },
 ];
 
 const cleanCount = (v) => (Number.isFinite(v) ? Math.max(0, Math.floor(v)) : 0);

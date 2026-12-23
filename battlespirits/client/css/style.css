@@ -1559,3 +1559,23 @@ html[data-colorblind="on"] .color-badges { display: inline-flex; }
 .replay-moment-body small { color: var(--text-dim); overflow-wrap: anywhere; }
 .replay-moment-advice { color: var(--text) !important; }
 .replay-moment-step { flex: 0 0 auto; color: var(--accent-2); font-size: 12px; font-weight: 800; white-space: nowrap; }
+
+/* 批次16：好友系統（好友碼/列表/挑戰）＋挑戰通知 */
+.friends-panel-wrap { margin: 12px 0; }
+.friends-panel { border: 1px solid var(--border); border-radius: 12px; padding: 12px; background: var(--panel); }
+.friends-head { font-weight: 800; margin-bottom: 8px; }
+.friends-own-code { display: block; overflow-wrap: anywhere; font-size: 15px; font-weight: 700; padding: 8px; margin: 6px 0; border: 1px dashed var(--border); border-radius: 8px; background: var(--panel-2); }
+.friends-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 6px 0; }
+.friends-row button { min-height: 40px; }
+.friends-add { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; margin: 12px 0; }
+.friends-add label { display: flex; flex-direction: column; gap: 4px; flex: 1 1 220px; }
+.friends-add input, .friends-challenge-deck select { min-height: 40px; }
+.friends-challenge-deck { margin: 8px 0; }
+.friends-list { list-style: none; margin: 8px 0; padding: 0; display: grid; gap: 8px; }
+.friend-item { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 8px; border: 1px solid var(--border); border-radius: 10px; background: var(--panel-2); }
+.friend-name { font-weight: 700; }
+.friend-code-small { color: var(--text-dim); font-size: 11px; overflow-wrap: anywhere; flex: 1 1 160px; }
+.friend-challenge-box { border: 1px solid var(--accent-2); border-radius: 10px; padding: 10px; margin: 10px 0; }
+.friend-challenge-box input { width: 100%; box-sizing: border-box; margin: 8px 0; min-height: 40px; }
+.friend-challenge-toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: 16px; z-index: 300; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: center; max-width: min(94vw, 560px); padding: 12px 14px; border-radius: 12px; border: 1px solid var(--accent-2); background: var(--panel); color: var(--text); }
+.friend-challenge-accept { font-weight: 800; color: var(--accent-2); }

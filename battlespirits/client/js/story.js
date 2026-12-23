@@ -1,7 +1,11 @@
-// 故事模式（批次15）：原創劇情關卡 10 關，依序解鎖、通關記錄存
-// localStorage（bs_story_progress_v1）。劇情與角色皆為本專案原創，
-// 不使用官方劇情/角色；對手牌組沿用既有預組（startersData），
-// 難度遞增靠 AI 難度＋對手預組（標準→永恆）＋特殊條件。
+// 故事模式（批次15 第一部 10 關＋批次16 第二部 10 關，共 20 關）：
+// 原創劇情關卡依序解鎖（第二部第 11 關需先通關第一部第 10 關）、
+// 通關記錄存 localStorage（bs_story_progress_v1），並隨 profile 同步碼
+// 雲端備份（shared/engine/profileSync.js 的 storyProgress，聯集合併）。
+// 劇情與角色皆為本專案原創，不使用官方劇情/角色；對手牌組沿用既有
+// 預組（startersData），難度遞增靠 AI 難度＋對手預組（標準→永恆）
+// ＋特殊條件。第一部內部已分第一～四章，第二部接續第五～八章，
+// 避免章名重複；「部」由 STORY_PARTS 以關卡序號劃分（前 10／後 10）。
 //
 // 特殊條件的實作方式（據實標示）：引擎 Game 沒有起始生命/回合上限
 // 選項，比照教學第二章（tutorialChapter2.applyChapter2Scenario）在
@@ -12,7 +16,7 @@
 //
 // 純函式與 storage 分離（storage 可注入假物件），方便 Node 測試。
 // 通關稱號接既有成就系統：achievements.js 的 storyCleared 指標
-// （story-1/5/10），本模組只提供進度與稱號定義供 UI 顯示。
+// （story-1/5/10/15/20），本模組只提供進度與稱號定義供 UI 顯示。
 
 export const STORY_PROGRESS_KEY = 'bs_story_progress_v1';
 export const STORY_DIFFICULTY_LABELS = { easy: '簡單', normal: '普通', hard: '困難' };
@@ -102,13 +106,108 @@ export const STORY_STAGES = [
     hint: '最終關：對手生命 7、多 2 點起始儲備、困難 AI＋紅色永恆預組。你多 1 點起始儲備，回合上限 24。把一路學到的都用上。',
     special: { opponentLife: 7, opponentReserveBonus: 2, playerReserveBonus: 1, turnLimit: 24 },
   },
+  // ---- 第二部《第八色》（批次16，story-11~20）----
+  // 六色燈塔重新點亮後，海霧裡浮現一座不存在的「第八座燈塔」倒影，
+  // 被它照到的精靈會逐漸褪色、忘記自己的顏色。吹燈人燼同行贖罪，
+  // 一路重訪六色之地，追查倒影的主人「褪色者・灰」與初代守燈人的影子。
+  // 難度：11~12 普通 AI＋永恆預組（新章緩衝），13 起困難 AI，特殊條件
+  // 逐步加重；對手全用永恆預組（ETR），含第一部未用到的黃/藍。
+  {
+    id: 'story-11', chapter: '第五章・褪色的海霧', title: '黃玉劇場的新戲',
+    opponentName: '劇場假面客・歌留多', opponentDeckId: 'ETR-YELLOW', difficulty: 'normal',
+    intro: '六色燈塔全亮的第七天，黃玉劇場上演新戲《第八座燈塔》。歌留多在台上摘下半張假面，台下卻多出一張灰色的臉：「有人把我們的戲，演給霧裡的東西看了。想知道結局，先陪我把這一幕打完。」',
+    outro: '灰臉在掌聲中消失，只留一張褪色的戲票。歌留多說：「被那座倒影塔照到的人，會慢慢忘記自己的顏色。青樹森已經開始褪了。」',
+    hint: '第二部開局：普通 AI，但對手已是黃色永恆預組（金雲），起始生命 6。先適應永恆預組的展開速度，別急著搶攻。',
+    special: { opponentLife: 6 },
+  },
+  {
+    id: 'story-12', chapter: '第五章・褪色的海霧', title: '青樹森的褪色',
+    opponentName: '守林人・蒼梧', opponentDeckId: 'ETR-BLUE', difficulty: 'normal',
+    intro: '青樹森的葉子一片片變灰，蒼梧守在燈塔下，自己的影子卻比本人淡了一半：「倒影塔每晚往岸邊靠近一點。我需要確認，你的顏色還在不在——用對戰確認。」',
+    outro: '蒼梧望著重新泛青的樹梢：「你的顏色還在。去碧雷原野吧，雷音說那裡的風停了，連雷聲都被霧吞掉一半。」',
+    hint: '藍色永恆預組（蒼波）登場。你的起始生命只有 4，防守與核心配置要更謹慎，留 Flash 應對攻擊步驟。',
+    special: { playerLife: 4 },
+  },
+  {
+    id: 'story-13', chapter: '第六章・倒影燈塔', title: '無風的碧雷原野',
+    opponentName: '原野信使・雷音', opponentDeckId: 'ETR-GREEN', difficulty: 'hard',
+    intro: '碧雷原野一片死寂，雷音站在靜止的風裡，聲音像隔著一層霧：「風被倒影塔吸走了。我跑不快了——但打牌的速度，還沒輸給任何人。追上我，就告訴你霧的源頭。」',
+    outro: '雷音喘著氣，風終於動了一下：「霧從暗紫沼澤來。夜鴞說，他聽見有人在沼澤裡數核心，這次數到八。」',
+    hint: '困難 AI 回歸，回合上限 20 回合。綠色永恆預組展開快，拖長局對你不利，場面成形就果斷進攻。',
+    special: { turnLimit: 20 },
+  },
+  {
+    id: 'story-14', chapter: '第六章・倒影燈塔', title: '數到八的低語',
+    opponentName: '沼澤守夜人・夜鴞', opponentDeckId: 'ETR-PURPLE', difficulty: 'hard',
+    intro: '暗紫沼澤的霧比上次更濃，夜鴞坐在燈塔下，數著不存在的核心：「一、二、……七、八。吹燈人數到五停下，褪色者數到八。」他抬起頭，「陪我打一場，讓我確認你不是第八個。」',
+    outro: '夜鴞把一枚灰色的燈芯交給你：「這是倒影塔的燈芯，摸起來是涼的。白妙工坊的小錬說，他能驗出這東西的來歷。」',
+    hint: '對手多 1 點起始儲備、回合上限 22 回合。紫色永恆預組（含契約卡）後勁強，解場時機要留給關鍵精靈。',
+    special: { opponentReserveBonus: 1, turnLimit: 22 },
+  },
+  {
+    id: 'story-15', chapter: '第六章・倒影燈塔', title: '白妙工坊的驗芯',
+    opponentName: '工坊學徒・小錬', opponentDeckId: 'ETR-WHITE', difficulty: 'hard',
+    intro: '小錬把灰色燈芯放進驗芯爐，爐火變成沒有顏色的白：「這不是燈芯，是『影子的燈芯』——初代守燈人點燈時，影子被留在了塔裡。」他抓起牌組，「想帶走它，先贏我。師父說，危險的東西只交給贏家。」',
+    outro: '小錬把影子燈芯封進盒子：「初代守燈人的影子在銀零雪原的墓裡等了一百年。霜華那邊，恐怕已經被霧圍住了。」',
+    hint: '你的起始生命 4、對手生命 6，攻守都要算準。白色永恆預組防守厚實，別把攻擊浪費在無效交換上。',
+    special: { playerLife: 4, opponentLife: 6 },
+  },
+  {
+    id: 'story-16', chapter: '第七章・灰面', title: '紅雲峽谷的贖罪',
+    opponentName: '吹燈人・燼', opponentDeckId: 'ETR-RED', difficulty: 'hard',
+    intro: '紅雲峽谷，燼攔在你面前，眼底有一層灰：「霧借了我的臉，在峽谷裡吹熄了巡守的燈。想證明你分得清真假，就先打贏真正的我——不許留手。」',
+    outro: '灰色從燼眼底退去。他望向雪原：「影子要的不是黑暗，是『被記得』。初代守燈人封印第七色時，把自己的影子也封了進去。我們去把話說清楚。」',
+    hint: '對手多 2 點起始儲備、回合上限 20 回合，開局壓力最大的一關。手牌不順就先防守，等對手核心耗在鋪場上再反擊。',
+    special: { opponentReserveBonus: 2, turnLimit: 20 },
+  },
+  {
+    id: 'story-17', chapter: '第七章・灰面', title: '灰面的邀請函',
+    opponentName: '灰面・歌留多的影子', opponentDeckId: 'ETR-YELLOW', difficulty: 'hard',
+    intro: '霧港的碼頭邊，你收到第二封邀請函，署名是一張灰色的臉。歌留多的影子站在燈下，笑聲和本人一模一樣：「第一封邀請函是你寫給自己的。第八座燈塔的邀請函，是我寫的。來，或者褪色。」',
+    outro: '灰面碎成霧，邀請函背面浮出一行字：「第八色，是所有顏色被忘記之後，剩下的顏色。」海面上，倒影塔的輪廓第一次清晰起來。',
+    hint: '你的起始儲備核心 -1、對手生命 6，資源戰。開局精打細算，每一點核心都要花在能站住場面的精靈上。',
+    special: { playerReserveBonus: -1, opponentLife: 6 },
+  },
+  {
+    id: 'story-18', chapter: '第七章・灰面', title: '蒼波的倒影',
+    opponentName: '倒影守林人・蒼梧之影', opponentDeckId: 'ETR-BLUE', difficulty: 'hard',
+    intro: '倒影塔的階梯由海水凝成，每一階都映著你的臉。蒼梧的影子守在塔門前，顏色淡得幾乎透明：「守林人守的是樹，我守的是『被忘記的樹』。想進塔，先證明你的顏色不會被水洗掉。」',
+    outro: '影子退開，塔門打開，裡面沒有燈，只有一面面鏡子。「褪色者・灰在塔頂，」影子說，「他數核心，數到八，就會把第八色放出來。」',
+    hint: '你的起始生命只有 3，但多 2 點起始儲備：用資源換速度，開局鋪滿場面搶節奏，別讓藍色永恆預組拖進後期。',
+    special: { playerLife: 3, playerReserveBonus: 2 },
+  },
+  {
+    id: 'story-19', chapter: '第八章・第八色', title: '褪色者・灰',
+    opponentName: '褪色者・灰', opponentDeckId: 'ETR-PURPLE', difficulty: 'hard',
+    intro: '塔頂的鏡子裡，灰色的身影正在數核心：「六座燈、第七色、第八個……就是你。」褪色者・灰轉過身，臉上是所有被忘記的人的五官，「我不是要熄滅顏色，我是要讓所有人，記得被忘記的顏色。」',
+    outro: '灰的身影淡了一層，鏡子後傳來初代守燈人的聲音：「他是我的影子。封印第七色那天，我怕孤單，把影子留下來陪它——是我先忘記了他。」',
+    hint: '對手生命 7、多 1 點起始儲備、回合上限 20 回合。紫色永恆預組的契約展開成形前，盡量壓低對手生命。',
+    special: { opponentLife: 7, opponentReserveBonus: 1, turnLimit: 20 },
+  },
+  {
+    id: 'story-20', chapter: '第八章・第八色', title: '第八座燈塔',
+    opponentName: '初代守燈人的影子・無明', opponentDeckId: 'ETR-RED', difficulty: 'hard',
+    intro: '鏡子碎裂，初代守燈人的影子・無明握著影子燈芯站在塔頂，六色燈火在他身後明滅。「我守了一百年的燈，卻沒有一座燈是為我亮的。」他舉起牌組，「想點亮第八座塔，就用你一路記住的所有顏色，來回答。」',
+    outro: '第八座燈塔亮起灰白色的光——那不是褪色，是所有顏色被記住之後，沉澱下來的顏色。無明看著自己的影子第一次有了輪廓，輕聲說：「原來第八色，是『被記得』。」霧港的清晨，兩封邀請函並排放在碼頭上，署名都是你。',
+    hint: '最終關：對手生命 8、多 2 點起始儲備、困難 AI＋紅色永恆預組；你的生命 4、多 1 點起始儲備，回合上限 26。把兩部學到的都用上。',
+    special: { playerLife: 4, opponentLife: 8, opponentReserveBonus: 2, playerReserveBonus: 1, turnLimit: 26 },
+  },
 ];
 
-// 通關稱號（與 achievements.js 的 story-1/5/10 成就對應，UI 顯示用）。
+// 故事分部（UI 分組顯示用）：第一部 story-1~10《六色燈塔》、
+// 第二部 story-11~20《第八色》；第二部需通關第一部（依序解鎖保證）。
+export const STORY_PARTS = [
+  { id: 'part-1', label: '第一部《六色燈塔》', startIndex: 0, endIndex: 9 },
+  { id: 'part-2', label: '第二部《第八色》', startIndex: 10, endIndex: 19 },
+];
+
+// 通關稱號（與 achievements.js 的 story-1/5/10/15/20 成就對應，UI 顯示用）。
 export const STORY_TITLES = [
   { id: 'story-title-1', icon: '🕯️', title: '點燈人', desc: '通關故事模式第 1 關', target: 1 },
   { id: 'story-title-5', icon: '🏮', title: '六色巡禮者', desc: '通關故事模式 5 關', target: 5 },
-  { id: 'story-title-10', icon: '🌈', title: '第七色的見證者', desc: '通關故事模式全部 10 關', target: 10 },
+  { id: 'story-title-10', icon: '🌈', title: '第七色的見證者', desc: '通關故事模式第一部 10 關', target: 10 },
+  { id: 'story-title-15', icon: '🧭', title: '霧海領航者', desc: '通關故事模式 15 關', target: 15 },
+  { id: 'story-title-20', icon: '🌌', title: '第八色的守燈人', desc: '通關故事模式全部 20 關', target: 20 },
 ];
 
 function defaultStorage() {
@@ -129,34 +228,90 @@ export function storyStageIndex(id) {
   return STORY_STAGES.findIndex((s) => s.id === id);
 }
 
+/** 關卡所屬分部（STORY_PARTS 項目，找不到回 null）。 */
+export function storyPartOf(stageOrId) {
+  const idx = typeof stageOrId === 'number'
+    ? stageOrId
+    : typeof stageOrId === 'string'
+      ? storyStageIndex(stageOrId)
+      : STORY_STAGES.indexOf(stageOrId);
+  return STORY_PARTS.find((p) => idx >= p.startIndex && idx <= p.endIndex) || null;
+}
+
 /**
- * 讀通關進度：{ cleared: { [stageId]: { clearedAt, turns, deckName } } }
- * 壞資料/未知關卡 id 直接丟棄，不讓對戰頁爆掉。
+ * 各分部進度：[{ ...part, stages, clearedCount, total, completed, unlocked }]
+ * 第二部 unlocked＝第一部全通關（第 11 關依序解鎖的等價條件）。
  */
-export function loadStoryProgress(storage = defaultStorage()) {
-  const empty = { cleared: {} };
-  if (!storage) return empty;
-  try {
-    const parsed = JSON.parse(storage.getItem(STORY_PROGRESS_KEY) || 'null');
-    if (!parsed || typeof parsed !== 'object' || !parsed.cleared
-      || typeof parsed.cleared !== 'object') return empty;
-    const valid = stageIds();
-    const cleared = {};
-    for (const [id, rec] of Object.entries(parsed.cleared)) {
-      if (!valid.has(id) || !rec || typeof rec !== 'object') continue;
-      cleared[id] = {
-        clearedAt: typeof rec.clearedAt === 'string' ? rec.clearedAt : null,
-        turns: Number.isFinite(rec.turns) && rec.turns > 0 ? Math.floor(rec.turns) : null,
-        deckName: typeof rec.deckName === 'string' && rec.deckName.trim()
-          ? rec.deckName.trim().slice(0, 60) : null,
-        attempts: Number.isFinite(rec.attempts) && rec.attempts > 0
-          ? Math.floor(rec.attempts) : 1,
-      };
-    }
-    return { cleared };
-  } catch {
-    return empty;
+export function storyPartProgress(progress = loadStoryProgress()) {
+  return STORY_PARTS.map((part, i) => {
+    const stages = STORY_STAGES.slice(part.startIndex, part.endIndex + 1);
+    const clearedCount = stages.filter((s) => progress?.cleared?.[s.id]).length;
+    return {
+      ...part,
+      stages,
+      clearedCount,
+      total: stages.length,
+      completed: clearedCount >= stages.length,
+      unlocked: i === 0 || isStoryStageUnlocked(part.startIndex, progress),
+    };
+  });
+}
+
+/**
+ * 清理一份通關進度（本機讀取與雲端合併寫回共用）：
+ * { cleared: { [stageId]: { clearedAt, turns, deckName, attempts, updatedAt } },
+ *   updatedAt }
+ * turns 為該關最佳（最少）通關回合；clearedAt 為首次通關時間（ISO）；
+ * updatedAt 為紀錄最後更新時間（ms epoch，雲端合併判定用，舊資料沒有
+ * 則以 clearedAt 推導、再沒有為 0）。壞資料/未知關卡 id 直接丟棄，
+ * 不讓對戰頁爆掉。純函式，不碰 storage。
+ */
+export function cleanStoryProgress(raw) {
+  const empty = { cleared: {}, updatedAt: 0 };
+  if (!raw || typeof raw !== 'object' || !raw.cleared
+    || typeof raw.cleared !== 'object' || Array.isArray(raw.cleared)) return empty;
+  const valid = stageIds();
+  const cleared = {};
+  let updatedAt = Number.isFinite(raw.updatedAt) && raw.updatedAt > 0
+    ? Math.floor(raw.updatedAt) : 0;
+  for (const [id, rec] of Object.entries(raw.cleared)) {
+    if (!valid.has(id) || !rec || typeof rec !== 'object') continue;
+    const clearedAt = typeof rec.clearedAt === 'string'
+      && !Number.isNaN(Date.parse(rec.clearedAt))
+      ? new Date(Date.parse(rec.clearedAt)).toISOString() : null;
+    const recUpdatedAt = Number.isFinite(rec.updatedAt) && rec.updatedAt > 0
+      ? Math.floor(rec.updatedAt)
+      : (clearedAt ? Date.parse(clearedAt) : 0);
+    cleared[id] = {
+      clearedAt,
+      turns: Number.isFinite(rec.turns) && rec.turns > 0
+        ? Math.min(999, Math.floor(rec.turns)) : null,
+      deckName: typeof rec.deckName === 'string' && rec.deckName.trim()
+        ? rec.deckName.trim().slice(0, 60) : null,
+      attempts: Number.isFinite(rec.attempts) && rec.attempts > 0
+        ? Math.min(9999, Math.floor(rec.attempts)) : 1,
+      updatedAt: recUpdatedAt,
+    };
+    updatedAt = Math.max(updatedAt, recUpdatedAt);
   }
+  return { cleared, updatedAt };
+}
+
+/** 讀通關進度（形狀見 cleanStoryProgress）。 */
+export function loadStoryProgress(storage = defaultStorage()) {
+  if (!storage) return { cleared: {}, updatedAt: 0 };
+  try {
+    return cleanStoryProgress(JSON.parse(storage.getItem(STORY_PROGRESS_KEY) || 'null'));
+  } catch {
+    return { cleared: {}, updatedAt: 0 };
+  }
+}
+
+/** 整包取代本機進度（雲端合併結果寫回用，見 profile.js mergeRemoteProfile）。 */
+export function replaceStoryProgress(progress, storage = defaultStorage()) {
+  const cleaned = cleanStoryProgress(progress);
+  saveStoryProgress(cleaned, storage);
+  return cleaned;
 }
 
 function saveStoryProgress(progress, storage) {
@@ -217,14 +372,22 @@ export function recordStoryResult(stageId, {
   if (won && storyStageById(stageId)) {
     const prev = progress.cleared[stageId];
     firstClear = !prev;
+    const when = now instanceof Date && !Number.isNaN(now.getTime()) ? now : new Date();
+    // 最佳紀錄：turns 取歷來最少回合，deckName 跟著最佳那場走
+    // （平手或無回合資料時更新為本次），與雲端合併取優規則一致。
+    const thisTurns = Number.isFinite(turns) && turns > 0 ? Math.floor(turns) : null;
+    const isBest = thisTurns !== null && (prev?.turns == null || thisTurns <= prev.turns);
     progress.cleared[stageId] = {
-      clearedAt: prev?.clearedAt
-        || (now instanceof Date && !Number.isNaN(now.getTime()) ? now : new Date()).toISOString(),
-      turns: Number.isFinite(turns) && turns > 0 ? Math.floor(turns) : prev?.turns ?? null,
-      deckName: typeof deckName === 'string' && deckName.trim()
-        ? deckName.trim().slice(0, 60) : prev?.deckName ?? null,
+      clearedAt: prev?.clearedAt || when.toISOString(),
+      turns: isBest ? thisTurns : prev?.turns ?? thisTurns,
+      deckName: isBest || !prev?.deckName
+        ? (typeof deckName === 'string' && deckName.trim()
+          ? deckName.trim().slice(0, 60) : prev?.deckName ?? null)
+        : prev.deckName,
       attempts: prev?.attempts || 1,
+      updatedAt: when.getTime(),
     };
+    progress.updatedAt = Math.max(progress.updatedAt || 0, when.getTime());
     saveStoryProgress(progress, storage);
   }
   const after = storyTitles(progress);
@@ -238,11 +401,14 @@ export function recordStoryResult(stageId, {
 
 /** 開打時累計嘗試次數（已通關關卡重打也計；未通關先建暫存紀錄會污染
  * cleared 判定，所以只對已通關者累計，未通關回目前次數 1 不寫入）。 */
-export function recordStoryAttempt(stageId, storage = defaultStorage()) {
+export function recordStoryAttempt(stageId, storage = defaultStorage(), now = new Date()) {
   const progress = loadStoryProgress(storage);
   const rec = progress.cleared[stageId];
   if (!rec) return 1;
   rec.attempts = (rec.attempts || 1) + 1;
+  const when = now instanceof Date && !Number.isNaN(now.getTime()) ? now : new Date();
+  rec.updatedAt = Math.max(rec.updatedAt || 0, when.getTime());
+  progress.updatedAt = Math.max(progress.updatedAt || 0, rec.updatedAt);
   saveStoryProgress(progress, storage);
   return rec.attempts;
 }
@@ -323,19 +489,23 @@ export function checkStoryTurnLimit(game, stage) {
   return true;
 }
 
-/** 故事模式總覽摘要（對戰頁面板標題/進度文字）。 */
+/** 故事模式總覽摘要（對戰頁面板標題/進度文字，含各分部進度）。 */
 export function storySummary(progress = loadStoryProgress()) {
   const clearedCount = storyClearedCount(progress);
   const next = nextStoryStage(progress);
   const { current } = storyTitles(progress);
+  const parts = storyPartProgress(progress);
+  const part2 = parts[1];
   return {
     clearedCount,
     total: STORY_STAGES.length,
+    parts,
     nextStage: next,
     currentTitle: current,
     text: clearedCount >= STORY_STAGES.length
-      ? `🌈 故事模式全通關（${clearedCount}/${STORY_STAGES.length}）${current ? `・稱號「${current.title}」` : ''}`
+      ? `🌌 故事模式全通關（${clearedCount}/${STORY_STAGES.length}）${current ? `・稱號「${current.title}」` : ''}`
       : `📖 故事模式進度 ${clearedCount}/${STORY_STAGES.length}`
+        + (part2.unlocked ? `・第二部 ${part2.clearedCount}/${part2.total}` : '・第二部待解鎖（通關第一部後開啟）')
         + `${next ? `・下一關：第 ${storyStageIndex(next.id) + 1} 關「${next.title}」` : ''}`
         + `${current ? `・稱號「${current.title}」` : ''}`,
   };

@@ -228,20 +228,9 @@ const find = (text, type) => acts(text).find((a) => a.type === type);
   const standard = readJson('shared/data/starters.json').starters
     .filter((s) => s.group === 'standard');
   assert.equal(standard.length, 6);
-  const expected = {
-    'STD-PURPLE': {
-      in: ['26RBS01-024', '26RBS01-021', '26RBS01-094', '26RBS01-022', '26RBS01-025'],
-      out: ['26RBS02-022', '26RBS02-019', '26RBS02-076', '26RBS02-018', '26RBS02-020'],
-    },
-    'STD-YELLOW': {
-      in: ['26RBS01-122', '26RBS02-051', '26RBS02-056'],
-      out: ['26RBS02-091', '26RBS02-053', '26RBS02-062'],
-    },
-    'STD-RED': {
-      in: ['26RBS02-005', '26RBS01-110', '26RBS01-009'],
-      out: ['26RBS01-004', '26RBS02-087', '26RBS02-009'],
-    },
-  };
+  // 批次16 再次平衡微調，具體換卡由 test-improvements16-effects/平衡數據覆蓋；
+  // 此處只驗合法性與構成下限，不再寫死批次13 換卡清單。
+  const expected = {};
   for (const deck of standard) {
     const r = validateDeck(deck, db);
     assert.ok(r.valid, `${deck.id} 合法：${r.errors.join('；')}`);

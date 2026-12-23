@@ -30,6 +30,11 @@
 //     { type:'push_unsubscribe', reqId, endpoint }        取消推播訂閱
 //     { type:'push_done_today', reqId, endpoint, dateKey } 回報今日挑戰已完成（今天不再推）
 //     { type:'push_test', reqId, endpoint }               對自己的訂閱送一則測試推播
+//     { type:'friend_presence', friendId, nickname?, friendIds? } 好友在線登記（批次16）：
+//                                                         回 friend_presence{online}，好友上下線另送 friend_presence_update
+//     { type:'friend_challenge', toFriendId, roomCode }  挑戰在線好友（需先登記、房間須存在未滿）：
+//                                                         對方收 friend_challenge{fromFriendId,fromNickname,roomCode}，
+//                                                         自己收 friend_challenge_result{ok,delivered}
 //     { type:'leave_spectate' }                           離開觀戰
 //     create_room/join_room/queue_join/rejoin_room 可帶 nickname（暱稱，顯示於對戰/大廳）
 //   server -> client（同步）：
@@ -156,6 +161,49 @@ function broadcastLobbyChat(message) {
   for (const client of wss.clients) {
     if (client.lobbyWatch && client.readyState === client.OPEN) {
       send(client, { type: 'lobby_chat', message });
+    }
+  }
+}
+
+// ---- 好友在線/挑戰信令（批次16）----
+// 好友碼的隨機 ID 是公開識別碼（無帳號驗證）：client 登記自己的 ID 與
+// 好友 ID 清單，server 只回報清單內誰在線、上下線時通知關注者，
+// 挑戰信令只轉發「誰挑戰你＋房號」，接受與否/選牌組都在 client 手動完成。
+// 在線表只在記憶體，server 重啟清空（client 斷線重連會重新登記）。
+const FRIEND_ID_RE = /^[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{6}$/;
+const friendSockets = new Map(); // friendId -> Set<ws>
+const friendRateLimiter = new RateLimiter(Number(process.env.FRIEND_RATE_LIMIT) || 30);
+
+function friendOnlineList(ws) {
+  const online = [];
+  for (const id of ws.friendWatchIds || []) {
+    const sockets = friendSockets.get(id);
+    if (!sockets?.size) continue;
+    const first = [...sockets].find((s) => s.readyState === s.OPEN);
+    if (first) online.push({ friendId: id, nickname: first.friendNickname || '' });
+  }
+  return online;
+}
+
+function notifyFriendWatchers(friendId, online, nickname, exceptWs) {
+  for (const client of wss.clients) {
+    if (client === exceptWs || client.readyState !== client.OPEN) continue;
+    if (client.friendWatchIds?.has(friendId)) {
+      send(client, { type: 'friend_presence_update', friendId, online, nickname: nickname || '' });
+    }
+  }
+}
+
+function unregisterFriendPresence(ws) {
+  const friendId = ws.friendId;
+  ws.friendId = null;
+  if (!friendId) return;
+  const sockets = friendSockets.get(friendId);
+  if (sockets) {
+    sockets.delete(ws);
+    if (!sockets.size) {
+      friendSockets.delete(friendId);
+      notifyFriendWatchers(friendId, false, ws.friendNickname, ws);
     }
   }
 }
@@ -999,6 +1047,9 @@ wss.on('connection', (ws, req) => {
   ws.nickname = '';
   ws.queueFormat = null;
   ws.lobbyWatch = false;
+  ws.friendId = null; // 好友在線登記（批次16）
+  ws.friendNickname = '';
+  ws.friendWatchIds = new Set();
   ws.tournCode = null; // 線上錦標賽房（批次13；與對戰房身分分開連線）
   ws.tournEntrantId = null;
   ws.chatTimes = []; // 聊天頻率限制（滑動視窗）
@@ -1030,6 +1081,54 @@ wss.on('connection', (ws, req) => {
     }
 
     try {
+
+      if (msg.type === 'friend_presence') {
+        if (!friendRateLimiter.check(ws.clientIp || 'unknown')) {
+          throw new Error('好友請求過於頻繁，請稍後再試');
+        }
+        const friendId = typeof msg.friendId === 'string' ? msg.friendId.trim().toUpperCase() : '';
+        if (!FRIEND_ID_RE.test(friendId)) throw new Error('好友 ID 格式不正確');
+        const watchIds = Array.isArray(msg.friendIds)
+          ? [...new Set(msg.friendIds
+            .filter((id) => typeof id === 'string' && FRIEND_ID_RE.test(id.trim().toUpperCase()))
+            .map((id) => id.trim().toUpperCase()))].slice(0, 100)
+          : [];
+        if (ws.friendId && ws.friendId !== friendId) unregisterFriendPresence(ws);
+        const wasOnline = (friendSockets.get(friendId)?.size || 0) > 0;
+        ws.friendId = friendId;
+        ws.friendNickname = sanitizeNickname(msg.nickname);
+        ws.friendWatchIds = new Set(watchIds.filter((id) => id !== friendId));
+        if (!friendSockets.has(friendId)) friendSockets.set(friendId, new Set());
+        friendSockets.get(friendId).add(ws);
+        send(ws, { type: 'friend_presence', online: friendOnlineList(ws) });
+        if (!wasOnline) notifyFriendWatchers(friendId, true, ws.friendNickname, ws);
+        return;
+      }
+      if (msg.type === 'friend_challenge') {
+        if (!friendRateLimiter.check(ws.clientIp || 'unknown')) {
+          throw new Error('好友請求過於頻繁，請稍後再試');
+        }
+        if (!ws.friendId) throw new Error('請先登記好友身分再送出挑戰');
+        const toFriendId = typeof msg.toFriendId === 'string' ? msg.toFriendId.trim().toUpperCase() : '';
+        if (!FRIEND_ID_RE.test(toFriendId)) throw new Error('好友 ID 格式不正確');
+        if (toFriendId === ws.friendId) throw new Error('不能挑戰自己');
+        const roomCode = typeof msg.roomCode === 'string' ? msg.roomCode.trim().toUpperCase() : '';
+        const room = rooms.get(roomCode);
+        if (!room) throw new Error('挑戰房間不存在（可能已關閉），請重新建立挑戰房');
+        if (room.sockets[1]) throw new Error('挑戰房間已滿');
+        const targets = [...(friendSockets.get(toFriendId) || [])]
+          .filter((s) => s !== ws && s.readyState === s.OPEN);
+        for (const target of targets) {
+          send(target, {
+            type: 'friend_challenge',
+            fromFriendId: ws.friendId,
+            fromNickname: ws.friendNickname || ws.nickname || '',
+            roomCode,
+          });
+        }
+        send(ws, { type: 'friend_challenge_result', ok: true, delivered: targets.length > 0, toFriendId });
+        return;
+      }
 
       if (msg.type === 'lobby_subscribe') {
         ws.lobbyWatch = true;
@@ -1469,6 +1568,7 @@ wss.on('connection', (ws, req) => {
   });
 
   ws.on('close', () => {
+    unregisterFriendPresence(ws); // 好友在線登記移除＋通知關注者（批次16）
     handleTournamentDisconnect(ws); // 錦標賽連線斷開（批次13）
     removeFromQueue(ws); // 斷線自動離開配對佇列
     removeSpectator(ws); // 觀戰者斷線：移出並通知人數變化

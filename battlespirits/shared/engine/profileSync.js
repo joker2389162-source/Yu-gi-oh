@@ -14,6 +14,8 @@
 //   favoriteCards: { [cardId]: { starred, updatedAt } },   // 卡片收藏（批次9）
 //   season: { current, history, pendingKey, acknowledgedKeys }, // 賽季峰值/結算（批次11）
 //   achievementsSeen: [achievementId...], // 成就已看過清單（批次11，聯集）
+//   storyProgress: { cleared: { [stageId]: { clearedAt, turns, deckName,
+//                      attempts, updatedAt } }, updatedAt }, // 故事通關（批次16）
 //   updatedAt,
 // }
 //
@@ -30,6 +32,11 @@
 //     取較高分，空裝置（0 分、時間 0）不會洗掉雲端段位（見 rank.js）。
 //   - favoriteCards 逐卡以 updatedAt 較新者勝，取消收藏（starred:false）
 //     是墓碑、會傳播到其他裝置；平手保留收藏（starred 勝）。
+//   - storyProgress 已通關關卡取聯集（任一裝置通關即通關）；每關
+//     clearedAt 取最早（首次通關）、turns 取最少（最佳紀錄，deckName
+//     跟著最佳那場）、attempts 取 max（兩台裝置嘗試次數不相加，避免
+//     重複同步灌水）、updatedAt 取 max。舊 profile 無此欄位視為空進度，
+//     不會洗掉雲端故事進度；本機清除進度同戰績一樣不傳播（無墓碑）。
 //   - 已知限制：本機刪除戰績（戰績頁清除）不會傳播，雲端還有的紀錄下次下載會
 //     合併回來（無墓碑設計）；UI 文案有說明。
 
@@ -43,6 +50,7 @@ export const PROFILE_SYNC_LIMITS = {
   maxFavoriteCards: 1000, // 收藏＋取消墓碑合計上限（超過保留最新 1000 筆）
   maxSeasonHistory: 24,
   maxAchievementsSeen: 200,
+  maxStoryStages: 64, // 故事關卡紀錄上限（現 20 關，預留擴充；超過保留較新者）
   maxPayloadBytes: 384 * 1024, // profile 部分 JSON 上限（牌組部分另有 deckSync 上限）
 };
 
@@ -98,6 +106,7 @@ export function emptyProfile() {
     favoriteCards: {},
     season: emptySeasonSync(),
     achievementsSeen: [],
+    storyProgress: emptyStoryProgress(),
     updatedAt: 0,
   };
 }
@@ -304,6 +313,109 @@ export function sanitizeAchievementsSeen(raw) {
     .sort().slice(0, PROFILE_SYNC_LIMITS.maxAchievementsSeen);
 }
 
+// ---- 故事模式進度同步（批次16）----
+// storyProgress = { cleared: { [stageId]: { clearedAt, turns, deckName,
+//   attempts, updatedAt } }, updatedAt }，形狀同 client/js/story.js 本機進度。
+// shared 層不 import client 的關卡定義：stageId 只驗格式（story-<數字>），
+// 未知關卡（例如較新版本 client 的關卡）原樣保留，舊 client 寫回本機時
+// 由 story.js cleanStoryProgress 丟棄未知 id，不影響已知關卡。
+const STORY_STAGE_ID_RE = /^story-\d{1,3}$/;
+
+export function emptyStoryProgress() {
+  return { cleared: {}, updatedAt: 0 };
+}
+
+function sanitizeStoryRecord(raw, now) {
+  if (!raw || typeof raw !== 'object') return null;
+  const clearedAt = cleanIso(raw.clearedAt);
+  return {
+    clearedAt,
+    turns: Number.isFinite(raw.turns) && raw.turns > 0
+      ? Math.min(999, Math.floor(raw.turns)) : null,
+    deckName: cleanString(raw.deckName, 60),
+    attempts: Number.isFinite(raw.attempts) && raw.attempts > 0
+      ? Math.min(9999, Math.floor(raw.attempts)) : 1,
+    // 舊紀錄無 updatedAt：以首次通關時間推導，再沒有為 0。
+    updatedAt: raw.updatedAt === undefined && clearedAt
+      ? Math.min(Date.parse(clearedAt), now + CLOCK_SKEW_MS)
+      : cleanTimestamp(raw.updatedAt, now),
+  };
+}
+
+/**
+ * 清理故事進度。也接受陣列形狀（['story-1', ...] 視為已通關、無紀錄細節）
+ * 方便舊/手寫資料；壞 id/壞值丟棄，不 throw。超過上限保留 updatedAt
+ * 較新者（平手保留關卡編號較小者，確保前段關卡不被擠掉）。
+ */
+export function sanitizeStoryProgress(raw, { now = Date.now() } = {}) {
+  const entries = [];
+  if (Array.isArray(raw)) {
+    for (const id of raw) {
+      if (typeof id === 'string' && STORY_STAGE_ID_RE.test(id)) {
+        entries.push([id, sanitizeStoryRecord({}, now)]);
+      }
+    }
+  } else if (raw && typeof raw === 'object'
+    && raw.cleared && typeof raw.cleared === 'object' && !Array.isArray(raw.cleared)) {
+    for (const [id, value] of Object.entries(raw.cleared)) {
+      if (!STORY_STAGE_ID_RE.test(id)) continue;
+      const record = sanitizeStoryRecord(value, now);
+      if (record) entries.push([id, record]);
+    }
+  } else {
+    return emptyStoryProgress();
+  }
+  const stageNo = (id) => Number(id.slice('story-'.length)) || 0;
+  entries.sort((a, b) => (b[1].updatedAt - a[1].updatedAt) || (stageNo(a[0]) - stageNo(b[0])));
+  const cleared = {};
+  let updatedAt = cleanTimestamp(raw?.updatedAt, now);
+  for (const [id, record] of entries.slice(0, PROFILE_SYNC_LIMITS.maxStoryStages)) {
+    if (id in cleared) continue;
+    cleared[id] = record;
+    updatedAt = Math.max(updatedAt, record.updatedAt);
+  }
+  // 依關卡編號排序輸出，JSON 穩定、方便比對。
+  const sorted = {};
+  for (const id of Object.keys(cleared).sort((a, b) => stageNo(a) - stageNo(b))) {
+    sorted[id] = cleared[id];
+  }
+  return { cleared: sorted, updatedAt };
+}
+
+/**
+ * 合併兩份故事進度：已通關聯集；每關 clearedAt 取最早、turns 取最少
+ * （最佳紀錄，deckName 跟著最佳那場，平手取 updatedAt 較新者）、
+ * attempts/updatedAt 取 max。輸入先經 sanitize，不修改輸入。
+ */
+export function mergeStoryProgress(local, remote, { now = Date.now() } = {}) {
+  const a = sanitizeStoryProgress(local, { now });
+  const b = sanitizeStoryProgress(remote, { now });
+  const cleared = { ...a.cleared };
+  for (const [id, rec] of Object.entries(b.cleared)) {
+    const prev = cleared[id];
+    if (!prev) {
+      cleared[id] = rec;
+      continue;
+    }
+    // 最佳紀錄判定：turns 較少者勝；一方無 turns 時有紀錄者勝；
+    // 平手/都無 turns 時 updatedAt 較新者勝（deckName 來源）。
+    let best = prev;
+    if (rec.turns !== null && (prev.turns === null || rec.turns < prev.turns)) best = rec;
+    else if (rec.turns === prev.turns && rec.updatedAt > prev.updatedAt) best = rec;
+    const clearedAts = [prev.clearedAt, rec.clearedAt].filter(Boolean).sort();
+    cleared[id] = {
+      clearedAt: clearedAts[0] || null,
+      turns: best.turns ?? prev.turns ?? rec.turns,
+      deckName: best.deckName || prev.deckName || rec.deckName,
+      attempts: Math.max(prev.attempts, rec.attempts),
+      updatedAt: Math.max(prev.updatedAt, rec.updatedAt),
+    };
+  }
+  return sanitizeStoryProgress(
+    { cleared, updatedAt: Math.max(a.updatedAt, b.updatedAt) }, { now },
+  );
+}
+
 function sortMatchRecords(records) {
   return records.sort((a, b) =>
     (Date.parse(b.finishedAt) - Date.parse(a.finishedAt))
@@ -354,6 +466,8 @@ export function sanitizeProfile(raw, { now = Date.now() } = {}) {
     favoriteCards: sanitizeFavoriteCards(raw.favoriteCards, { now }),
     season: sanitizeSeasonSync(raw.season, { now }),
     achievementsSeen: sanitizeAchievementsSeen(raw.achievementsSeen),
+    // 舊 profile 無 storyProgress 欄位 → 空進度（相容，不洗掉雲端進度）。
+    storyProgress: sanitizeStoryProgress(raw.storyProgress, { now }),
     updatedAt: cleanTimestamp(raw.updatedAt, now),
   };
 }
@@ -423,6 +537,9 @@ export function mergeProfiles(local, remote, { now = Date.now() } = {}) {
   const season = mergeSeasonSync(a.season, b.season, { now });
   const achievementsSeen = sanitizeAchievementsSeen([...a.achievementsSeen, ...b.achievementsSeen]);
   const achievementsSeenAdded = achievementsSeen.filter((id) => !a.achievementsSeen.includes(id)).length;
+  const storyProgress = mergeStoryProgress(a.storyProgress, b.storyProgress, { now });
+  const storyClearedAdded = Object.keys(storyProgress.cleared)
+    .filter((id) => !(id in a.storyProgress.cleared)).length;
 
   const profile = {
     version: 1,
@@ -434,6 +551,7 @@ export function mergeProfiles(local, remote, { now = Date.now() } = {}) {
     favoriteCards: sanitizeFavoriteCards(favoriteCards, { now }),
     season,
     achievementsSeen,
+    storyProgress,
     updatedAt: Math.max(a.updatedAt, b.updatedAt, now),
   };
   return {
@@ -452,6 +570,8 @@ export function mergeProfiles(local, remote, { now = Date.now() } = {}) {
       seasonHistoryTotal: season.history.length,
       achievementsSeenAdded,
       achievementsSeenTotal: achievementsSeen.length,
+      storyClearedAdded,
+      storyClearedTotal: Object.keys(storyProgress.cleared).length,
     },
   };
 }

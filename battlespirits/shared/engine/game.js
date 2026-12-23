@@ -1014,7 +1014,7 @@ export class Game {
           && !this._p(playerIdx).field.some((i) => this.db.getCard(i.cardId).type === 'ultimate')) continue;
       if (/アタックしている間/.test(clause.body) && !this.pendingAttack) continue;
       // 批次10：具名存在/使用時等可判定條件以 playingCard 脈絡判定
-      if (/がいる間|があるとき|を使用するとき|があれば/.test(clause.body)
+      if (/がいる間|があるとき|を使用するとき|があれば|がある間|がいるとき|がいれば/.test(clause.body)
           && !this._conditionMet(clause, playerIdx,
             { uid: 'playcost', cardId: card.id, cores: [], kourinStack: [card.id] },
             { playingCard: card })) continue;
@@ -3740,6 +3740,421 @@ export class Game {
             && !(ev('summoned', playerIdx) > 0
               && p.field.some((c) => c.summonedByEffect
                 && (c.summonedFrom === 'hand' || !c.summonedFrom)))) return false;
+      }
+      // ---- 批次17 條件真判定 ----
+      // 存在條件/破棄事件/攻擊・攔截事件與攻擊中/破壞事件的通用規格判定。
+      // 規格抽取：系統（/＝任一、と＝同時）、具名（「」/[]、カード名に含む）、
+      // 色（複色任一）、費用上下限、種類、關鍵字、合體/契約/異魔神、體數。
+      // 近似記錄：效果來源歸屬（自分の緑の効果で破棄等）以本回合破棄事件
+      // 所在側近似（引擎事件不記錄來源色/系統）；手元以手牌近似；チーム名
+      // 不同以體數近似；同時攻擊以本回合已攻擊者集合近似。
+      {
+        const first17 = head.split('。')[0];
+        const fams17 = (text) => {
+          const list = [];
+          for (const mm of text.matchAll(/系統[:：]?「([^」]+)」((?:\/「[^」]+」|と「[^」]+」)*)/g)) {
+            list.push(mm[1]);
+            for (const x of mm[2].matchAll(/「([^」]+)」/g)) list.push(x[1]);
+          }
+          return list;
+        };
+        const names17 = (text) => {
+          const list = [];
+          for (const mm of text.matchAll(/\[([^\]]+)\]/g)) list.push(mm[1]);
+          for (const mm of text.matchAll(/「([^」]+)」/g)) {
+            const before = text.slice(Math.max(0, mm.index - 4), mm.index);
+            if (/系統[:：]?$/.test(before)) continue;
+            if (/効果名に$/.test(before)) continue;
+            if (/効果$/.test(mm[1]) || /を/.test(mm[1])) continue;
+            list.push(mm[1]);
+          }
+          return list;
+        };
+        const colors17 = (text) => {
+          const list = [];
+          for (const mm of text.matchAll(/(赤|緑|紫|白|青|黄)((?:\/(?:赤|緑|紫|白|青|黄))*)(?:\d色)?の/g)) {
+            list.push(colorMap[mm[1]]);
+            for (const x of mm[2].matchAll(/(赤|緑|紫|白|青|黄)/g)) list.push(colorMap[x[1]]);
+          }
+          return [...new Set(list)];
+        };
+        const keywords17 = (text) => [...text.matchAll(/【([^】：]+)(?:：[^】]*)?】(?:か【([^】：]+)(?:：[^】]*)?】)?を持つ/g)]
+          .flatMap((mm) => [mm[1], mm[2]].filter(Boolean));
+        // entry: {card, inst}；specText 為主體/對象規格片段
+        const entryMatches17 = (entry, text) => {
+          const { card, inst } = entry;
+          const fams = fams17(text);
+          if (fams.length) {
+            const have = inst ? this._instanceFamilies(inst) : (card.family || []);
+            const ok = /系統[:：]?「[^」]+」と「/.test(text)
+              ? fams.every((f) => have.includes(f))
+              : fams.some((f) => have.includes(f));
+            if (!ok) return false;
+          }
+          const names = names17(text);
+          if (names.length) {
+            const have = inst ? this._instanceNames(inst) : [card.name];
+            if (!names.some((n) => have.some((x) => x.includes(n)))) return false;
+          }
+          const cols = colors17(text);
+          if (cols.length) {
+            const have = inst ? this.instanceColors(inst) : (card.colors || []);
+            if (!cols.some((c) => have.includes(c))) return false;
+          }
+          const kws = keywords17(text);
+          if (kws.length) {
+            const have = inst ? this._instanceKeywords(inst) : (card.keywords || []);
+            if (!kws.some((k) => have.includes(k)
+                || (card.text || '').includes(`【${k}`))) return false;
+          }
+          const costMin = text.match(/コスト(?:が)?(\d+)以上/);
+          if (costMin && card.cost < Number(costMin[1])) return false;
+          const costMax = text.match(/コスト(?:が)?(\d+)以下/);
+          if (costMax && card.cost > Number(costMax[1])) return false;
+          if (/合体スピリット|合体アルティメット/.test(text)
+              && !(inst?.bravedWith?.length)) return false;
+          if (/契約スピリット/.test(text)) {
+            const isContract = card.contractCard
+              || (inst?.kourinStack || []).some((id) => this.db.getCard(id).contractCard);
+            if (!isContract) return false;
+          }
+          if (/異魔神ブレイヴ/.test(text)
+              && !(card.type === 'brave'
+                && (card.name.includes('異魔神') || (card.family || []).includes('異魔神')))) return false;
+          if (/【煌臨中】/.test(text) && !((inst?.kourinStack || []).length > 1)) return false;
+          if (/転醒ネクサス/.test(text)
+              && !(card.type === 'nexus' && /転醒/.test(card.text || ''))) return false;
+          // 種類：複合型別任一；具名規格時種類只作上限過濾
+          const types = [];
+          if (/スピリット\/アルティメット\/ネクサス/.test(text)) types.push('spirit', 'ultimate', 'nexus');
+          else if (/スピリット\/ネクサス/.test(text)) types.push('spirit', 'ultimate', 'nexus');
+          else if (/ネクサス\/ミラージュ/.test(text)) types.push('nexus', 'magic');
+          else if (/スピリットカード\/アルティメットカード/.test(text)) types.push('spirit', 'ultimate');
+          else if (/アルティメット/.test(text) && !/スピリット/.test(text)) types.push('ultimate');
+          else if (/マジックカード/.test(text)) types.push('magic');
+          else if (/ブレイヴ/.test(text) && !/スピリット/.test(text)) types.push('brave');
+          else if (/ネクサス/.test(text) && !/スピリット/.test(text)) types.push('nexus');
+          else if (/スピリット/.test(text)) types.push('spirit', 'ultimate');
+          if (types.length && !types.includes(card.type)) return false;
+          if (/バーストカード/.test(text)
+              && !parseCardEffects(card).some((cl) => cl.kind === 'burst')) return false;
+          return true;
+        };
+        const stripPrefix17 = (s) => {
+          let t = s;
+          for (let i = 0; i < 6; i++) {
+            const next = t
+              .replace(/^(?:さらに、|その後、|また、|または、|ターンに\d+回、?|ステップに\d+回、?|バトルに\d+回、?|〔[^〕]*〕\s*|［[^］]*］|【(?:セット中|煌臨中|合体中)】|この効果発揮後、|この効果で[^、。]*とき、|そうしたとき、|自分のアタックステップ開始時に、)/, '')
+              .replace(/^(?:手札|トラッシュ|手札\/トラッシュ|手札\/手元)にあるこの(?:カード|スピリットカード|マジックカード)は、?/, '')
+              .replace(/^セットしているこのカードは、?/, '')
+              .replace(/^このカードは、?/, '');
+            if (next === t) break;
+            t = next;
+          }
+          return t;
+        };
+        const ownerIdxs17 = (text) => {
+          if (/自分か相手の/.test(text)) return [playerIdx, oppIdx];
+          if (/相手の(?:フィールド|手元|手札|トラッシュ|デッキ|スピリット|アルティメット|ネクサス|ブレイヴ|カード|「)/.test(text)
+              || /^相手の/.test(text)) return [oppIdx];
+          return [playerIdx];
+        };
+        const pool17 = (text) => {
+          const entries = [];
+          for (const idx of ownerIdxs17(text)) {
+            const pl = this._p(idx);
+            if (/その中に/.test(text)) {
+              const opened = openedCard();
+              if (opened) entries.push({ card: opened, inst: null });
+              for (const c of [...evCards('milled', playerIdx), ...evCards('milled', oppIdx)]) {
+                entries.push({ card: c, inst: null });
+              }
+            } else if (/トラッシュに|トラッシュが/.test(text)) {
+              for (const id of pl.cardTrash) entries.push({ card: this.db.getCard(id), inst: null });
+            } else if (/手元に|手札に/.test(text)) {
+              for (const id of pl.hand) entries.push({ card: this.db.getCard(id), inst: null });
+            } else if (/魂状態の自分のカード/.test(text)) {
+              for (const inst of pl.soulStateZone) entries.push({ card: this.db.getCard(inst.cardId), inst });
+            } else if (/煌臨元に/.test(text)) {
+              for (const id of (sourceInst?.kourinStack || []).slice(0, -1)) {
+                entries.push({ card: this.db.getCard(id), inst: null });
+              }
+            } else {
+              for (const inst of pl.field) {
+                if (/このスピリット以外/.test(text) && inst === sourceInst) continue;
+                entries.push({ card: this.db.getCard(inst.cardId), inst });
+                for (const b of inst.bravedWith || []) {
+                  entries.push({ card: this.db.getCard(b.cardId), inst: b });
+                }
+              }
+              if (/魂状態|煌臨元を含む|ミラージュ/.test(text) || names17(text).length) {
+                for (const inst of pl.soulStateZone) entries.push({ card: this.db.getCard(inst.cardId), inst });
+                for (const inst of pl.mirageZone) entries.push({ card: this.db.getCard(inst.cardId), inst });
+              }
+            }
+          }
+          return entries;
+        };
+        const existenceAltOk17 = (spec) => {
+          const text = stripPrefix17(spec.trim());
+          if (!text) return true;
+          // 符號總數/符號色數
+          let mm = text.match(/シンボルが(\d+)つ以上/);
+          if (mm) {
+            const total = ownerIdxs17(text).reduce((sum, idx) => sum
+              + this._p(idx).field.reduce((s, c) => s + this.instanceSymbolCount(c), 0), 0);
+            return total >= Number(mm[1]);
+          }
+          mm = text.match(/シンボルが(\d+)色/);
+          if (mm) {
+            const colors = new Set();
+            for (const idx of ownerIdxs17(text)) {
+              for (const c of this._p(idx).field) {
+                if (this.instanceSymbolCount(c) > 0) {
+                  for (const col of this.instanceColors(c)) colors.add(col);
+                }
+              }
+            }
+            return colors.size >= Number(mm[1]);
+          }
+          const pool = pool17(text);
+          const matches = pool.filter((e) => entryMatches17(e, text));
+          // 色數（手元/棄卻區色數、具名色數）
+          mm = text.match(/色が(\d+)色以上/);
+          if (mm) {
+            const base = /手元に|手札に|トラッシュに/.test(text) ? pool : matches;
+            const colors = new Set();
+            for (const e of base) {
+              for (const col of (e.inst ? this.instanceColors(e.inst) : (e.card.colors || []))) colors.add(col);
+            }
+            return colors.size >= Number(mm[1]);
+          }
+          // それぞれN体ずつ：每個具名/每色至少 N
+          if (/それぞれ/.test(text)) {
+            const per = Number((text.match(/それぞれ(\d+)体/) || [])[1] || 1);
+            const names = names17(text);
+            if (names.length > 1) {
+              return names.every((n) => pool.filter((e) =>
+                (e.inst ? this._instanceNames(e.inst) : [e.card.name])
+                  .some((x) => x.includes(n))).length >= per);
+            }
+            const cols = colors17(text);
+            if (cols.length > 1) {
+              return cols.every((col) => pool.filter((e) =>
+                (e.inst ? this.instanceColors(e.inst) : (e.card.colors || []))
+                  .includes(col)
+                && Game.COMBAT_TYPES.includes(e.card.type)).length >= per);
+            }
+          }
+          const countM = text.match(/(?:合計)?(\d+)(?:体|つ|枚)以上/)
+            || text.match(/(\d+)(?:体|つ|枚)ずつ/);
+          const need = countM ? Number(countM[1]) : 1;
+          if (/カード名の異なる/.test(text)) {
+            return new Set(matches.map((e) => e.card.name)).size >= need;
+          }
+          return matches.length >= need;
+        };
+        const existenceOk17 = (segment) => {
+          const alts = segment.split(/があるか、|か、|か(?=系統|【|自分の|相手の)/)
+            .map((s) => s.trim()).filter(Boolean);
+          return alts.some((alt) => existenceAltOk17(alt));
+        };
+
+        // 存在條件（〜が…ある間/あるとき/あれば/いる間/いるとき/いれば）
+        {
+          const existM = first17.match(/^(.*が[^、。]{0,25}?(?<!して|されて)(?:ある間|あるとき|あれば|いる間|いるとき|いれば))、/);
+          const countOnlyM = first17.match(/^(?:さらに、|その後、)?(\d+(?:体|つ|枚)以上(?:いる間|ある間|あるとき|いるとき))、/);
+          if (existM) {
+            let segment = existM[1].replace(/(?:ある間|あるとき|あれば|いる間|いるとき|いれば)$/, '');
+            // 前段條件（この効果で破壊したとき、〜がいれば）只取後段主體
+            const tailSeg = segment.split(/(?:とき|なら)、/).pop();
+            if (tailSeg && tailSeg !== segment && /が|以上/.test(tailSeg)) segment = tailSeg;
+            // カウントエリアは場上精靈ではなく計數區（批次16 整合修正）
+            if (/カウントエリア/.test(segment)) {
+              if (!(p.counter > 0)) return false;
+            } else if (!existenceOk17(segment)) return false;
+          } else if (countOnlyM) {
+            // 拆分後只剩體數的條款（5体以上いる間）：以自己精靈數近似
+            const need = Number(countOnlyM[1].match(/\d+/)[0]);
+            if (this._spiritCount(playerIdx) < need) return false;
+          }
+        }
+        // 魂核心/核心放置狀態
+        if (/にが置かれている(?:とき|間)、/.test(first17)
+            || /フィールドにがある間、/.test(first17)) {
+          const names = names17(first17);
+          const ok = names.length
+            ? p.field.some((c) => c.soulCore
+                && names.some((n) => this._instanceNames(c).some((x) => x.includes(n))))
+            : p.field.some((c) => c.soulCore);
+          if (!ok) return false;
+        }
+        if ((m = first17.match(/にコアが(\d+)個以上置かれているとき、/))) {
+          const names = names17(first17);
+          const ok = p.field.some((c) => c.cores.length >= Number(m[1])
+            && (!names.length
+              || names.some((n) => this._instanceNames(c).some((x) => x.includes(n)))));
+          if (!ok) return false;
+        }
+        // 破棄事件（破棄されたとき/破棄されるとき/破棄したとき）
+        if (/破棄(?:された|される|した)とき(?:、|召喚|配置|セット)/.test(first17)) {
+          const countM = first17.match(/(\d+)枚以上破棄したとき/);
+          const sideIdxs = /自分か相手の/.test(first17) ? [playerIdx, oppIdx]
+            : /相手の(?:デッキ|手札|手元|バースト)/.test(first17) ? [oppIdx]
+            : /自分の(?:デッキ|手札|手元)|この(?:カード|スピリットカード|マジックカード)は/.test(first17)
+              ? [playerIdx] : [playerIdx, oppIdx];
+          const milled = sideIdxs.flatMap((idx) => evCards('milled', idx));
+          if (countM) {
+            const total = sideIdxs.reduce((s, idx) => s + ev('milled', idx), 0);
+            if (total < Number(countM[1])) return false;
+          } else if (/この(?:カード|スピリットカード|マジックカード)は[^。]*効果で破棄(?:された|される)とき/.test(first17)
+              || /ブレイヴカード\d*枚は、自分の効果で破棄されるとき/.test(first17)) {
+            // 自身被破棄：破棄事件卡含自身，或破棄置換時仍在手牌
+            const ok = (sourceInst && milled.some((c) => c.id === sourceInst.cardId))
+              || (sourceInst && p.hand.includes(sourceInst.cardId)
+                && /破棄されるとき/.test(first17));
+            if (!ok) return false;
+          } else {
+            // 對象規格：取破棄動詞前最後一個子句，剝除效果來源片段
+            const verbIdx = first17.search(/破棄(?:された|される|した)とき/);
+            let objText = first17.slice(0, verbIdx).split('、').pop();
+            const effIdx = objText.lastIndexOf('効果で');
+            if (effIdx !== -1) {
+              const after = objText.slice(effIdx + 3);
+              objText = /(?:カード|手札|バースト|「[^」]+」)(?:が|を)$/.test(after) ? after : '';
+            }
+            objText = objText.replace(/(?:カード|手札|バースト|「[^」]+」)(?:が|を)$/, (s) => s.slice(0, -1));
+            const hasSpec = fams17(objText).length || names17(objText).length
+              || /カード|バースト/.test(objText);
+            const ok = hasSpec
+              ? milled.some((c) => entryMatches17({ card: c, inst: null }, objText))
+              : milled.length > 0
+                || sideIdxs.some((idx) => ev('milled', idx) > 0);
+            if (!ok) return false;
+          }
+        }
+        // 攻擊/攔截事件與攻擊中
+        if (/(?:アタック(?:\/ブロック)?(?:したとき|している(?:間|とき))|ブロックしたとき)、/.test(first17)) {
+          const verbM = first17.match(/^(.*?)(アタック\/ブロックしたとき|アタックしたとき|ブロックしたとき|アタック\/ブロックしている(?:間|とき)|アタックしている(?:間|とき))、/);
+          const subject = stripPrefix17(verbM ? verbM[1] : first17);
+          const verb = verbM ? verbM[2] : '';
+          const wantAttack = /アタック/.test(verb);
+          const wantBlock = /ブロック/.test(verb);
+          const attacking = /している/.test(verb);
+          if (/ターンの最初に/.test(subject)
+              && (this._attacksThisTurn?.[playerIdx] || 0) > 1) return false;
+          // 複合 OR（召喚したか、このスピリットがアタックしたとき）
+          const summonOr = /召喚[^、。]*か、/.test(subject);
+          const entries = [];
+          const pushInst = (inst) => {
+            if (inst && !entries.some((e) => e.inst === inst)) {
+              entries.push({ card: this.db.getCard(inst.cardId), inst });
+            }
+          };
+          if (wantAttack) {
+            pushInst(context.attackerInst);
+            pushInst([...p.field, ...opp.field]
+              .find((c) => c.uid === this.pendingAttack?.attackerUid));
+            for (const c of evCards('attacked', playerIdx)) entries.push({ card: c, inst: null });
+            for (const c of evCards('attacked', oppIdx)) entries.push({ card: c, inst: null });
+            for (const c of [...p.field, ...opp.field]) {
+              if (c.attackedThisTurn) pushInst(c);
+            }
+          }
+          if (wantBlock) {
+            pushInst(context.blockerInst);
+            pushInst([...p.field, ...opp.field]
+              .find((c) => c.uid === this.pendingAttack?.blockerUid));
+            for (const c of evCards('blocked', playerIdx)) entries.push({ card: c, inst: null });
+            for (const c of evCards('blocked', oppIdx)) entries.push({ card: c, inst: null });
+            for (const c of [...p.field, ...opp.field]) {
+              if (c.blockedThisTurn) pushInst(c);
+            }
+          }
+          if (/この(?:スピリット|ブレイヴ)が/.test(subject)) pushInst(sourceInst);
+          let ok;
+          if (/『[^』]*アタック時』を含む効果を持つ/.test(subject)) {
+            ok = entries.some((e) => /アタック時/.test(e.card.text || ''));
+          } else if (/同時に/.test(subject) && names17(subject).length > 1) {
+            ok = names17(subject).every((n) => entries.some((e) =>
+              (e.inst ? this._instanceNames(e.inst) : [e.card.name])
+                .some((x) => x.includes(n))));
+          } else if (/その対象が/.test(subject) || /^ブロックしたとき/.test(first17)
+              || /この(?:スピリット|ブレイヴ)が/.test(subject)) {
+            ok = entries.length > 0
+              && (!/この(?:スピリット|ブレイヴ)が/.test(subject)
+                || entries.some((e) => e.inst === sourceInst
+                  || (attacking && this.pendingAttack
+                    && (this.pendingAttack.attackerUid === sourceInst?.uid
+                      || this.pendingAttack.blockerUid === sourceInst?.uid))));
+          } else {
+            // 主體所有者過濾：自分の〜只看自己攻擊/攔截者，相手の〜只看對手
+            const ownOnly = /自分の/.test(subject) && !/相手の/.test(subject);
+            const oppOnly = /相手の/.test(subject) && !/自分の/.test(subject);
+            const poolEntries = entries.filter((e) => {
+              if (!e.inst) return true;
+              const inOwn = p.field.includes(e.inst);
+              if (ownOnly && !inOwn) return false;
+              if (oppOnly && inOwn) return false;
+              return true;
+            });
+            ok = poolEntries.some((e) => entryMatches17(e, subject));
+          }
+          if (summonOr) ok = ok || ev('summoned', playerIdx) > 0;
+          if (!ok) return false;
+        }
+        // 破壞事件（破壊されたとき/破壊したとき/消滅・破壊したとき）
+        if (/(?:破壊されたとき|破壊したとき|消滅\/破壊したとき)、/.test(first17)
+            && !/^この効果で/.test(head)) {
+          const isDestroyed = /破壊されたとき、/.test(first17)
+            && !/破壊したとき、/.test(first17);
+          if (isDestroyed) {
+            const subject = stripPrefix17(
+              first17.slice(0, first17.search(/破壊されたとき、/)).split('、').pop());
+            const bothSides = !/自分の/.test(subject);
+            const pool = [
+              ...evCards('destroyed', playerIdx),
+              ...(bothSides ? evCards('destroyed', oppIdx) : []),
+            ].map((c) => ({ card: c, inst: null }));
+            if (context.destroyedInst) {
+              pool.push({ card: this.db.getCard(context.destroyedInst.cardId),
+                inst: context.destroyedInst });
+            }
+            const ok = /この(?:スピリット|アルティメット|ネクサス)が/.test(subject)
+              ? pool.some((e) => e.inst === sourceInst
+                  || (sourceInst && e.card.id === sourceInst.cardId))
+              : pool.some((e) => entryMatches17(e, subject));
+            if (!ok) return false;
+          } else {
+            // 攻擊/攔截觸發的破壞後效果：等戰鬥結算以 battleDestroyed 觸發
+            if (['attack', 'block', 'attackOrBlock', 'kourinOrAttack'].includes(clause.trigger)
+                && !context.battleDestroyed) return false;
+            const verbIdx = first17.search(/(?:消滅\/)?破壊したとき、/);
+            let objText = first17.slice(0, verbIdx).split('、').pop();
+            const effIdx = objText.lastIndexOf('効果で');
+            if (effIdx !== -1) objText = objText.slice(effIdx + 3);
+            // 主體（自分の「勇者」が相手の〜を）只取對象片段
+            const objM = objText.match(/(相手の|自分の)([^、。]*)$/);
+            if (objM && objText.indexOf(objM[0]) > 0) objText = objM[0];
+            const ownObject = /^自分の/.test(objText);
+            const oppObject = /^相手の/.test(objText);
+            const pool = [
+              ...evCards('destroyed', ownObject ? playerIdx : oppIdx),
+              ...evCards('vanished', ownObject ? playerIdx : oppIdx),
+              // 無所有者標記的對象（転醒ネクサスを破壊等）兩側都算
+              ...(ownObject || oppObject ? [] : evCards('destroyed', playerIdx)),
+            ].map((c) => ({ card: c, inst: null }));
+            if (context.destroyedInst) {
+              pool.push({ card: this.db.getCard(context.destroyedInst.cardId),
+                inst: context.destroyedInst });
+            }
+            const hasSpec = /スピリット|アルティメット|ネクサス|ブレイヴ|対象/.test(objText);
+            const ok = hasSpec && !/指定した対象|ブロックしたスピリット/.test(objText)
+              ? pool.some((e) => entryMatches17(e, objText))
+              : pool.length > 0;
+            if (!ok) return false;
+          }
+        }
       }
     }
     return true;
@@ -9367,7 +9782,13 @@ export class Game {
     if (result.blocked && result.destroyed.length) {
       const survivor = atkP.field.find((c) => c.uid === attackerUid);
       if (survivor) {
-        this._fireEffects(attackerIdx, survivor, ['attack', 'attackStepOwn', 'attackStepBoth'], { battleDestroyed: true, wasBlocked: true, eventPattern: 'BPを比べ相手のスピリットだけを破壊したとき' });
+        // 批次17：破壞後效果（ブロックしたスピリットを消滅/破壊したとき等）
+        // 亦在戰鬥結算後以 battleDestroyed 觸發，攻擊宣告時不提前結算
+        this._fireEffects(attackerIdx, survivor, ['attack', 'attackStepOwn', 'attackStepBoth'], { battleDestroyed: true, wasBlocked: true, eventPattern: 'BPを比べ相手のスピリットだけを破壊したとき|消滅/破壊したとき|破壊したとき' });
+      }
+      const blockerSurvivor = defP.field.find((c) => c.uid === blockerUid);
+      if (blockerSurvivor && result.destroyed.includes(attackerUid)) {
+        this._fireEffects(defenderIdx, blockerSurvivor, ['block', 'attackOrBlock', 'attackStepOpp', 'attackStepBoth'], { battleDestroyed: true, wasBlocked: true, eventPattern: '消滅/破壊したとき|破壊したとき' });
       }
     }
 

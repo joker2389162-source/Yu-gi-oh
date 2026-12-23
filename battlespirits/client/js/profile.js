@@ -1,4 +1,4 @@
-// 本機帳號資料：暱稱＋卡片收藏＋雲端備份的 profile 組裝/合併寫回。
+// 本機帳號資料：暱稱＋卡片收藏＋故事進度＋雲端備份的 profile 組裝/合併寫回。
 // 暱稱存 localStorage（bs_nickname_v1，含更新時間供合併判定）；
 // 收藏存 bs_favorite_cards_v1（逐卡 { starred, updatedAt }，取消是墓碑、
 // 會隨同步碼傳播）；段位沿用 rank.js 的 bs_rank_v1（含 updatedAt）。
@@ -15,6 +15,7 @@ import { loadMatchRecords, replaceMatchRecords } from './matchRecords.js';
 import { loadDailyRecords, replaceDailyRecords } from './dailyChallenge.js';
 import { loadSeasonState, replaceSeasonState, seasonSyncPayload, seasonStateFromSync } from './season.js';
 import { loadSeenAchievements, replaceSeenAchievements } from './achievements.js';
+import { loadStoryProgress, replaceStoryProgress } from './story.js';
 
 export const NICKNAME_KEY = 'bs_nickname_v1';
 export const FAVORITE_CARDS_KEY = 'bs_favorite_cards_v1';
@@ -117,7 +118,7 @@ export function replaceFavoriteCards(favoriteCards, storage = defaultStorage()) 
   return cleaned;
 }
 
-/** 組裝上傳用 profile：暱稱＋戰績＋每日挑戰＋段位分＋卡片收藏。 */
+/** 組裝上傳用 profile：暱稱＋戰績＋每日挑戰＋段位分＋卡片收藏＋故事進度。 */
 export function exportProfilePayload(storage = defaultStorage()) {
   const { name, updatedAt } = loadNickname(storage);
   return sanitizeProfile({
@@ -130,6 +131,7 @@ export function exportProfilePayload(storage = defaultStorage()) {
     favoriteCards: loadFavoriteCards(storage),
     season: seasonSyncPayload(loadSeasonState(storage)),
     achievementsSeen: [...loadSeenAchievements(storage)],
+    storyProgress: loadStoryProgress(storage), // 批次16：通關聯集/最佳紀錄取優
     updatedAt: Date.now(),
   });
 }
@@ -148,6 +150,7 @@ export function mergeRemoteProfile(remote, storage = defaultStorage()) {
   replaceFavoriteCards(profile.favoriteCards, storage);
   replaceSeasonState(seasonStateFromSync(profile.season), storage); // 賽季峰值取高、已確認結算不重跳
   replaceSeenAchievements(profile.achievementsSeen, storage); // 成就已看過聯集
+  replaceStoryProgress(profile.storyProgress, storage); // 故事通關聯集/最佳紀錄取優（未知關卡 id 在寫回時丟棄）
   // 暱稱連同它的更新時間一起寫回，之後再上傳不會把舊暱稱當新暱稱壓回去。
   writeNickname(profile.nickname, profile.nicknameUpdatedAt, storage);
   return stats;

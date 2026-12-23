@@ -5,31 +5,37 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Battle Spirits 線上對戰（地基版 / 開發中）</title>
   <link rel="stylesheet" href="css/style.css" />
-  <!-- 首屏加速（批次8）：modulepreload 攤平 ES module 匯入瀑布，
-       app.js 的直接相依與最重的引擎模組與 HTML 同時開始抓，
-       不必等 app.js 下載解析完才逐層發現。 -->
+  <!-- 首屏加速（批次8＋16）：modulepreload 只留首屏（卡片資料庫分頁）
+       真正需要的模組攤平匯入瀑布；對戰/組牌/戰績/教學/錦標賽等改
+       app.js 動態 import 延後載入（點分頁才抓），首屏不再下載
+       playUI＋引擎 game/effects/ai 等約 1.4MB JS。
+       story/deckTemplates/replayAnalysis 為既有 preload 約定保留。 -->
   <link rel="modulepreload" href="js/dataLoader.js" />
   <link rel="modulepreload" href="js/deckStore.js" />
   <link rel="modulepreload" href="js/cardsUI.js" />
-  <link rel="modulepreload" href="js/deckUI.js" />
-  <link rel="modulepreload" href="js/playUI.js" />
-  <link rel="modulepreload" href="js/statsUI.js" />
-  <link rel="modulepreload" href="js/tutorial.js" />
+  <link rel="modulepreload" href="js/cardView.js" />
+  <link rel="modulepreload" href="js/profile.js" />
+  <link rel="modulepreload" href="js/collection.js" />
   <link rel="modulepreload" href="js/sound.js" />
   <link rel="modulepreload" href="js/pwa.js" />
   <link rel="modulepreload" href="js/accessibility.js" />
   <link rel="modulepreload" href="js/season.js" />
   <link rel="modulepreload" href="js/achievements.js" />
-  <link rel="modulepreload" href="js/tournament.js" />
-  <link rel="modulepreload" href="js/collection.js" />
-  <link rel="modulepreload" href="js/pushNotify.js" />
-  <link rel="modulepreload" href="js/deckRecommend.js" />
   <link rel="modulepreload" href="js/story.js" />
   <link rel="modulepreload" href="js/deckTemplates.js" />
   <link rel="modulepreload" href="js/replayAnalysis.js" />
-  <link rel="modulepreload" href="../shared/engine/game.js" />
-  <link rel="modulepreload" href="../shared/engine/effects.js" />
-  <link rel="modulepreload" href="../shared/engine/ai.js" />
+  <link rel="modulepreload" href="../shared/engine/cardDatabase.js" />
+  <!-- 首屏資料（批次16）：與 HTML/JS 平行預抓，不等模組圖解析完
+       dataLoader 才開始抓；crossorigin 需與 fetch() 的 CORS 模式一致，
+       否則瀏覽器會重複下載。 -->
+  <link rel="preload" as="fetch" crossorigin href="../shared/data/cards-standard.json" />
+  <link rel="preload" as="fetch" crossorigin href="../shared/data/sets.json" />
+  <link rel="preload" as="fetch" crossorigin href="../shared/data/symbols.json" />
+  <link rel="preload" as="fetch" crossorigin href="../shared/data/starters.json" />
+  <link rel="preload" as="fetch" crossorigin href="../shared/data/banlist.json" />
+  <!-- 卡圖來源提前建連（DNS+TLS），首屏卡圖少等一輪握手。 -->
+  <link rel="preconnect" href="https://www.battlespirits.com" />
+  <link rel="dns-prefetch" href="https://www.battlespirits.com" />
   <link rel="manifest" href="manifest.webmanifest" />
   <meta name="theme-color" content="#14171c" />
   <meta name="mobile-web-app-capable" content="yes" />
@@ -75,12 +81,17 @@
     <button class="tab-btn" data-tab="stats">📊 戰績</button>
     <button class="tab-btn" id="tutorial-btn" type="button">📖 新手教學</button>
     <button class="tab-btn" id="batch13-btn" type="button" aria-expanded="false">🏟️ 線上錦標賽／推播</button>
+    <button class="tab-btn" id="friends-btn" type="button" aria-expanded="false">👥 好友</button>
   </nav>
 
   <section id="batch13-panel" class="batch13-panel" hidden>
     <div id="online-tournament-root"></div>
     <div id="push-root"></div>
     <p class="hint-small">🎖️ 圖鑑徽章與稱號顯示在「🔍 卡片資料庫」的系列收集冊與「📊 戰績」的成就區。</p>
+  </section>
+
+  <section id="friends-panel" class="friends-panel-wrap" hidden>
+    <div id="friends-root"><p class="hint-small">載入好友面板中…</p></div>
   </section>
 
   <main>

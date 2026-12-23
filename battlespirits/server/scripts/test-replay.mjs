@@ -342,7 +342,7 @@ const sampleState = (over = {}) => ({
   }
   assert.ok(statsUi.includes('clearReplays()'), '清除紀錄同時清重播');
   const appJs = readFileSync(join(clientDir, 'js/app.js'), 'utf-8');
-  assert.ok(appJs.includes('initStatsTab({ db })'), '戰績頁拿到卡片資料庫查卡名');
+  assert.ok(appJs.includes('initStatsTab({ db: dbState.db })'), '戰績頁拿到卡片資料庫查卡名（批次16 懶載入）');
   const css = readFileSync(join(clientDir, 'css/style.css'), 'utf-8');
   assert.ok(css.includes('.replay-btn') && css.includes('min-height: 48px'), '重播按鈕夠大');
   assert.ok(css.includes('.replay-progress input[type="range"]'), '進度條樣式');

@@ -169,7 +169,7 @@ function fakeStorage() {
   const indexHtml = readFileSync(join(clientDir, 'index.html'), 'utf-8');
   assert.ok(indexHtml.includes('data-tab="stats"') && indexHtml.includes('id="tab-stats"'), '戰績分頁存在');
   const appJs = readFileSync(join(clientDir, 'js/app.js'), 'utf-8');
-  assert.ok(appJs.includes('initStatsTab') && appJs.includes("btn.dataset.tab === 'stats'"), '切到戰績重讀');
+  assert.ok(appJs.includes('initStatsTab') && appJs.includes("tab === 'stats'") && appJs.includes('statsUIRef.render()'), '切到戰績重讀（批次16 懶載入）');
   const statsUi = readFileSync(join(clientDir, 'js/statsUI.js'), 'utf-8');
   assert.ok((statsUi.match(/confirm\(/g) || []).length >= 2, '清除二次確認');
   assert.ok(statsUi.includes('還沒有對戰紀錄'), '空狀態文案');

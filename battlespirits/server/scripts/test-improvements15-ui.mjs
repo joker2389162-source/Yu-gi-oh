@@ -160,8 +160,8 @@ function fakeStorage() {
 // ---------- 2. 故事模式 ----------
 {
   const starters = loadJson('starters.json').starters;
-  assert.equal(STORY_STAGES.length, 10, '故事 10 關');
-  assert.equal(new Set(STORY_STAGES.map((s) => s.id)).size, 10, '關卡 id 唯一');
+  assert.equal(STORY_STAGES.length, 20, '故事 20 關（批次16 第二部）');
+  assert.equal(new Set(STORY_STAGES.map((s) => s.id)).size, 20, '關卡 id 唯一');
   for (const stage of STORY_STAGES) {
     assert.ok(starters.some((d) => d.id === stage.opponentDeckId),
       `${stage.id} 對手預組 ${stage.opponentDeckId} 存在`);
@@ -204,15 +204,20 @@ function fakeStorage() {
     r = recordStoryResult(stage.id, { won: true, turns: 10 }, storage);
   }
   assert.deepEqual(r.newTitles.map((t) => t.title), ['六色巡禮者']);
-  for (const stage of STORY_STAGES.slice(5)) {
+  for (const stage of STORY_STAGES.slice(5, 10)) {
     r = recordStoryResult(stage.id, { won: true, turns: 10 }, storage);
   }
   assert.equal(r.clearedCount, 10);
-  assert.deepEqual(r.newTitles.map((t) => t.title), ['第七色的見證者']);
+  assert.equal(nextStoryStage(loadStoryProgress(storage)).id, 'story-11', '第一部通關解鎖第二部');
+  for (const stage of STORY_STAGES.slice(10)) {
+    r = recordStoryResult(stage.id, { won: true, turns: 10 }, storage);
+  }
+  assert.equal(r.clearedCount, 20);
+  assert.deepEqual(r.newTitles.map((t) => t.title), ['第八色的守燈人']);
   assert.equal(nextStoryStage(loadStoryProgress(storage)), null);
   assert.match(storySummary(loadStoryProgress(storage)).text, /全通關/);
-  assert.equal(storyTitles(loadStoryProgress(storage)).current.title, '第七色的見證者');
-  assert.equal(STORY_TITLES.length, 3);
+  assert.equal(storyTitles(loadStoryProgress(storage)).current.title, '第八色的守燈人');
+  assert.equal(STORY_TITLES.length, 5);
   // 壞進度資料丟棄
   storage.setItem('bs_story_progress_v1', JSON.stringify({
     cleared: { 'story-1': { turns: 5 }, 'bogus-stage': { turns: 1 }, 'story-2': 'x' },

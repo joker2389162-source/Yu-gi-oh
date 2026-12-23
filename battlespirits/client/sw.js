@@ -5,11 +5,16 @@
 // - 完整卡池 cards.json（26MB）與翻譯覆寫不進 SW 快取，仍由 dataLoader 的
 //   Cache API（bs-data-v1）stale-while-revalidate 管理，兩者不衝突；
 //   SW 對這兩個檔直接放行不攔截。
-// - 卡圖是跨來源官方圖片，不快取；離線時走既有 onerror 佔位卡框。
+// - 卡圖（批次16）：跨來源官方圖片（www.battlespirits.com/images/cardlist/）
+//   走 runtime cache stale-while-revalidate（bs-card-art-v1，上限 200 張
+//   FIFO 清理）：看過/預載過的卡圖跨對局、重開頁面直接命中，背景再更新；
+//   離線也能顯示快取過的卡圖，未快取的走既有 onerror 佔位卡框。
+//   跨來源 no-cors 回應是 opaque，瀏覽器配額計算較膨脹，所以上限刻意
+//   壓在 200 張，避免擠掉 shell/data 快取。
 // - 更新：改版時 bump SHELL_CACHE 版本；不在對局中自動套用（pwa.js），對局中等使用者點「更新」
 //   （client/js/pwa.js 顯示提示）才 skipWaiting，避免對局中被換版。
 //   activate 時清掉舊版 bs-shell-* 快取，不動 bs-data-v1。
-const SHELL_CACHE = 'bs-shell-v17';
+const SHELL_CACHE = 'bs-shell-v18';
 const PRECACHE = [
   './',
   './index.html',
@@ -28,6 +33,7 @@ const PRECACHE = [
   './js/cardsUI.js',
   './js/dataLoader.js',
   './js/deckStore.js',
+  './js/friends.js',
   './js/deckSyncClient.js',
   './js/dailyChallenge.js',
   './js/collection.js',
@@ -78,6 +84,38 @@ const PRECACHE = [
 // 由 dataLoader Cache API 管理的大檔，SW 不攔截
 const PASSTHROUGH = ['/shared/data/cards.json', '/shared/data/text-zh-overrides.json', '/shared/data/name-zh-overrides.json'];
 
+// 卡圖 runtime cache（批次16）：只收官方卡圖路徑，其他跨來源一律放行。
+const CARD_ART_CACHE = 'bs-card-art-v1';
+const CARD_ART_MAX_ENTRIES = 200;
+function isCardArtUrl(url) {
+  return (url.hostname === 'www.battlespirits.com' || url.hostname === 'battlespirits.com')
+    && url.pathname.startsWith('/images/cardlist/')
+    && /\.(?:webp|png|jpg|jpeg)$/i.test(url.pathname);
+}
+// 超過上限時從最舊的開始刪（cache.keys() 依寫入順序），回傳刪掉張數。
+async function trimCardArtCache(cache, maxEntries = CARD_ART_MAX_ENTRIES) {
+  const keys = await cache.keys();
+  const excess = keys.length - maxEntries;
+  if (excess <= 0) return 0;
+  await Promise.all(keys.slice(0, excess).map((k) => cache.delete(k)));
+  return excess;
+}
+async function cardArtStaleWhileRevalidate(request) {
+  const cache = await caches.open(CARD_ART_CACHE);
+  const hit = await cache.match(request);
+  const network = fetch(request)
+    .then(async (res) => {
+      // opaque（status 0，no-cors 卡圖）與 ok 都存；錯誤回應不存。
+      if (res.ok || res.type === 'opaque') {
+        await cache.put(request, res.clone());
+        await trimCardArtCache(cache);
+      }
+      return res;
+    })
+    .catch(() => hit);
+  return hit || network;
+}
+
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(SHELL_CACHE).then((cache) => cache.addAll(PRECACHE)),
@@ -101,7 +139,13 @@ self.addEventListener('message', (event) => {
 
 self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url);
-  if (event.request.method !== 'GET' || url.origin !== self.location.origin) return;
+  if (event.request.method !== 'GET') return;
+  // 官方卡圖（跨來源）：runtime cache SWR（批次16）。
+  if (isCardArtUrl(url)) {
+    event.respondWith(cardArtStaleWhileRevalidate(event.request));
+    return;
+  }
+  if (url.origin !== self.location.origin) return;
   if (PASSTHROUGH.some((p) => url.pathname.endsWith(p))) return;
 
   if (event.request.mode === 'navigate') {

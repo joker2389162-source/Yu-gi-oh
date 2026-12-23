@@ -1,16 +1,16 @@
+// 首屏只靜態載入卡片資料庫分頁需要的模組（批次16 效能）：
+// 對戰（playUI＋引擎 game/effects/ai）、卡組編輯、戰績、教學、
+// 錦標賽/推播、好友面板改動態 import，點到才抓——首屏 JS 從
+// 約 1.67MB（51 模組）降到約 0.24MB（20 模組），手機首次開啟
+// 不必等整個遊戲引擎下載解析完才看得到卡片搜尋。
+// 例外：?room= 邀請連結進站會在資料載完後主動載 playUI 進對戰分頁；
+// 推播同步/圖鑑徽章/好友在線登記在 idle 時背景載入，不擋首屏。
 import { loadDatabase } from './dataLoader.js';
 import { deckStore } from './deckStore.js';
 import { initCardsTab } from './cardsUI.js';
-import { initDeckTab } from './deckUI.js';
-import { initPlayTab } from './playUI.js';
-import { initStatsTab } from './statsUI.js';
-import { openTutorial, tutorialSeen } from './tutorial.js';
 import { initSoundControls } from './sound.js';
 import { initPwa } from './pwa.js';
 import { initAccessibility } from './accessibility.js';
-import { initOnlineTournamentPanel } from './tournament.js';
-import { initCollectionBadges } from './collection.js';
-import { initPushPanel, syncPushSubscription } from './pushNotify.js';
 import { loadNickname } from './profile.js';
 
 // 音效控制（頂欄靜音/音量）與首次互動解鎖 AudioContext，
@@ -39,19 +39,119 @@ let playUIRef = null;
 let statsUIRef = null;
 let cardsUIRef = null;
 let deckUIRef = null;
+let editingDeckId = null;
+let dbState = null; // { db, startersData, setsData }，資料載完後才有
+const lazyPromises = {};
+
+function showTabLoading(name) {
+  const panel = document.getElementById(`tab-${name}`);
+  if (panel && !panel.innerHTML.trim()) {
+    panel.innerHTML = '<p class="hint-small">載入中…</p>';
+  }
+}
+
+// 延後載入的分頁模組：第一次點到才 dynamic import＋init，之後共用。
+function ensureDeckUI() {
+  if (deckUIRef) return Promise.resolve(deckUIRef);
+  if (!dbState) return Promise.resolve(null);
+  lazyPromises.deck ??= import('./deckUI.js').then(({ initDeckTab }) => {
+    deckUIRef = initDeckTab({
+      db: dbState.db,
+      deckStore,
+      startersData: dbState.startersData,
+      getEditingDeckId: () => editingDeckId,
+      setEditingDeckId: (id) => {
+        editingDeckId = id;
+      },
+      cardsUIRef,
+    });
+    return deckUIRef;
+  });
+  return lazyPromises.deck;
+}
+
+function ensurePlayUI() {
+  if (playUIRef) return Promise.resolve(playUIRef);
+  if (!dbState) return Promise.resolve(null);
+  lazyPromises.play ??= import('./playUI.js').then(({ initPlayTab }) => {
+    playUIRef = initPlayTab({
+      db: dbState.db, deckStore, startersData: dbState.startersData,
+    });
+    return playUIRef;
+  });
+  return lazyPromises.play;
+}
+
+function ensureStatsUI() {
+  if (statsUIRef) return Promise.resolve(statsUIRef);
+  if (!dbState) return Promise.resolve(null);
+  lazyPromises.stats ??= import('./statsUI.js').then(({ initStatsTab }) => {
+    statsUIRef = initStatsTab({ db: dbState.db }); // 重播用 cardId 查卡名
+    return statsUIRef;
+  });
+  return lazyPromises.stats;
+}
+
+// 對戰房交接（錦標賽/好友挑戰共用）：session 已寫入 bs_online_session，
+// 切到對戰分頁後依序點「連線對戰」與既有「回到上一場連線對局」
+// （rejoin_room）；playUI 還沒載入時先載入再交接（回 true 表示已接手），
+// 已在對局中或找不到按鈕回 false，呼叫端顯示手動進房指示。
+function enterBattleRoom() {
+  if (playUIRef?.hasMatch()) return false;
+  switchTab('play');
+  const handoff = () => {
+    if (!playUIRef || playUIRef.hasMatch()) return false;
+    playUIRef.renderSetup();
+    document.querySelector('.mode-btn[data-mode="online"]')?.click();
+    const resumeBtn = document.getElementById('online-resume');
+    if (!resumeBtn) return false;
+    resumeBtn.click();
+    return true;
+  };
+  if (playUIRef) return handoff();
+  showTabLoading('play');
+  ensurePlayUI().then(handoff).catch(() => { /* 載入失敗時對戰分頁會顯示錯誤 */ });
+  return true;
+}
+
 tabButtons.forEach((btn) => {
-  btn.addEventListener('click', () => {
-    switchTab(btn.dataset.tab);
-    if (btn.dataset.tab === 'play' && playUIRef && !playUIRef.hasMatch()) playUIRef.renderSetup();
-    // 切到「卡片資料庫」分頁時要重新 render：editingDeckId 可能在「卡組編輯」
-    // 分頁被改過（新增/匯入/切換卡組），卡片頁的按鈕（加入卡組／設為開局公開
-    // 的契約卡）需要用最新的 editingDeckId 才能正確運作，不然按鈕還是綁著
-    // 上一次 render 當下（可能是「尚未選擇卡組」）的舊狀態。
-    if (btn.dataset.tab === 'cards' && cardsUIRef) cardsUIRef.render();
-    // 切到「戰績」時重讀 localStorage，剛打完的對局才會立刻出現。
-    if (btn.dataset.tab === 'stats' && statsUIRef) statsUIRef.render();
+  btn.addEventListener('click', async () => {
+    const tab = btn.dataset.tab;
+    if (!tab) return; // 教學/錦標賽/好友按鈕各自處理，不切分頁
+    switchTab(tab);
+    try {
+      if (tab === 'play') {
+        showTabLoading('play');
+        await ensurePlayUI();
+        if (playUIRef && !playUIRef.hasMatch()) playUIRef.renderSetup();
+      }
+      if (tab === 'deck') {
+        showTabLoading('deck');
+        await ensureDeckUI(); // init 時已 renderList/renderEditor
+      }
+      // 切到「卡片資料庫」分頁時要重新 render：editingDeckId 可能在「卡組編輯」
+      // 分頁被改過（新增/匯入/切換卡組），卡片頁的按鈕（加入卡組／設為開局公開
+      // 的契約卡）需要用最新的 editingDeckId 才能正確運作，不然按鈕還是綁著
+      // 上一次 render 當下（可能是「尚未選擇卡組」）的舊狀態。
+      if (tab === 'cards' && cardsUIRef) cardsUIRef.render();
+      // 切到「戰績」時重讀 localStorage，剛打完的對局才會立刻出現。
+      if (tab === 'stats') {
+        showTabLoading('stats');
+        await ensureStatsUI();
+        if (statsUIRef) statsUIRef.render();
+      }
+    } catch (err) {
+      const panel = document.getElementById(`tab-${tab}`);
+      if (panel) panel.innerHTML = `<p class="hint-small">載入失敗：${err.message}（請確認網路後重新整理）</p>`;
+      console.error(err);
+    }
   });
 });
+
+function onIdle(fn) {
+  if (typeof requestIdleCallback === 'function') requestIdleCallback(fn, { timeout: 3000 });
+  else setTimeout(fn, 1200);
+}
 
 async function main() {
   const statusEl = document.getElementById('load-status');
@@ -59,6 +159,7 @@ async function main() {
     const { db, startersData, setsData } = await loadDatabase({
       // 完整卡池背景載入完成後重畫，讓搜尋範圍/系列選單/牌組顯示更新到全卡池。
       // 對戰進行中不重畫 play 頁，避免打斷對局（db 已原地合併，效果照常）。
+      // 尚未載入的延後分頁不用重畫，init 時直接拿到完整 db。
       onFullPoolLoaded: () => {
         statusEl.remove();
         if (cardsUIRef) cardsUIRef.refreshPool();
@@ -72,84 +173,144 @@ async function main() {
         if (playUIRef && !playUIRef.hasMatch()) playUIRef.renderSetup();
       },
     });
+    dbState = { db, startersData, setsData };
     if (db.isComplete()) {
       statusEl.remove();
     } else {
       statusEl.textContent = '標準賽卡包已載入，可先搜尋/組牌/對戰；完整卡池背景載入中（永恆賽預組需等完整卡池）…';
     }
 
-    let editingDeckId = null;
     cardsUIRef = initCardsTab({
       db,
       setsData,
       deckStore,
       getEditingDeckId: () => editingDeckId,
-      refreshDeckUI: () => deckUIRef.renderEditor(),
+      refreshDeckUI: () => deckUIRef?.renderEditor(),
     });
-    deckUIRef = initDeckTab({
-      db,
-      deckStore,
-      startersData,
-      getEditingDeckId: () => editingDeckId,
-      setEditingDeckId: (id) => {
-        editingDeckId = id;
-      },
-      cardsUIRef,
-    });
-    playUIRef = initPlayTab({ db, deckStore, startersData });
-    statsUIRef = initStatsTab({ db }); // 重播用 cardId 查卡名
 
-    // 批次13：線上錦標賽房＋Web Push 面板（導覽列按鈕開關）、
-    // 圖鑑徽章注入收集冊/成就區、推播訂閱開頁同步（金鑰遺失自動重訂、
-    // 今日挑戰已完成回報伺服器跳過推播）。
+    // 批次13：線上錦標賽房＋Web Push 面板（導覽列按鈕開關，第一次開才
+    // 載入模組）、圖鑑徽章注入收集冊/成就區、推播訂閱開頁同步（金鑰
+    // 遺失自動重訂、今日挑戰已完成回報伺服器跳過推播）——後兩者 idle
+    // 背景載入，不擋首屏。
     const batch13Panel = document.getElementById('batch13-panel');
     const batch13Btn = document.getElementById('batch13-btn');
-    batch13Btn?.addEventListener('click', () => {
+    let batch13Inited = false;
+    batch13Btn?.addEventListener('click', async () => {
       const open = batch13Panel.hidden;
       batch13Panel.hidden = !open;
       batch13Btn.setAttribute('aria-expanded', String(open));
-      if (open) batch13Panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      if (!open) return;
+      batch13Panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      if (batch13Inited) return;
+      batch13Inited = true;
+      const [{ initOnlineTournamentPanel }, { initPushPanel }] = await Promise.all([
+        import('./tournament.js'),
+        import('./pushNotify.js'),
+      ]);
+      initOnlineTournamentPanel(document.getElementById('online-tournament-root'), {
+        getDecks: () => [
+          ...deckStore.all(),
+          ...startersData.starters.filter((d) => d.group === 'standard' || d.group === 'eternal'),
+        ],
+        getNickname: () => loadNickname().name,
+        onEnterBattle: enterBattleRoom,
+      });
+      initPushPanel(document.getElementById('push-root'));
     });
-    initOnlineTournamentPanel(document.getElementById('online-tournament-root'), {
-      getDecks: () => [
-        ...deckStore.all(),
-        ...startersData.starters.filter((d) => d.group === 'standard' || d.group === 'eternal'),
-      ],
-      getNickname: () => loadNickname().name,
-      // 對戰房交接：session 已寫入 bs_online_session，切到對戰分頁後
-      // 依序點「連線對戰」與既有「回到上一場連線對局」（rejoin_room）；
-      // 找不到按鈕（已在對局中等）回 false，面板顯示手動進房指示。
-      onEnterBattle: () => {
-        if (playUIRef?.hasMatch()) return false;
-        switchTab('play');
-        if (playUIRef && !playUIRef.hasMatch()) playUIRef.renderSetup();
-        document.querySelector('.mode-btn[data-mode="online"]')?.click();
-        const resumeBtn = document.getElementById('online-resume');
-        if (!resumeBtn) return false;
-        resumeBtn.click();
-        return true;
-      },
+    onIdle(async () => {
+      try {
+        const [{ syncPushSubscription }, { initCollectionBadges }] = await Promise.all([
+          import('./pushNotify.js'),
+          import('./collection.js'),
+        ]);
+        syncPushSubscription().catch(() => { /* 推播同步失敗下次開頁再試 */ });
+        initCollectionBadges({
+          db,
+          setsByCode: new Map((setsData?.sets || []).map((x) => [x.code, x])),
+        });
+      } catch { /* 背景功能載入失敗不影響首屏，下次開頁再試 */ }
     });
-    initPushPanel(document.getElementById('push-root'));
-    syncPushSubscription().catch(() => { /* 推播同步失敗下次開頁再試 */ });
     navigator.serviceWorker?.addEventListener('message', (e) => {
       if (e.data?.type === 'bs-push-subscription-changed') {
-        syncPushSubscription().catch(() => { /* 下次開頁再同步 */ });
+        import('./pushNotify.js')
+          .then(({ syncPushSubscription }) => syncPushSubscription())
+          .catch(() => { /* 下次開頁再同步 */ });
       }
     });
-    initCollectionBadges({
-      db,
-      setsByCode: new Map((setsData?.sets || []).map((x) => [x.code, x])),
+
+    // 好友系統（批次16）：面板第一次開才載入 friends.js；已有好友時
+    // idle 背景登記在線狀態，挑戰通知不用先開面板也收得到。
+    const friendsPanel = document.getElementById('friends-panel');
+    const friendsBtn = document.getElementById('friends-btn');
+    let friendsInited = false;
+    const openFriendsPanel = async () => {
+      friendsPanel.hidden = false;
+      friendsBtn?.setAttribute('aria-expanded', 'true');
+      friendsPanel.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      if (friendsInited) return;
+      friendsInited = true;
+      const { initFriendsPanel } = await import('./friends.js');
+      initFriendsPanel(document.getElementById('friends-root'), {
+        getNickname: () => loadNickname().name,
+        getDecks: () => [
+          ...deckStore.all(),
+          ...startersData.starters.filter((d) => d.group === 'standard' || d.group === 'eternal'),
+        ],
+        onEnterBattle: enterBattleRoom,
+      });
+    };
+    friendsBtn?.addEventListener('click', () => {
+      if (friendsPanel.hidden) openFriendsPanel();
+      else {
+        friendsPanel.hidden = true;
+        friendsBtn.setAttribute('aria-expanded', 'false');
+      }
+    });
+    onIdle(() => {
+      try {
+        const friends = JSON.parse(localStorage.getItem('bs_friends_v1') || '[]');
+        if (!Array.isArray(friends) || !friends.length) return;
+      } catch {
+        return;
+      }
+      import('./friends.js')
+        .then(({ startFriendPresence }) => startFriendPresence({
+          getNickname: () => loadNickname().name,
+        }))
+        .catch(() => { /* 在線登記失敗不影響其他功能 */ });
     });
 
-    const startTutorial = () => {
+    const startTutorial = async () => {
       switchTab('play');
-      playUIRef.startTutorialMatch();
+      showTabLoading('play');
+      await ensurePlayUI();
+      playUIRef?.startTutorialMatch();
     };
-    document.getElementById('tutorial-btn')?.addEventListener('click', () =>
-      openTutorial({ onStartTutorialMatch: startTutorial }));
+    document.getElementById('tutorial-btn')?.addEventListener('click', async () => {
+      const { openTutorial } = await import('./tutorial.js');
+      openTutorial({ onStartTutorialMatch: startTutorial });
+    });
     // 首次開啟自動顯示新手教學（可跳過，看過後不再自動跳出）。
-    if (!tutorialSeen()) openTutorial({ onStartTutorialMatch: startTutorial });
+    // 先查 localStorage 旗標，沒看過才載入教學模組。
+    let tutorialAlreadySeen = false;
+    try {
+      tutorialAlreadySeen = !!localStorage.getItem('bs_tutorial_seen_v1');
+    } catch { /* 隱私模式當作沒看過 */ }
+    if (!tutorialAlreadySeen) {
+      const { openTutorial, tutorialSeen } = await import('./tutorial.js');
+      if (!tutorialSeen()) openTutorial({ onStartTutorialMatch: startTutorial });
+    }
+
+    // 邀請連結進站：?room= 直接載入對戰分頁（playUI 解析邀請預填房號）；
+    // ?friend= 開好友面板預填加好友（挑戰連結兩者都有時以進房為優先，
+    // 好友碼留在 URL，之後開面板仍可加）。
+    const params = new URLSearchParams(location.search);
+    if (params.has('room')) {
+      showTabLoading('play');
+      ensurePlayUI().catch((err) => console.error(err));
+    } else if (params.has('friend')) {
+      openFriendsPanel();
+    }
   } catch (err) {
     statusEl.textContent = '資料載入失敗：' + err.message + '（請確認是透過 http server 開啟，而不是直接雙擊 index.html）';
     statusEl.classList.add('error');

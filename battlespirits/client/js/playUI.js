@@ -31,7 +31,7 @@ import { loadNotifySettings, saveNotifySettings, requestNotifyPermission, notify
 import { simulateOneGame } from './deckSim.js';
 import {
   STORY_STAGES, STORY_DIFFICULTY_LABELS, loadStoryProgress, isStoryStageUnlocked,
-  nextStoryStage, storyStageById, storyStageIndex, storySpecialText, storySummary,
+  nextStoryStage, storyStageById, storyStageIndex, storySpecialText, storySummary, storyPartProgress,
   recordStoryResult, recordStoryAttempt, applyStoryScenario, checkStoryTurnLimit,
 } from './story.js';
 
@@ -439,9 +439,10 @@ export function initPlayTab({ db, deckStore, startersData }) {
     root.querySelector('#daily-notify-time')?.addEventListener('change', (e) => {
       saveNotifySettings({ ...loadNotifySettings(), time: e.target.value });
     });
-    // 故事模式（批次15）：原創劇情 10 關依序解鎖，對手預組＋AI 難度
-    // 遞增，特殊條件（起始生命/儲備/回合上限）見 story.js。玩家自選
-    // 出戰牌組（我的卡組或預組皆可），通關記錄存 localStorage。
+    // 故事模式（批次15 第一部＋批次16 第二部，共 20 關）：原創劇情依序
+    // 解鎖（第二部需先通關第一部），對手預組＋AI 難度遞增，特殊條件
+    // （起始生命/儲備/回合上限）見 story.js。玩家自選出戰牌組（我的
+    // 卡組或預組皆可），通關記錄存 localStorage 並隨同步碼雲端備份。
     function renderStoryPanel() {
       const panel = root.querySelector('#story-panel');
       if (!panel) return;
@@ -456,25 +457,31 @@ export function initPlayTab({ db, deckStore, startersData }) {
       const unlocked = isStoryStageUnlocked(stage, progress);
       const cleared = progress.cleared[stage.id];
       const opponentDeck = startersData.starters.find((x) => x.id === stage.opponentDeckId);
-      const stageButtons = STORY_STAGES.map((st, i) => {
+      const stageButton = (st) => {
+        const i = storyStageIndex(st.id);
         const stUnlocked = isStoryStageUnlocked(st, progress);
         const stCleared = !!progress.cleared[st.id];
         return `<button type="button" class="story-stage-btn${st.id === stage.id ? ' active' : ''}"
           data-story-stage="${st.id}" ${stUnlocked ? '' : 'disabled'}
           aria-pressed="${st.id === stage.id}"
-          title="${stUnlocked ? escHtml(st.title) : '通關前一關後解鎖'}">${stCleared ? '✅' : stUnlocked ? '📖' : '🔒'} ${i + 1}</button>`;
-      }).join('');
+          title="${stUnlocked ? escHtml(st.title) : (i === 10 ? '通關第一部後解鎖第二部' : '通關前一關後解鎖')}">${stCleared ? '✅' : stUnlocked ? '📖' : '🔒'} ${i + 1}</button>`;
+      };
+      // 分部顯示：第一部《六色燈塔》1~10 關、第二部《第八色》11~20 關，
+      // 各顯示該部進度 x/10（總進度 x/20 在標題摘要）。
+      const partRows = storyPartProgress(progress).map((part) => `
+        <div class="story-chapter">${escHtml(part.label)}（${part.clearedCount}/${part.total}）${part.unlocked ? '' : ' 🔒 通關第一部後解鎖'}</div>
+        <div class="story-stage-row" role="group" aria-label="${escHtml(part.label)}關卡選擇">${part.stages.map(stageButton).join('')}</div>`).join('');
       panel.innerHTML = `
         <div class="story-head">📖 故事模式《六色燈塔》<span class="story-progress">${escHtml(sum.text)}</span></div>
-        <p class="daily-desc">原創劇情關卡共 ${STORY_STAGES.length} 關，依序解鎖；難度靠 AI 難度、對手預組與特殊條件遞增。通關記錄與稱號（點燈人／六色巡禮者／第七色的見證者）存在這台裝置，成就頁也看得到。</p>
-        <div class="story-stage-row" role="group" aria-label="故事關卡選擇">${stageButtons}</div>
+        <p class="daily-desc">原創劇情共 ${STORY_STAGES.length} 關：第一部《六色燈塔》10 關＋第二部《第八色》10 關，依序解鎖（第二部需先通關第一部）；難度靠 AI 難度、對手預組與特殊條件遞增。通關記錄與稱號（點燈人／六色巡禮者／第七色的見證者／霧海領航者／第八色的守燈人）存在這台裝置並隨同步碼雲端備份，成就頁也看得到。</p>
+        ${partRows}
         <div class="story-detail">
           <div class="story-chapter">${escHtml(stage.chapter)}</div>
           <div class="story-title">第 ${stageIdx + 1} 關「${escHtml(stage.title)}」${cleared ? ' ✅ 已通關' : ''}</div>
           <p class="story-intro">${escHtml(stage.intro)}</p>
           <p class="hint-small">對手：${escHtml(stage.opponentName)}（${escHtml(opponentDeck?.name || stage.opponentDeckId)}・AI ${STORY_DIFFICULTY_LABELS[stage.difficulty]}）<br>
           特殊條件：${escHtml(storySpecialText(stage))}<br>
-          攻略提示：${escHtml(stage.hint)}${cleared?.turns ? `<br>上次通關：${cleared.turns} 回合${cleared.deckName ? `・用「${escHtml(cleared.deckName)}」` : ''}` : ''}</p>
+          攻略提示：${escHtml(stage.hint)}${cleared?.turns ? `<br>最佳通關：${cleared.turns} 回合${cleared.deckName ? `・用「${escHtml(cleared.deckName)}」` : ''}` : ''}</p>
           <div class="daily-row">
             <label>我的出戰卡組 <select id="story-my-deck">${deckSelectOptions()}</select></label>
             <button id="story-start-btn" type="button" ${unlocked ? '' : 'disabled'}>${unlocked ? `⚔️ 挑戰第 ${stageIdx + 1} 關` : '🔒 通關前一關後解鎖'}</button>

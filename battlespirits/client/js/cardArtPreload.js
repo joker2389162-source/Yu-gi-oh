@@ -5,8 +5,11 @@
 // - 本機對局：開局預載雙方牌組全部卡圖（去重後約 20–30 張）。
 // - 線上對局：只知道自己牌組，先預載自己的；對手卡在 state 出現
 //   （場上/手牌公開資訊）時再補載，同一張只載一次（全域去重集合）。
-// - 並發上限 6，不跟對局 WebSocket/其他資源搶頻寬；省流量模式
-//   （Save-Data）或 2G 網路直接跳過預載，卡圖照常 lazy 載入。
+// - 並發依網路調整（批次16）：4G/未知 6、3G 3，不跟對局 WebSocket/
+//   其他資源搶頻寬；預載圖 fetchPriority=low，正式顯示的卡圖優先。
+//   省流量模式（Save-Data）或 2G 網路直接跳過預載，卡圖照常 lazy 載入。
+// - 預載過的卡圖由 SW runtime cache（bs-card-art-v1）留住，跨對局/重開
+//   頁面直接命中快取（見 client/sw.js）。
 // - 純函式（收集 URL/是否預載）與 Image 載入分離，方便 Node 測試。
 
 export const ART_PRELOAD_CONCURRENCY = 6;
@@ -21,6 +24,13 @@ export function shouldPreloadArt(connection) {
   if (connection.saveData) return false;
   if (['slow-2g', '2g'].includes(connection.effectiveType)) return false;
   return true;
+}
+
+// 預載並發數：慢網路少開幾條，免得卡圖預載塞住對局訊息與正式卡圖。
+export function preloadConcurrencyFor(connection) {
+  if (!shouldPreloadArt(connection)) return 0;
+  if (connection?.effectiveType === '3g') return 3;
+  return ART_PRELOAD_CONCURRENCY;
 }
 
 function artUrlOf(db, cardId) {
@@ -63,8 +73,9 @@ export function collectStateArtUrls(state, db) {
   return [...urls];
 }
 
+let queueConcurrency = ART_PRELOAD_CONCURRENCY;
 function pumpQueue(ImageClass) {
-  while (activeLoads < ART_PRELOAD_CONCURRENCY && pendingQueue.length) {
+  while (activeLoads < queueConcurrency && pendingQueue.length) {
     const url = pendingQueue.shift();
     activeLoads++;
     const img = new ImageClass();
@@ -73,6 +84,7 @@ function pumpQueue(ImageClass) {
     img.onerror = done; // 載不到就放棄，正式顯示時走既有 onerror 佔位卡框
     img.referrerPolicy = 'no-referrer'; // 與 cardView 顯示時一致（官方防盜連結）
     img.decoding = 'async';
+    try { img.fetchPriority = 'low'; } catch { /* 舊瀏覽器忽略 */ }
     img.src = url;
   }
 }
@@ -85,6 +97,7 @@ export function preloadCardArt(urls, { connection, ImageClass } = {}) {
     ? connection
     : (typeof navigator !== 'undefined' ? navigator.connection : null);
   if (!shouldPreloadArt(conn)) return 0;
+  queueConcurrency = preloadConcurrencyFor(conn) || ART_PRELOAD_CONCURRENCY;
   let queued = 0;
   for (const url of urls || []) {
     if (!url || seenUrls.has(url)) continue;

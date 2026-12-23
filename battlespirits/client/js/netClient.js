@@ -68,7 +68,7 @@ export class NetClient {
   constructor(url) {
     this.url = url;
     this.ws = null;
-    this.handlers = { state: [], error: [], room_created: [], joined: [], rejoined: [], opponent_joined: [], opponent_left: [], opponent_disconnected: [], opponent_reconnected: [], rematch_waiting: [], rematch_requested: [], rematch_declined: [], rematch_started: [], chat: [], emote: [], queue_joined: [], queue_left: [], match_found: [], lobby_info: [], lobby_chat: [], lobby_chat_history: [], lobby_chat_reported: [], lobby_chat_removed: [], spectator_joined: [], spectator_left: [], spectator_count: [], spectator_rematch: [], room_closed: [], tourn_state: [], tourn_match: [], tourn_left: [], push_result: [], open: [], close: [] };
+    this.handlers = { state: [], error: [], room_created: [], joined: [], rejoined: [], opponent_joined: [], opponent_left: [], opponent_disconnected: [], opponent_reconnected: [], rematch_waiting: [], rematch_requested: [], rematch_declined: [], rematch_started: [], chat: [], emote: [], queue_joined: [], queue_left: [], match_found: [], lobby_info: [], lobby_chat: [], lobby_chat_history: [], lobby_chat_reported: [], lobby_chat_removed: [], spectator_joined: [], spectator_left: [], spectator_count: [], spectator_rematch: [], room_closed: [], tourn_state: [], tourn_match: [], tourn_left: [], push_result: [], friend_presence: [], friend_presence_update: [], friend_challenge: [], friend_challenge_result: [], open: [], close: [] };
   }
 
   on(type, cb) {
@@ -133,6 +133,20 @@ export class NetClient {
 
   lobbyUnsubscribe() {
     try { this.send({ type: 'lobby_unsubscribe' }); } catch { /* ignore */ }
+  }
+
+  // ---- 好友系統（批次16）：在線登記＋挑戰信令（friends.js）----
+  // 登記自己的好友 ID 與好友 ID 清單，server 回 friend_presence（誰在線），
+  // 之後上下線以 friend_presence_update 通知；挑戰送 friend_challenge，
+  // 對方在線即時收到（含房號），自己收到 friend_challenge_result。
+  friendPresence({ friendId, nickname = '', friendIds = [] } = {}) {
+    try {
+      this.send({ type: 'friend_presence', friendId, nickname, friendIds });
+    } catch { /* 連線未開時略過，重連後會重新登記 */ }
+  }
+
+  friendChallenge(toFriendId, roomCode) {
+    this.send({ type: 'friend_challenge', toFriendId, roomCode });
   }
 
   joinRoom(code, deck, nickname = '') {
