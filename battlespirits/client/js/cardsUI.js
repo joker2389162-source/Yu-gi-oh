@@ -1,6 +1,9 @@
 import { renderCardCard, observeLazyCardArt } from './cardView.js';
 import { loadFavoriteCardIdSet, toggleFavoriteCard } from './profile.js';
 import { RARITY_GROUPS, rarityGroupOf, loadOwnedIds, toggleOwned, collectionProgress, collectionScore } from './collection.js';
+import {
+  collectStarterArtPack, loadOfflineArtPackState, startOfflineArtPackDownload,
+} from './cardArtPreload.js';
 
 // ---- 批次18：效果關鍵字搜尋＋費用/BP 範圍（純邏輯，可 Node 測試）----
 // 常用效果關鍵字快捷 chip：label 是繁中顯示名，aliases 同時比對中文效果文
@@ -72,7 +75,7 @@ export function advancedFilterActive({ terms = [], chips = [], costMin = 0, cost
     || bpMin > 0 || bpMax < BP_SLIDER_MAX;
 }
 
-export function initCardsTab({ db, setsData, getEditingDeckId, deckStore, refreshDeckUI }) {
+export function initCardsTab({ db, setsData, startersData, getEditingDeckId, deckStore, refreshDeckUI }) {
   const root = document.getElementById('tab-cards');
 
   // 卡包／系列下拉選單：從目前卡池實際出現過的 set 代碼收集（不是列出sets.json裡全部
@@ -156,6 +159,7 @@ export function initCardsTab({ db, setsData, getEditingDeckId, deckStore, refres
       </div>
       <p class="hint-small adv-filter-note">效果關鍵字與上方搜尋、種類／顏色／稀有度等篩選同時生效（疊加）。BP 範圍啟動後，無 BP 的卡（多數 Magic／Nexus）不會列出；上限拉到最右代表「以上不限」。</p>
     </div>
+    <div class="offline-art-pack" id="offline-art-pack"></div>
     <p class="hint" id="card-count-hint">點卡快速加入目前編輯的卡組，長按（或右鍵）放大看效果，點卡片右上角 ☆ 收藏愛用卡（隨同步碼備份）。要加入卡組請先到「卡組編輯」分頁建立/選擇一副卡組。</p>
     <div id="card-grid" class="bs-card-grid"></div>
     <div id="card-load-more-wrap" style="text-align:center;margin:16px 0;"></div>
@@ -404,6 +408,65 @@ export function initCardsTab({ db, setsData, getEditingDeckId, deckStore, refres
     });
   }
 
+  // 卡圖離線包（批次20）：預載全部預組卡圖進 SW 快取，離線對戰也能
+  // 顯示卡圖。完整卡池未載入時 eternal 預組卡查不到，先提示等待；
+  // 下載中不重畫本區（進度由 callback 更新），refreshPool 會補更新狀態。
+  const offlinePackEl = root.querySelector('#offline-art-pack');
+  let offlineDownload = null; // { cancel } 下載中才有
+  function renderOfflinePack() {
+    if (!offlinePackEl || offlineDownload) return;
+    const pack = collectStarterArtPack(startersData?.starters || [], db);
+    const state = loadOfflineArtPackState();
+    const poolReady = typeof db.isComplete !== 'function' || db.isComplete();
+    const stateText = !state
+      ? '尚未下載。'
+      : state.status === 'complete'
+        ? `✅ 已下載 ${state.loaded}/${state.total} 張（${new Date(state.completedAt).toLocaleString('zh-TW')}），離線對戰可顯示預組卡圖。`
+        : `⚠️ 上次${state.status === 'cancelled' ? '已取消' : '部分失敗'}：成功 ${state.loaded}/${state.total} 張、失敗 ${state.failed} 張，可重新下載補齊（已快取的會快速完成）。`;
+    offlinePackEl.innerHTML = `
+      <h4>📦 卡圖離線包（全部預組）</h4>
+      <p class="hint-small">預先下載標準＋永恆＋示範預組共 ${pack.urls.length} 張卡圖（示範卡無官方卡圖、本來就顯示佔位卡框），存進瀏覽器快取，之後沒網路也能打預組對戰看卡圖。${poolReady ? '' : `⏳ 完整卡池背景載入中，目前只收集到 ${pack.urls.length} 張（永恆預組 ${pack.byGroup.eternal.missing} 種卡未載入），建議等載入完成再下載。`}</p>
+      <p class="hint-small" id="offline-art-status" aria-live="polite">${stateText}</p>
+      <div class="offline-art-row">
+        <button type="button" id="offline-art-download" ${pack.urls.length ? '' : 'disabled'}>${state ? '重新下載／補齊離線包' : '⬇ 下載離線包'}</button>
+        <button type="button" id="offline-art-cancel" hidden>取消下載</button>
+        <progress id="offline-art-progress" max="100" value="0" hidden aria-label="離線包下載進度"></progress>
+      </div>`;
+    const downloadBtn = offlinePackEl.querySelector('#offline-art-download');
+    const cancelBtn = offlinePackEl.querySelector('#offline-art-cancel');
+    const progressEl = offlinePackEl.querySelector('#offline-art-progress');
+    const statusEl = offlinePackEl.querySelector('#offline-art-status');
+    cancelBtn.onclick = () => offlineDownload?.cancel();
+    downloadBtn.onclick = async () => {
+      const freshPack = collectStarterArtPack(startersData?.starters || [], db);
+      downloadBtn.disabled = true;
+      cancelBtn.hidden = false;
+      progressEl.hidden = false;
+      const task = startOfflineArtPackDownload(freshPack, {
+        onProgress: ({ total, done, loaded, failed, pct }) => {
+          progressEl.value = pct;
+          statusEl.textContent = `下載中… ${done}/${total} 張（成功 ${loaded}、失敗 ${failed}，${pct}%）`;
+        },
+      });
+      offlineDownload = task;
+      try {
+        const result = await task.promise;
+        statusEl.textContent = result.status === 'complete'
+          ? `✅ 離線包下載完成：${result.loaded}/${result.total} 張，離線對戰可顯示預組卡圖。`
+          : result.status === 'cancelled'
+            ? `已取消：成功 ${result.loaded}/${result.total} 張，可再按下載補齊。`
+            : `⚠️ 部分失敗：成功 ${result.loaded}/${result.total} 張、失敗 ${result.failed} 張，檢查網路後可重新下載補齊。`;
+      } finally {
+        offlineDownload = null;
+        cancelBtn.hidden = true;
+        progressEl.hidden = true;
+        downloadBtn.disabled = false;
+        downloadBtn.textContent = '重新下載／補齊離線包';
+      }
+    };
+  }
+  renderOfflinePack();
+
   function render() {
     // 篩選條件變動時要從頭開始顯示，不然舊的捲動位置對應不上新結果
     shownCount = PAGE_SIZE;
@@ -474,6 +537,7 @@ export function initCardsTab({ db, setsData, getEditingDeckId, deckStore, refres
     const current = setEl.value;
     setEl.innerHTML = `<option value="all">全部卡包／系列</option>${setOptionsHtml()}`;
     setEl.value = [...setEl.options].some((o) => o.value === current) ? current : 'all';
+    renderOfflinePack(); // 完整卡池到齊後更新離線包可收集張數
     renderNow();
   }
 

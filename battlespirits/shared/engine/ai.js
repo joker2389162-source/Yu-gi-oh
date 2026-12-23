@@ -12,6 +12,12 @@
 //  - 物件 { 0: 'hard', 1: 'easy' }：AI 對 AI 時逐玩家指定。
 //  - 物件 { level: 'easy', rng: fn }：測試用，可注入亂數來源。
 // 未指定時預設 normal，既有呼叫端（simulate/stress/舊測試）行為不變。
+// 批次20 困難 lookahead：hard 預設開啟——主要步驟一的「第一張召喚」與
+// 攻擊步驟的「第一隻攻擊者」會在 game clone 上模擬「我方行動→對手以
+// hard AI 跑完主步驟+攻擊步驟反擊」，以 evaluateBoard 選最佳候選。
+// 關閉方式（A/B 對照舊 hard）：{ level:'hard', lookahead:false } 或
+// 逐玩家 { 0:'hard', 1:{ level:'hard', lookahead:false } }。
+// 可選 lookaheadBudgetMs（每決策時間預算）/ lookaheadCandidates（候選上限）。
 // 線上模式雙方都是真人、不呼叫本檔；本機雙人也不呼叫。
 
 import { parseCardEffects } from './effects.js';
@@ -24,12 +30,36 @@ export function normalizeDifficulty(difficulty, playerIdx) {
     return AI_DIFFICULTIES.includes(difficulty) ? difficulty : 'normal';
   }
   if (difficulty && typeof difficulty === 'object') {
-    const v = playerIdx != null && difficulty[playerIdx] !== undefined
+    let v = playerIdx != null && difficulty[playerIdx] !== undefined
       ? difficulty[playerIdx]
       : difficulty.level;
+    if (v && typeof v === 'object') v = v.level; // { 1: { level:'hard', lookahead:false } }
     return AI_DIFFICULTIES.includes(v) ? v : 'normal';
   }
   return 'normal';
+}
+
+// 批次20：困難 lookahead 是否開啟（預設開；明確 lookahead:false 才關）。
+export function lookaheadEnabled(difficulty, playerIdx) {
+  if (normalizeDifficulty(difficulty, playerIdx) !== 'hard') return false;
+  if (!difficulty || typeof difficulty !== 'object') return true;
+  const perPlayer = playerIdx != null ? difficulty[playerIdx] : undefined;
+  if (perPlayer && typeof perPlayer === 'object' && perPlayer.lookahead !== undefined) {
+    return perPlayer.lookahead !== false;
+  }
+  return difficulty.lookahead !== false;
+}
+
+function lookaheadOptions(difficulty, playerIdx) {
+  const perPlayer = difficulty && typeof difficulty === 'object' && playerIdx != null
+    ? difficulty[playerIdx] : undefined;
+  const src = (perPlayer && typeof perPlayer === 'object') ? perPlayer : difficulty;
+  const budgetMs = src && Number.isFinite(src.lookaheadBudgetMs)
+    ? Math.max(0, src.lookaheadBudgetMs) : LOOKAHEAD_BUDGET_MS;
+  const maxCandidates = src && Number.isFinite(src.lookaheadCandidates)
+    ? Math.max(2, Math.floor(src.lookaheadCandidates)) : LOOKAHEAD_MAX_CANDIDATES;
+  const horizon = src && src.lookaheadHorizon === 'oppMain' ? 'oppMain' : 'full';
+  return { budgetMs, maxCandidates, horizon };
 }
 
 function rngFor(difficulty) {
@@ -74,7 +104,15 @@ const ACTION_VALUE = {
   coreFromReserve: 0.5, lifeGain: 1.0, damage: 1.8, forcedAttack: 0.9,
   combatLock: 1.1, effectLoss: 1.2, symbolSet: 1.0,
 };
+const effectValueCache = new WeakMap();
 export function effectClauseValue(card) {
+  const cached = effectValueCache.get(card);
+  if (cached !== undefined) return cached;
+  const v = computeEffectClauseValue(card);
+  effectValueCache.set(card, v);
+  return v;
+}
+function computeEffectClauseValue(card) {
   let v = 0;
   for (const clause of parseCardEffects(card)) {
     if (!clause.actions.length) continue;
@@ -92,7 +130,15 @@ export function effectClauseValue(card) {
 }
 
 // 關鍵字戰鬥價值：激突逼攔、不可攔截/指定攻擊繞防、裝甲/不死抗移除。
+const keywordValueCache = new WeakMap();
 function keywordValue(card) {
+  const cached = keywordValueCache.get(card);
+  if (cached !== undefined) return cached;
+  const v = computeKeywordValue(card);
+  keywordValueCache.set(card, v);
+  return v;
+}
+function computeKeywordValue(card) {
   const text = card.text || '';
   let v = 0;
   if (/激突/.test(text)) v += 0.7;
@@ -119,8 +165,17 @@ function instanceValue(game, inst) {
   return v;
 }
 
-// 手牌卡片打出後的預期價值（召喚規劃用）。
+// 手牌卡片打出後的預期價值（召喚規劃用）。只依卡片本身（symbolCount
+// 為卡面靜態值），可快取；批次20 lookahead 模擬大量呼叫故加。
+const cardValueCache = new WeakMap();
 function cardValue(game, card) {
+  const cached = cardValueCache.get(card);
+  if (cached !== undefined) return cached;
+  const v = computeCardValue(game, card);
+  cardValueCache.set(card, v);
+  return v;
+}
+function computeCardValue(game, card) {
   const effectValue = effectClauseValue(card);
   if (card.type === 'nexus') return 2.1 + effectValue * 0.8;
   if (card.type === 'magic') return 0.8 + effectValue;
@@ -449,7 +504,8 @@ function planSummons(game, playerIdx, candidates, reserve) {
   }
   const items = [...candidates]
     .sort((a, b) => cardValue(game, b.card) - cardValue(game, a.card))
-    .slice(0, 8).map(({ cardId, card }) => ({
+    // lookahead 模擬內縮小搜尋寬度換速度（真實決策仍用 8）
+    .slice(0, game._lookaheadSim ? 5 : 8).map(({ cardId, card }) => ({
     cardId,
     card,
     value: cardValue(game, card),
@@ -600,17 +656,34 @@ function hardAttachCores(game, playerIdx, actions) {
   }
 }
 
-function aiMainStepHard(game, playerIdx, rng) {
+function aiMainStepHard(game, playerIdx, rng, opts = {}) {
   const actions = [];
   const isMain2 = game.currentStep === 'main2';
   aiSoulMirageManifest(game, playerIdx, 'hard', rng, actions);
   if (game.pendingEffectChoice) return actions;
   const failed = new Set();
 
-  // 召喚規劃：每打出一張就依最新場面（效果抽牌/核心變化）重新規劃
+  // 召喚規劃：每打出一張就依最新場面（效果抽牌/核心變化）重新規劃。
+  // opts（lookahead 選定）：forceFirstCardId 先召這張再照常規劃；
+  // skipSummons 本步驟不召喚（保留核心/手牌）。打不出去就退回原規劃。
   let guard = 0;
   let detachTried = 0;
-  while (guard++ < 20) {
+  let forceFirstCardId = opts.forceFirstCardId || null;
+  while (!opts.skipSummons && guard++ < 20) {
+    if (forceFirstCardId) {
+      const cardId = forceFirstCardId;
+      forceFirstCardId = null;
+      const handIndex = game._p(playerIdx).hand.indexOf(cardId);
+      if (handIndex !== -1) {
+        try {
+          game.playCard(playerIdx, handIndex);
+          actions.push({ action: 'play', cardId });
+          aiAutoResolveBurst(game, playerIdx, 'hard');
+          if (game.pendingEffectChoice) return actions;
+          continue;
+        } catch { /* 退回原規劃 */ }
+      }
+    }
     const candidates = handCards(game, playerIdx)
       .filter(({ card, cardId }) => ['spirit', 'nexus', 'brave'].includes(card.type) && !failed.has(cardId));
     if (!candidates.length) break;
@@ -768,9 +841,13 @@ export function aiRunMainStep(game, playerIdx, difficulty = 'normal') {
   syncDifficulty(game, playerIdx, difficulty);
   const diff = normalizeDifficulty(difficulty, playerIdx);
   const rng = rngFor(difficulty);
-  return diff === 'hard'
-    ? aiMainStepHard(game, playerIdx, rng)
-    : aiMainStepBasic(game, playerIdx, diff, rng);
+  if (diff !== 'hard') return aiMainStepBasic(game, playerIdx, diff, rng);
+  // 批次20 lookahead：只在主要步驟一評估「第一張召喚」候選（main2 不做，
+  // 價值低且省效能）；選不出/預算不足時 opts=null，行為與舊 hard 相同。
+  const opts = lookaheadEnabled(difficulty, playerIdx) && game.currentStep === 'main'
+    ? lookaheadMainChoice(game, playerIdx, difficulty)
+    : null;
+  return aiMainStepHard(game, playerIdx, rng, opts || {});
 }
 
 // ---------------------------------------------------------------------------
@@ -945,7 +1022,26 @@ export function aiPickAttacker(game, playerIdx, difficulty = 'normal') {
     return { instance: forced[0], designatedUid: null };
   }
 
-  if (diff === 'hard') return hardPickAttacker(game, playerIdx);
+  if (diff === 'hard') {
+    const baseline = hardPickAttacker(game, playerIdx);
+    // 批次20 lookahead：只評估攻擊步驟第一隻攻擊者（後續攻擊在模擬中
+    // 已由舊 hard 接手，逐隻重模擬成本高且重複）；致命局不 second-guess。
+    const alreadyAttacked = p.field.some((c) => c.attackedThisTurn);
+    if (!lookaheadEnabled(difficulty, playerIdx) || alreadyAttacked || baseline?.lethal) {
+      return baseline;
+    }
+    // 對手無攔截者且下回合符號威脅不致命：免費打傷害，不必模擬（省效能）
+    if (baseline) {
+      const oppIdx = game.opponentIndex(playerIdx);
+      const oppBlockers = game._p(oppIdx).field.filter((c) => game.canCombat(c, 'block'));
+      const oppThreat = game._p(oppIdx).field
+        .filter((c) => ['spirit', 'ultimate', 'brave'].includes(game.db.getCard(c.cardId).type))
+        .reduce((sum, c) => sum + game.instanceSymbolCount(c), 0);
+      if (!oppBlockers.length && oppThreat < p.life - 1) return baseline;
+    }
+    const chosen = lookaheadAttackChoice(game, playerIdx, difficulty, baseline, candidates);
+    return chosen === undefined ? baseline : chosen; // null = lookahead 決定不攻擊
+  }
 
   if (diff === 'easy') {
     const declined = easyDeclinedSet(game, playerIdx);
@@ -1421,4 +1517,245 @@ export function aiRunFlashWindows(game, aiPlayers, difficulty = 'normal') {
     }
     return;
   }
+}
+
+// ---------------------------------------------------------------------------
+// 批次20 困難 lookahead：clone 模擬「我方行動 → 對手 hard 反擊」
+// ---------------------------------------------------------------------------
+// 候選行動在 game clone 上執行，接著雙方都以舊 hard（lookahead 關閉，
+// 避免遞迴）跑到「對手攻擊步驟結束」（對手 main2 開始）為止，
+// 以 evaluateBoard（我方視角）評分。原 game 完全不動：clone 共用 db
+// （唯讀卡片資料）、rng 換成固定種子（模擬不消耗原局亂數、結果可重現，
+// 且所有候選共用同種子做公平比較）、log 不複製（僅顯示用，模擬不讀）。
+// 效能上限：候選數上限＋每決策時間預算，baseline 候選永遠先評估，
+// 超預算就用已評估者決策（最差退回舊 hard 行為）。
+// baseline 候選加小額先驗分：模擬只看一回合多、評估函數非完美，
+// lookahead 只在模擬明顯較好時才推翻啟發式決策。
+
+const LOOKAHEAD_BUDGET_MS = 300;
+const LOOKAHEAD_MAX_CANDIDATES = 3;
+const LOOKAHEAD_BASELINE_BONUS = 0.4;
+const SIM_DIFFICULTY = { level: 'hard', lookahead: false };
+
+export const lookaheadStats = {
+  decisions: 0, sims: 0, overrides: 0, budgetCuts: 0, abortedSims: 0,
+  totalMs: 0, maxDecisionMs: 0,
+  overridesByKind: { mainOther: 0, mainSkip: 0, attackOther: 0, attackStop: 0 },
+};
+export function resetLookaheadStats() {
+  Object.assign(lookaheadStats, {
+    decisions: 0, sims: 0, overrides: 0, budgetCuts: 0, abortedSims: 0,
+    totalMs: 0, maxDecisionMs: 0,
+    overridesByKind: { mainOther: 0, mainSkip: 0, attackOther: 0, attackStop: 0 },
+  });
+}
+
+function nowMs() {
+  return typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now();
+}
+
+function lookaheadRng(seed) {
+  let a = seed >>> 0;
+  return function next() {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function deepClonePlain(value) {
+  if (Array.isArray(value)) return value.map(deepClonePlain);
+  if (value instanceof Set) return new Set([...value].map(deepClonePlain));
+  if (value instanceof Map) {
+    return new Map([...value.entries()].map(([k, v]) => [k, deepClonePlain(v)]));
+  }
+  if (value && typeof value === 'object') {
+    const proto = Object.getPrototypeOf(value);
+    if (proto !== Object.prototype && proto !== null) return value; // 非純資料不複製
+    const out = {};
+    for (const [k, v] of Object.entries(value)) out[k] = deepClonePlain(v);
+    return out;
+  }
+  return value;
+}
+
+const CLONE_SKIP_KEYS = new Set([
+  'db', 'rng', 'log', '_lvCostCache', '_lvCostCacheSig',
+  '_computingLvBonus', '_computingBp', '_computingLvCost', '_processingEffects',
+]);
+
+export function cloneGameForLookahead(game, seed = 0x2545f491) {
+  const clone = Object.create(Object.getPrototypeOf(game));
+  for (const key of Object.keys(game)) {
+    if (CLONE_SKIP_KEYS.has(key)) continue;
+    clone[key] = deepClonePlain(game[key]);
+  }
+  clone.db = game.db; // 卡片資料唯讀共用
+  clone.rng = lookaheadRng(seed); // 不消耗原局亂數、模擬可重現
+  clone.log = [];
+  clone.humanPlayers = []; // 模擬中雙方 AI 自動選目標，不暫停等人
+  clone._lookaheadSim = true;
+  clone.aiDifficulties = { 0: 'hard', 1: 'hard' };
+  return clone;
+}
+
+function lookaheadSeed(game, playerIdx, salt) {
+  return (0x2545f491 ^ Math.imul(game.turnCounter + 1, 131)
+    ^ Math.imul(playerIdx + 1, 17) ^ salt) >>> 0;
+}
+
+// 在 clone 上以舊 hard 推進到 horizon：對手攻擊步驟結束（其 main2 開始），
+// 或已輪回我方回合。firstAction 先執行候選行動；advanceAfterFirst 表示
+// 候選行動已用掉目前步驟（主要步驟/放棄攻擊），先進下一步再交給 driver。
+// 簡化 horizon 的終局威脅懲罰：對手攻擊步驟開始時，未被攔截者擋下的
+// 符號傷害期望（依我方生命加權，致命威脅重罰）。用來近似完整攻擊步驟。
+function oppThreatPenalty(clone, meIdx) {
+  if (clone.winner !== null) return 0;
+  const oppIdx = clone.opponentIndex(meIdx);
+  const myLife = clone._p(meIdx).life;
+  const attackers = clone._p(oppIdx).field
+    .filter((c) => clone.canCombat(c))
+    .sort((a, b) => clone.instanceSymbolCount(b) - clone.instanceSymbolCount(a));
+  const blockers = clone._p(meIdx).field.filter((c) => clone.canCombat(c, 'block')).length;
+  const unblocked = attackers.slice(blockers)
+    .reduce((sum, c) => sum + clone.instanceSymbolCount(c), 0);
+  if (unblocked <= 0) return 0;
+  if (unblocked >= myLife) return 400;
+  return unblocked * (myLife <= 2 ? 5 : myLife <= 4 ? 3.6 : 2.6);
+}
+
+function simulateLookahead(clone, meIdx, firstAction, advanceAfterFirst, horizon = 'full', deadline = Infinity) {
+  const oppIdx = clone.opponentIndex(meIdx);
+  const startTurnCounter = clone.turnCounter;
+  firstAction(clone);
+  if (clone.winner === null && advanceAfterFirst
+      && !clone.pendingAttack && !clone.pendingEffectChoice) {
+    clone.nextStep();
+  }
+  let guard = 0;
+  let aborted = false;
+  while (clone.winner === null && guard++ < 40) {
+    // 時間預算：步驟之間檢查，超時以威脅懲罰近似終局（單一步驟內無法中斷）
+    if (nowMs() > deadline) { aborted = true; break; }
+    const step = clone.currentStep;
+    const active = clone.activePlayerIndex;
+    if (active === oppIdx && step === 'main2') break; // 對手反擊結束
+    if (horizon === 'oppMain' && active === oppIdx && step === 'attack') break;
+    if (active === meIdx && clone.turnCounter > startTurnCounter) break;
+    if (step === 'main' || step === 'main2') aiRunMainStep(clone, active, SIM_DIFFICULTY);
+    else if (step === 'attack') aiRunAttackStep(clone, active, SIM_DIFFICULTY);
+    if (clone.winner !== null || clone.pendingAttack || clone.pendingEffectChoice) break;
+    clone.nextStep();
+  }
+  const score = evaluateBoard(clone, meIdx);
+  if (aborted) {
+    lookaheadStats.abortedSims++;
+    return score - oppThreatPenalty(clone, meIdx);
+  }
+  return horizon === 'oppMain' ? score - oppThreatPenalty(clone, meIdx) : score;
+}
+
+// 依序評估候選（baseline 必須排第一），回傳最佳候選 index。
+// evaluate(candidate) 回傳分數，拋錯/非有限值視為不可行。
+function pickByLookahead(candidates, budgetMs, evaluate) {
+  const started = nowMs();
+  let bestIdx = 0;
+  let bestScore = -Infinity;
+  for (let i = 0; i < candidates.length; i++) {
+    if (i > 0 && nowMs() - started > budgetMs) {
+      lookaheadStats.budgetCuts++;
+      break;
+    }
+    let score;
+    try {
+      score = evaluate(candidates[i], started + budgetMs);
+    } catch {
+      score = -Infinity;
+    }
+    lookaheadStats.sims++;
+    if (Number.isFinite(score) && score > bestScore) {
+      bestScore = score;
+      bestIdx = i;
+    }
+  }
+  const elapsed = nowMs() - started;
+  lookaheadStats.decisions++;
+  lookaheadStats.totalMs += elapsed;
+  lookaheadStats.maxDecisionMs = Math.max(lookaheadStats.maxDecisionMs, elapsed);
+  if (bestIdx !== 0) lookaheadStats.overrides++;
+  return bestIdx;
+}
+
+// 主要步驟一：候選 = baseline 規劃的第一張 + 其他打得起的召喚（依價值）
+// + 不召喚。回傳 aiMainStepHard 的 opts；baseline 最佳時回傳 null（原行為）。
+function lookaheadMainChoice(game, playerIdx, difficulty) {
+  const { budgetMs, maxCandidates, horizon } = lookaheadOptions(difficulty, playerIdx);
+  const affordable = affordableHandCards(game, playerIdx)
+    .filter(({ card }) => ['spirit', 'nexus', 'brave'].includes(card.type));
+  const distinct = [...new Map(affordable.map((e) => [e.cardId, e])).values()];
+  if (distinct.length < 2) return null; // 沒得選就不模擬（省效能）
+  const planCandidates = handCards(game, playerIdx)
+    .filter(({ card }) => ['spirit', 'nexus', 'brave'].includes(card.type));
+  const baselinePlan = planSummons(game, playerIdx, planCandidates, reservePlan(game, playerIdx));
+  const baselineCardId = baselinePlan.chosen[0]?.cardId ?? null;
+  if (baselinePlan.chosen.length >= distinct.length) return null;
+  const others = distinct
+    .filter(({ cardId }) => cardId !== baselineCardId)
+    .sort((a, b) => cardValue(game, b.card) - cardValue(game, a.card))
+    .map(({ cardId }) => cardId);
+  // baseline 排第一（null = 規劃決定不召喚），其後最佳替代、不召喚
+  const ordered = baselineCardId
+    ? [baselineCardId, ...others, null]
+    : [null, ...others];
+  const candidates = [...new Set(ordered)].slice(0, maxCandidates);
+  if (candidates.length < 2) return null;
+  const seed = lookaheadSeed(game, playerIdx, 0x11);
+  const bestIdx = pickByLookahead(candidates, budgetMs, (cardId, deadline) => {
+    const clone = cloneGameForLookahead(game, seed);
+    const score = simulateLookahead(clone, playerIdx, (c) => {
+      aiMainStepHard(c, playerIdx, c.rng,
+        cardId ? { forceFirstCardId: cardId } : { skipSummons: true });
+    }, true, horizon, deadline);
+    return score + (cardId === baselineCardId ? LOOKAHEAD_BASELINE_BONUS : 0);
+  });
+  const chosen = candidates[bestIdx];
+  if (chosen === baselineCardId) return null;
+  lookaheadStats.overridesByKind[chosen ? 'mainOther' : 'mainSkip']++;
+  return chosen ? { forceFirstCardId: chosen } : { skipSummons: true };
+}
+
+// 攻擊步驟第一隻：候選 = baseline 攻擊者 + 不攻擊 + 其他攻擊者。
+// 回傳 undefined = 沿用 baseline；null = 不攻擊；物件 = 改派該攻擊者。
+function lookaheadAttackChoice(game, playerIdx, difficulty, baseline, attackers) {
+  const { budgetMs, maxCandidates, horizon } = lookaheadOptions(difficulty, playerIdx);
+  const baselineUid = baseline?.instance?.uid ?? null;
+  const others = attackers
+    .filter((c) => c.uid !== baselineUid)
+    .sort((a, b) => game.instanceSymbolCount(b) - game.instanceSymbolCount(a)
+      || game.effectiveBp(b) - game.effectiveBp(a))
+    .map((c) => c.uid);
+  const ordered = baselineUid ? [baselineUid, ...others, null] : [null, ...others];
+  const candidates = ordered.slice(0, maxCandidates);
+  if (candidates.length < 2) return undefined;
+  const seed = lookaheadSeed(game, playerIdx, 0x77);
+  const bestIdx = pickByLookahead(candidates, budgetMs, (uid, deadline) => {
+    const clone = cloneGameForLookahead(game, seed);
+    const score = simulateLookahead(clone, playerIdx, (c) => {
+      if (uid === null) return; // 放棄攻擊：advanceAfterFirst 跳過攻擊步驟
+      c.declareAttack(playerIdx, uid,
+        uid === baselineUid ? (baseline.designatedUid || null) : null);
+      aiRunFlashWindows(c, [0, 1], SIM_DIFFICULTY);
+      aiAutoResolveBurst(c, c.opponentIndex(playerIdx), SIM_DIFFICULTY);
+      aiAutoResolveBurst(c, playerIdx, SIM_DIFFICULTY);
+    }, uid === null, horizon, deadline);
+    return score + (uid === baselineUid ? LOOKAHEAD_BASELINE_BONUS : 0);
+  });
+  const chosenUid = candidates[bestIdx];
+  if (chosenUid === baselineUid) return undefined;
+  lookaheadStats.overridesByKind[chosenUid === null ? 'attackStop' : 'attackOther']++;
+  if (chosenUid === null) return null;
+  const instance = attackers.find((c) => c.uid === chosenUid);
+  return instance ? { instance, designatedUid: null } : undefined;
 }

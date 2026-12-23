@@ -122,3 +122,194 @@ export function preloadStateArt(state, db, options) {
 export function artPreloadStats() {
   return { remembered: seenUrls.size, queued: pendingQueue.length, active: activeLoads };
 }
+
+// ---- 卡圖離線包（批次20）：預載全部預組卡圖供離線對戰 ----
+// 收集 standard+eternal+demo 全部預組的卡圖 URL（去重），逐張以
+// Image 載入——請求被 SW 攔截進 bs-card-art-v1 runtime cache，之後
+// 離線開局卡圖直接命中快取。示範預組卡無官方卡圖（image=null，
+// 本來就畫佔位卡框），不列入下載。eternal 預組卡不在精簡卡包內，
+// 完整卡池背景載入完成前收集不到（missingCardIds 會列出），UI 應
+// 提示等載入完成再下載，否則只下載到 standard 部分。
+// 注意 SW 快取上限：現行 bs-card-art-v1 上限 200 張 FIFO，全部預組
+// 去重後 213 張（standard 86 + eternal 127，2026-12 資料），超過
+// 上限時最舊的會被修剪、離線包不完整——需主代理把 sw.js 的
+// CARD_ART_MAX_ENTRIES 提高到 400（離線包 213 + 對局補載餘裕），
+// 並把 deckHealthShare.js 加入 PRECACHE、Bump SHELL_CACHE。
+export const OFFLINE_ART_PACK_KEY = 'bs_offline_art_pack_v1';
+export const OFFLINE_ART_GROUPS = ['standard', 'eternal', 'demo'];
+
+/**
+ * 收集預組離線包清單（純函式）：starters 為預組陣列（或 {starters}）。
+ * 回傳 { urls（去重）, totalCards（去重卡數，含無圖/查不到）,
+ *        missingCardIds（db 查不到或無卡圖的卡 id，去重排序）,
+ *        byGroup: { [group]: { decks, cards, urls, missing } } }。
+ */
+export function collectStarterArtPack(starters, db, { groups = OFFLINE_ART_GROUPS } = {}) {
+  const list = (Array.isArray(starters) ? starters : starters?.starters || [])
+    .filter((s) => s && groups.includes(s.group));
+  const urls = new Set();
+  const cardIds = new Set();
+  const missing = new Set();
+  const byGroup = {};
+  for (const group of groups) byGroup[group] = { decks: 0, cards: new Set(), urls: new Set(), missing: new Set() };
+  for (const deck of list) {
+    const bucket = byGroup[deck.group];
+    bucket.decks++;
+    const ids = [...(deck.main || []).map((e) => e?.id), deck.contractCardId].filter(Boolean);
+    for (const id of ids) {
+      cardIds.add(id);
+      bucket.cards.add(id);
+      const url = artUrlOf(db, id);
+      if (url) {
+        urls.add(url);
+        bucket.urls.add(url);
+      } else {
+        missing.add(id);
+        bucket.missing.add(id);
+      }
+    }
+  }
+  return {
+    urls: [...urls],
+    totalCards: cardIds.size,
+    missingCardIds: [...missing].sort(),
+    byGroup: Object.fromEntries(Object.entries(byGroup).map(([group, b]) => [group, {
+      decks: b.decks, cards: b.cards.size, urls: b.urls.size, missing: b.missing.size,
+    }])),
+  };
+}
+
+// 全部預組卡圖 URL 清單（去重；查不到/無圖的卡跳過，細節見 collectStarterArtPack）。
+export function collectStarterArtUrls(starters, db, options) {
+  return collectStarterArtPack(starters, db, options).urls;
+}
+
+function defaultPackStorage() {
+  try {
+    return typeof localStorage !== 'undefined' ? localStorage : null;
+  } catch {
+    return null;
+  }
+}
+
+/** 讀離線包完成狀態：{ status, total, loaded, failed, completedAt } 或 null。 */
+export function loadOfflineArtPackState(storage = defaultPackStorage()) {
+  if (!storage) return null;
+  try {
+    const parsed = JSON.parse(storage.getItem(OFFLINE_ART_PACK_KEY) || 'null');
+    if (!parsed || typeof parsed !== 'object') return null;
+    if (!['complete', 'partial', 'cancelled'].includes(parsed.status)) return null;
+    return {
+      status: parsed.status,
+      total: Math.max(0, Math.floor(Number(parsed.total) || 0)),
+      loaded: Math.max(0, Math.floor(Number(parsed.loaded) || 0)),
+      failed: Math.max(0, Math.floor(Number(parsed.failed) || 0)),
+      completedAt: Number.isFinite(parsed.completedAt) && parsed.completedAt > 0
+        ? Math.floor(parsed.completedAt) : null,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function saveOfflineArtPackState(state, storage = defaultPackStorage()) {
+  const clean = loadOfflineArtPackState({
+    getItem: () => JSON.stringify(state),
+  });
+  if (storage && clean) {
+    try { storage.setItem(OFFLINE_ART_PACK_KEY, JSON.stringify(clean)); } catch { /* 配額滿不擋下載 */ }
+  }
+  return clean;
+}
+
+function loadArtImage(url, ImageClass) {
+  return new Promise((resolve, reject) => {
+    const img = new ImageClass();
+    img.onload = () => resolve(url);
+    img.onerror = () => reject(new Error(`卡圖載入失敗：${url}`));
+    img.referrerPolicy = 'no-referrer'; // 與顯示時一致，SW 才攔得到同一請求
+    img.decoding = 'async';
+    try { img.fetchPriority = 'low'; } catch { /* 舊瀏覽器忽略 */ }
+    img.src = url;
+  });
+}
+
+/**
+ * 下載離線包：urls 為 URL 陣列或 collectStarterArtPack 回傳物件。
+ * options：onProgress({total,done,loaded,failed,remaining,pct,status})
+ * 初始與每張完成時回報；signal 為 {aborted}（AbortSignal 亦可）取消
+ * ——取消後不再派新工作，進行中的載完即停，回傳 status:'cancelled'；
+ * concurrency 並發上限（預設依網路 preloadConcurrencyFor，明確下載
+ * 不受 Save-Data 阻擋、但慢網路自動降並發）；loadImage 可注入（測試）；
+ * storage/now 供完成狀態寫入（complete/partial/cancelled 都存張數與
+ * 時間，partial/cancelled 可重按續下載，已快取的會快速命中）。
+ * 回傳 { status, total, loaded, failed, completedAt }。
+ */
+export async function downloadOfflineArtPack(urlsOrPack, {
+  onProgress, signal, concurrency, ImageClass, loadImage,
+  connection, storage = defaultPackStorage(), now = Date.now,
+} = {}) {
+  const rawUrls = Array.isArray(urlsOrPack) ? urlsOrPack : urlsOrPack?.urls;
+  const urls = [...new Set((rawUrls || []).filter((u) => typeof u === 'string' && u))];
+  const total = urls.length;
+  const conn = connection !== undefined
+    ? connection
+    : (typeof navigator !== 'undefined' ? navigator.connection : null);
+  const limit = Math.max(1, Math.min(12, Math.floor(concurrency)
+    || preloadConcurrencyFor(conn) || 3));
+  const Img = ImageClass || (typeof Image !== 'undefined' ? Image : null);
+  const load = loadImage || (Img ? (url) => loadArtImage(url, Img) : null);
+
+  let loaded = 0;
+  let failed = 0;
+  let next = 0;
+  const report = (status) => {
+    const done = loaded + failed;
+    onProgress?.({
+      total, done, loaded, failed,
+      remaining: total - done,
+      pct: total ? Math.round((done / total) * 100) : 100,
+      status,
+    });
+  };
+  report('downloading');
+
+  if (!load && total) {
+    failed = total; // 無 Image 環境：整包失敗，不假裝成功
+  } else {
+    const worker = async () => {
+      while (next < total && !signal?.aborted) {
+        const url = urls[next++];
+        try {
+          await load(url);
+          loaded++;
+          // 記入預載去重集合，開局 preload 不重複排同一張。
+          if (seenUrls.size >= MAX_REMEMBERED_URLS) seenUrls.clear();
+          seenUrls.add(url);
+        } catch {
+          failed++;
+        }
+        report(signal?.aborted ? 'cancelled' : 'downloading');
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(limit, total) }, worker));
+  }
+
+  const status = signal?.aborted && loaded + failed < total
+    ? 'cancelled'
+    : failed > 0 ? 'partial' : 'complete';
+  const result = { status, total, loaded, failed, completedAt: now() };
+  saveOfflineArtPackState(result, storage);
+  report(status);
+  return result;
+}
+
+/**
+ * 可取消的下載入口（UI 按鈕用）：回傳 { promise, cancel }。
+ * cancel 後 promise 以 status:'cancelled' 完成（不 reject）。
+ */
+export function startOfflineArtPackDownload(urlsOrPack, options = {}) {
+  const signal = { aborted: false };
+  const promise = downloadOfflineArtPack(urlsOrPack, { ...options, signal });
+  return { promise, cancel: () => { signal.aborted = true; } };
+}

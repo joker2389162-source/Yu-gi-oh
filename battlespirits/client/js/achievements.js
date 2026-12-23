@@ -1,6 +1,7 @@
 // 成就徽章（批次10）：依既有本機資料即時推導里程碑，不另存進度——
 // 戰績（matchRecords）、每日挑戰（dailyChallenge）、收藏牌組數
-// （deckStore）、卡片收藏數（profile）、段位分（rank）到哪，徽章就解到哪；
+// （deckStore）、卡片收藏數（profile）、段位分（rank）、限時活動戰績
+// （weeklyEvent，批次20）到哪，徽章就解到哪；
 // 換裝置用同步碼還原上述資料後，徽章自動跟著回來。
 // 唯一存 localStorage 的是「已看過的已解鎖清單」，用來標示新解鎖。
 // 純函式與 storage 分離（storage 可注入假物件），方便 Node 測試。
@@ -52,9 +53,54 @@ export const ACHIEVEMENTS = [
   { id: 'season-6', icon: '🏵️', title: '半載征程', desc: '累計完成 6 次賽季結算', metric: 'seasonSettlements', target: 6, unit: '季' },
   { id: 'season-points-100', icon: '🎖️', title: '徽章收藏者', desc: '賽季徽章點數累計 100 點', metric: 'seasonBadgePoints', target: 100, unit: '點' },
   { id: 'season-points-300', icon: '🏅', title: '榮譽滿牆', desc: '賽季徽章點數累計 300 點', metric: 'seasonBadgePoints', target: 300, unit: '點' },
+  // 限時活動（批次20）：metric 由 weeklyEvent 活動紀錄推導（紀錄隨
+  // 同步碼備份，換裝置還原後自動回來）。紀錄只保留最近 26 週：
+  // 通關週數以保留範圍計，長期只挑戰不通關時最舊通關週被修剪、
+  // 進度可能回退（已看過標記不受影響）。
+  { id: 'event-first-clear', icon: '🎪', title: '活動初通關', desc: '限時活動首次通關（任一週獲勝）', metric: 'weeklyEventClearedWeeks', target: 1, unit: '週' },
+  { id: 'event-clear-4', icon: '🎟️', title: '活動常客', desc: '限時活動累計通關 4 週', metric: 'weeklyEventClearedWeeks', target: 4, unit: '週' },
+  { id: 'event-clear-12', icon: '🎡', title: '活動達人', desc: '限時活動累計通關 12 週', metric: 'weeklyEventClearedWeeks', target: 12, unit: '週' },
+  { id: 'event-week-3wins', icon: '🎯', title: '單週三勝', desc: '限時活動單週贏下 3 場', metric: 'weeklyEventBestWeekWins', target: 3, unit: '勝' },
+  { id: 'event-wins-10', icon: '🏟️', title: '活動十勝', desc: '限時活動累計 10 勝', metric: 'weeklyEventWins', target: 10, unit: '勝' },
 ];
 
 const cleanCount = (v) => (Number.isFinite(v) ? Math.max(0, Math.floor(v)) : 0);
+
+const WEEK_KEY_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+/**
+ * 由限時活動紀錄 { [weekKey]: { attempts, wins, ruleId, firstWinAt } }
+ * 推導成就指標（純函式）。不 import weeklyEvent.js——本檔在 profile.js
+ * 首屏模組圖裡，weeklyEvent 連帶 weeklyPass 不進首屏；週鍵（週一）與
+ * 計數清理口徑與 weeklyEvent.sanitizeWeeklyEventRecords /
+ * profileSync.sanitizeWeeklyEventSync 一致，批次20 測試交叉驗證。
+ * 只保留最近 26 週（與紀錄上限一致，輸入未修剪也不灌水）。
+ */
+export function weeklyEventMetrics(records) {
+  const empty = {
+    weeklyEventWeeks: 0, weeklyEventClearedWeeks: 0, weeklyEventAttempts: 0,
+    weeklyEventWins: 0, weeklyEventBestWeekWins: 0,
+  };
+  if (!records || typeof records !== 'object' || Array.isArray(records)) return empty;
+  const entries = [];
+  for (const [weekKey, v] of Object.entries(records)) {
+    if (!WEEK_KEY_RE.test(weekKey) || !v || typeof v !== 'object') continue;
+    const d = new Date(`${weekKey}T00:00:00Z`);
+    if (Number.isNaN(d.getTime()) || d.getUTCDay() !== 1) continue; // 週一
+    const attempts = cleanCount(v.attempts);
+    const wins = Math.min(attempts, cleanCount(v.wins));
+    entries.push([weekKey, attempts, wins]);
+  }
+  entries.sort((a, b) => a[0].localeCompare(b[0]));
+  const kept = entries.slice(-26);
+  return {
+    weeklyEventWeeks: kept.length,
+    weeklyEventClearedWeeks: kept.filter(([, , wins]) => wins > 0).length,
+    weeklyEventAttempts: kept.reduce((sum, [, attempts]) => sum + attempts, 0),
+    weeklyEventWins: kept.reduce((sum, [, , wins]) => sum + wins, 0),
+    weeklyEventBestWeekWins: kept.reduce((max, [, , wins]) => Math.max(max, wins), 0),
+  };
+}
 
 /**
  * 從原始資料算成就指標（純函式）：
@@ -62,10 +108,12 @@ const cleanCount = (v) => (Number.isFinite(v) ? Math.max(0, Math.floor(v)) : 0);
  *   result win/loss，本機雙人不計勝場/連勝，與戰績頁勝率口徑一致）。
  * - dailyRecords：每日挑戰 { [dateKey]: record }。
  * - deckCount / favoriteCount / rating：收藏牌組數、收藏卡數、段位分。
+ * - weeklyEventRecords：限時活動紀錄（weeklyEventMetrics 推導活動指標）。
  */
 export function computeAchievementMetrics({
   records = [], dailyRecords = {}, deckCount = 0, favoriteCount = 0, rating = 0,
   storyCleared = 0, seasonSettlements = 0, seasonBadgePoints = 0,
+  weeklyEventRecords = {},
 } = {}) {
   const list = (Array.isArray(records) ? records : [])
     .filter((r) => r && (r.result === 'win' || r.result === 'loss'));
@@ -97,6 +145,7 @@ export function computeAchievementMetrics({
     storyCleared: cleanCount(storyCleared),
     seasonSettlements: cleanCount(seasonSettlements),
     seasonBadgePoints: cleanCount(seasonBadgePoints),
+    ...weeklyEventMetrics(weeklyEventRecords),
   };
 }
 

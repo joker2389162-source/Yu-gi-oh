@@ -14,7 +14,7 @@
 // - 更新：改版時 bump SHELL_CACHE 版本；不在對局中自動套用（pwa.js），對局中等使用者點「更新」
 //   （client/js/pwa.js 顯示提示）才 skipWaiting，避免對局中被換版。
 //   activate 時清掉舊版 bs-shell-* 快取，不動 bs-data-v1。
-const SHELL_CACHE = 'bs-shell-v21';
+const SHELL_CACHE = 'bs-shell-v22';
 const PRECACHE = [
   './',
   './index.html',
@@ -69,6 +69,8 @@ const PRECACHE = [
   './js/onboarding.js',
   './js/weeklyEvent.js',
   './js/matchRecommend.js',
+  './js/matchTimer.js',
+  './js/deckHealthShare.js',
   '../shared/engine/ai.js',
   '../shared/engine/cardDatabase.js',
   '../shared/engine/chat.js',
@@ -92,7 +94,7 @@ const PASSTHROUGH = ['/shared/data/cards.json', '/shared/data/text-zh-overrides.
 
 // 卡圖 runtime cache（批次16）：只收官方卡圖路徑，其他跨來源一律放行。
 const CARD_ART_CACHE = 'bs-card-art-v1';
-const CARD_ART_MAX_ENTRIES = 200;
+const CARD_ART_MAX_ENTRIES = 400; // 批次20：離線包 213 張＋對局補載餘裕
 function isCardArtUrl(url) {
   return (url.hostname === 'www.battlespirits.com' || url.hostname === 'battlespirits.com')
     && url.pathname.startsWith('/images/cardlist/')

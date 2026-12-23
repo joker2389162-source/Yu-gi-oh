@@ -9,7 +9,7 @@
 import {
   sanitizeNickname, validateNickname, sanitizeProfile, mergeProfiles,
   sanitizeFavoriteCards, favoriteCardIds,
-  sanitizeFriendsSync, sanitizeWeeklyPassSync,
+  sanitizeFriendsSync, sanitizeWeeklyPassSync, sanitizeWeeklyEventSync,
 } from '../../shared/engine/profileSync.js';
 import { loadRankSync, replaceRank } from '../../shared/engine/rank.js';
 import { loadMatchRecords, replaceMatchRecords } from './matchRecords.js';
@@ -27,6 +27,9 @@ import { loadStoryProgress, replaceStoryProgress } from './story.js';
 const FRIENDS_KEY = 'bs_friends_v1';
 const FRIEND_TOMBSTONES_KEY = 'bs_friend_tombstones_v1';
 const WEEKLY_PASS_KEY = 'bs_weekly_pass_v1';
+// 限時活動戰績（批次20）：同理直接讀寫 bs_weekly_event_v1，不 import
+// weeklyEvent.js（它連帶 weeklyPass.js，不進首屏模組圖）。
+const WEEKLY_EVENT_KEY = 'bs_weekly_event_v1';
 
 function readJsonKey(storage, key, fallback) {
   try {
@@ -57,6 +60,14 @@ function exportWeeklySyncPayload(storage) {
 function replaceWeeklyFromSync(weeklySync, storage) {
   const clean = sanitizeWeeklyPassSync(weeklySync);
   writeJsonKey(storage, WEEKLY_PASS_KEY, clean);
+  return clean;
+}
+function exportWeeklyEventSyncPayload(storage) {
+  return sanitizeWeeklyEventSync(readJsonKey(storage, WEEKLY_EVENT_KEY, null));
+}
+function replaceWeeklyEventFromSync(weeklyEventSync, storage) {
+  const clean = sanitizeWeeklyEventSync(weeklyEventSync);
+  writeJsonKey(storage, WEEKLY_EVENT_KEY, clean);
   return clean;
 }
 
@@ -161,7 +172,7 @@ export function replaceFavoriteCards(favoriteCards, storage = defaultStorage()) 
   return cleaned;
 }
 
-/** 組裝上傳用 profile：暱稱＋戰績＋每日挑戰＋段位分＋卡片收藏＋故事進度＋好友列表＋每週歷史。 */
+/** 組裝上傳用 profile：暱稱＋戰績＋每日挑戰＋段位分＋卡片收藏＋故事進度＋好友列表＋每週歷史＋限時活動戰績。 */
 export function exportProfilePayload(storage = defaultStorage()) {
   const { name, updatedAt } = loadNickname(storage);
   return sanitizeProfile({
@@ -177,6 +188,7 @@ export function exportProfilePayload(storage = defaultStorage()) {
     storyProgress: loadStoryProgress(storage), // 批次16：通關聯集/最佳紀錄取優
     friends: exportFriendsSyncPayload(storage), // 批次17：好友聯集/刪除墓碑（不含自己身分 ID）
     weeklyPass: exportWeeklySyncPayload(storage), // 批次17：每週歷史/裝備
+    weeklyEvent: exportWeeklyEventSyncPayload(storage), // 批次20：活動每週戰績（同週取 max 合併）
     updatedAt: Date.now(),
   });
 }
@@ -198,6 +210,7 @@ export function mergeRemoteProfile(remote, storage = defaultStorage()) {
   replaceStoryProgress(profile.storyProgress, storage); // 故事通關聯集/最佳紀錄取優（未知關卡 id 在寫回時丟棄）
   replaceFriendsFromSync(profile.friends, storage); // 好友聯集/墓碑刪除寫回（自己的身分 ID 不受影響）
   replaceWeeklyFromSync(profile.weeklyPass, storage); // 每週歷史聯集/裝備較新勝
+  replaceWeeklyEventFromSync(profile.weeklyEvent, storage); // 活動戰績聯集/同週取 max、首勝取最早
   // 暱稱連同它的更新時間一起寫回，之後再上傳不會把舊暱稱當新暱稱壓回去。
   writeNickname(profile.nickname, profile.nicknameUpdatedAt, storage);
   return stats;

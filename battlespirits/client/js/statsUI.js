@@ -41,6 +41,7 @@ import {
   computeWeeklyProgress, rolloverWeeklyPass, weeklyPassSectionHtml,
   equipWeeklyReward, weeklyBestPoints,
 } from './weeklyPass.js';
+import { loadWeeklyEventRecords } from './weeklyEvent.js'; // 批次20：活動成就指標來源
 
 const escHtml = (v) => String(v ?? '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
 
@@ -372,6 +373,8 @@ export function initStatsTab({ db = null } = {}) {
         const totals = seasonRewardTotals(loadSeasonState());
         return { seasonSettlements: totals.settlements, seasonBadgePoints: totals.badgePoints };
       })(),
+      // 限時活動成就（批次20）：活動每週戰績推導通關週數/單週最佳勝場。
+      weeklyEventRecords: loadWeeklyEventRecords(),
     });
     lastAchievements = result.achievements;
     const newly = new Set(newlyUnlockedIds(result.achievements, loadSeenAchievements()));
@@ -386,7 +389,7 @@ export function initStatsTab({ db = null } = {}) {
     </div>`).join('');
     return `<div class="achievements-stats">
       <h4>🏅 成就徽章（已解鎖 ${result.unlockedCount} / ${result.total}）</h4>
-      <p class="hint-small">依勝場、連勝、每日挑戰、收藏牌組、段位、故事模式通關與賽季結算榮譽自動解鎖；用同步碼還原戰績後徽章會跟著回來。${result.nextClosest ? `最接近解鎖：${result.nextClosest.icon} ${escHtml(result.nextClosest.title)}（還差 ${result.nextClosest.remaining} ${result.nextClosest.unit}）。` : '全部成就已解鎖！'}</p>
+      <p class="hint-small">依勝場、連勝、每日挑戰、收藏牌組、段位、故事模式通關、賽季結算榮譽與限時活動通關自動解鎖；用同步碼還原戰績後徽章會跟著回來。${result.nextClosest ? `最接近解鎖：${result.nextClosest.icon} ${escHtml(result.nextClosest.title)}（還差 ${result.nextClosest.remaining} ${result.nextClosest.unit}）。` : '全部成就已解鎖！'}</p>
       <div class="achievements-grid">${cards}</div>
     </div>`;
   }

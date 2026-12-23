@@ -2,7 +2,10 @@
 // 規則依 ISO 週鍵確定性輪替（同一週所有人看到同一條、下週自動換），
 // 不用伺服器、不用隨機抽選。特殊條件只改開局狀態（生命/儲備/起始手牌/
 // 回合上限判定），不改引擎規則本身，雙方同等適用（回合上限以生命多寡判定）。
-// 本週戰績存 localStorage（嘗試/勝利/首勝），跨週保留最近 26 週。
+// 本週戰績存 localStorage（嘗試/勝利/首勝），跨週保留最近 26 週；
+// 批次20 起隨同步碼 profile 雲端備份（profileSync weeklyEvent 欄位，
+// 同週 attempts/wins 取 max 合併、首勝取最早），活動成就由紀錄推導
+// （achievements.js weeklyEventMetrics）。
 import { weekKeyOf, isWeekKey, weekRange, weekLabel, weekDaysLeft } from './weeklyPass.js';
 
 export const WEEKLY_EVENT_KEY = 'bs_weekly_event_v1';
@@ -186,5 +189,36 @@ export function weeklyEventSummary(records, weekKey = weekKeyOf()) {
     text: r.wins > 0
       ? `✅ 本週已通關（${r.wins} 勝 / ${r.attempts} 場）`
       : `⏳ 本週挑戰 ${r.attempts} 場，尚未獲勝`,
+  };
+}
+
+/** 整包取代本機活動戰績（雲端合併結果寫回用；profile.js 直接寫鍵，
+ *  本函式供其他 UI/測試使用）。回傳清理後的紀錄。 */
+export function replaceWeeklyEventRecords(records, storage = defaultStorage()) {
+  const clean = sanitizeWeeklyEventRecords(records);
+  if (storage) {
+    try { storage.setItem(WEEKLY_EVENT_KEY, JSON.stringify(clean)); } catch { /* 配額滿不擋同步流程 */ }
+  }
+  return clean;
+}
+
+/**
+ * 活動戰績總覽（純函式）：參與週數、通關週數（wins>0）、累計嘗試/勝場、
+ * 單週最佳勝場、最早首勝時間。成就指標由 achievements.js 另行推導
+ * （避免成就模組 import 本檔連帶 weeklyPass 進首屏），兩邊口徑一致、
+ * 由批次20 測試交叉驗證。注意 26 週上限：更舊週被修剪後總覽只算
+ * 保留範圍內（成就同理，見 achievements.js 說明）。
+ */
+export function weeklyEventTotals(records) {
+  const clean = sanitizeWeeklyEventRecords(records);
+  const list = Object.values(clean);
+  const firstWinAts = list.map((r) => r.firstWinAt).filter((t) => t !== null);
+  return {
+    weeks: list.length,
+    clearedWeeks: list.filter((r) => r.wins > 0).length,
+    attempts: list.reduce((sum, r) => sum + r.attempts, 0),
+    wins: list.reduce((sum, r) => sum + r.wins, 0),
+    bestWeekWins: list.reduce((max, r) => Math.max(max, r.wins), 0),
+    firstWinAt: firstWinAts.length ? Math.min(...firstWinAts) : null,
   };
 }

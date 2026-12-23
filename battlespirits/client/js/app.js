@@ -183,6 +183,7 @@ async function main() {
     cardsUIRef = initCardsTab({
       db,
       setsData,
+      startersData, // 批次20：卡圖離線包收集全部預組卡圖
       deckStore,
       getEditingDeckId: () => editingDeckId,
       refreshDeckUI: () => deckUIRef?.renderEditor(),

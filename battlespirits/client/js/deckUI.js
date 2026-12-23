@@ -188,6 +188,10 @@ export function initDeckTab({ db, deckStore, startersData, setEditingDeckId, get
       <div class="analysis-line">系統：${familyLine}</div>
       <div class="analysis-line">折抵：${allevLine}</div>
       ${a.tips.map((t) => `<div class="analysis-tip tip-${t.level}">${tipIcon[t.level] || ''} ${escHtml(t.message)}</div>`).join('')}
+      <div class="deck-health-share-row">
+        <button id="deck-health-share-btn" type="button">🩺 下載健檢分享圖（PNG）</button>
+        <span class="hint-small">健檢分數、費用曲線、顏色/種類分布與優缺點建議，一張圖分享給朋友幫看組牌。</span>
+      </div>
     </div>`;
   }
 
@@ -440,6 +444,23 @@ export function initDeckTab({ db, deckStore, startersData, setEditingDeckId, get
         btn.textContent = '🖼️ 下載牌組分享圖（PNG）';
       }
     };
+
+    // 健檢分享圖（批次20）：動態載入不進首屏（SW 預快取由整合批次補）。
+    root.querySelector('#deck-health-share-btn')?.addEventListener('click', async (e) => {
+      if (!deck.main.length) return alert('牌組是空的，先加入卡片再產生健檢圖。');
+      const btn = e.currentTarget;
+      btn.disabled = true;
+      btn.textContent = '🩺 產生健檢圖中…';
+      try {
+        const { downloadDeckHealthImage } = await import('./deckHealthShare.js');
+        await downloadDeckHealthImage(deck, db);
+      } catch (err) {
+        alert('健檢圖產生失敗：' + err.message);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = '🩺 下載健檢分享圖（PNG）';
+      }
+    });
 
     root.querySelector('#deck-sim-btn').onclick = async (e) => {
       const box = root.querySelector('#deck-sim-result');

@@ -44,6 +44,10 @@ import {
   loadWeeklyEventRecords, recordWeeklyEventResult, weeklyEventSummary,
 } from './weeklyEvent.js';
 import { recommendOpponent, RECOMMEND_DIFFICULTY_LABELS } from './matchRecommend.js';
+import {
+  createMatchTimer, timerObserve, timerSnapshot, formatClock,
+  slowReminder, timerDismiss, thinkingPlayerOf,
+} from './matchTimer.js';
 
 // 提示與自動步驟偏好：預設都開（新手打開就知道要做什麼），可關並記住。
 function prefOn(key) { try { return localStorage.getItem(key) !== '0'; } catch { return true; } }
@@ -100,6 +104,11 @@ export function initPlayTab({ db, deckStore, startersData }) {
   dbRef = db;
   const root = document.getElementById('tab-play');
   let match = null; // { kind:'local', game, mode, aiIndex } | { kind:'online', net }
+  // 線上對局計時器（批次20）：client 端由 state 推導，不需 server 廣播。
+  let onlineTimer = null;
+  let onlineTimerKey = null;
+  let onlineTimerInterval = null;
+  let onlineTimerView = null; // { viewer, spectator, names } tick 更新顯示用
   // 煌臨／究極特殊召喚的「選擇目標」互動狀態：
   //   { type:'kourin', handIndex } 或 { type:'ultimate', handIndex, chosen: [uid,...] }
   let selectionMode = null;
@@ -368,6 +377,7 @@ export function initPlayTab({ db, deckStore, startersData }) {
     logOpen = false;
     menuOpen = false;
     match = null;
+    stopOnlineTimer();
     waitingRoomCode = null;
     selectionMode = null;
     fxReset();
@@ -1844,6 +1854,76 @@ export function initPlayTab({ db, deckStore, startersData }) {
     });
   }
 
+  // ---- 線上計時器接線（純邏輯在 matchTimer.js）----
+  function stopOnlineTimer() {
+    if (onlineTimerInterval) clearInterval(onlineTimerInterval);
+    onlineTimerInterval = null;
+    onlineTimer = null;
+    onlineTimerKey = null;
+    onlineTimerView = null;
+  }
+  function matchTimerChipText(snap) {
+    const v = onlineTimerView || { viewer: 0, spectator: false, names: [null, null] };
+    const label = (idx) => v.names?.[idx] || (v.spectator ? `玩家${idx + 1}` : idx === v.viewer ? '你' : '對手');
+    const order = v.spectator ? [0, 1] : [v.viewer, v.viewer === 0 ? 1 : 0];
+    return `⏱ ${label(order[0])} ${formatClock(snap.totalsMs[order[0]])}`
+      + `・${label(order[1])} ${formatClock(snap.totalsMs[order[1]])}`
+      + `・本回合 ${formatClock(snap.turnElapsedMs)}`;
+  }
+  function onlineTimerTick() {
+    if (!onlineTimer || match?.kind !== 'online') { stopOnlineTimer(); return; }
+    const now = Date.now();
+    const snap = timerSnapshot(onlineTimer, now);
+    const chip = root.querySelector('#match-timer-chip');
+    if (chip) {
+      chip.textContent = matchTimerChipText(snap);
+      chip.classList.toggle('match-timer-chip--slow', snap.slowLevel === 1);
+      chip.classList.toggle('match-timer-chip--very-slow', snap.slowLevel >= 2);
+    }
+    const banner = root.querySelector('#match-slow-banner');
+    if (banner) {
+      const reminder = onlineTimerView?.spectator
+        ? null
+        : slowReminder(onlineTimer, now, onlineTimerView?.viewer);
+      banner.classList.toggle('match-slow-banner--hidden', !reminder);
+      banner.classList.toggle('match-slow-banner--strong', reminder?.level >= 2);
+      if (reminder) {
+        const textEl = banner.querySelector('#match-slow-text');
+        if (textEl) textEl.textContent = reminder.text;
+      }
+    }
+    if (snap.finished && onlineTimerInterval) {
+      clearInterval(onlineTimerInterval);
+      onlineTimerInterval = null;
+    }
+  }
+  // 每份新 state 呼叫：換場（recordId 變）重置、餵入思考方、確保 1 秒 tick。
+  // 回傳 boardHtml 用的初始顯示資料。
+  function ensureOnlineTimer(net, state, viewer, spectator) {
+    const key = `${net.roomCode || ''}:${net.recordId || ''}:${spectator ? 's' : 'p'}`;
+    if (key !== onlineTimerKey || !onlineTimer) {
+      onlineTimer = createMatchTimer();
+      onlineTimerKey = key;
+    }
+    onlineTimerView = { viewer, spectator, names: net.nicknames || [null, null] };
+    const now = Date.now();
+    timerObserve(onlineTimer, {
+      turnNumber: state.turnNumber,
+      activePlayer: state.activePlayerIndex,
+      thinkingPlayer: thinkingPlayerOf(state),
+      winner: state.winner,
+    }, now);
+    if (!onlineTimerInterval && state.winner === null) {
+      onlineTimerInterval = setInterval(onlineTimerTick, 1000);
+    }
+    const snap = timerSnapshot(onlineTimer, now);
+    return {
+      chipText: matchTimerChipText(snap),
+      slowLevel: snap.slowLevel,
+      reminder: spectator ? null : slowReminder(onlineTimer, now, viewer),
+    };
+  }
+
   function renderOnlineBoard() {
     const net = match.net;
     const state = net.lastState;
@@ -1883,9 +1963,14 @@ export function initPlayTab({ db, deckStore, startersData }) {
         : null,
       spectator, spectatorCount: net.spectatorCount || 0,
       playerNames: net.nicknames || [null, null],
+      matchTimer: ensureOnlineTimer(net, state, viewer, spectator),
       ...viewFlags,
     }, net.roomCode) + chatPanelHtml(net, viewer);
     spawnGhosts(ghosts);
+    root.querySelector('#match-slow-dismiss')?.addEventListener('click', () => {
+      if (onlineTimer) timerDismiss(onlineTimer, Date.now());
+      onlineTimerTick();
+    });
     wireChatPanel(net, viewer);
     playSoundBatch(fx.sounds);
     wireBoardControls({
@@ -2694,6 +2779,8 @@ export function initPlayTab({ db, deckStore, startersData }) {
         <div class="bf-topstack">
         <div class="bf-topcenter">
           <div class="bf-turn-chip">第 ${state.turnNumber} 回合・${STEP_PLAIN_LABELS[state.step] || STEP_LABELS[state.step]}・${ctx.spectator ? `${escHtml(playerName(state.activePlayerIndex))} 的回合` : state.activePlayerIndex === ctx.viewer ? '你的回合' : '對手回合'}${ctx.playerNames ? `・${escHtml(playerName(0))} vs ${escHtml(playerName(1))}` : ''}${ctx.spectatorCount ? `・👀 觀戰 ${ctx.spectatorCount} 人` : ''}${ctx.aiDifficultyLabel ? `・電腦：${ctx.aiDifficultyLabel}` : ''}${roomCode ? `・房號 ${roomCode}` : ''}</div>
+          ${ctx.matchTimer ? `<div id="match-timer-chip" class="match-timer-chip${ctx.matchTimer.slowLevel === 1 ? ' match-timer-chip--slow' : ctx.matchTimer.slowLevel >= 2 ? ' match-timer-chip--very-slow' : ''}" role="timer" aria-label="對局計時（雙方累計思考時間與本回合時間）">${escHtml(ctx.matchTimer.chipText)}</div>
+          <div id="match-slow-banner" class="match-slow-banner${ctx.matchTimer.reminder ? '' : ' match-slow-banner--hidden'}${ctx.matchTimer.reminder?.level >= 2 ? ' match-slow-banner--strong' : ''}" role="status"><span id="match-slow-text">${escHtml(ctx.matchTimer.reminder?.text || '')}</span><button type="button" id="match-slow-dismiss">知道了</button></div>` : ''}
           ${ctx.opponentThinking ? '<div class="opp-thinking" role="status">⏳ 對手思考中<span class="opp-thinking-dots" aria-hidden="true"><span>.</span><span>.</span><span>.</span></span></div>' : ''}
           ${prompt ? `<div class="action-prompt bf-prompt" role="status">${prompt}</div>` : ''}
           ${ctx.autoMsg ? `<div class="auto-step-msg bf-automsg">${escHtml(ctx.autoMsg)}</div>` : ''}

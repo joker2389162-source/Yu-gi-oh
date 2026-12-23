@@ -21,6 +21,8 @@
 //   weeklyPass: { currentWeekKey, history: [{ weekKey, points,
 //                 completedTaskIds, settledAt }], equipped, updatedAt },
 //                 // 每週任務歷史/裝備（批次17；本週進度由戰績推導不存）
+//   weeklyEvent: { [weekKey]: { attempts, wins, ruleId, firstWinAt } },
+//                 // 限時活動每週戰績（批次20；同 client weeklyEvent.js 形狀）
 //   updatedAt,
 // }
 //
@@ -51,6 +53,10 @@
 //     跟著最佳那場）、attempts 取 max（兩台裝置嘗試次數不相加，避免
 //     重複同步灌水）、updatedAt 取 max。舊 profile 無此欄位視為空進度，
 //     不會洗掉雲端故事進度；本機清除進度同戰績一樣不傳播（無墓碑）。
+//   - weeklyEvent 依週鍵取聯集；同週 attempts/wins 取 max（兩台裝置不相加，
+//     避免重複同步灌水；代價是兩台各打的場次只記較多那台）、firstWinAt 取
+//     最早（首次通關）、ruleId 跟 attempts 較多者（平手保留 local/非空者）。
+//     只保留最近 26 週（與本機上限一致，活動成就由這份紀錄推導）。
 //   - 已知限制：本機刪除戰績（戰績頁清除）不會傳播，雲端還有的紀錄下次下載會
 //     合併回來（無墓碑設計）；UI 文案有說明。
 
@@ -68,6 +74,7 @@ export const PROFILE_SYNC_LIMITS = {
   maxFriends: 100, // 好友列表上限（與 client friends.js MAX_FRIENDS 一致）
   maxFriendTombstones: 200, // 好友刪除墓碑上限（保留最新，180 天過期修剪）
   maxWeeklyHistory: 52, // 每週任務歷史上限（一年）
+  maxWeeklyEventWeeks: 26, // 限時活動戰績上限（半年，與 client weeklyEvent.js 一致）
   maxPayloadBytes: 384 * 1024, // profile 部分 JSON 上限（牌組部分另有 deckSync 上限）
 };
 
@@ -126,6 +133,7 @@ export function emptyProfile() {
     storyProgress: emptyStoryProgress(),
     friends: emptyFriendsSync(),
     weeklyPass: emptyWeeklyPassSync(),
+    weeklyEvent: emptyWeeklyEventSync(),
     updatedAt: 0,
   };
 }
@@ -585,6 +593,81 @@ export function mergeWeeklyPassSync(local, remote, { now = Date.now() } = {}) {
     .filter((h) => !a.history.some((x) => x.weekKey === h.weekKey)).length };
 }
 
+// ---- 限時活動戰績同步（批次20）----
+// weeklyEvent = { [weekKey]: { attempts, wins, ruleId, firstWinAt } }，
+// 形狀同 client/js/weeklyEvent.js 本機紀錄（bs_weekly_event_v1）。
+// weekKey 為週一日期（與 weeklyPass 共用判定）；ruleId 只驗格式不驗
+// 是否為現行規則（較新版本 client 的新規則原樣保留，舊 client 顯示
+// 本週摘要不依賴 ruleId）。firstWinAt 為 epoch ms（本機形狀），
+// wins=0 時強制 null，避免不一致資料讓成就誤判已通關。
+const WEEKLY_EVENT_RULE_ID_RE = /^[a-z0-9][a-z0-9-]{0,39}$/;
+
+export function emptyWeeklyEventSync() {
+  return {};
+}
+
+export function sanitizeWeeklyEventSync(raw, { now = Date.now() } = {}) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return emptyWeeklyEventSync();
+  const entries = [];
+  for (const [weekKey, v] of Object.entries(raw)) {
+    if (!isWeekKeySync(weekKey) || !v || typeof v !== 'object') continue;
+    const attempts = Number.isFinite(v.attempts)
+      ? Math.min(9999, Math.max(0, Math.floor(v.attempts))) : 0;
+    const wins = Math.min(attempts, Number.isFinite(v.wins)
+      ? Math.max(0, Math.floor(v.wins)) : 0);
+    const firstWinAt = wins > 0 && Number.isFinite(v.firstWinAt) && v.firstWinAt > 0
+      ? Math.min(Math.floor(v.firstWinAt), now + CLOCK_SKEW_MS) : null;
+    entries.push([weekKey, {
+      attempts,
+      wins,
+      ruleId: typeof v.ruleId === 'string' && WEEKLY_EVENT_RULE_ID_RE.test(v.ruleId)
+        ? v.ruleId : null,
+      firstWinAt,
+    }]);
+  }
+  // 只留最近 26 週（週鍵字典序即時間序），輸出依週鍵舊到新、JSON 穩定。
+  entries.sort((a, b) => a[0].localeCompare(b[0]));
+  const out = {};
+  for (const [weekKey, record] of entries.slice(-PROFILE_SYNC_LIMITS.maxWeeklyEventWeeks)) {
+    out[weekKey] = record;
+  }
+  return out;
+}
+
+/**
+ * 合併兩份限時活動戰績：週鍵聯集；同週 attempts/wins 取 max（不相加，
+ * 避免同一份紀錄來回同步灌水）、firstWinAt 取最早非空、ruleId 跟
+ * attempts 較多者（平手保留 local，local 為 null 時取 remote）。
+ * 輸入先 sanitize，不修改輸入。回傳 { weeklyEvent, weeksAdded }，
+ * weeksAdded 相對於 local 新增的週數。
+ */
+export function mergeWeeklyEventSync(local, remote, { now = Date.now() } = {}) {
+  const a = sanitizeWeeklyEventSync(local, { now });
+  const b = sanitizeWeeklyEventSync(remote, { now });
+  const merged = { ...a };
+  for (const [weekKey, rec] of Object.entries(b)) {
+    const prev = merged[weekKey];
+    if (!prev) {
+      merged[weekKey] = rec;
+      continue;
+    }
+    const firstWinAts = [prev.firstWinAt, rec.firstWinAt].filter((t) => t !== null);
+    merged[weekKey] = {
+      attempts: Math.max(prev.attempts, rec.attempts),
+      wins: Math.max(prev.wins, rec.wins),
+      ruleId: rec.attempts > prev.attempts
+        ? (rec.ruleId || prev.ruleId)
+        : (prev.ruleId || rec.ruleId),
+      firstWinAt: firstWinAts.length ? Math.min(...firstWinAts) : null,
+    };
+  }
+  const weeklyEvent = sanitizeWeeklyEventSync(merged, { now });
+  return {
+    weeklyEvent,
+    weeksAdded: Object.keys(weeklyEvent).filter((k) => !(k in a)).length,
+  };
+}
+
 function sortMatchRecords(records) {
   return records.sort((a, b) =>
     (Date.parse(b.finishedAt) - Date.parse(a.finishedAt))
@@ -640,6 +723,8 @@ export function sanitizeProfile(raw, { now = Date.now() } = {}) {
     // 舊 profile 無 friends/weeklyPass（批次17 前）→ 空（相容，不洗掉雲端）。
     friends: sanitizeFriendsSync(raw.friends, { now }),
     weeklyPass: sanitizeWeeklyPassSync(raw.weeklyPass, { now }),
+    // 舊 profile 無 weeklyEvent（批次20 前）→ 空（相容，不洗掉雲端活動戰績）。
+    weeklyEvent: sanitizeWeeklyEventSync(raw.weeklyEvent, { now }),
     updatedAt: cleanTimestamp(raw.updatedAt, now),
   };
 }
@@ -714,6 +799,7 @@ export function mergeProfiles(local, remote, { now = Date.now() } = {}) {
     .filter((id) => !(id in a.storyProgress.cleared)).length;
   const friendsMerge = mergeFriendsSync(a.friends, b.friends, { now });
   const weeklyMerge = mergeWeeklyPassSync(a.weeklyPass, b.weeklyPass, { now });
+  const weeklyEventMerge = mergeWeeklyEventSync(a.weeklyEvent, b.weeklyEvent, { now });
 
   const profile = {
     version: 1,
@@ -728,6 +814,7 @@ export function mergeProfiles(local, remote, { now = Date.now() } = {}) {
     storyProgress,
     friends: friendsMerge.friends,
     weeklyPass: weeklyMerge.weeklyPass,
+    weeklyEvent: weeklyEventMerge.weeklyEvent,
     updatedAt: Math.max(a.updatedAt, b.updatedAt, now),
   };
   return {
@@ -753,6 +840,10 @@ export function mergeProfiles(local, remote, { now = Date.now() } = {}) {
       friendsTotal: friendsMerge.friends.list.length,
       weeklyHistoryAdded: weeklyMerge.historyAdded,
       weeklyHistoryTotal: weeklyMerge.weeklyPass.history.length,
+      weeklyEventWeeksAdded: weeklyEventMerge.weeksAdded,
+      weeklyEventWeeksTotal: Object.keys(weeklyEventMerge.weeklyEvent).length,
+      weeklyEventClearedTotal: Object.values(weeklyEventMerge.weeklyEvent)
+        .filter((r) => r.wins > 0).length,
     },
   };
 }

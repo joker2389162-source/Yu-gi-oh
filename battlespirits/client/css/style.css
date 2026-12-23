@@ -1721,3 +1721,45 @@ html[data-colorblind="on"] .color-badges { display: inline-flex; }
   .weekly-event { padding: 10px; }
   .match-recommend button { width: 100%; }
 }
+
+/* 批次20：線上對局計時器與慢速提醒（僅提醒、不判負） */
+.match-timer-chip {
+  background: rgba(0,0,0,.55); border: 1px solid rgba(255,255,255,.25);
+  border-radius: 999px; padding: 3px 14px; font-size: 12px; white-space: nowrap;
+  max-width: 100%; overflow: hidden; text-overflow: ellipsis;
+  font-variant-numeric: tabular-nums; color: #eef1f5;
+}
+.match-timer-chip--slow { border-color: var(--accent-2); color: var(--accent-2); }
+.match-timer-chip--very-slow { border-color: var(--bad); color: #ffb3ab; font-weight: 700; }
+.match-slow-banner {
+  pointer-events: auto; display: flex; align-items: center; gap: 10px;
+  max-width: 100%; box-sizing: border-box;
+  background: rgba(58, 42, 8, .94); border: 1px solid var(--accent-2);
+  color: #ffe1a8; border-radius: 12px; padding: 8px 12px;
+  font-size: 13px; font-weight: 700; line-height: 1.45;
+}
+.match-slow-banner--strong { background: rgba(66, 16, 12, .95); border-color: var(--bad); color: #ffd2cc; }
+.match-slow-banner--hidden { display: none; }
+.match-slow-banner button {
+  flex: 0 0 auto; min-height: 40px; padding: 6px 14px; cursor: pointer;
+  border-radius: 8px; border: 1px solid rgba(255,255,255,.4);
+  background: rgba(255,255,255,.12); color: inherit; font-weight: 800;
+}
+@media (max-width: 759.98px) {
+  .match-timer-chip { font-size: 11px; padding: 2px 10px; }
+  .match-slow-banner { font-size: 12px; }
+  .match-slow-banner button { min-height: 44px; }
+}
+
+/* 批次20-B：健檢分享圖按鈕列、卡圖離線包（子任務 B 追加，勿與 A 區塊混排） */
+.deck-health-share-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 10px; }
+.deck-health-share-row button { min-height: 40px; padding: 6px 14px; border-radius: 8px; font-weight: 700; cursor: pointer; }
+.offline-art-pack { border: 1px solid var(--border); border-radius: 12px; padding: 12px; margin: 12px 0; background: var(--panel); }
+.offline-art-pack h4 { margin: 0 0 6px; }
+.offline-art-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 8px; }
+.offline-art-row button { min-height: 40px; padding: 6px 14px; border-radius: 8px; font-weight: 700; cursor: pointer; }
+.offline-art-row progress { flex: 1 1 160px; height: 18px; }
+@media (max-width: 759.98px) {
+  .deck-health-share-row button, .offline-art-row button { width: 100%; min-height: 44px; }
+  .offline-art-row progress { flex-basis: 100%; }
+}
