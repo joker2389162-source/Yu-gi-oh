@@ -43,7 +43,13 @@ import {
 } from './weeklyPass.js';
 import { loadWeeklyEventRecords } from './weeklyEvent.js'; // 批次20：活動成就指標來源
 import { loadFriends } from './friends.js'; // 批次21：本機排行榜好友名單
-import { buildLocalLeaderboard } from './leaderboard.js'; // 批次21：本機排行榜排序
+import {
+  buildLocalLeaderboard, // 批次21：本機排行榜排序
+  loadOrCreateLeaderboardPlayerId, buildLeaderboardSubmitPayload,
+  buildGlobalLeaderboardRows, leaderboardPlayerIdHash, submitGlobalLeaderboard,
+  LEADERBOARD_FIRST_SUBMIT_MAX_RATING, LEADERBOARD_MAX_RATING_GAIN,
+  GLOBAL_LEADERBOARD_LIMIT,
+} from './leaderboard.js'; // 批次22：全域排行榜（伺服器榮譽榜）
 
 const escHtml = (v) => String(v ?? '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
 
@@ -351,7 +357,115 @@ export function initStatsTab({ db = null } = {}) {
         <thead><tr><th>名次</th><th>玩家</th><th>段位</th><th>勝場</th><th>勝率</th><th>備註</th></tr></thead>
         <tbody>${rows}</tbody>
       </table></div>
+    </div>
+    <div id="global-leaderboard">${globalLeaderboardSectionHtml()}</div>`;
+  }
+
+  // 全域排行榜（批次22）：伺服器榮譽榜。只有使用者主動按按鈕才
+  // 上報（暱稱/段位分/排位勝敗＋本機隨機 playerId），不自動上報。
+  // 誠實限制寫在文案：段位分本機保存、伺服器無法驗證真偽，上報值
+  // 可偽造；防洗分靠限流＋首次上報上限＋單次上漲上限夾值；免費
+  // 平台重啟/重新部署可能清空。狀態保留在 closure，切分頁重繪不消失。
+  let globalBoard = null; // { rows, selfRank, total, rank, clamped, requestedRating, entry, evicted, persisted }
+  let globalBoardStatus = '';
+  let globalBoardBusy = false;
+
+  function globalLeaderboardSectionHtml() {
+    const rows = globalBoard?.rows?.map((r) => `<tr class="${r.isSelf ? 'leaderboard-row--self' : ''}">
+        <td>${r.rank === 1 ? '🥇' : r.rank === 2 ? '🥈' : r.rank === 3 ? '🥉' : r.rank}</td>
+        <td class="stats-name">${escHtml(r.name)}${r.isSelf ? ' <span class="leaderboard-self-tag">你・第 ' + r.rank + ' 名</span>' : ''}</td>
+        <td>${r.tier.icon} ${r.tier.label}・${r.rating} 分</td>
+        <td>${r.wins}</td>
+        <td>${r.winRate === null ? '—' : formatWinRate(r.winRate)}</td>
+        <td class="hint-small">${r.updatedAt ? formatDate(new Date(r.updatedAt).toISOString()) : '—'}</td>
+      </tr>`).join('') || '';
+    return `<div class="leaderboard-stats">
+      <h4>🌐 全域排行榜（伺服器榮譽榜・前 ${GLOBAL_LEADERBOARD_LIMIT} 名）</h4>
+      <p class="hint-small">這是榮譽榜、不是防作弊的權威排名：段位分存在你的裝置本機，伺服器無法驗證真偽，上報值理論上可偽造。防洗分只能減緩：上報有限流、首次上報上限 ${LEADERBOARD_FIRST_SUBMIT_MAX_RATING} 分、之後單次上漲上限 +${LEADERBOARD_MAX_RATING_GAIN} 分（下降不限；真實分數較高者要分多次上報逐步爬升）。榜單存在伺服器檔案，免費平台重啟或重新部署可能清空；換裝置或清除瀏覽器資料會變成新條目，舊條目留在榜上直到被擠出上限。</p>
+      <p class="hint-small">只有按下方按鈕才會上報你的暱稱、段位分與排位勝敗（附一組本機隨機 ID 認你的條目，不要分享這組 ID），不會自動上報。</p>
+      <div class="deck-sync-row">
+        <button id="global-leaderboard-submit" type="button" ${globalBoardBusy ? 'disabled' : ''}>🌐 上報我的段位並看全域榜</button>
+      </div>
+      <p class="deck-sync-status" id="global-leaderboard-status" aria-live="polite">${escHtml(globalBoardStatus)}</p>
+      ${globalBoard
+        ? (globalBoard.rows.length
+          ? `<div class="stats-table-wrap"><table class="stats-table leaderboard-table">
+              <thead><tr><th>名次</th><th>玩家</th><th>段位</th><th>勝場</th><th>勝率</th><th>更新</th></tr></thead>
+              <tbody>${rows}</tbody>
+            </table></div>
+            <p class="hint-small">榜上共 ${globalBoard.total} 位玩家，顯示前 ${Math.min(globalBoard.rows.length, GLOBAL_LEADERBOARD_LIMIT)} 名。</p>`
+          : '<p class="hint-small">全域榜目前是空的——你可能是第一位上報的玩家。</p>')
+        : '<p class="hint-small">尚未載入全域榜，按上方按鈕上報並查看。</p>'}
     </div>`;
+  }
+
+  function refreshGlobalLeaderboardSection() {
+    const box = root.querySelector('#global-leaderboard');
+    if (box) box.innerHTML = globalLeaderboardSectionHtml();
+    wireGlobalLeaderboardSection();
+  }
+
+  function wireGlobalLeaderboardSection() {
+    const btn = root.querySelector('#global-leaderboard-submit');
+    if (!btn) return;
+    btn.onclick = async () => {
+      const nickname = loadNickname().name;
+      if (!nickname) {
+        globalBoardStatus = '❌ 請先設定暱稱再上報全域榜（在下方「👤 帳號與雲端戰績」輸入暱稱並儲存）。';
+        refreshGlobalLeaderboardSection();
+        const input = root.querySelector('#account-nickname');
+        input?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        input?.focus();
+        return;
+      }
+      const rank = loadRank();
+      const playerId = loadOrCreateLeaderboardPlayerId();
+      globalBoardBusy = true;
+      globalBoardStatus = '上報段位並載入全域榜中…';
+      refreshGlobalLeaderboardSection();
+      try {
+        const result = await submitGlobalLeaderboard(
+          savedOrDefaultServerUrl(),
+          buildLeaderboardSubmitPayload({
+            playerId, nickname, rating: rank.rating, wins: rank.wins, losses: rank.losses,
+          }),
+        );
+        const { rows, selfRank } = buildGlobalLeaderboardRows(
+          result.entries, leaderboardPlayerIdHash(playerId),
+        );
+        globalBoard = {
+          rows,
+          selfRank,
+          total: Number(result.total) || rows.length,
+          rank: result.rank ?? null,
+          clamped: !!result.clamped,
+          requestedRating: result.requestedRating,
+          entry: result.entry || null,
+          evicted: !!result.evicted,
+          persisted: result.persisted,
+        };
+        const notes = [];
+        if (globalBoard.evicted) {
+          notes.push('⚠️ 榜單已滿，你的分數未擠進保留上限，這次上報未留在榜上（提高段位後再上報）。');
+        } else if (globalBoard.rank) {
+          notes.push(`✅ 已上報：${globalBoard.entry ? `${globalBoard.entry.rating} 分` : ''}，目前全域第 ${globalBoard.rank} 名${selfRank ? '' : `（未進前 ${GLOBAL_LEADERBOARD_LIMIT} 名顯示範圍）`}。`);
+        } else {
+          notes.push('✅ 已上報，全域榜已更新。');
+        }
+        if (globalBoard.clamped) {
+          notes.push(`你的本機段位是 ${globalBoard.requestedRating} 分，超過${result.isNew ? `首次上報上限 ${LEADERBOARD_FIRST_SUBMIT_MAX_RATING} 分` : `單次上漲上限 +${LEADERBOARD_MAX_RATING_GAIN} 分`}，榜上先記 ${globalBoard.entry?.rating} 分；之後再按上報可逐步爬升（有限流，請稍等再按）。`);
+        }
+        if (globalBoard.persisted === false) {
+          notes.push('⚠️ 伺服器未能寫入檔案，榜單目前只存在記憶體，伺服器重啟後會遺失。');
+        }
+        globalBoardStatus = notes.join(' ');
+      } catch (err) {
+        globalBoardStatus = `❌ 上報全域榜失敗：${err.message}`;
+      } finally {
+        globalBoardBusy = false;
+        refreshGlobalLeaderboardSection();
+      }
+    };
   }
 
   // 賽季與獎勵（批次10＋批次18 發放/段位牆）：每月結算當月最高段位，
@@ -543,7 +657,7 @@ export function initStatsTab({ db = null } = {}) {
     try { remembered = localStorage.getItem('bs_deck_sync_code') || ''; } catch { /* ignore */ }
     return `<div class="account-sync deck-sync">
       <h4>👤 帳號與雲端戰績</h4>
-      <p class="deck-sync-warn">⚠️ 同步碼等同密碼，不要分享給任何人（拿到的人能讀寫你的全部牌組、暱稱、戰績、段位與收藏）。伺服器重啟或部署平台清理可能遺失雲端資料，同步不是備份——請保留同步碼。合併規則：戰績與每日挑戰聯集合併、不覆蓋較新紀錄；段位以較新整包為準；收藏逐卡較新勝（取消收藏也會同步）；本機清除不會刪雲端副本，下次下載會合併回來。</p>
+      <p class="deck-sync-warn">⚠️ 同步碼等同密碼，不要分享給任何人（拿到的人能讀寫你的全部牌組、暱稱、戰績、段位、收藏與牌組版本歷史）。伺服器重啟或部署平台清理可能遺失雲端資料，同步不是備份——請保留同步碼。合併規則：戰績與每日挑戰聯集合併、不覆蓋較新紀錄；段位以較新整包為準；收藏逐卡較新勝（取消收藏也會同步）；本機清除不會刪雲端副本，下次下載會合併回來。</p>
       <label>暱稱（顯示於線上對戰與大廳）
         <span class="deck-sync-row">
           <input id="account-nickname" type="text" maxlength="24" placeholder="未設定（顯示為玩家1/玩家2）" value="${escHtml(name)}" />
@@ -696,6 +810,7 @@ export function initStatsTab({ db = null } = {}) {
           <p class="hint-small">紀錄預設只存在這台裝置的瀏覽器（localStorage）；用上方同步碼備份才會上傳。最多保留最近 ${MAX_MATCH_RECORDS} 場。</p>
         </div>`;
       wireAccountSection();
+      wireGlobalLeaderboardSection();
       wireReplayShareSection();
       wireSeasonSection();
       wireWeeklySection();
@@ -798,6 +913,7 @@ export function initStatsTab({ db = null } = {}) {
     });
 
     wireAccountSection();
+    wireGlobalLeaderboardSection();
     wireReplayShareSection();
     wireSeasonSection();
     wireWeeklySection();

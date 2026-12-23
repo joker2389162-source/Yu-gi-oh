@@ -1,9 +1,14 @@
 // 牌組版本歷史（批次21）：編輯牌組時自動存版本，可回復舊版。
 //
 // 設計：
-// - 只存本機 localStorage（bs_deck_history_v1），不進同步碼 payload：
-//   同步格式（shared/engine/deckSync.js）不變，舊 profile/舊版 client
-//   完全相容；換裝置還原牌組後歷史從當下重新累積（UI 有說明）。
+// - 存本機 localStorage（bs_deck_history_v1），批次22 起隨同步碼
+//   profile 備份（shared/engine/profileSync.js deckHistory 欄位，
+//   profile.js 直接讀寫本鍵、不 import 本模組）：逐副聯集合併、版本
+//   以 savedAt＋內容去重，換裝置還原牌組後歷史一起回來。舊 profile
+//   無此欄位視為空歷史、舊版 client 不送也不讀，完全相容。
+// - 刪除牌組的歷史清理仍是本機 prune（聯集合併不傳播刪除）：雲端還
+//   有的孤兒歷史下載時會聯集回來，profile.js 寫回/上傳前以本機牌組
+//   清單 prune，不顯示也不再上傳；雲端那份不會被刪（見 profileSync）。
 // - 每副牌組上限 MAX_DECK_VERSIONS 版（最新在前），超過刪最舊。
 // - 存的是「編輯前的狀態」（deckStore 在 mutation 前呼叫
 //   recordDeckVersionBeforeEdit）：第一次改一副舊牌組時，改之前的

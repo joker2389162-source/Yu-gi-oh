@@ -41,7 +41,7 @@ export function initDeckTab({ db, deckStore, startersData, setEditingDeckId, get
         </div>
         <div class="deck-sync">
           <h4>牌組與戰績雲端同步</h4>
-          <p class="deck-sync-warn">⚠️ 同步碼等同密碼，不要分享給任何人（拿到的人能讀寫你的全部牌組、暱稱與戰績）。伺服器重啟或部署平台清理可能遺失雲端資料，同步不是備份——請保留同步碼，並定期用上方「匯出全部牌組」留檔案備份。合併規則：本機獨有的牌組/戰績不會被刪、同副牌組以最後修改較新者為準、牌組刪除會同步到其他裝置；戰績與每日挑戰聯集合併、不覆蓋較新紀錄。換裝置輸入同一組同步碼按「下載合併」即可還原牌組、暱稱、戰績與每日連勝。</p>
+          <p class="deck-sync-warn">⚠️ 同步碼等同密碼，不要分享給任何人（拿到的人能讀寫你的全部牌組、暱稱與戰績）。伺服器重啟或部署平台清理可能遺失雲端資料，同步不是備份——請保留同步碼，並定期用上方「匯出全部牌組」留檔案備份。合併規則：本機獨有的牌組/戰績不會被刪、同副牌組以最後修改較新者為準、牌組刪除會同步到其他裝置；戰績、每日挑戰與牌組版本歷史聯集合併、不覆蓋較新紀錄。換裝置輸入同一組同步碼按「下載合併」即可還原牌組、暱稱、戰績、每日連勝與牌組版本歷史。</p>
           <input id="deck-sync-code" type="password" placeholder="同步碼（至少 12 字元，區分大小寫）" autocomplete="off" maxlength="128" />
           <div class="deck-sync-row">
             <button id="deck-sync-generate-btn">產生同步碼</button>
@@ -347,9 +347,10 @@ export function initDeckTab({ db, deckStore, startersData, setEditingDeckId, get
     });
   }
 
-  // 版本歷史（批次21）：編輯自動存版（deckStore/deckHistory，本機
-  // only、不進同步碼），列表顯示時間/張數摘要，可回復舊版（回復前
-  // deckStore 先存一版現況）。details 收合，不佔編輯區版面。
+  // 版本歷史（批次21，批次22 起隨同步碼 profile 備份、逐副聯集合併）：
+  // 編輯自動存版（deckStore/deckHistory），列表顯示時間/張數摘要，
+  // 可回復舊版（回復前 deckStore 先存一版現況）。details 收合，
+  // 不佔編輯區版面。
   const HISTORY_REASON_LABELS = {
     create: '建立時', import: '匯入時', edit: '編輯前', 'before-restore': '回復前現況',
   };
@@ -366,7 +367,7 @@ export function initDeckTab({ db, deckStore, startersData, setEditingDeckId, get
       </div>`).join('');
     return `<details class="deck-history">
       <summary>🕘 版本歷史（${history.length} 版・自動存版）</summary>
-      <p class="hint-small">改牌組時自動把「編輯前」的構築存成一版（連續編輯 1 分鐘內合併為編輯開始前的狀態，每副最多 20 版）。回復舊版前會先把目前的構築也存一版，回復錯了還能再回復回來。歷史只存在這台裝置、不隨同步碼備份；刪除牌組會一併刪除它的歷史。</p>
+      <p class="hint-small">改牌組時自動把「編輯前」的構築存成一版（連續編輯 1 分鐘內合併為編輯開始前的狀態，每副最多 20 版）。回復舊版前會先把目前的構築也存一版，回復錯了還能再回復回來。歷史會隨同步碼一起備份（多台裝置的版本聯集合併，換裝置還原牌組時歷史也一起回來）；刪除牌組會一併刪除這台裝置上的歷史。</p>
       ${rows || '<p class="hint-small">尚無版本紀錄；開始編輯後會自動存版。</p>'}
     </details>`;
   }

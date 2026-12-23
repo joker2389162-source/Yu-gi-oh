@@ -110,7 +110,7 @@ export function buildMatchRecord(input = {}) {
       ? String(input.opponentFriendId) : null,
     // 批次21 本機排行榜：對手段位分（隨機配對時伺服器給的 ratings；
     // 房號房/好友挑戰通常沒有 → null，排行榜顯示未知不硬猜）。
-    // 注意 profileSync 白名單未含此欄位，同步還原後會被丟棄。
+    // 批次22 起 profileSync 白名單已含此欄位，同步還原後保留。
     opponentRating: mode === 'online' && Number.isFinite(Number(input.opponentRating))
       && input.opponentRating !== null && input.opponentRating !== undefined
       ? Math.min(9999, Math.max(0, Math.floor(Number(input.opponentRating))))

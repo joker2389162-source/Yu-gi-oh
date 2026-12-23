@@ -23,6 +23,11 @@
 //     { type:'account_sync_upload', reqId, code, payload:{collection, profile} }
 //                                                         帳號同步上傳（牌組+暱稱/戰績/每日挑戰/段位/收藏，同一組同步碼）
 //     { type:'account_sync_download', reqId, code }       帳號同步下載
+//     { type:'leaderboard_submit', reqId, playerId, nickname, rating, wins, losses }
+//                                                         全域排行榜上報（批次22，榮譽榜：
+//                                                         段位分本機保存、伺服器無法驗證真偽，
+//                                                         首次上限600/單次上漲+200夾值防洗分）
+//     { type:'leaderboard_list', reqId, limit? }          全域排行榜前 N 名（預設50，不含 playerId 全文）
 //     { type:'spectate_room', code, nickname? }           加入觀戰（唯讀：不能操作/傳訊息，可看聊天）
 //     { type:'tourn_create', deck, nickname?, difficulty? } 建立線上錦標賽房（8 人單淘汰、AI 補位）
 //     { type:'tourn_join', code, deck, nickname? }        加入錦標賽房（賽制須與房主相同）
@@ -71,6 +76,8 @@
 //     { type:'tourn_match', tournamentCode, code, playerIndex, token, round, index, opponentName, vsAi }
 //                                                         輪到你：以 code+token 走既有 rejoin_room 進對戰房
 //     { type:'push_result', reqId, action, ok, enabled, publicKey, persisted, vapidSource, message? }
+//     { type:'leaderboard_result', reqId, action, entries, total, persisted, limits,
+//       submit 時另含 entry/rank/clamped/requestedRating/isNew/evicted }
 //     錦標賽棄賽：離開對戰房/斷線逾寬限/逾時未進對戰房，該場判負（不 AI 代打）；
 //     AI vs AI 場次伺服器快速模擬，真人 vs AI 開對戰房由伺服器驅動 AI 側。
 //     state 訊息附 nicknames 與 spectatorCount；對局結束的 state 另附 deckMeta
@@ -95,6 +102,10 @@ import { Game } from '../../shared/engine/game.js';
 import { DECK_SYNC_LIMITS, mergeCollections, sanitizeCollection, dominantDeckColor, deckKindOf } from '../../shared/engine/deckSync.js';
 import { DeckSyncStore, RateLimiter } from './deckSyncStore.js';
 import { LobbyChatStore, reporterHash } from './lobbyChatStore.js';
+import {
+  LeaderboardStore, LEADERBOARD_FIRST_SUBMIT_MAX_RATING,
+  LEADERBOARD_MAX_RATING_GAIN, MAX_LEADERBOARD_ENTRIES,
+} from './leaderboardStore.js';
 import {
   sanitizeChatText, chatRateAllowed, emoteLabel, emoteIcon,
   sanitizeDanmakuText, danmakuRateAllowed, spectatorEmoteLabel, spectatorEmoteIcon,
@@ -387,6 +398,21 @@ const deckSyncStore = new DeckSyncStore(
 );
 const deckSyncRateLimiter = new RateLimiter(Number(process.env.DECK_SYNC_RATE_LIMIT) || 30);
 
+// 全域排行榜（批次22）：檔案持久化（LEADERBOARD_FILE 可指定路徑），
+// 寫檔失敗退回記憶體。榮譽榜性質：段位分本機保存、伺服器無法驗證
+// 真偽，上報值可偽造；防洗分靠限流＋首次/單次上漲夾值（見
+// leaderboardStore.js）。免費平台檔案系統不持久、重啟可能清空，
+// UI 有說明。playerId 是條目憑證，絕不回傳全文（只回雜湊短碼）。
+const leaderboardStore = new LeaderboardStore(
+  process.env.LEADERBOARD_FILE || join(__dirname, '../data/leaderboard.json'),
+);
+const leaderboardRateLimiter = new RateLimiter(Number(process.env.LEADERBOARD_RATE_LIMIT) || 10);
+const LEADERBOARD_LIMITS = {
+  firstSubmitMaxRating: LEADERBOARD_FIRST_SUBMIT_MAX_RATING,
+  maxRatingGain: LEADERBOARD_MAX_RATING_GAIN,
+  maxEntries: MAX_LEADERBOARD_ENTRIES,
+};
+
 class Room {
   constructor(code) {
     this.code = code;
@@ -650,6 +676,45 @@ async function handleAccountSync(ws, msg) {
       profile: mergedProfile.profile,
       stats: { decks: mergedCollection.stats, profile: mergedProfile.stats },
       persisted, serverTime: now,
+    });
+  } catch (err) {
+    send(ws, { type: 'error', reqId, message: err.message || String(err) });
+  }
+}
+
+// 全域排行榜（批次22）：上報/查榜走一次性 WS 請求（仿 deck_sync 的
+// reqId 模式）。榮譽榜性質見 leaderboardStore.js 檔頭——分數本機
+// 保存、無法驗證，夾值與限流只是減緩洗分。
+function handleLeaderboard(ws, msg) {
+  const reqId = typeof msg.reqId === 'string' ? msg.reqId.slice(0, 64) : null;
+  try {
+    if (!leaderboardRateLimiter.check(ws.clientIp || 'unknown')) {
+      throw new Error('排行榜請求過於頻繁，請稍後再試');
+    }
+    if (msg.type === 'leaderboard_list') {
+      return send(ws, {
+        type: 'leaderboard_result', reqId, action: 'list',
+        entries: leaderboardStore.list(msg.limit),
+        total: leaderboardStore.size,
+        persisted: leaderboardStore.persisted,
+        limits: LEADERBOARD_LIMITS,
+        serverTime: Date.now(),
+      });
+    }
+    const result = leaderboardStore.submit({
+      playerId: msg.playerId,
+      nickname: sanitizeNickname(msg.nickname),
+      rating: sanitizeRating(msg.rating),
+      wins: msg.wins,
+      losses: msg.losses,
+    });
+    if (!result.ok) throw new Error(result.error);
+    send(ws, {
+      type: 'leaderboard_result', reqId, action: 'submit',
+      ...result,
+      entries: leaderboardStore.list(),
+      limits: LEADERBOARD_LIMITS,
+      serverTime: Date.now(),
     });
   } catch (err) {
     send(ws, { type: 'error', reqId, message: err.message || String(err) });
@@ -1098,6 +1163,10 @@ wss.on('connection', (ws, req) => {
     }
     if (typeof msg.type === 'string' && msg.type.startsWith('push_')) {
       handlePush(ws, msg);
+      return;
+    }
+    if (msg.type === 'leaderboard_submit' || msg.type === 'leaderboard_list') {
+      handleLeaderboard(ws, msg);
       return;
     }
 

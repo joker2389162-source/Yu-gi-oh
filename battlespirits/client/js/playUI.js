@@ -8,6 +8,7 @@ import { NetClient, reconnectBanner, normalizeRoomCode, buildRoomInviteUrl, pars
 import { dateKeyOf, dailyPlan, loadDailyRecords, recordDailyResult, dailySummary, DAILY_DIFFICULTY_LABELS } from './dailyChallenge.js';
 import { cardArtHtml, KEYWORD_LABELS } from './cardView.js';
 import { stepHint, tutorialSeen } from './tutorial.js';
+import { mountGuidedTutorial, loadGuidedProgress } from './guidedTutorial.js'; // 批次22：引導式實戰教學
 import {
   CHAPTER2_MISSIONS, applyChapter2Scenario, pickChapter2Cards,
   loadChapter2Progress, markChapter2MissionDone,
@@ -129,6 +130,7 @@ export function initPlayTab({ db, deckStore, startersData }) {
   let inviteModeChosen = false; // 使用者手動切模式後不再被邀請強制切回連線
   let waitingRoomCode = null; // 已建立房間等待對手（邀請連結複製鈕顯示用）
   let storySelectedId = null; // 故事模式目前選取關卡（null = 下一關）
+  let guidedUi = null; // 批次22：引導式實戰教學引導卡（mountGuidedTutorial 回傳值）
   function clearInviteParam() {
     try {
       const url = new URL(location.href);
@@ -375,6 +377,8 @@ export function initPlayTab({ db, deckStore, startersData }) {
   }
 
   function renderSetup() {
+    // 回選單＝離開對局，引導卡一併收掉（進度已存 localStorage）。
+    if (guidedUi) { const ui = guidedUi; guidedUi = null; ui.close(); }
     document.body.classList.remove('in-battle');
     selectedHand = null;
     logOpen = false;
@@ -424,6 +428,7 @@ export function initPlayTab({ db, deckStore, startersData }) {
         </div>
         <div class="tutorial-entry">
           <button id="tutorial-match-btn" type="button">🎮 教學對局（簡單 AI＋標準預組＋步驟提示）</button>
+          <button id="guided-tutorial-btn" type="button">🧭 引導式實戰教學（逐步點選）${loadGuidedProgress()?.done ? '・已完成 ✅' : ''}</button>
           <button id="tutorial-ch2-btn" type="button">🎓 進階教學第二章（Flash／爆發／煌臨／合體）${loadChapter2Progress().length ? `・已完成 ${loadChapter2Progress().length}/${CHAPTER2_MISSIONS.length}` : ''}</button>
           <button id="tutorial-ch3-btn" type="button">📚 進階教學第三章（組牌／折抵／排名賽）${loadChapter3Progress().length ? `・已完成 ${loadChapter3Progress().length}/${CHAPTER3_LESSONS.length}` : ''}</button>
           <span class="hint-small">教學對局固定用簡單 AI 放水，讓你先學流程；第一次玩建議先按上方分頁列「📖 新手教學」看引導，再打教學對局。第二章是固定情境實戰任務（手牌/場面預置），逐步講解可跳過。</span>
@@ -434,6 +439,7 @@ export function initPlayTab({ db, deckStore, startersData }) {
       </div>
     `;
     root.querySelector('#tutorial-match-btn').onclick = () => startTutorialMatch();
+    root.querySelector('#guided-tutorial-btn').onclick = () => startGuidedTutorial();
     root.querySelector('#tutorial-ch2-btn').onclick = () => startTutorialChapter2();
     root.querySelector('#tutorial-ch3-btn').onclick = () => openTutorialChapter3({ onDone: () => renderSetup() });
     root.querySelector('#daily-start-btn').onclick = () => {
@@ -1183,6 +1189,36 @@ export function initPlayTab({ db, deckStore, startersData }) {
     startLocalMatch({ mode: 'pve', recordMode: 'tutorial', deckA, deckB, aiIndex: 1, aiDifficulty: 'easy', tutorial: true });
   }
 
+  // 引導式實戰教學（批次22）：同教學對局路徑開局，再掛底部引導卡
+  // 逐步點選（看手牌→召喚→放核心→推進→攻擊→攔截→Flash→結束回合）。
+  // 不鎖死玩家：引導卡可跳步/隨時結束，對局照常；事件鉤子在
+  // renderLocalBoard 的 action 成功處 notify，狀態推導在 refresh。
+  function startGuidedTutorial() {
+    if (guidedUi) { const ui = guidedUi; guidedUi = null; ui.close(); }
+    startTutorialMatch();
+    guidedUi = mountGuidedTutorial({
+      onAction: (action) => {
+        // 放核心升 Lv：場上點選放核心的既有路徑只在 Core 步驟觸發，
+        // 主要步驟點自己精靈是放大看卡，故引導卡按鈕直接執行搬核。
+        if (action !== 'attach-core') return;
+        const lm = match;
+        if (!lm || lm.kind !== 'local') return;
+        const g = lm.game;
+        const target = g.players[0].field.find((c) => ['spirit', 'ultimate', 'brave'].includes(db.getCard(c.cardId).type))
+          || g.players[0].field[0];
+        if (!target) return guidedUi?.showHint('場上還沒有精靈，先召喚一隻再放核心。');
+        try {
+          g.attachCore(0, target.uid);
+        } catch (e) {
+          return guidedUi?.showHint(`${e.message}（核心不足或不在主要步驟，可跳過這步）`);
+        }
+        guidedUi?.notify('attach-core');
+        renderBoard();
+      },
+      onClose: () => { guidedUi = null; },
+    });
+  }
+
   // 進階教學第二章：固定情境實戰任務（Flash/爆發/煌臨/合體）。
   // Brave 卡不在精簡標準卡包，完整卡池未載入完成時先擋下提示等待，不缺卡開局。
   function startTutorialChapter2() {
@@ -1630,10 +1666,18 @@ export function initPlayTab({ db, deckStore, startersData }) {
     wireBoardControls({
       ...viewFlags,
       onPlay: (handIndex) => {
+        const playedType = g.players[viewer].hand[handIndex]
+          ? db.getCard(g.players[viewer].hand[handIndex])?.type : null;
+        const wasFlash = !!g.pendingAttack;
         try {
           g.playCard(viewer, handIndex);
         } catch (e) {
           return alert(e.message);
+        }
+        // 引導教學事件（批次22）：場上卡＝召喚、攻擊中打魔法＝用 Flash。
+        if (guidedUi && viewer === 0) {
+          if (wasFlash) guidedUi.notify('flash-use');
+          else if (['spirit', 'nexus', 'ultimate', 'brave'].includes(playedType)) guidedUi.notify('summon');
         }
         driveAiFlash();
         if (lm.mode === 'pve' && g.activePlayerIndex === lm.aiIndex && !g.pendingAttack) runAiUntilBlocked();
@@ -1653,6 +1697,7 @@ export function initPlayTab({ db, deckStore, startersData }) {
         } catch (e) {
           return alert(e.message);
         }
+        if (guidedUi && viewer === 0) guidedUi.notify('attach-core');
         renderBoard();
       },
       onStartKourin: (handIndex) => {
@@ -1729,6 +1774,7 @@ export function initPlayTab({ db, deckStore, startersData }) {
           return alert(e.message);
         }
         selectionMode = null;
+        if (guidedUi && viewer === 0) guidedUi.notify('summon');
         renderBoard();
       },
       onCancelSelection: () => {
@@ -1741,6 +1787,7 @@ export function initPlayTab({ db, deckStore, startersData }) {
         } catch (e) {
           return alert(e.message);
         }
+        if (guidedUi && viewer === 0) guidedUi.notify('attack');
         if (lm.mode === 'pve' && !g.pendingEffectChoice) driveAiFlash();
         renderBoard();
       },
@@ -1751,6 +1798,7 @@ export function initPlayTab({ db, deckStore, startersData }) {
         } catch (e) {
           return alert(e.message);
         }
+        if (guidedUi && defIdx === 0) guidedUi.notify('block-decision');
         driveAiFlash();
         if (lm.mode === 'pve' && g.activePlayerIndex === lm.aiIndex && !g.pendingAttack) runAiUntilBlocked();
         renderBoard();
@@ -1793,6 +1841,7 @@ export function initPlayTab({ db, deckStore, startersData }) {
         } catch (e) {
           return alert(e.message);
         }
+        if (guidedUi && viewer === 0) guidedUi.notify('flash-pass');
         driveAiFlash();
         if (lm.mode === 'pve' && g.activePlayerIndex === lm.aiIndex && !g.pendingAttack) runAiUntilBlocked();
         renderBoard();
@@ -1851,9 +1900,18 @@ export function initPlayTab({ db, deckStore, startersData }) {
         if (g.pendingAttack) return alert('攻擊尚未結算完畢');
         if (lm.mode === 'pve' && g.activePlayerIndex === lm.aiIndex) return; // AI回合不給人類推進
         selectionMode = null;
+        const stepBefore = g.currentStep;
         g.nextStep();
         if (lm.mode === 'pve') runAiUntilBlocked();
+        // 引導教學事件：推進一步；從結束步驟推進＝把回合交給對手。
+        if (guidedUi && viewer === 0) {
+          guidedUi.notify('next-step');
+          if (stepBefore === 'end') guidedUi.notify('end-turn');
+        }
         renderBoard();
+      },
+      onSelectHand: () => {
+        if (guidedUi && viewer === 0) guidedUi.notify('select-hand');
       },
       onCloseTutorialHint: () => { lm.tutorial = false; renderBoard(); },
       onSurrender: () => {
@@ -1917,6 +1975,22 @@ export function initPlayTab({ db, deckStore, startersData }) {
         renderBoard();
       };
       root.appendChild(maskBtn);
+    }
+    // 引導教學（批次22）：盤面重繪後同步狀態推導＋重掛高亮
+    // （引導卡本身在 body，不被盤面 innerHTML 洗掉）。
+    if (guidedUi && lm.mode === 'pve') {
+      guidedUi.refresh({
+        step: g.currentStep,
+        isMyTurn: viewer === g.activePlayerIndex,
+        turnNumber: state.turnNumber,
+        handCount: state.players[viewer].hand.length,
+        myFieldCount: state.players[viewer].field.length,
+        reserve: state.players[viewer].reserve,
+        pendingAttackMine: !!g.pendingAttack && g.activePlayerIndex === viewer,
+        isBlockDecision: viewFlags.isBlockDecision,
+        isFlashPriority: viewFlags.isFlashPriority,
+        winner: g.winner,
+      });
     }
   }
 
@@ -3049,6 +3123,7 @@ export function initPlayTab({ db, deckStore, startersData }) {
         const idx = Number(el.dataset.idx);
         selectedHand = selectedHand && selectedHand.index === idx
           ? null : { index: idx, cardId: el.dataset.cardId };
+        cb.onSelectHand?.(); // 引導教學「看手牌」事件（線上對局未提供此 cb）
         renderBoard();
       });
     });
@@ -3210,5 +3285,5 @@ export function initPlayTab({ db, deckStore, startersData }) {
   if (pendingInviteCode) {
     document.querySelector('.tab-btn[data-tab="play"]')?.click();
   }
-  return { renderSetup, hasMatch: () => match !== null, startTutorialMatch, startTutorialChapter2 };
+  return { renderSetup, hasMatch: () => match !== null, startTutorialMatch, startTutorialChapter2, startGuidedTutorial };
 }

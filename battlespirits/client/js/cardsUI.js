@@ -1,5 +1,5 @@
 import { renderCardCard, observeLazyCardArt } from './cardView.js';
-import { loadFavoriteCardIdSet, toggleFavoriteCard } from './profile.js';
+import { loadFavoriteCardIdSet, toggleFavoriteCard, loadNickname } from './profile.js';
 import { RARITY_GROUPS, rarityGroupOf, loadOwnedIds, toggleOwned, collectionProgress, collectionScore } from './collection.js';
 import {
   collectStarterArtPack, loadOfflineArtPackState, startOfflineArtPackDownload,
@@ -392,6 +392,8 @@ export function initCardsTab({ db, setsData, startersData, getEditingDeckId, dec
     collectionEl.innerHTML = `
       <h3>📚 系列收集冊</h3>
       <p class="hint">卡池收錄進度：已擁有 ${prog.ownedTotal}/${prog.total} 張（${(prog.rate * 100).toFixed(1)}%）・完成系列 ${prog.completeSets} 個・收藏分數 ${score}（稀有度加權，非市價；資料無價格欄位）。點系列可篩選，卡片右側 ⬜ 標記已擁有。僅列 20 張以上系列。</p>
+      <p class="collection-share-row"><button type="button" id="collection-share-btn" class="collection-share-btn">🖼️ 收藏冊分享圖</button>
+      <span class="hint-small" id="collection-share-status" aria-live="polite">產生含完成率、系列進度、稀有度分布與星號卡的 PNG。</span></p>
       <div class="collection-grid">${shown.map((x) => `
         <button type="button" class="collection-set" data-set="${x.code}" style="text-align:left;cursor:pointer;">
           <b>${x.code}</b>${x.complete ? ' 🏆' : ''}<br>
@@ -406,6 +408,32 @@ export function initCardsTab({ db, setsData, startersData, getEditingDeckId, dec
         window.scrollTo(0, 0);
       };
     });
+    // 收藏冊分享圖（批次22）：動態 import 保持首屏輕量（同牌組分享圖）。
+    const shareBtn = collectionEl.querySelector('#collection-share-btn');
+    if (shareBtn) {
+      shareBtn.onclick = async () => {
+        const status = collectionEl.querySelector('#collection-share-status');
+        shareBtn.disabled = true;
+        if (status) status.textContent = '⏳ 產生分享圖中…';
+        try {
+          const { downloadCollectionShareImage } = await import('./collectionShare.js');
+          const { usedThumbnails } = await downloadCollectionShareImage({
+            cards: db.allCards(),
+            ownedIds: loadOwnedIds(),
+            favoriteIds: loadFavoriteCardIdSet(),
+            nickname: loadNickname().name,
+            setsByCode,
+          });
+          if (status) status.textContent = usedThumbnails
+            ? `✅ 已下載分享圖（含 ${usedThumbnails} 張星號卡卡圖）。`
+            : '✅ 已下載分享圖（卡圖載不到，星號卡以顏色色塊呈現）。';
+        } catch (e) {
+          if (status) status.textContent = `⚠️ 分享圖產生失敗：${e.message}`;
+        } finally {
+          shareBtn.disabled = false;
+        }
+      };
+    }
   }
 
   // 卡圖離線包（批次20）：預載全部預組卡圖進 SW 快取，離線對戰也能

@@ -23,6 +23,8 @@
 //                 // 每週任務歷史/裝備（批次17；本週進度由戰績推導不存）
 //   weeklyEvent: { [weekKey]: { attempts, wins, ruleId, firstWinAt } },
 //                 // 限時活動每週戰績（批次20；同 client weeklyEvent.js 形狀）
+//   deckHistory: { [deckId]: [snapshot...] },
+//                 // 牌組版本歷史（批次22；同 client deckHistory.js 快照形狀）
 //   updatedAt,
 // }
 //
@@ -57,8 +59,15 @@
 //     避免重複同步灌水；代價是兩台各打的場次只記較多那台）、firstWinAt 取
 //     最早（首次通關）、ruleId 跟 attempts 較多者（平手保留 local/非空者）。
 //     只保留最近 26 週（與本機上限一致，活動成就由這份紀錄推導）。
+//   - deckHistory 逐 deckId 取聯集；版本以 savedAt＋內容（名稱/賽制/契約卡/
+//     主卡組 canonical，卡序不算差異）去重，最新在前、每副上限 20 版、
+//     最多 50 副（保留最新活動者），且整包 JSON 上限 160KB（超過逐副刪
+//     最舊版、優先保住每副最新版，見 sanitizeDeckHistorySync）。
 //   - 已知限制：本機刪除戰績（戰績頁清除）不會傳播，雲端還有的紀錄下次下載會
-//     合併回來（無墓碑設計）；UI 文案有說明。
+//     合併回來（無墓碑設計）；UI 文案有說明。牌組版本歷史同理：刪除牌組
+//     只清本機歷史（deckHistory.js prune），雲端還有的歷史下次下載會聯集
+//     回來，靠 client 寫回時以本機牌組清單 prune 孤兒、不顯示也不再上傳，
+//     但雲端那份不會被刪（聯集合併不傳播刪除），仍佔歷史上限額度。
 
 import { sanitizeRankSync, mergeRankSync, emptyRankSync } from './rank.js';
 import { DECK_COLORS } from './deckSync.js';
@@ -75,6 +84,14 @@ export const PROFILE_SYNC_LIMITS = {
   maxFriendTombstones: 200, // 好友刪除墓碑上限（保留最新，180 天過期修剪）
   maxWeeklyHistory: 52, // 每週任務歷史上限（一年）
   maxWeeklyEventWeeks: 26, // 限時活動戰績上限（半年，與 client weeklyEvent.js 一致）
+  maxDeckHistoryDecks: 50, // 有版本歷史的牌組數上限（保留最新活動者）
+  maxDeckHistoryVersions: 20, // 每副牌組版本上限（與 client deckHistory.js 一致）
+  maxDeckHistoryMainEntries: 60, // 單版快照主卡組卡種上限（正常牌組約 15 種上下）
+  // 版本歷史整包 JSON 上限：約佔 profile 上限 384KB 的四成，留空間給
+  // 戰績/好友等其他欄位；超過時 sanitize 逐副刪最舊版直到符合（見下）。
+  // 注意 server 是在 sanitize 前先以原始 JSON 長度擋 maxPayloadBytes，
+  // client 上傳前已先經 sanitizeProfile 修剪到此上限內，不會被擋下。
+  maxDeckHistoryBytes: 160 * 1024,
   maxPayloadBytes: 384 * 1024, // profile 部分 JSON 上限（牌組部分另有 deckSync 上限）
 };
 
@@ -134,6 +151,7 @@ export function emptyProfile() {
     friends: emptyFriendsSync(),
     weeklyPass: emptyWeeklyPassSync(),
     weeklyEvent: emptyWeeklyEventSync(),
+    deckHistory: emptyDeckHistorySync(),
     updatedAt: 0,
   };
 }
@@ -196,6 +214,15 @@ function sanitizeMatchRecord(raw) {
     opponentNickname: cleanString(raw.opponentNickname, 24),
     opponentFriendId: FRIEND_ID_RE.test(String(raw.opponentFriendId || ''))
       ? String(raw.opponentFriendId) : null,
+    // 批次22 好友段位同步修復：對手段位分（批次21 起線上對局寫入本機
+    // 紀錄，供本機排行榜顯示好友最近已知段位）先前不在白名單，經同步碼
+    // 還原會被丟棄。規則與 client matchRecords.js 一致：僅 online 且有
+    // 有限數值才保留（夾 0-9999 整數），非 online/缺失/壞值一律 null。
+    opponentRating: raw.mode === 'online'
+      && raw.opponentRating !== null && raw.opponentRating !== undefined
+      && Number.isFinite(Number(raw.opponentRating))
+      ? Math.min(9999, Math.max(0, Math.floor(Number(raw.opponentRating))))
+      : null,
   };
 }
 
@@ -668,6 +695,181 @@ export function mergeWeeklyEventSync(local, remote, { now = Date.now() } = {}) {
   };
 }
 
+// ---- 牌組版本歷史同步（批次22）----
+// deckHistory = { [deckId]: [snapshot...] }，snapshot 同 client
+// deckHistory.js 形狀 { savedAt, reason, name, format, main:[{id,qty}],
+// contractCardId, total, kinds }（total/kinds 一律重算，不信任上傳值）。
+// 批次21 只存本機（bs_deck_history_v1），批次22 起隨同步碼 profile 備份：
+// 逐 deckId 聯集合併、版本去重，換裝置還原牌組後歷史一起回來。
+// format 白名單與 shared/engine/format.js 的 FORMATS 一致；未知賽制
+// （例如較新版本 client 的新賽制經舊 server）降為 standard 保留內容，
+// 不整版丟棄。shared 層不 import format.js（它連帶 effects.js 解析器，
+// profileSync 要維持輕量），白名單在此寫死、改賽制時兩邊一起改。
+const DECK_HISTORY_FORMATS = ['standard', 'eternal', 'unlimited'];
+const deckHistoryTextEncoder = typeof TextEncoder !== 'undefined' ? new TextEncoder() : null;
+const jsonByteLength = (text) => (deckHistoryTextEncoder
+  ? deckHistoryTextEncoder.encode(text).length : text.length);
+
+export function emptyDeckHistorySync() {
+  return {};
+}
+
+function sanitizeDeckHistorySnapshot(raw, now) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw) || !Array.isArray(raw.main)) {
+    return null;
+  }
+  const savedAtNum = Number(raw.savedAt);
+  if (!Number.isFinite(savedAtNum) || savedAtNum < 1) return null;
+  // savedAt 夾 clock skew（同其他 updatedAt）：時鐘錯誤的裝置不能讓一版
+  // 「永遠最新」擠掉其他裝置的版本。
+  const savedAt = Math.min(Math.floor(savedAtNum), now + CLOCK_SKEW_MS);
+  const byCard = new Map();
+  for (const entry of raw.main) {
+    if (!entry || typeof entry.id !== 'string' || !CARD_ID_RE.test(entry.id)) continue;
+    const qtyNum = Number(entry.qty);
+    if (!Number.isFinite(qtyNum)) continue;
+    // qty 夾 1-99；同卡重複出現合併張數（同 deckSync），再夾一次上限。
+    const qty = Math.min(99, Math.max(1, Math.floor(qtyNum)));
+    byCard.set(entry.id, Math.min(99, (byCard.get(entry.id) || 0) + qty));
+  }
+  const main = [...byCard.entries()]
+    .slice(0, PROFILE_SYNC_LIMITS.maxDeckHistoryMainEntries)
+    .map(([id, qty]) => ({ id, qty }));
+  return {
+    savedAt,
+    reason: cleanString(raw.reason, 24) || 'edit',
+    name: typeof raw.name === 'string'
+      ? raw.name.replace(/[\u0000-\u001f\u007f]/g, '').slice(0, 100) : '',
+    format: DECK_HISTORY_FORMATS.includes(raw.format) ? raw.format : 'standard',
+    main,
+    contractCardId: typeof raw.contractCardId === 'string' && CARD_ID_RE.test(raw.contractCardId)
+      ? raw.contractCardId : null,
+    total: main.reduce((s, e) => s + e.qty, 0),
+    kinds: main.length,
+  };
+}
+
+// 版本去重鍵：savedAt＋內容 canonical（名稱/賽制/契約卡/主卡組依卡 id
+// 排序，卡序不算差異；同 client deckHistory.js deckContentKey 語意）。
+// reason 不進鍵：同時間同內容視為同一版（例如兩台裝置各存了一次），
+// 保留先出現者（merge 時 local 在前，理由以本機為準）。
+function deckHistoryVersionKey(snap) {
+  const main = [...snap.main]
+    .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+    .map((e) => [e.id, e.qty]);
+  return JSON.stringify([snap.savedAt, snap.name, snap.format, snap.contractCardId, main]);
+}
+
+/**
+ * 清理牌組版本歷史：壞 deckId/壞快照逐筆丟棄，不 throw；空歷史的牌組
+ * 不保留。每副去重、最新在前（savedAt 平手以去重鍵排序，輸出穩定）、
+ * 上限 20 版；牌組數上限 50 副（以最新一版 savedAt 為活動時間，保留
+ * 最新活動者）；整包 JSON 超過 maxDeckHistoryBytes（160KB）時逐副刪
+ * 最舊版——每次挑「最舊版最舊」的那副刪其最舊版，優先保住每副的最新
+ * 版；全部只剩 1 版仍超限才整副刪最舊活動者。輸出依 deckId 排序。
+ */
+export function sanitizeDeckHistorySync(raw, { now = Date.now() } = {}) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return emptyDeckHistorySync();
+  const byDeck = new Map();
+  for (const [deckId, list] of Object.entries(raw)) {
+    if (!ID_RE.test(deckId) || !Array.isArray(list)) continue;
+    const seen = new Set();
+    const versions = [];
+    for (const item of list) {
+      const snap = sanitizeDeckHistorySnapshot(item, now);
+      if (!snap) continue;
+      const key = deckHistoryVersionKey(snap);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      versions.push({ snap, key });
+    }
+    if (!versions.length) continue;
+    versions.sort((a, b) => (b.snap.savedAt - a.snap.savedAt)
+      || (a.key < b.key ? -1 : 1));
+    byDeck.set(deckId, versions
+      .slice(0, PROFILE_SYNC_LIMITS.maxDeckHistoryVersions)
+      .map(({ snap }) => snap));
+  }
+  // 牌組數上限：保留最新活動者（最新一版 savedAt 較新者，平手 deckId 小者）。
+  const deckIds = [...byDeck.keys()]
+    .sort((a, b) => (byDeck.get(b)[0].savedAt - byDeck.get(a)[0].savedAt)
+      || (a < b ? -1 : a > b ? 1 : 0))
+    .slice(0, PROFILE_SYNC_LIMITS.maxDeckHistoryDecks);
+  const decks = new Map(deckIds.map((id) => [id, byDeck.get(id)]));
+
+  // 整包大小修剪：逐快照預算 JSON byte 數，總量以
+  // {"id":[snap,...],...} 的實際序列化長度精算，刪除時同步扣減。
+  const snapBytes = new Map();
+  const entryBytes = (deckId, versions) => jsonByteLength(JSON.stringify(deckId)) + 1 + 2
+    + versions.reduce((s, snap) => {
+      if (!snapBytes.has(snap)) snapBytes.set(snap, jsonByteLength(JSON.stringify(snap)));
+      return s + snapBytes.get(snap);
+    }, 0)
+    + Math.max(0, versions.length - 1);
+  let totalBytes = 2 + [...decks.entries()]
+    .reduce((s, [id, versions]) => s + entryBytes(id, versions), 0)
+    + Math.max(0, decks.size - 1);
+  while (totalBytes > PROFILE_SYNC_LIMITS.maxDeckHistoryBytes && decks.size) {
+    // 先刪「還有舊版可刪」的牌組的最舊版（最舊者先刪）；全部只剩
+    // 最新版仍超限時，才整副刪活動最舊者。
+    let targetId = null;
+    let targetTailAt = Infinity;
+    for (const [deckId, versions] of decks) {
+      if (versions.length < 2) continue;
+      const tailAt = versions[versions.length - 1].savedAt;
+      if (tailAt < targetTailAt
+        || (tailAt === targetTailAt && versions.length > decks.get(targetId).length)) {
+        targetId = deckId;
+        targetTailAt = tailAt;
+      }
+    }
+    if (targetId !== null) {
+      const removed = decks.get(targetId).pop();
+      totalBytes -= snapBytes.get(removed) + 1; // 快照本體＋一個逗號
+      continue;
+    }
+    let oldestId = null;
+    let oldestAt = Infinity;
+    for (const [deckId, versions] of decks) {
+      if (versions[0].savedAt < oldestAt) {
+        oldestId = deckId;
+        oldestAt = versions[0].savedAt;
+      }
+    }
+    totalBytes -= entryBytes(oldestId, decks.get(oldestId)) + (decks.size > 1 ? 1 : 0);
+    decks.delete(oldestId);
+  }
+  // Object.fromEntries 讓 '__proto__' 之類 deckId 也成為一般 own property。
+  return Object.fromEntries([...decks.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
+}
+
+/**
+ * 合併兩份牌組版本歷史：逐 deckId 聯集、版本以 savedAt＋內容去重
+ * （平手保留 local 的 reason）、最新在前截 20 版，並套用牌組數/整包
+ * 大小上限（同 sanitizeDeckHistorySync）。輸入先 sanitize，不修改輸入。
+ * 回傳 { deckHistory, versionsAdded, decksAdded }，added 相對於 local
+ * （以合併後實際保留的版本計，被上限擠掉的不算新增）。
+ */
+export function mergeDeckHistorySync(local, remote, { now = Date.now() } = {}) {
+  const a = sanitizeDeckHistorySync(local, { now });
+  const b = sanitizeDeckHistorySync(remote, { now });
+  const combined = new Map();
+  for (const deckId of new Set([...Object.keys(a), ...Object.keys(b)])) {
+    combined.set(deckId, [...(a[deckId] || []), ...(b[deckId] || [])]);
+  }
+  const deckHistory = sanitizeDeckHistorySync(Object.fromEntries(combined), { now });
+  let versionsAdded = 0;
+  for (const [deckId, versions] of Object.entries(deckHistory)) {
+    const localKeys = new Set((a[deckId] || []).map(deckHistoryVersionKey));
+    versionsAdded += versions.filter((snap) => !localKeys.has(deckHistoryVersionKey(snap))).length;
+  }
+  return {
+    deckHistory,
+    versionsAdded,
+    decksAdded: Object.keys(deckHistory).filter((id) => !(id in a)).length,
+  };
+}
+
 function sortMatchRecords(records) {
   return records.sort((a, b) =>
     (Date.parse(b.finishedAt) - Date.parse(a.finishedAt))
@@ -725,6 +927,8 @@ export function sanitizeProfile(raw, { now = Date.now() } = {}) {
     weeklyPass: sanitizeWeeklyPassSync(raw.weeklyPass, { now }),
     // 舊 profile 無 weeklyEvent（批次20 前）→ 空（相容，不洗掉雲端活動戰績）。
     weeklyEvent: sanitizeWeeklyEventSync(raw.weeklyEvent, { now }),
+    // 舊 profile 無 deckHistory（批次22 前）→ 空（相容，不洗掉雲端版本歷史）。
+    deckHistory: sanitizeDeckHistorySync(raw.deckHistory, { now }),
     updatedAt: cleanTimestamp(raw.updatedAt, now),
   };
 }
@@ -800,6 +1004,7 @@ export function mergeProfiles(local, remote, { now = Date.now() } = {}) {
   const friendsMerge = mergeFriendsSync(a.friends, b.friends, { now });
   const weeklyMerge = mergeWeeklyPassSync(a.weeklyPass, b.weeklyPass, { now });
   const weeklyEventMerge = mergeWeeklyEventSync(a.weeklyEvent, b.weeklyEvent, { now });
+  const deckHistoryMerge = mergeDeckHistorySync(a.deckHistory, b.deckHistory, { now });
 
   const profile = {
     version: 1,
@@ -815,6 +1020,7 @@ export function mergeProfiles(local, remote, { now = Date.now() } = {}) {
     friends: friendsMerge.friends,
     weeklyPass: weeklyMerge.weeklyPass,
     weeklyEvent: weeklyEventMerge.weeklyEvent,
+    deckHistory: deckHistoryMerge.deckHistory,
     updatedAt: Math.max(a.updatedAt, b.updatedAt, now),
   };
   return {
@@ -844,6 +1050,11 @@ export function mergeProfiles(local, remote, { now = Date.now() } = {}) {
       weeklyEventWeeksTotal: Object.keys(weeklyEventMerge.weeklyEvent).length,
       weeklyEventClearedTotal: Object.values(weeklyEventMerge.weeklyEvent)
         .filter((r) => r.wins > 0).length,
+      deckHistoryVersionsAdded: deckHistoryMerge.versionsAdded,
+      deckHistoryVersionsTotal: Object.values(deckHistoryMerge.deckHistory)
+        .reduce((s, versions) => s + versions.length, 0),
+      deckHistoryDecksAdded: deckHistoryMerge.decksAdded,
+      deckHistoryDecksTotal: Object.keys(deckHistoryMerge.deckHistory).length,
     },
   };
 }

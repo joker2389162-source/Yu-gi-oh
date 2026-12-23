@@ -5,9 +5,10 @@ import {
   clearDeckHistory, pruneDeckHistories, deckContentKey,
 } from './deckHistory.js';
 
-// 版本歷史（批次21）：只存本機（deckHistory.js），不進 exportSyncPayload，
-// 同步格式不變、舊 profile 相容。mutation 前先存「編輯前」狀態，
-// 連續編輯 60 秒內合併為一個基準版（見 deckHistory.js 說明）。
+// 版本歷史（批次21，批次22 起隨同步碼 profile 備份）：存本機
+// （deckHistory.js），不進牌組 exportSyncPayload、改走 profile.js 的
+// profile payload 逐副聯集合併，舊 profile 相容。mutation 前先存
+// 「編輯前」狀態，連續編輯 60 秒內合併為一個基準版（見 deckHistory.js）。
 function recordBeforeEdit(deck, reason = 'edit') {
   try {
     recordDeckVersionBeforeEdit(deck, { reason });
@@ -210,7 +211,7 @@ export const deckStore = {
     return merged.stats;
   },
 
-  // ---- 版本歷史（批次21，本機 only，不進同步） ----
+  // ---- 版本歷史（批次21，批次22 起隨同步碼 profile 備份） ----
   /** 某副牌組的版本列表（最新在前，含時間/張數摘要）。 */
   history(id) {
     return listDeckHistory(id);

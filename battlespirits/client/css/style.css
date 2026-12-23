@@ -1847,3 +1847,61 @@ html[data-colorblind="on"] .color-badges { display: inline-flex; }
   .passplay-mask-btn { bottom: 76px; }
   .deck-history-restore { width: 100%; min-height: 44px; }
 }
+
+/* ---- 批次22：引導式實戰教學引導卡＋收藏冊分享圖按鈕 ---- */
+.guided-tutorial-card {
+  position: fixed; left: 12px; bottom: 12px; z-index: 80;
+  width: min(430px, calc(100vw - 24px));
+  max-height: 46dvh; overflow-y: auto; box-sizing: border-box;
+  padding: 12px 14px; border-radius: 14px;
+  border: 1px solid var(--accent-2); background: rgba(20, 24, 33, .96);
+  color: #eef1f5; font-size: 14px; line-height: 1.55;
+}
+.guided-head {
+  display: flex; align-items: center; gap: 10px;
+  font-size: 12px; font-weight: 800; color: var(--accent-2);
+}
+.guided-progress-bar {
+  flex: 1 1 auto; height: 6px; border-radius: 999px;
+  background: rgba(255,255,255,.16); overflow: hidden;
+}
+.guided-progress-bar > span {
+  display: block; height: 100%; background: var(--accent-2);
+  transition: width .25s ease;
+}
+.guided-title { margin: 6px 0 4px; font-size: 18px; }
+.guided-instruction { margin: 0; color: #d7dde8; }
+.guided-hint { margin: 8px 0 0; color: #ffd28a; font-weight: 700; }
+.guided-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.guided-btn {
+  flex: 1 1 auto; min-height: 44px; padding: 8px 12px; border-radius: 8px;
+  border: 1px solid rgba(255,255,255,.3); background: transparent;
+  color: #eef1f5; font-weight: 700; cursor: pointer;
+}
+.guided-btn--primary {
+  flex-basis: 100%; border: none;
+  background: linear-gradient(135deg, var(--accent-2), #ff7e5f);
+  color: #2a1400;
+}
+.guided-btn--quiet { color: #aab3c2; }
+/* 引導高亮：只用 outline，不改尺寸、避免版面跳動 */
+.guided-highlight {
+  outline: 3px solid var(--accent-2) !important;
+  outline-offset: 2px;
+}
+.collection-share-row {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 10px;
+}
+.collection-share-btn {
+  min-height: 44px; padding: 8px 16px; border-radius: 8px; cursor: pointer;
+  border: 1px solid var(--accent-2); background: var(--panel-2);
+  color: var(--text); font-weight: 800;
+}
+.collection-share-btn:disabled { opacity: .55; cursor: wait; }
+@media (max-width: 759.98px) {
+  .guided-tutorial-card { left: 8px; bottom: 8px; width: calc(100vw - 16px); max-height: 42dvh; }
+  .collection-share-btn { width: 100%; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .guided-progress-bar > span { transition: none; }
+}

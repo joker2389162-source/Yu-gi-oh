@@ -106,11 +106,11 @@ function fakeStorage(initial = {}) {
   assert.match(pwa, /appinstalled/, 'appinstalled 後隱藏');
   assert.match(pwa, /display-mode: standalone/, 'standalone 不顯示');
   assert.match(pwa, /加入主畫面/, 'iOS 說明卡步驟');
-  assert.equal(APP_VERSION, 'v23-improvements21', '批次21 版本號');
+  assert.equal(APP_VERSION, 'v24-improvements22', '批次21 版本號');
   const html = read('client/index.html');
   assert.match(html, /id="pwa-install-top-btn"[^>]*hidden/, '頂欄加入主畫面按鈕（預設隱藏）');
   const sw = read('client/sw.js');
-  assert.match(sw, /bs-shell-v23/, '批次21 SW 快取版本');
+  assert.match(sw, /bs-shell-v24/, '批次21 SW 快取版本');
   for (const mod of ['passPlay.js', 'deckHistory.js', 'leaderboard.js']) {
     assert.ok(sw.includes(`./js/${mod}`), `SW 預快取含 ${mod}`);
   }
@@ -280,9 +280,10 @@ function fakeStorage(initial = {}) {
     // 再回復回 5 張版
     deckStore.restoreVersion(deck.id, afterRestore[0].savedAt);
     assert.equal(deckStore.get(deck.id).main.reduce((s, e) => s + e.qty, 0), 5, '可回復回來');
-    // 同步 payload 不含歷史（舊 profile 相容）
+    // 牌組同步 payload 不含歷史（批次22 起改走 profile payload，見
+    // test-improvements22-sync；舊 profile 相容）
     const payload = deckStore.exportSyncPayload();
-    assert.ok(!('history' in payload), '同步 payload 無 history 欄位');
+    assert.ok(!('history' in payload), '牌組同步 payload 無 history 欄位');
     assert.ok(payload.decks.every((d) => !('history' in d)), '同步牌組無 history 欄位');
     // 刪除牌組清歷史
     deckStore.remove(deck.id);
@@ -290,7 +291,7 @@ function fakeStorage(initial = {}) {
   } finally {
     delete globalThis.localStorage;
   }
-  ok('deckStore 版本歷史整合（建立/合併/回復存現況/同步不含歷史/刪除清理）');
+  ok('deckStore 版本歷史整合（建立/合併/回復存現況/牌組同步不含歷史/刪除清理）');
 }
 
 // ---------- 3c. deckUI 靜態稽核 ----------
@@ -299,7 +300,7 @@ function fakeStorage(initial = {}) {
   assert.match(deckUI, /版本歷史/, '牌組頁版本歷史區');
   assert.match(deckUI, /deck-history-restore/, '回復按鈕');
   assert.match(deckUI, /restoreVersion\(deck\.id/, '回復走 deckStore');
-  assert.match(deckUI, /不隨同步碼備份/, '說明歷史不進同步');
+  assert.match(deckUI, /歷史會隨同步碼一起備份/, '說明歷史隨同步碼備份（批次22）');
   ok('deckUI 版本歷史靜態稽核');
 }
 
