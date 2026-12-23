@@ -595,7 +595,7 @@ function assertCanAct(game, idx, name, payload = {}) {
     if (card?.type === 'magic' && /フラッシュ/.test(card.text || '')) return;
     throw new Error('攻擊步驟只能使用 Flash 魔法');
   }
-  const coreActions = ['attach-core', 'detach-core', 'move-core'];
+  const coreActions = ['attach-core', 'detach-core', 'move-core', 'swap-soul-core']; // 批次27
   if (name === 'kourin' && game.currentStep === 'attack') return; // Flash 煌臨
   if (['combine-brave', 'separate-brave'].includes(name)) {
     if (idx !== active) throw new Error('現在不是你的回合');
@@ -645,9 +645,11 @@ const ACTION_HANDLERS = {
   // （究極卡跟精靈一樣走一般召喚程序，只是 playCard 內部多一道召喚條件檢查）。
   play: (game, idx, payload) => game.playCard(idx, payload.handIndex, { sacrificeUids: payload.sacrificeUids || [], braveTargetUid: payload.braveTargetUid || null }),
   'set-burst': (game, idx, payload) => game.setBurst(idx, payload.handIndex),
-  'attach-core': (game, idx, payload) => game.attachCore(idx, payload.targetUid, payload.amount || 1),
-  'detach-core': (game, idx, payload) => game.detachCore(idx, payload.sourceUid, payload.amount || 1),
-  'move-core': (game, idx, payload) => game.moveCoreBetweenField(idx, payload.sourceUid, payload.targetUid, payload.amount || 1),
+  // 批次27：amount/soul 由引擎驗證（整數、魂核心位置），伺服器權威判定防作弊。
+  'attach-core': (game, idx, payload) => game.attachCore(idx, payload.targetUid, payload.amount ?? 1, { soul: !!payload.soul }),
+  'detach-core': (game, idx, payload) => game.detachCore(idx, payload.sourceUid, payload.amount ?? 1, { soul: !!payload.soul }),
+  'move-core': (game, idx, payload) => game.moveCoreBetweenField(idx, payload.sourceUid, payload.targetUid, payload.amount ?? 1, { soul: !!payload.soul }),
+  'swap-soul-core': (game, idx, payload) => game.swapSoulCore(idx, payload.targetUid || null),
   'declare-attack': (game, idx, payload) => game.declareAttack(idx, payload.attackerUid, payload.designatedUid || null),
   'declare-block': (game, idx, payload) => game.declareBlock(idx, payload.blockerUid || null),
   'pass-flash': (game, idx) => game.passFlash(idx),

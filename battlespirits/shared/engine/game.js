@@ -160,6 +160,11 @@ export class Game {
       life: 0,
       reserve: 0,
       coreTrash: 0,
+      // 批次27：魂核心（ソウルコア）每人恰好1顆，開局在儲備（儲備3+魂1=4）。
+      // soulCoreLocation: 'reserve'|'trash'|'life'|'exile'|場上卡 uid；
+      // soulCoreInReserve 為相容舊判定保留，由 _setSoulCoreLocation 同步。
+      soulCoreInReserve: true,
+      soulCoreLocation: 'reserve',
     };
   }
 
@@ -289,6 +294,7 @@ export class Game {
       if (!coreLocked) {
         p.reserve += p.coreTrash;
         p.coreTrash = 0;
+        if (p.soulCoreLocation === 'trash') this._setSoulCoreLocation(p, 'reserve');
       }
       // 復甦步驟只復甦回合玩家自己的卡片；防守時疲勞的卡要等自己回合才復甦。
       // 批次5：回復できない 限制（自身/自己全體/對手全體/雙方）
@@ -1261,8 +1267,21 @@ export class Game {
       }
       throw new Error('儲備核心不足，無法支付費用');
     }
+    // 批次27：一般核心優先支付；動用到魂核心時魂核心進付掉區（trash），
+    // 回復步驟隨其他核心一起回儲備。
+    if (amount > this._normalReserveCores(p)) this._setSoulCoreLocation(p, 'trash');
     p.reserve -= amount;
     p.coreTrash += amount;
+  }
+
+  // 儲備中非魂核心的數量（魂核心在儲備時 reserve 含它1顆）。
+  _normalReserveCores(p) {
+    return Math.max(0, p.reserve - (p.soulCoreLocation === 'reserve' ? 1 : 0));
+  }
+
+  _setSoulCoreLocation(p, loc) {
+    p.soulCoreLocation = loc;
+    p.soulCoreInReserve = loc === 'reserve';
   }
 
   // ---- 能量（核心）的自由搬動：官方規則已核對確認是「自己的主要階段，
@@ -1416,12 +1435,22 @@ export class Game {
   }
 
   // ---- 從儲備移動能量到場上卡片（可一次移動多點） ----
-  attachCore(playerIdx, targetUid, amount = 1) {
+  _assertCoreAmount(amount) {
+    if (!Number.isInteger(amount) || amount < 1 || amount > 99) {
+      throw new Error('核心數量不合法');
+    }
+  }
+
+  attachCore(playerIdx, targetUid, amount = 1, opts = {}) {
     this._assertNoPendingChoice();
     this._assertOwnMainPhase(playerIdx);
+    this._assertCoreAmount(amount);
     this.pendingBurstHint = null;
     const p = this._p(playerIdx);
     if (p.reserve < amount) throw new Error('儲備核心不足');
+    if (opts.soul && p.soulCoreLocation !== 'reserve') {
+      throw new Error('魂核心不在儲備區');
+    }
     const target = p.field.find((c) => c.uid === targetUid);
     if (!target) throw new Error('找不到場上目標卡片');
     if (this._coreMoveBlocked(playerIdx, target)) throw new Error('效果限制：不能移動核心');
@@ -1433,34 +1462,49 @@ export class Game {
       clause.actions.some((a) => a.type === 'corePlaceLock'))) {
       throw new Error('效果限制：這張卡不能放置核心');
     }
+    // 一般核心優先；指定魂核心、或一般核心不夠時，魂核心隨之放上卡。
+    const usesSoul = p.soulCoreLocation === 'reserve'
+      && (opts.soul || amount > this._normalReserveCores(p));
     p.reserve -= amount;
     for (let i = 0; i < amount; i++) target.cores.push(1);
+    if (usesSoul && !target.soulCore) {
+      target.soulCore = true;
+      this._setSoulCoreLocation(p, target.uid);
+    }
     this._exhaustOnCoreMove(playerIdx, target);
-    this.log.push({ type: 'attach-core', player: playerIdx, target: targetUid, amount });
+    this.log.push({ type: 'attach-core', player: playerIdx, target: targetUid, amount, soul: !!usesSoul });
   }
 
   // ---- 把場上卡片身上的能量移回儲備區（官方規則校正：能量數量是可增可減的
   // 當前值，不是只能疊加；若移走後低於維持最低Lv所需數量，卡片會直接消滅）----
-  detachCore(playerIdx, sourceUid, amount = 1) {
+  detachCore(playerIdx, sourceUid, amount = 1, opts = {}) {
     this._assertNoPendingChoice();
     this._assertOwnMainPhase(playerIdx);
+    this._assertCoreAmount(amount);
     this.pendingBurstHint = null;
     const p = this._p(playerIdx);
     const source = p.field.find((c) => c.uid === sourceUid);
     if (!source) throw new Error('找不到場上來源卡片');
     if (this._coreMoveBlocked(playerIdx, source)) throw new Error('效果限制：不能移動核心');
     if (source.cores.length < amount) throw new Error('這張卡身上的能量不足');
+    // 預設先移一般核心、魂核心留在卡上；指定魂核心或整張核心全移走時魂核心回儲備。
+    const movesSoul = !!source.soulCore && (opts.soul || amount >= source.cores.length);
     source.cores.splice(0, amount);
     p.reserve += amount;
+    if (movesSoul) {
+      source.soulCore = false;
+      this._setSoulCoreLocation(p, 'reserve');
+    }
     this._exhaustOnCoreMove(playerIdx, source);
-    this.log.push({ type: 'detach-core', player: playerIdx, source: sourceUid, amount });
+    this.log.push({ type: 'detach-core', player: playerIdx, source: sourceUid, amount, soul: movesSoul });
     this._vanishIfBelowMinLevel(playerIdx, sourceUid);
   }
 
   // ---- 把場上一張卡片身上的能量直接移到另一張卡片身上（不經過儲備區）----
-  moveCoreBetweenField(playerIdx, sourceUid, targetUid, amount = 1) {
+  moveCoreBetweenField(playerIdx, sourceUid, targetUid, amount = 1, opts = {}) {
     this._assertNoPendingChoice();
     this._assertOwnMainPhase(playerIdx);
+    this._assertCoreAmount(amount);
     this.pendingBurstHint = null;
     const p = this._p(playerIdx);
     const source = p.field.find((c) => c.uid === sourceUid);
@@ -1472,12 +1516,52 @@ export class Game {
       throw new Error('效果限制：核心數量已達上限');
     }
     if (source.cores.length < amount) throw new Error('這張卡身上的能量不足');
+    if (opts.soul && !source.soulCore) throw new Error('魂核心不在這張卡上');
+    const movesSoul = !!source.soulCore && (opts.soul || amount >= source.cores.length);
     source.cores.splice(0, amount);
     for (let i = 0; i < amount; i++) target.cores.push(1);
+    if (movesSoul) {
+      source.soulCore = false;
+      target.soulCore = true;
+      this._setSoulCoreLocation(p, target.uid);
+    }
     this._exhaustOnCoreMove(playerIdx, source);
     this._exhaustOnCoreMove(playerIdx, target);
-    this.log.push({ type: 'move-core', player: playerIdx, source: sourceUid, target: targetUid, amount });
+    this.log.push({ type: 'move-core', player: playerIdx, source: sourceUid, target: targetUid, amount, soul: movesSoul });
     this._vanishIfBelowMinLevel(playerIdx, sourceUid);
+  }
+
+  // 批次27：魂核心與一般核心同時交換（官方：主要步驟可把魂核心與通常核心
+  // 入れ替え；同時交換所以只有1顆核心的精靈也不會消滅）。
+  // targetUid=null 表示與儲備交換（魂核心回儲備、一般核心上原卡，數量不變）；
+  // 魂核心在儲備時 targetUid 為要放上的卡（卡上1顆一般核心回儲備）。
+  swapSoulCore(playerIdx, targetUid = null) {
+    this._assertNoPendingChoice();
+    this._assertOwnMainPhase(playerIdx);
+    this.pendingBurstHint = null;
+    const p = this._p(playerIdx);
+    const holder = p.field.find((c) => c.soulCore) || null;
+    if (!holder && p.soulCoreLocation !== 'reserve') {
+      throw new Error('魂核心不在儲備或場上（可能在付掉區/生命），不能交換');
+    }
+    if (targetUid === null) {
+      if (!holder) throw new Error('魂核心已在儲備區');
+      if (this._coreMoveBlocked(playerIdx, holder)) throw new Error('效果限制：不能移動核心');
+      if (p.reserve < 1) throw new Error('儲備沒有一般核心可交換（可用「−」直接移回）');
+      holder.soulCore = false;
+      this._setSoulCoreLocation(p, 'reserve');
+      this.log.push({ type: 'swap-soul-core', player: playerIdx, source: holder.uid, target: null });
+      return;
+    }
+    const target = p.field.find((c) => c.uid === targetUid);
+    if (!target) throw new Error('找不到場上目標卡片');
+    if (target === holder) throw new Error('魂核心已在這張卡上');
+    if (target.cores.length < 1) throw new Error('目標卡上沒有核心可交換');
+    if (this._coreMoveBlocked(playerIdx, holder || target)) throw new Error('效果限制：不能移動核心');
+    if (holder) holder.soulCore = false;
+    target.soulCore = true;
+    this._setSoulCoreLocation(p, target.uid);
+    this.log.push({ type: 'swap-soul-core', player: playerIdx, source: holder?.uid || null, target: targetUid });
   }
 
   // 官方真實機制「BP/コア」：卡片印刷面上直接記載多階段的「貼滿N個核心時BP
@@ -6083,17 +6167,19 @@ export class Game {
 
   // ---- 批次5 輔助：魂核心 / 效果無效 / 生命保護 / 事件條款 ----
   _placeSoulCore(player, instance) {
-    if (player.soulCoreInReserve === undefined) player.soulCoreInReserve = true;
-    if (player.soulCoreInReserve && instance.cores.length > 0 && !instance.soulCore) {
+    if (player.soulCoreLocation === undefined) {
+      player.soulCoreLocation = player.soulCoreInReserve === false ? 'field' : 'reserve';
+    }
+    if (player.soulCoreLocation === 'reserve' && instance.cores.length > 0 && !instance.soulCore) {
       instance.soulCore = true;
-      player.soulCoreInReserve = false;
+      this._setSoulCoreLocation(player, instance.uid);
     }
   }
 
   _returnSoulCore(player, instance) {
     if (instance?.soulCore) {
       instance.soulCore = false;
-      player.soulCoreInReserve = true;
+      this._setSoulCoreLocation(player, 'reserve');
     }
   }
 
@@ -6754,7 +6840,7 @@ export class Game {
           if (p.soulCoreInReserve !== false && p.reserve > 0) {
             p.reserve -= 1;
             p.coreTrash += 1;
-            p.soulCoreInReserve = false;
+            this._setSoulCoreLocation(p, 'trash');
           }
         }
         const card = this.db.getCard(candidate.cardId);
@@ -6927,7 +7013,7 @@ export class Game {
         }
         if (action.soulCore && target.soulCore) {
           target.soulCore = false;
-          owner.soulCoreInReserve = true;
+          this._setSoulCoreLocation(owner, 'reserve');
           removeCount = Math.max(removeCount, 1);
         }
         if (action.countFromSourceLv && sourceInst) {
@@ -7010,7 +7096,7 @@ export class Game {
         // 批次11：魂核心移動（トラッシュ/リザーブのソウルコアを置く）
         if (action.soulCore && moved > 0 && !target.soulCore) {
           target.soulCore = true;
-          p.soulCoreInReserve = false;
+          this._setSoulCoreLocation(p, target.uid);
         }
         this._bumpEvent('corePlaced', playerIdx, moved);
         logEffect({ target: target.cardId, count: moved });
@@ -7219,7 +7305,7 @@ export class Game {
       p[pool] -= moved;
       if (action.dest === 'reserve') {
         p.reserve += moved;
-        if (action.soulCore && moved > 0) p.soulCoreInReserve = true;
+        if (action.soulCore && moved > 0) this._setSoulCoreLocation(p, 'reserve');
       }
       else if (action.dest === 'life') { p.life += moved; if (moved) this._bumpEvent('lifeGained', playerIdx, moved); }
       else if (action.dest === 'trash') p.coreTrash += moved;
@@ -7464,6 +7550,7 @@ export class Game {
         };
         if (action.soulCore && sourceInst?.soulCore) {
           sourceInst.soulCore = false;
+          this._setSoulCoreLocation(p, 'life');
           gainLife(1);
           break;
         }
@@ -8752,7 +8839,7 @@ export class Game {
             kourinHost.cardId = cardId;
             kourinHost.awakened = false;
             if (action.soulPay && p.soulCoreInReserve !== false) {
-              p.soulCoreInReserve = false;
+              this._setSoulCoreLocation(p, 'trash');
               p.coreTrash += 1;
               kourinHost.soulCore = false;
             } else if (p.reserve >= 1) { p.reserve -= 1; kourinHost.cores.push(1); }
@@ -9110,16 +9197,17 @@ export class Game {
         if (action.fromTrash) {
           if (dest && !dest.soulCore) {
             dest.soulCore = true;
-            p.soulCoreInReserve = false;
+            this._setSoulCoreLocation(p, dest.uid);
             logEffect({ target: dest.cardId });
           }
         } else if (holder && dest && !dest.soulCore) {
           holder.soulCore = false;
           dest.soulCore = true;
+          this._setSoulCoreLocation(p, dest.uid);
           logEffect({ target: dest.cardId });
-        } else if (p.soulCoreInReserve !== false && dest && !dest.soulCore) {
+        } else if (p.soulCoreLocation === 'reserve' && dest && !dest.soulCore) {
           dest.soulCore = true;
-          p.soulCoreInReserve = false;
+          this._setSoulCoreLocation(p, dest.uid);
           logEffect({ target: dest.cardId });
         }
         break;
@@ -9275,7 +9363,7 @@ export class Game {
           pl.mirageZone = [];
           pl.coreTrash = 0;
           pl.reserve = action.reserveCores || 6;
-          pl.soulCoreInReserve = true;
+          this._setSoulCoreLocation(pl, 'reserve');
           this._drawCard(pl.index, action.handSize || 2);
         }
         this.pendingAttack = null;
@@ -11493,7 +11581,9 @@ export class Game {
       life: p.life,
       reserve: p.reserve,
       coreTrash: p.coreTrash,
-      soulCoreInReserve: p.soulCoreInReserve !== false,
+      soulCoreInReserve: p.soulCoreLocation === 'reserve',
+      soulCoreLocation: p.soulCoreLocation || 'reserve',
+      soulCoreHolderUid: p.field.find((c) => c.soulCore)?.uid || null,
     });
     return {
       format: this.format,

@@ -176,6 +176,8 @@ export function boardViewFlags({ viewer, activePlayerIndex, step, pendingAttack 
   return {
     isMyTurnMain: mine && ['main', 'main2'].includes(step) && free,
     isMyCoreStep: mine && step === 'core' && free,
+    // 批次27：核心自由移動＝自己的主要步驟（官方規則），不再只綁 core 步驟。
+    canMoveCore: mine && ['main', 'main2'].includes(step) && free,
     isMyAttackStep: mine && step === 'attack' && free,
     isBlockDecision: !spectator && !!pendingAttack && pendingAttack.flashPhase === 'block'
       && !pendingEffectChoice && !!isBlockViewer,
@@ -205,4 +207,45 @@ export function opponentThinking(state, viewer) {
     return state.activePlayerIndex === viewer;
   }
   return state.activePlayerIndex !== viewer;
+}
+
+// 批次27：核心自由移動預覽（純邏輯）。官方規則：主要步驟可自由在儲備與
+// 場上卡之間搬核心升降 Lv；低於維持最低 Lv 所需核心數時卡會消滅。
+export function minCoresForCard(card) {
+  if (!Array.isArray(card?.bpLevels) || !card.bpLevels.length) return 0;
+  if (card.type === 'ultimate') {
+    return (card.bpLevels.find((l) => l.lv === 3) || card.bpLevels[card.bpLevels.length - 1]).cores;
+  }
+  if (card.type === 'nexus') return 0; // 據點 0 核心仍是 Lv1
+  return card.bpLevels[0].cores;
+}
+export function levelForCores(card, cores) {
+  if (!Array.isArray(card?.bpLevels) || !card.bpLevels.length) return 1;
+  let lv = card.type === 'nexus' ? 1 : 0;
+  for (const l of card.bpLevels) if (cores >= l.cores) lv = Math.max(lv, l.lv);
+  return lv;
+}
+export function bpForCores(card, cores) {
+  if (!Array.isArray(card?.bpLevels) || !card.bpLevels.length) return card?.bp ?? null;
+  let bp = card.bp ?? null;
+  for (const l of card.bpLevels) if (cores >= l.cores && l.bp !== null) bp = l.bp;
+  return bp;
+}
+export function coreMovePreview(card, cores, delta) {
+  const next = cores + delta;
+  const min = minCoresForCard(card);
+  return {
+    cores: next, minCores: min,
+    level: levelForCores(card, Math.max(0, next)),
+    bp: bpForCores(card, Math.max(0, next)),
+    willVanish: next < min,
+  };
+}
+// 魂核心狀態文字：location 'reserve'|'trash'|'life'|'exile'|holder uid。
+export function soulCoreStatusLabel(location, holderName = null) {
+  if (location === 'reserve' || !location) return '魂核心在儲備區';
+  if (location === 'trash') return '魂核心在付掉區（回復步驟回儲備）';
+  if (location === 'life') return '魂核心在生命區';
+  if (location === 'exile') return '魂核心已被除外';
+  return holderName ? `魂核心在「${holderName}」上` : '魂核心在場上卡片上';
 }

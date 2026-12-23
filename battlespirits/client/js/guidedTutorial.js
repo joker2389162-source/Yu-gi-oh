@@ -42,7 +42,7 @@ export const GUIDED_STEPS = [
   {
     id: 'attach-core',
     title: '放核心升 Lv',
-    instruction: '精靈身上的核心決定 Lv 與 BP：核心越多通常越強，低於 Lv1 需求會消滅。按下方按鈕從儲備區放 1 點核心到你的精靈身上（主要步驟才能搬動核心；核心不足可跳過這步）。',
+    instruction: '精靈身上的核心決定 Lv 與 BP：核心越多通常越強，低於 Lv1 需求會消滅。按精靈下方的「＋」從儲備放核心、「−」移回儲備、「搬→」搬到另一張卡（主要步驟自由搬動；🔴魂核心是每人1顆的特殊核心，可用「魂放這」交換上卡）。核心不足可跳過這步。',
     events: ['attach-core'],
     target: '.field-card[data-owner="me"]',
     manualLabel: '＋ 放 1 核心到我的精靈',

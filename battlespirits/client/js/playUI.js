@@ -28,7 +28,7 @@ import {
 import { ensureOwnFriendIdentity } from './friends.js';
 import { colorBadgesHtml, battleKeyAction, boardAriaSummary, handCardAriaLabel, fieldCardAriaLabel } from './accessibility.js';
 import { recordSeasonRating } from './season.js';
-import { actionPrompt, handCardStatus, nextStepLabel, shouldAutoAdvance, AUTO_STEP_MESSAGES, STEP_PLAIN_LABELS, combatSummary, nextMission, TUTORIAL_MISSIONS, opponentThinking, boardViewFlags } from './boardUx.js';
+import { actionPrompt, handCardStatus, nextStepLabel, shouldAutoAdvance, AUTO_STEP_MESSAGES, STEP_PLAIN_LABELS, combatSummary, nextMission, TUTORIAL_MISSIONS, opponentThinking, boardViewFlags, coreMovePreview, soulCoreStatusLabel } from './boardUx.js';
 import { fanTransform, fanOverlap, lifeCrystals, shouldShowRotateOverlay, isPortraitViewport, logLine } from './battlefield.js';
 import { loadRank, applyRankResult, rankTierFor, rankResultText, RANK_WIN_POINTS, RANK_LOSS_POINTS } from '../../shared/engine/rank.js';
 import { preloadDeckArt, preloadStateArt } from './cardArtPreload.js';
@@ -1772,6 +1772,23 @@ export function initPlayTab({ db, deckStore, startersData }) {
         if (guidedUi && viewer === 0) guidedUi.notify('attach-core');
         renderBoard();
       },
+      // 批次27：核心自由移動（主要步驟）＋魂核心交換。
+      onDetachCore: (uid) => {
+        try { g.detachCore(viewer, uid); } catch (e) { return alert(e.message); }
+        renderBoard();
+      },
+      onMoveCore: (sourceUid, targetUid) => {
+        try { g.moveCoreBetweenField(viewer, sourceUid, targetUid); } catch (e) { return alert(e.message); }
+        renderBoard();
+      },
+      onSwapSoulCore: (targetUid) => {
+        try { g.swapSoulCore(viewer, targetUid); } catch (e) { return alert(e.message); }
+        renderBoard();
+      },
+      onStartCoreMove: (uid) => {
+        selectionMode = { type: 'coreMove', sourceUid: uid };
+        renderBoard();
+      },
       onStartKourin: (handIndex) => {
         selectionMode = { type: 'kourin', handIndex };
         renderBoard();
@@ -1798,7 +1815,14 @@ export function initPlayTab({ db, deckStore, startersData }) {
       },
       onSelectMyField: (uid) => {
         if (!selectionMode) return;
-        if (selectionMode.type === 'soulKourin') {
+        if (selectionMode.type === 'coreMove') {
+          const sourceUid = selectionMode.sourceUid;
+          selectionMode = null;
+          if (sourceUid !== uid) {
+            try { g.moveCoreBetweenField(viewer, sourceUid, uid); } catch (e) { return alert(e.message); }
+          }
+          renderBoard();
+        } else if (selectionMode.type === 'soulKourin') {
           const soulUid = selectionMode.soulUid;
           selectionMode = null;
           try {
@@ -2191,6 +2215,13 @@ export function initPlayTab({ db, deckStore, startersData }) {
       onPlay: (handIndex) => net.action('play', { handIndex }),
       onSetBurst: (handIndex) => net.action('set-burst', { handIndex }),
       onAttachCore: (uid) => net.action('attach-core', { targetUid: uid }),
+      onDetachCore: (uid) => net.action('detach-core', { sourceUid: uid }),
+      onMoveCore: (sourceUid, targetUid) => net.action('move-core', { sourceUid, targetUid }),
+      onSwapSoulCore: (targetUid) => net.action('swap-soul-core', { targetUid }),
+      onStartCoreMove: (uid) => {
+        selectionMode = { type: 'coreMove', sourceUid: uid };
+        renderBoard();
+      },
       onDeclareAttack: (uid, designatedUid) => net.action('declare-attack', { attackerUid: uid, designatedUid: designatedUid || null }),
       onDeclareBlock: (uid) => net.action('declare-block', { blockerUid: uid || null }),
       onActivateBurst: (uid) => net.action('activate-burst', { uid }),
@@ -2221,7 +2252,12 @@ export function initPlayTab({ db, deckStore, startersData }) {
       },
       onSelectMyField: (uid) => {
         if (!selectionMode) return;
-        if (selectionMode.type === 'soulKourin') {
+        if (selectionMode.type === 'coreMove') {
+          const sourceUid = selectionMode.sourceUid;
+          selectionMode = null;
+          if (sourceUid !== uid) net.action('move-core', { sourceUid, targetUid: uid });
+          renderBoard();
+        } else if (selectionMode.type === 'soulKourin') {
           net.action('soul-kourin', { soulUid: selectionMode.soulUid, targetUid: uid });
           selectionMode = null;
           renderBoard();
@@ -2896,7 +2932,7 @@ export function initPlayTab({ db, deckStore, startersData }) {
 
     const renderField = (p, owner) => p.field.map((c) => {
       const card = db.getCard(c.cardId);
-      const selectable = owner === 'me' && sel && ['kourin', 'ultimate', 'directBrave', 'combine', 'soulKourin'].includes(sel.type);
+      const selectable = owner === 'me' && sel && ['kourin', 'ultimate', 'directBrave', 'combine', 'soulKourin', 'coreMove'].includes(sel.type) && sel.sourceUid !== c.uid;
       const chosen = sel?.type === 'ultimate' && sel.chosen.includes(c.uid);
       const canAttack = owner === 'me' && ctx.isMyAttackStep && isCombatType(c) && !c.exhausted;
       const canBlock = owner === 'me' && ctx.isBlockDecision && isCombatType(c) && !c.exhausted;
@@ -2909,7 +2945,21 @@ export function initPlayTab({ db, deckStore, startersData }) {
         ${cardArtHtml(card, { small: true })}
         <div class="fc-name">${escHtml(card.nameZh || card.name)}</div>
         ${colorBadgesHtml(card.colors)}
-        <div class="fc-badges"><span class="fc-bp">BP ${c.bp}</span><span class="fc-cores" title="身上的核心">◆${(c.cores || []).length}</span></div>
+        <div class="fc-badges"><span class="fc-bp">BP ${c.bp}</span><span class="fc-cores" title="身上的核心">◆${(c.cores || []).length}</span>${c.soulCore ? '<span class="fc-soul-core" title="魂核心在這張卡上">🔴魂核心</span>' : ''}</div>
+        ${owner === 'me' && ctx.canMoveCore && !sel ? (() => {
+          const cores = (c.cores || []).length;
+          const minus = coreMovePreview(card, cores, -1);
+          const plus = coreMovePreview(card, cores, 1);
+          return `<div class="fc-core-controls" role="group" aria-label="核心移動">
+            <button type="button" class="core-minus-btn" data-uid="${c.uid}" data-vanish="${minus.willVanish ? '1' : ''}" ${cores < 1 ? 'disabled' : ''} aria-label="移1顆核心回儲備（變 Lv${minus.level}${minus.bp != null ? ` BP${minus.bp}` : ''}）" title="移1顆回儲備 → Lv${minus.level}${minus.bp != null ? ` BP${minus.bp}` : ''}${minus.willVanish ? '（會消滅！）' : ''}">−</button>
+            <span class="fc-core-count">◆${cores}</span>
+            <button type="button" class="core-plus-btn" data-uid="${c.uid}" ${me.reserve < 1 ? 'disabled' : ''} aria-label="從儲備放1顆核心（變 Lv${plus.level}${plus.bp != null ? ` BP${plus.bp}` : ''}）" title="從儲備放1顆 → Lv${plus.level}${plus.bp != null ? ` BP${plus.bp}` : ''}">＋</button>
+            <button type="button" class="core-move-btn" data-uid="${c.uid}" ${cores < 1 ? 'disabled' : ''} title="搬1顆核心到自己另一張卡">搬→</button>
+            ${c.soulCore
+              ? `<button type="button" class="soul-swap-btn" data-uid="" title="魂核心與儲備一般核心交換（數量不變）">魂回儲備</button>`
+              : `<button type="button" class="soul-swap-btn" data-uid="${c.uid}" ${cores < 1 || !['reserve'].includes(me.soulCoreLocation || 'reserve') && !me.soulCoreHolderUid ? 'disabled' : ''} title="把魂核心換到這張卡上（與1顆一般核心同時交換，數量不變）">🔴魂放這</button>`}
+          </div>`;
+        })() : ''}
         ${c.exhausted ? '<span class="tag tag--exhausted">疲勞（橫置）</span>' : ''}
         ${c.awakened ? '<span class="tag tag--awaken">已轉醒</span>' : ''}
         ${c.kourinStack && c.kourinStack.length > 1 ? '<span class="tag tag--kourin">已煌臨</span>' : ''}
@@ -2929,15 +2979,21 @@ export function initPlayTab({ db, deckStore, startersData }) {
       return `<span class="bf-crystals">${lifeCrystals(p.life).map((on, i) =>
         `<span class="bf-crystal${on ? '' : ' bf-crystal--empty'}${hit && i === p.life ? ' bf-crystal--shatter' : ''}"></span>`).join('')}</span>`;
     };
-    const reserveHtml = (p, owner) => `
-      <div class="bf-zone bf-reserve" title="可用核心 Reserve：出牌從這裡付">
+    const reserveHtml = (p, owner) => {
+      const holder = p.field.find((c) => c.soulCore);
+      const holderName = holder ? (db.getCard(holder.cardId).nameZh || db.getCard(holder.cardId).name) : null;
+      const soulLabel = soulCoreStatusLabel(p.soulCoreLocation || (p.soulCoreInReserve === false ? 'field' : 'reserve'), holderName);
+      return `
+      <div class="bf-zone bf-reserve" title="可用核心 Reserve：出牌從這裡付；主要步驟可自由搬核心升降 Lv">
         <span class="bf-label">Reserve 可用核心</span>
         <span class="bf-reserve-row">
           <span class="bf-core-crystal"><strong>${p.reserve}</strong></span>
-          <span class="bf-soul-core${p.soulCoreInReserve === false ? ' bf-soul-core--used' : ''}" title="魂核心${p.soulCoreInReserve === false ? '（已用在場上）' : ''}"></span>
+          <span class="bf-soul-core${p.soulCoreLocation === 'reserve' ? '' : ' bf-soul-core--used'}" title="${escHtml(soulLabel)}"></span>
         </span>
+        <span class="bf-sub bf-soul-label">🔴 ${escHtml(soulLabel)}</span>
         <span class="bf-sub">爆發 Burst ${p.burstZoneCount}・付掉 ${p.coreTrash}</span>
       </div>`;
+    };
     const lifeHtml = (p, owner) => `
       <div class="bf-zone bf-life" title="生命 Life（被打掉就輸）">
         <span class="bf-label">${ctx.playerNames ? `${escHtml(playerName(owner === 'me' ? ctx.viewer : (ctx.viewer === 0 ? 1 : 0)))}・` : ''}Life 生命 <strong class="${fx && fx.diff.lifeDelta[owner === 'me' ? ctx.viewer : (ctx.viewer === 0 ? 1 : 0)] < 0 ? 'life-value--hit' : ''}">${p.life}</strong></span>
@@ -3130,6 +3186,7 @@ export function initPlayTab({ db, deckStore, startersData }) {
             })() : ''}
             ${sel.type === 'ultimate' ? `究極召喚：點選 ${db.getCard(me.hand[sel.handIndex]).summonCondition.value} 張自己場上的卡作為犧牲（已選 ${sel.chosen.length} 張）` : ''}
             ${sel.type === 'soulKourin' ? '契約煌臨：點自己場上要疊放的精靈（消耗1點可用核心）' : ''}
+            ${sel.type === 'coreMove' ? '搬核心：點自己另一張卡，把1顆核心搬過去（來源核心太少會消滅）' : ''}
             ${sel.type === 'directBrave' ? '合體召喚：點自己場上要合體的精靈' : ''}
             ${sel.type === 'combine' ? '合體：點自己場上要合體的精靈' : ''}
             ${sel.type === 'ultimate' ? `<button id="confirm-ultimate-btn" ${sel.chosen.length >= db.getCard(me.hand[sel.handIndex]).summonCondition.value ? '' : 'disabled'}>確認召喚</button>` : ''}
@@ -3298,6 +3355,26 @@ export function initPlayTab({ db, deckStore, startersData }) {
     });
     root.querySelectorAll('.separate-btn').forEach((btn) => {
       btn.addEventListener('click', (e) => { e.stopPropagation(); cb.onSeparateBrave(btn.dataset.uid); });
+    });
+    // 批次27：核心自由移動按鈕（主要步驟）。
+    root.querySelectorAll('.core-plus-btn').forEach((btn) => {
+      btn.addEventListener('click', (e) => { e.stopPropagation(); cb.onAttachCore?.(btn.dataset.uid); });
+    });
+    root.querySelectorAll('.core-minus-btn').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (btn.dataset.vanish && !confirm('移走這顆核心後，這張卡會因核心不足維持最低 Lv 而消滅。確定要移回儲備嗎？')) return;
+        cb.onDetachCore?.(btn.dataset.uid);
+      });
+    });
+    root.querySelectorAll('.core-move-btn').forEach((btn) => {
+      btn.addEventListener('click', (e) => { e.stopPropagation(); cb.onStartCoreMove?.(btn.dataset.uid); });
+    });
+    root.querySelectorAll('.soul-swap-btn').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        cb.onSwapSoulCore?.(btn.dataset.uid || null);
+      });
     });
     root.querySelectorAll('.kourin-btn').forEach((btn) => {
       btn.addEventListener('click', () => cb.onStartKourin(Number(btn.dataset.idx)));

@@ -1976,3 +1976,10 @@ html[data-colorblind="on"] .color-badges { display: inline-flex; }
 .pwa-banner-btn { top: auto; }
 .conn-banner, .sr-only { pointer-events: none; }
 .soul-mirage-zone button, .chat-mute { min-height: 44px; }
+
+/* 批次27：核心自由移動＋魂核心 */
+.fc-core-controls { display:flex; gap:4px; align-items:center; justify-content:center; flex-wrap:wrap; margin-top:4px; pointer-events:auto; }
+.fc-core-controls button { min-width:44px; min-height:44px; padding:6px 8px; border-radius:10px; font-weight:700; touch-action:manipulation; }
+.fc-core-count { font-weight:800; min-width:2.2em; text-align:center; }
+.fc-soul-core { color:#ff5a5a; font-weight:800; }
+.bf-soul-label { color:#ffb3b3; font-weight:700; }
