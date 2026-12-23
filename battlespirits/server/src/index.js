@@ -3,8 +3,10 @@
 //
 // 通訊協定（JSON, 一行一則訊息）：
 //   client -> server:
-//     { type:'create_room', deck, public? }              建立房間（public=true 才列入大廳，預設私人）
-//     { type:'join_room', code, deck }                    加入房間，兩人到齊後自動開局
+//     { type:'create_room', deck, public?, password? }    建立房間（public=true 才列入大廳，預設私人；
+//                                                         password 選填 4–16 字元，伺服器只存 sha256 雜湊）
+//     { type:'join_room', code, deck, password? }          加入房間，兩人到齊後自動開局（密碼房須帶正確
+//                                                         password；同連線連錯 5 次暫時拒絕加入）
 //     { type:'queue_join', deck, rating? }                隨機配對（排位）：依 deck.format 進佇列，優先配接近段位分者
 //     { type:'queue_leave' }                              離開配對佇列
 //     { type:'lobby_subscribe', nickname? } / { type:'lobby_unsubscribe' }  訂閱大廳資訊（節流廣播）
@@ -23,12 +25,15 @@
 //     { type:'account_sync_upload', reqId, code, payload:{collection, profile} }
 //                                                         帳號同步上傳（牌組+暱稱/戰績/每日挑戰/段位/收藏，同一組同步碼）
 //     { type:'account_sync_download', reqId, code }       帳號同步下載
-//     { type:'leaderboard_submit', reqId, playerId, nickname, rating, wins, losses }
-//                                                         全域排行榜上報（批次22，榮譽榜：
-//                                                         段位分本機保存、伺服器無法驗證真偽，
-//                                                         首次上限600/單次上漲+200夾值防洗分）
+//     { type:'leaderboard_submit', reqId, playerId, nickname, rating, wins, losses, recent? }
+//                                                         全域排行榜上報（批次22/23，榮譽榜：
+//                                                         段位分本機保存、伺服器無法驗證真偽；
+//                                                         recent=最近20場排位結果佐證，沒帶欄位
+//                                                         ＝舊版相容，規則見 leaderboardStore.js）
 //     { type:'leaderboard_list', reqId, limit? }          全域排行榜前 N 名（預設50，不含 playerId 全文）
-//     { type:'spectate_room', code, nickname? }           加入觀戰（唯讀：不能操作/傳訊息，可看聊天）
+//     { type:'spectate_room', code, nickname? }           加入觀戰（唯讀：不能操作/傳訊息，可看聊天；
+//                                                         不需房間密碼——密碼只擋加入對局，知房號
+//                                                         者仍可觀戰密碼房，此為已知限制）
 //     { type:'tourn_create', deck, nickname?, difficulty? } 建立線上錦標賽房（8 人單淘汰、AI 補位）
 //     { type:'tourn_join', code, deck, nickname? }        加入錦標賽房（賽制須與房主相同）
 //     { type:'tourn_ready', ready }                       準備/取消準備（房主開賽前全員須準備）
@@ -52,7 +57,7 @@
 //     同步走同一條 WebSocket（沿用 client 的 bs_server_url），不另開 HTTP/CORS。
 //     同步碼即憑證，server 只存 scrypt 雜湊鍵；合併語意見 shared/engine/deckSync.js。
 //   server -> client:
-//     { type:'room_created', code, playerIndex }
+//     { type:'room_created', code, playerIndex, hasPassword }  hasPassword 只標示有無密碼，不回明文/雜湊
 //     { type:'joined', playerIndex }
 //     { type:'queue_joined', format, position, rating, tier } / { type:'queue_left' }
 //     { type:'match_found', code, playerIndex, token, format, ranked, ratings }  配對成功（接著收到 state）
@@ -77,7 +82,7 @@
 //                                                         輪到你：以 code+token 走既有 rejoin_room 進對戰房
 //     { type:'push_result', reqId, action, ok, enabled, publicKey, persisted, vapidSource, message? }
 //     { type:'leaderboard_result', reqId, action, entries, total, persisted, limits,
-//       submit 時另含 entry/rank/clamped/requestedRating/isNew/evicted }
+//       submit 時另含 entry/rank/clamped/requestedRating/isNew/evicted/verification }
 //     錦標賽棄賽：離開對戰房/斷線逾寬限/逾時未進對戰房，該場判負（不 AI 代打）；
 //     AI vs AI 場次伺服器快速模擬，真人 vs AI 開對戰房由伺服器驅動 AI 側。
 //     state 訊息附 nicknames 與 spectatorCount；對局結束的 state 另附 deckMeta
@@ -94,7 +99,7 @@ import { createReadStream, readFileSync, statSync } from 'node:fs';
 import { createGzip } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { dirname, extname, join, normalize, sep } from 'node:path';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 
 import { createCardDatabase } from '../../shared/engine/cardDatabase.js';
 import { validateDeck, FORMATS } from '../../shared/engine/format.js';
@@ -105,6 +110,7 @@ import { LobbyChatStore, reporterHash } from './lobbyChatStore.js';
 import {
   LeaderboardStore, LEADERBOARD_FIRST_SUBMIT_MAX_RATING,
   LEADERBOARD_MAX_RATING_GAIN, MAX_LEADERBOARD_ENTRIES,
+  LEADERBOARD_RECENT_LIMIT,
 } from './leaderboardStore.js';
 import {
   sanitizeChatText, chatRateAllowed, emoteLabel, emoteIcon,
@@ -259,6 +265,7 @@ function lobbyInfo() {
         hostNickname: room.nicknames[0] || '',
         spectatorCount: room.spectators.size,
         waitingSince: room.createdAt,
+        hasPassword: !!room.passwordHash, // 批次23：只標示有無，不回雜湊
       });
     } else if (room.game && room.game.winner === null) {
       spectatableRooms.push({
@@ -268,6 +275,7 @@ function lobbyInfo() {
         spectatorCount: room.spectators.size,
         turnNumber: room.game.turnNumber,
         startedAt: room.createdAt,
+        hasPassword: !!room.passwordHash,
       });
     }
   }
@@ -411,7 +419,47 @@ const LEADERBOARD_LIMITS = {
   firstSubmitMaxRating: LEADERBOARD_FIRST_SUBMIT_MAX_RATING,
   maxRatingGain: LEADERBOARD_MAX_RATING_GAIN,
   maxEntries: MAX_LEADERBOARD_ENTRIES,
+  recentLimit: LEADERBOARD_RECENT_LIMIT,
 };
+
+// ---- 房間密碼（批次23）----
+// 建房可設 4–16 字元密碼，伺服器只存 sha256(房號:密碼) 雜湊
+// （房號當 salt，同一密碼在不同房雜湊不同），不存明文、不回傳
+// 明文或雜湊，lobby/room_created 只給 hasPassword 布林。密碼只
+// 擋 join_room 加入對局：觀戰不需密碼（知房號可觀戰密碼房，
+// 已知限制）、rejoin 用 token 不需密碼。加入失敗限流：同一 ws
+// 連續密碼錯誤 5 次後暫時拒絕 60 秒（計數掛在 ws 上，斷線重連
+// 會重置——簡單防爆破，不是強力防護；缺密碼不計次，那是 UI
+// 詢問流程而非猜測）。
+export const ROOM_PASSWORD_MIN_LENGTH = 4;
+export const ROOM_PASSWORD_MAX_LENGTH = 16;
+const ROOM_PASSWORD_MAX_FAILURES = 5;
+const ROOM_PASSWORD_BLOCK_MS = 60 * 1000;
+
+export function hashRoomPassword(code, password) {
+  return createHash('sha256').update(`${code}:${password}`).digest('hex');
+}
+
+export function verifyRoomPassword(code, password, expectedHash) {
+  if (!expectedHash || typeof password !== 'string') return false;
+  const actual = Buffer.from(hashRoomPassword(code, password.trim()), 'hex');
+  const expected = Buffer.from(expectedHash, 'hex');
+  return actual.length === expected.length && timingSafeEqual(actual, expected);
+}
+
+// create_room 的 password 清理：未帶/空字串＝不設密碼（回 null）；
+// 有值須為字串且 trim 後 4–16 字元，否則丟錯誤訊息。
+function cleanCreateRoomPassword(raw) {
+  if (raw === undefined || raw === null) return null;
+  if (typeof raw !== 'string') throw new Error('房間密碼格式錯誤，請輸入 4–16 字元');
+  const password = raw.trim();
+  if (!password) return null;
+  const len = [...password].length;
+  if (len < ROOM_PASSWORD_MIN_LENGTH || len > ROOM_PASSWORD_MAX_LENGTH) {
+    throw new Error(`房間密碼須為 ${ROOM_PASSWORD_MIN_LENGTH}–${ROOM_PASSWORD_MAX_LENGTH} 字元`);
+  }
+  return password;
+}
 
 class Room {
   constructor(code) {
@@ -423,6 +471,7 @@ class Room {
     this.game = null;
     this.rematchVotes = [false, false]; // 再戰一場：雙方都同意才開新局
     this.isPublic = false; // 房號房預設私人，房主主動勾選才公開到大廳
+    this.passwordHash = null; // 批次23 房間密碼 sha256 雜湊（null=無密碼；明文不保存/不回傳）
     this.format = null;
     this.createdAt = Date.now();
     this.nicknames = [null, null]; // 暱稱（client 設定，server 清理後顯示於對戰/大廳）
@@ -701,17 +750,21 @@ function handleLeaderboard(ws, msg) {
         serverTime: Date.now(),
       });
     }
+    // recent 有帶才傳入 store：欄位缺席＝舊版 client 相容路徑，
+    // 不能補 undefined/[] 混淆（批次23，見 leaderboardStore.js）。
     const result = leaderboardStore.submit({
       playerId: msg.playerId,
       nickname: sanitizeNickname(msg.nickname),
       rating: sanitizeRating(msg.rating),
       wins: msg.wins,
       losses: msg.losses,
+      ...('recent' in msg ? { recent: msg.recent } : {}),
     });
     if (!result.ok) throw new Error(result.error);
     send(ws, {
       type: 'leaderboard_result', reqId, action: 'submit',
-      ...result,
+      ...result, // 含 verification（批次23 一致性驗證結果）
+      verification: result.verification,
       entries: leaderboardStore.list(),
       limits: LEADERBOARD_LIMITS,
       serverTime: Date.now(),
@@ -1437,12 +1490,16 @@ wss.on('connection', (ws, req) => {
         if (ws.roomCode) throw new Error('你已經在房間裡了');
         if (ws.spectatingRoomCode) throw new Error('觀戰中不能建立房間，請先離開觀戰');
         ws.nickname = sanitizeNickname(msg.nickname);
+        // 房間密碼（批次23）：先驗長度，錯誤不建房、不占房間狀態。
+        const roomPassword = cleanCreateRoomPassword(msg.password);
         const deck = msg.deck;
         const result = validateDeck(deck, db);
         if (!result.valid) throw new Error('卡組不合法：' + result.errors.join('；'));
         const code = makeCode();
         const room = new Room(code);
         room.isPublic = msg.public === true;
+        // 只存雜湊（房號當 salt），明文用完即棄、不回傳。
+        room.passwordHash = roomPassword ? hashRoomPassword(code, roomPassword) : null;
         room.format = deck.format;
         room.sockets[0] = ws;
         room.decks[0] = deck;
@@ -1452,7 +1509,7 @@ wss.on('connection', (ws, req) => {
         rooms.set(code, room);
         ws.roomCode = code;
         ws.playerIndex = 0;
-        send(ws, { type: 'room_created', code, playerIndex: 0, token: room.tokens[0], nicknames: [...room.nicknames], friendIds: [...room.friendIds] });
+        send(ws, { type: 'room_created', code, playerIndex: 0, token: room.tokens[0], nicknames: [...room.nicknames], friendIds: [...room.friendIds], hasPassword: !!room.passwordHash, isPublic: room.isPublic });
         scheduleLobbyBroadcast();
         return;
       }
@@ -1464,6 +1521,30 @@ wss.on('connection', (ws, req) => {
         const room = rooms.get(msg.code);
         if (!room) throw new Error('找不到房間，請確認房號');
         if (room.sockets[1]) throw new Error('房間已滿（可以改用觀戰加入）');
+        // 房間密碼（批次23）：有密碼須帶正確 password。限流：
+        // 同一 ws 連續錯 5 次後暫時拒絕 60 秒（連正確密碼也拒，
+        // 計數掛 ws、斷線重置，簡單防爆破）；缺密碼不計次。
+        if (room.passwordHash) {
+          const nowMs = Date.now();
+          if (ws.roomPasswordBlockedUntil && nowMs < ws.roomPasswordBlockedUntil) {
+            throw new Error('房間密碼錯誤次數過多，請稍後再試');
+          }
+          if (ws.roomPasswordBlockedUntil && nowMs >= ws.roomPasswordBlockedUntil) {
+            ws.roomPasswordBlockedUntil = 0;
+            ws.roomPasswordFailures = 0;
+          }
+          const provided = typeof msg.password === 'string' ? msg.password.trim() : '';
+          if (!provided) throw new Error('此房間需要密碼');
+          if (!verifyRoomPassword(room.code, provided, room.passwordHash)) {
+            ws.roomPasswordFailures = (ws.roomPasswordFailures || 0) + 1;
+            if (ws.roomPasswordFailures >= ROOM_PASSWORD_MAX_FAILURES) {
+              ws.roomPasswordBlockedUntil = nowMs + ROOM_PASSWORD_BLOCK_MS;
+            }
+            throw new Error('房間密碼錯誤');
+          }
+          ws.roomPasswordFailures = 0;
+          ws.roomPasswordBlockedUntil = 0;
+        }
         const result = validateDeck(msg.deck, db);
         if (!result.valid) throw new Error('卡組不合法：' + result.errors.join('；'));
         room.sockets[1] = ws;
@@ -1473,7 +1554,7 @@ wss.on('connection', (ws, req) => {
         room.friendIds[1] = cleanRoomFriendId(msg.friendId);
         ws.roomCode = room.code;
         ws.playerIndex = 1;
-        send(ws, { type: 'joined', code: room.code, playerIndex: 1, token: room.tokens[1], nicknames: [...room.nicknames], friendIds: [...room.friendIds] });
+        send(ws, { type: 'joined', code: room.code, playerIndex: 1, token: room.tokens[1], nicknames: [...room.nicknames], friendIds: [...room.friendIds], hasPassword: !!room.passwordHash });
         send(room.sockets[0], { type: 'opponent_joined', nicknames: [...room.nicknames], friendIds: [...room.friendIds] });
 
         room.game = new Game(room.decks, db, { humanPlayers: [0, 1] });
@@ -1483,6 +1564,8 @@ wss.on('connection', (ws, req) => {
         return;
       }
 
+      // 觀戰不需房間密碼（批次23 已知限制：知房號可觀戰密碼房，
+      // 密碼只擋加入對局）。手牌遮蔽見 spectator.js。
       if (msg.type === 'spectate_room') {
         if (ws.roomCode) throw new Error('你已經在對局房間裡了，不能同時觀戰');
         if (ws.queueFormat) throw new Error('配對等待中不能觀戰，請先取消配對');
@@ -1518,6 +1601,7 @@ wss.on('connection', (ws, req) => {
         return;
       }
 
+      // rejoin 用 token 驗證，不需房間密碼（批次23）。
       if (msg.type === 'rejoin_room') {
         const room = rooms.get(msg.code);
         if (!room) throw new Error('找不到房間（可能已逾時關閉）');

@@ -39,6 +39,8 @@ import {
   STORY_STAGES, STORY_DIFFICULTY_LABELS, loadStoryProgress, isStoryStageUnlocked,
   nextStoryStage, storyStageById, storyStageIndex, storySpecialText, storySummary, storyPartProgress, storyPartOf,
   recordStoryResult, recordStoryAttempt, applyStoryScenario, checkStoryTurnLimit,
+  STORY_SIDE_STAGES, storySideStageIndex, isStorySideUnlocked, storySideProgress,
+  evaluateStorySideGoal, recordStorySideResult,
 } from './story.js';
 import {
   weeklyEventPlan, applyWeeklyEventScenario, checkWeeklyEventTurnLimit,
@@ -484,6 +486,9 @@ export function initPlayTab({ db, deckStore, startersData }) {
       }
       const stage = storyStageById(storySelectedId);
       const stageIdx = storyStageIndex(stage.id);
+      const sideIdx = storySideStageIndex(stage.id);
+      const isSide = sideIdx >= 0;
+      const stageLabel = isSide ? `外傳第 ${sideIdx + 1} 關` : `第 ${stageIdx + 1} 關`;
       const unlocked = isStoryStageUnlocked(stage, progress);
       const cleared = progress.cleared[stage.id];
       const opponentDeck = startersData.starters.find((x) => x.id === stage.opponentDeckId);
@@ -498,6 +503,18 @@ export function initPlayTab({ db, deckStore, startersData }) {
       };
       // 分部顯示：第一部《六色燈塔》1~10 關、第二部《第八色》11~20 關、
       // 第三部《第九色》21~30 關，各顯示該部進度 x/10（總進度 x/30 在標題摘要）。
+      const sideProg = storySideProgress(progress);
+      const sideRows = `
+        <div class="story-chapter story-part-head">外傳《第九色之後》挑戰關卡（${sideProg.clearedCount}/${sideProg.total}）${sideProg.unlocked ? '' : ' 🔒 通關正傳 30 關後解鎖'}</div>
+        <div class="story-stage-row" role="group" aria-label="外傳挑戰關卡選擇">${STORY_SIDE_STAGES.map((st, i) => {
+          const stUnlocked = isStorySideUnlocked(st, progress);
+          const stCleared = !!progress.cleared[st.id];
+          return `<button type="button" class="story-stage-btn${st.id === stage.id ? ' active' : ''}"
+            data-story-stage="${st.id}" ${stUnlocked ? '' : 'disabled'}
+            aria-pressed="${st.id === stage.id}"
+            title="${stUnlocked ? escHtml(st.title) : (i === 0 ? '通關正傳 30 關後解鎖' : '通關前一外傳關後解鎖')}">${stCleared ? '✅' : stUnlocked ? '⭐' : '🔒'} 外${i + 1}</button>`;
+        }).join('')}</div>
+        <p class="hint-small">外傳每關有特殊勝利條件（見下方關卡說明），只贏對局不夠、達成條件才算通關。外傳進度只存這台裝置（同步碼白名單只含正傳，換裝置不跟過去）。</p>`;
       const partRows = storyPartProgress(progress).map((part) => `
         <div class="story-chapter story-part-head">${escHtml(part.label)}（${part.clearedCount}/${part.total}）${part.unlocked ? '' : ` 🔒 ${escHtml(part.unlockHint)}`}</div>
         <div class="story-stage-row" role="group" aria-label="${escHtml(part.label)}關卡選擇">${part.stages.map(stageButton).join('')}</div>`).join('');
@@ -505,16 +522,17 @@ export function initPlayTab({ db, deckStore, startersData }) {
         <div class="story-head">📖 故事模式《六色燈塔》<span class="story-progress">${escHtml(sum.text)}</span></div>
         <p class="daily-desc">原創劇情共 ${STORY_STAGES.length} 關：第一部《六色燈塔》10 關＋第二部《第八色》10 關＋第三部《第九色》10 關，依序解鎖（後一部需先通關前一部）；難度靠 AI 難度、對手預組與特殊條件遞增。通關記錄與稱號（點燈人／六色巡禮者／第七色的見證者／霧海領航者／第八色的守燈人／潮汐圖書館的讀者／第九色的命名者）存在這台裝置並隨同步碼雲端備份，成就頁也看得到。</p>
         ${partRows}
+        ${sideRows}
         <div class="story-detail">
           <div class="story-chapter">${escHtml(stage.chapter)}</div>
-          <div class="story-title">第 ${stageIdx + 1} 關「${escHtml(stage.title)}」${cleared ? ' ✅ 已通關' : ''}</div>
+          <div class="story-title">${stageLabel}「${escHtml(stage.title)}」${cleared ? ' ✅ 已通關' : ''}</div>
           <p class="story-intro">${escHtml(stage.intro)}</p>
           <p class="hint-small">對手：${escHtml(stage.opponentName)}（${escHtml(opponentDeck?.name || stage.opponentDeckId)}・AI ${STORY_DIFFICULTY_LABELS[stage.difficulty]}）<br>
           特殊條件：${escHtml(storySpecialText(stage))}<br>
           攻略提示：${escHtml(stage.hint)}${cleared?.turns ? `<br>最佳通關：${cleared.turns} 回合${cleared.deckName ? `・用「${escHtml(cleared.deckName)}」` : ''}` : ''}</p>
           <div class="daily-row">
             <label>我的出戰卡組 <select id="story-my-deck">${deckSelectOptions()}</select></label>
-            <button id="story-start-btn" type="button" ${unlocked ? '' : 'disabled'}>${unlocked ? `⚔️ 挑戰第 ${stageIdx + 1} 關` : '🔒 通關前一關後解鎖'}</button>
+            <button id="story-start-btn" type="button" ${unlocked ? '' : 'disabled'}>${unlocked ? `⚔️ 挑戰${stageLabel}` : '🔒 通關前一關後解鎖'}</button>
           </div>
           <div id="story-status" class="deck-status"></div>
         </div>`;
@@ -889,12 +907,13 @@ export function initPlayTab({ db, deckStore, startersData }) {
         <div class="online-actions">
           <button id="online-create">建立房間</button>
           <label class="public-room-label"><input id="online-public" type="checkbox" /> 公開到大廳（別人可一鍵加入；不勾＝私人房號房）</label>
+          <input id="online-room-password" type="password" placeholder="房間密碼（選填 4–16 字）" maxlength="16" style="width:11em" autocomplete="off" />
           <span>或</span>
           <input id="online-code" type="text" placeholder="輸入房號" maxlength="6" style="width:8em" value="${escHtml(pendingInviteCode || '')}" />
           <button id="online-join">加入房間</button>
           <button id="online-spectate" type="button">👀 觀戰此房號</button>
         </div>
-<p class="hint-small">建立房間後會出現「複製邀請連結」按鈕，把連結傳給朋友，點開就能帶入房號加入（對局中 ☰ 選單也能複製）。</p>
+<p class="hint-small">房間密碼（批次23）：建立時填了密碼，別人加入要輸入同一組密碼（公開房會在大廳標 🔒）；觀戰不需密碼，知道房號仍可觀戰。建立房間後會出現「複製邀請連結」按鈕，把連結傳給朋友，點開就能帶入房號加入（對局中 ☰ 選單也能複製）。</p>
         <p class="hint-small">觀戰是唯讀的：雙方手牌隱藏、只能看場面與公開資訊，不能操作或傳聊天訊息，但可以送彈幕/觀戰表情給全房（可以看玩家聊天，玩家看得到觀戰人數）。不需要選牌組，輸入房號或在大廳點「觀戰」即可。</p>
         <div class="lobby-panel">
           <div class="lobby-title">🏠 大廳 <span id="lobby-summary" class="hint-small">連線到伺服器後顯示…</span></div>
@@ -1022,7 +1041,7 @@ export function initPlayTab({ db, deckStore, startersData }) {
           if (!body.isConnected) return closeLobby();
           const q = info.queues || {};
           lobbySummary.textContent = `在線 ${info.online} 人｜配對等待：標準賽 ${q.standard || 0}、永恆賽 ${q.eternal || 0}、無制限 ${q.unlimited || 0}｜進行中對局 ${info.activeGames} 場｜觀戰中 ${info.spectators || 0} 人`;
-          const waitingHtml = (info.publicRooms || []).map((r) => `<div class="lobby-room"><span>公開房 ${escHtml(r.code)}（${escHtml(FORMATS[r.format]?.label || r.format || '')}）房主：${escHtml(r.hostNickname || '（未設定暱稱）')}・牌組：${escHtml(r.deckName || '未命名')}・👀 觀戰 ${r.spectatorCount || 0} 人</span><span class="lobby-room-actions"><button type="button" data-join-public="${escHtml(r.code)}">加入</button><button type="button" data-spectate-public="${escHtml(r.code)}">👀 觀戰</button></span></div>`).join('');
+          const waitingHtml = (info.publicRooms || []).map((r) => `<div class="lobby-room"><span>公開房 ${escHtml(r.code)}（${escHtml(FORMATS[r.format]?.label || r.format || '')}）房主：${escHtml(r.hostNickname || '（未設定暱稱）')}・牌組：${escHtml(r.deckName || '未命名')}${r.hasPassword ? '・🔒 需密碼' : ''}・👀 觀戰 ${r.spectatorCount || 0} 人</span><span class="lobby-room-actions"><button type="button" data-join-public="${escHtml(r.code)}">加入</button><button type="button" data-spectate-public="${escHtml(r.code)}">👀 觀戰</button></span></div>`).join('');
           const spectatableHtml = (info.spectatableRooms || []).map((r) => `<div class="lobby-room"><span>進行中 ${escHtml(r.code)}（${escHtml(FORMATS[r.format]?.label || r.format || '')}）${escHtml(r.nicknames?.[0] || '玩家1')} vs ${escHtml(r.nicknames?.[1] || '玩家2')}・第 ${r.turnNumber || 1} 回合・👀 觀戰 ${r.spectatorCount || 0} 人</span><button type="button" data-spectate-public="${escHtml(r.code)}">👀 觀戰</button></div>`).join('');
           lobbyRoomsEl.innerHTML = (waitingHtml + spectatableHtml)
             || '<p class="hint-small">目前沒有公開房間。你可以建立公開房，或按隨機對戰等配對。</p>';
@@ -1043,10 +1062,16 @@ export function initPlayTab({ db, deckStore, startersData }) {
               const deck = resolveDeck(myDeckSel.value);
               const block = deckBlockMessage(deck);
               if (block) return alert(block);
+              const room = (info.publicRooms || []).find((r) => r.code === btn.dataset.joinPublic);
+              let password = '';
+              if (room?.hasPassword) {
+                password = window.prompt('此房間需要密碼，請輸入房間密碼：') || '';
+                if (!password) return;
+              }
               closeLobby();
               statusEl.textContent = '連線中...';
               try {
-                await startOnlineMatch({ url: body.querySelector('#ws-url').value, deck, join: btn.dataset.joinPublic, statusEl, nickname: currentNickname() });
+                await startOnlineMatch({ url: body.querySelector('#ws-url').value, deck, join: btn.dataset.joinPublic, statusEl, nickname: currentNickname(), password });
               } catch (e) { statusEl.textContent = '連線失敗：' + e.message; }
             };
           });
@@ -1111,7 +1136,7 @@ export function initPlayTab({ db, deckStore, startersData }) {
         statusEl.textContent = '連線中...';
         try {
           closeLobby();
-          await startOnlineMatch({ url: body.querySelector('#ws-url').value, deck, join: null, statusEl, isPublic: body.querySelector('#online-public').checked, nickname: currentNickname() });
+          await startOnlineMatch({ url: body.querySelector('#ws-url').value, deck, join: null, statusEl, isPublic: body.querySelector('#online-public').checked, nickname: currentNickname(), password: body.querySelector('#online-room-password').value.trim() });
         } catch (e) {
           statusEl.textContent = '連線失敗：' + e.message;
         }
@@ -1139,7 +1164,7 @@ export function initPlayTab({ db, deckStore, startersData }) {
         statusEl.textContent = '連線中...';
         try {
           closeLobby();
-          await startOnlineMatch({ url: body.querySelector('#ws-url').value, deck, join: code, statusEl, nickname: currentNickname() });
+          await startOnlineMatch({ url: body.querySelector('#ws-url').value, deck, join: code, statusEl, nickname: currentNickname(), password: body.querySelector('#online-room-password').value.trim() });
           if (pendingInviteCode === code) { pendingInviteCode = null; clearInviteParam(); }
         } catch (e) {
           statusEl.textContent = '連線失敗：' + e.message;
@@ -1443,14 +1468,25 @@ export function initPlayTab({ db, deckStore, startersData }) {
       }
     }
     if (lm.story) {
-      lm.storyResult = {
-        won: lm.game.winner === 0,
-        ...recordStoryResult(lm.story.stageId, {
-          won: lm.game.winner === 0,
-          turns: lm.game.turnNumber,
-          deckName: lm.deckNames[0],
-        }),
-      };
+      const won = lm.game.winner === 0;
+      if (storySideStageIndex(lm.story.stageId) >= 0) {
+        // 外傳（批次23）：贏＋達成特殊勝利條件才記通關。
+        const goal = evaluateStorySideGoal(lm.story.stageId, lm.game);
+        lm.storyResult = {
+          won, side: true, goalMet: goal.met, goalReason: goal.reason,
+          ...recordStorySideResult(lm.story.stageId, {
+            won, goalMet: goal.met,
+            turns: lm.game.turnNumber, deckName: lm.deckNames[0],
+          }),
+        };
+      } else {
+        lm.storyResult = {
+          won,
+          ...recordStoryResult(lm.story.stageId, {
+            won, turns: lm.game.turnNumber, deckName: lm.deckNames[0],
+          }),
+        };
+      }
     }
     if (lm.weekly) {
       lm.weeklyResult = recordWeeklyEventResult({
@@ -1637,7 +1673,14 @@ export function initPlayTab({ db, deckStore, startersData }) {
     if (lm.story && g.winner !== null && lm.storyResult) {
       const stage = storyStageById(lm.story.stageId);
       const idx = storyStageIndex(lm.story.stageId);
-      if (lm.storyResult.won) {
+      if (lm.storyResult.side) {
+        const sideIdx = storySideStageIndex(stage.id);
+        gameOverExtra = lm.storyResult.recorded
+          ? `⭐ 外傳第 ${sideIdx + 1} 關通關（${lm.storyResult.sideClearedCount}/${STORY_SIDE_STAGES.length}）${lm.storyResult.firstClear ? '' : '（重打）'}${stage?.outro || ''}`
+          : lm.storyResult.won
+            ? `⭐ 外傳第 ${sideIdx + 1} 關贏了對局，但特殊勝利條件未達成：${lm.storyResult.goalReason || stage?.goalText || ''} 按「再來一場」重試。`
+            : `⭐ 外傳第 ${sideIdx + 1} 關「${stage?.title || ''}」挑戰失敗。條件：${stage?.goalText || ''}提示：${stage?.hint || ''}`;
+      } else if (lm.storyResult.won) {
         const next = nextStoryStage(lm.storyResult.progress);
         const titleText = lm.storyResult.newTitles.length
           ? `🎖️ 解鎖稱號「${lm.storyResult.newTitles.map((t) => t.title).join('、')}」！` : '';
@@ -2346,7 +2389,7 @@ export function initPlayTab({ db, deckStore, startersData }) {
     if (log) log.scrollTop = log.scrollHeight;
   }
 
-  async function startOnlineMatch({ url, deck, join, statusEl, resume = null, queue = false, queueUi = null, isPublic = false, spectate = null, nickname = '' }) {
+  async function startOnlineMatch({ url, deck, join, statusEl, resume = null, queue = false, queueUi = null, isPublic = false, spectate = null, nickname = '', password = '' }) {
     rotateOverlayDismissed = false;
     tryFullscreen();
     fxReset();
@@ -2447,9 +2490,23 @@ export function initPlayTab({ db, deckStore, startersData }) {
       if (!deckIds[net.playerIndex]) deckIds[net.playerIndex] = net.myDeckId;
       if (!deckColors[net.playerIndex]) deckColors[net.playerIndex] = net.myDeckColor;
       if (!deckKinds[net.playerIndex]) deckKinds[net.playerIndex] = net.myDeckKind;
+      // 排位結算先算（matchId 去重），戰績帶 ranked/ratingDelta 供
+      // 全域榜上報附近期排位摘要驗證一致性（批次23）。
+      let rankOutcome = null;
+      if (net.ranked && !net.spectator) {
+        rankOutcome = applyRankResult({
+          matchId: net.recordId,
+          result: winnerIndex === net.playerIndex ? 'win' : 'loss',
+        });
+        net.rankOutcome = rankOutcome;
+        if (rankOutcome.applied) recordSeasonRating({ rating: rankOutcome.after });
+      }
       addMatchRecord({
         id: net.recordId,
         mode: 'online',
+        ranked: !!net.ranked,
+        ratingDelta: rankOutcome?.applied ? rankOutcome.delta : null,
+        ratingAfter: rankOutcome?.applied ? rankOutcome.after : null,
         winnerIndex,
         myIndex: net.playerIndex,
         deckNames,
@@ -2468,14 +2525,6 @@ export function initPlayTab({ db, deckStore, startersData }) {
       // 勝者由 endReason/winner 標示。自己中途離開不走到這裡、不存
       // （排位場例外：settleRankedLeave 以敗場結算，見下）。
       saveReplay(net.replay?.finalize({ winner: winnerIndex, endReason }));
-      if (net.ranked && !net.spectator) {
-        net.rankOutcome = applyRankResult({
-          matchId: net.recordId,
-          result: winnerIndex === net.playerIndex ? 'win' : 'loss',
-        });
-        // 賽季最高點跟著排位結算更新（跨月結算在戰績頁顯示，見 season.js）。
-        if (net.rankOutcome.applied) recordSeasonRating({ rating: net.rankOutcome.after });
-      }
     };
     // 排位場中途離開＝敗場（防打輸就跳掉躲扣分）；尚未開局/已結束不結算。
     net.settleRankedLeave = () => {
@@ -2739,8 +2788,8 @@ export function initPlayTab({ db, deckStore, startersData }) {
       net.rejoinRoom(resume.code, resume.token, nickname || loadNickname().name, ownFriendId());
     } else if (spectate) net.spectateRoom(spectate, nickname);
     else if (queue) net.queueJoin(deck, nickname, loadRank().rating, ownFriendId());
-    else if (join) net.joinRoom(join, deck, nickname, ownFriendId());
-    else net.createRoom(deck, { isPublic, nickname, friendId: ownFriendId() });
+    else if (join) net.joinRoom(join, deck, nickname, ownFriendId(), password);
+    else net.createRoom(deck, { isPublic, nickname, friendId: ownFriendId(), password });
   }
 
   function openCardZoom(card) {

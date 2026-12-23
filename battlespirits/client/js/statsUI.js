@@ -36,7 +36,8 @@ import {
 import { colorLabel, loadAccessibility } from './accessibility.js';
 import { recordsToCsv, monthlyReport, monthlyReportSvg, downloadTextFile, recordsCsvFilename, monthlyReportFilename } from './statsExport.js';
 import { analyzeReplay, replayAnalysisHtml } from './replayAnalysis.js';
-import { loadStoryProgress, storyClearedCount } from './story.js';
+import { loadStoryProgress, storyClearedCount, storyTitles } from './story.js';
+import { loadOwnedIds } from './collection.js'; // 批次23：個人名片收藏數
 import {
   computeWeeklyProgress, rolloverWeeklyPass, weeklyPassSectionHtml,
   equipWeeklyReward, weeklyBestPoints,
@@ -45,7 +46,7 @@ import { loadWeeklyEventRecords } from './weeklyEvent.js'; // 批次20：活動�
 import { loadFriends } from './friends.js'; // 批次21：本機排行榜好友名單
 import {
   buildLocalLeaderboard, // 批次21：本機排行榜排序
-  loadOrCreateLeaderboardPlayerId, buildLeaderboardSubmitPayload,
+  loadOrCreateLeaderboardPlayerId, buildLeaderboardSubmitPayload, buildRecentRankedSummary,
   buildGlobalLeaderboardRows, leaderboardPlayerIdHash, submitGlobalLeaderboard,
   LEADERBOARD_FIRST_SUBMIT_MAX_RATING, LEADERBOARD_MAX_RATING_GAIN,
   GLOBAL_LEADERBOARD_LIMIT,
@@ -428,6 +429,9 @@ export function initStatsTab({ db = null } = {}) {
           savedOrDefaultServerUrl(),
           buildLeaderboardSubmitPayload({
             playerId, nickname, rating: rank.rating, wins: rank.wins, losses: rank.losses,
+            // 批次23 防洗分：附附近期排位摘要供伺服器驗證一致性
+            // （只含勝敗/分數變化/時間，不含對手資訊）。
+            recent: buildRecentRankedSummary(loadMatchRecords()),
           }),
         );
         const { rows, selfRank } = buildGlobalLeaderboardRows(
@@ -454,6 +458,13 @@ export function initStatsTab({ db = null } = {}) {
         }
         if (globalBoard.clamped) {
           notes.push(`你的本機段位是 ${globalBoard.requestedRating} 分，超過${result.isNew ? `首次上報上限 ${LEADERBOARD_FIRST_SUBMIT_MAX_RATING} 分` : `單次上漲上限 +${LEADERBOARD_MAX_RATING_GAIN} 分`}，榜上先記 ${globalBoard.entry?.rating} 分；之後再按上報可逐步爬升（有限流，請稍等再按）。`);
+        }
+        const verification = result.verification;
+        if (verification && !verification.ok
+          && !(verification.issues || []).every((i) => i === 'recent-missing-legacy')) {
+          notes.push(`🛡️ 伺服器一致性驗證未完全通過（採信近期排位 ${verification.recentGames ?? 0} 場）：分數上漲需有近期排位勝場佐證，舊紀錄未標記排位的場次不採信；多打幾場排位後再上報即可逐步爬升。`);
+        } else if (verification?.ok) {
+          notes.push(`🛡️ 近期排位摘要驗證通過（採信 ${verification.recentGames} 場）。`);
         }
         if (globalBoard.persisted === false) {
           notes.push('⚠️ 伺服器未能寫入檔案，榜單目前只存在記憶體，伺服器重啟後會遺失。');
@@ -538,12 +549,40 @@ export function initStatsTab({ db = null } = {}) {
       <h4>🏅 成就徽章（已解鎖 ${result.unlockedCount} / ${result.total}）</h4>
       <p class="hint-small">依勝場、連勝、每日挑戰、收藏牌組、段位、故事模式通關、賽季結算榮譽與限時活動通關自動解鎖；用同步碼還原戰績後徽章會跟著回來。${result.nextClosest ? `最接近解鎖：${result.nextClosest.icon} ${escHtml(result.nextClosest.title)}（還差 ${result.nextClosest.remaining} ${result.nextClosest.unit}）。` : '全部成就已解鎖！'}</p>
       <div class="achievements-grid">${cards}</div>
+      <p><button id="profile-card-download" type="button">🪪 下載個人名片／成就分享圖（PNG）</button></p>
+      <p class="hint-small">名片含暱稱、稱號、段位、排位勝率、已解鎖成就、故事進度與收藏數，本機產生圖片、不上傳。</p>
     </div>`;
   }
 
   function wireAchievementsSection() {
     // 顯示過就標為看過，下次不再標「新解鎖」（成就本身即時推導、不受影響）。
     if (lastAchievements) markAchievementsSeen(lastAchievements);
+    const btn = root.querySelector('#profile-card-download');
+    if (!btn) return;
+    btn.onclick = async () => {
+      btn.disabled = true;
+      try {
+        const { downloadProfileCard } = await import('./profileCardShare.js');
+        const rank = loadRank();
+        const tier = rankTierFor(rank.rating);
+        const progress = loadStoryProgress();
+        await downloadProfileCard({
+          nickname: loadNickname().name,
+          title: storyTitles(progress).current?.title || '',
+          rankLabel: `${tier.icon} ${tier.label}`,
+          rating: rank.rating, wins: rank.wins, losses: rank.losses,
+          achievements: (lastAchievements || [])
+            .filter((a) => a.unlocked)
+            .map((a) => ({ icon: a.icon, name: a.title, unlocked: true })),
+          storyCleared: storyClearedCount(progress), storyTotal: 30,
+          collectionCount: loadOwnedIds().size,
+        });
+      } catch (err) {
+        alert('個人名片產生失敗：' + err.message);
+      } finally {
+        btn.disabled = false;
+      }
+    };
   }
 
   // 每週任務與獎勵軌（批次17）：開啟戰績頁先跨週結算（冪等），

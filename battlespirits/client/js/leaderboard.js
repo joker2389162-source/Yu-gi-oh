@@ -198,9 +198,91 @@ export function leaderboardPlayerIdHash(playerId) {
 
 const clampWinsLosses = (v) => Math.min(999_999, Math.max(0, Math.floor(Number(v) || 0)));
 
-/** 組 leaderboard_submit payload（暱稱/分數/勝敗先在本機清理）。 */
-export function buildLeaderboardSubmitPayload({ playerId, nickname, rating, wins, losses } = {}) {
-  return {
+// ---- 批次23：最近排位戰績摘要（全域榜防洗分佐證）----
+// 上報時附上最近 20 場排位結果，伺服器據此驗證 rating 上漲是否
+// 有勝場佐證（規則見 server/src/leaderboardStore.js）。摘要只含
+// result/delta/at，不含對手暱稱/牌組等其他戰績欄位。
+export const LEADERBOARD_RECENT_LIMIT = 20;
+export const LEADERBOARD_RECENT_WIN_DELTA = 25;
+export const LEADERBOARD_RECENT_LOSS_DELTA = -15;
+
+// delta 清理成伺服器接受的形狀：勝場固定 +25、敗場夾 -15..0
+// （分數下限 0 時實際扣分可能少於 15）；缺失/不合法用預設值。
+function cleanRecentDelta(result, raw) {
+  if (result === 'win') return LEADERBOARD_RECENT_WIN_DELTA;
+  const n = Number(raw);
+  if (raw === null || raw === undefined || !Number.isFinite(n)) {
+    return LEADERBOARD_RECENT_LOSS_DELTA;
+  }
+  return Math.min(0, Math.max(LEADERBOARD_RECENT_LOSS_DELTA, Math.floor(n)));
+}
+
+/**
+ * 清理任意 recent 輸入成 [{ result:'win'|'loss', delta, at }]：
+ * 只留 result 合法、at 為有限正數 ms 者，依 at 升冪、最多 20 筆
+ * （取最新 20 筆）。payload 組裝與測試共用。
+ */
+export function sanitizeLeaderboardRecent(recent, limit = LEADERBOARD_RECENT_LIMIT) {
+  const cap = Number.isFinite(Number(limit))
+    ? Math.min(LEADERBOARD_RECENT_LIMIT, Math.max(0, Math.floor(Number(limit))))
+    : LEADERBOARD_RECENT_LIMIT;
+  if (!Array.isArray(recent) || cap === 0) return [];
+  return recent
+    .filter((r) => r && typeof r === 'object'
+      && (r.result === 'win' || r.result === 'loss')
+      && Number.isFinite(Number(r.at)) && Number(r.at) > 0)
+    .map((r) => ({
+      result: r.result,
+      delta: cleanRecentDelta(r.result, r.delta),
+      at: Math.floor(Number(r.at)),
+    }))
+    .sort((a, b) => a.at - b.at)
+    .slice(-cap);
+}
+
+/**
+ * 從本機戰績 records 組最近排位摘要：只計 ranked===true 且勝負
+ * 可判定者（winnerIndex/myIndex 皆 0/1 時以其判定，否則退回
+ * record.result）。finishedAt 為 ISO 字串（也接受 ms 數字），
+ * ratingDelta 可能缺（舊紀錄）→ 勝 +25／敗 -15。輸出 at 升冪、
+ * 最多 limit 筆（上限 20，取最新）。
+ */
+export function buildRecentRankedSummary(records, limit = LEADERBOARD_RECENT_LIMIT) {
+  const summary = [];
+  for (const r of Array.isArray(records) ? records : []) {
+    if (!r || r.ranked !== true) continue;
+    let result = null;
+    if ((r.winnerIndex === 0 || r.winnerIndex === 1)
+      && (r.myIndex === 0 || r.myIndex === 1)) {
+      result = r.winnerIndex === r.myIndex ? 'win' : 'loss';
+    } else if (r.result === 'win' || r.result === 'loss') {
+      result = r.result;
+    }
+    if (!result) continue;
+    const at = typeof r.finishedAt === 'number'
+      ? r.finishedAt
+      : Date.parse(r.finishedAt);
+    if (!Number.isFinite(at) || at <= 0) continue;
+    summary.push({
+      result,
+      delta: cleanRecentDelta(result, r.ratingDelta),
+      at: Math.floor(at),
+    });
+  }
+  return sanitizeLeaderboardRecent(summary, limit);
+}
+
+/**
+ * 組 leaderboard_submit payload（暱稱/分數/勝敗先在本機清理）。
+ * recent（批次23）：有傳入（即使空陣列）就清理後附上，伺服器
+ * 據此做嚴格驗證；完全沒傳 recent 欄位＝舊版 client，伺服器走
+ * 相容路徑（見 leaderboardStore.js 的 legacy 說明），所以這裡
+ * 不能無條件補 recent:[]，否則舊呼叫端行為會被默默改變。
+ */
+export function buildLeaderboardSubmitPayload({
+  playerId, nickname, rating, wins, losses, recent,
+} = {}) {
+  const payload = {
     type: 'leaderboard_submit',
     playerId: isValidLeaderboardPlayerId(playerId) ? playerId : '',
     nickname: sanitizeNickname(nickname),
@@ -208,6 +290,8 @@ export function buildLeaderboardSubmitPayload({ playerId, nickname, rating, wins
     wins: clampWinsLosses(wins),
     losses: clampWinsLosses(losses),
   };
+  if (recent !== undefined) payload.recent = sanitizeLeaderboardRecent(recent);
+  return payload;
 }
 
 /**

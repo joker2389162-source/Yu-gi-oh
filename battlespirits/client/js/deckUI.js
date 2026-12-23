@@ -9,7 +9,7 @@ import { recommendDecks } from './deckRecommend.js';
 import { buildAllTemplateDecks, templateDeckListText } from './deckTemplates.js';
 import { loadMatchRecords, computeMatchStats } from './matchRecords.js';
 import { colorLabel, loadAccessibility } from './accessibility.js';
-import { runDeckSimulation, simSummaryText, DECK_SIM_GAMES } from './deckSim.js';
+import { runDeckSimulation, simSummaryText, DECK_SIM_GAMES, runDeckSimMatrix, simMatrixText, buildSimMatrixLayout } from './deckSim.js';
 import { encodeDeckQr, qrSvgString, decodeDeckQrText, classifyQrText, sortedCardPoolIds, isQrScanSupported, scanQrWithCamera } from './qrShare.js';
 import {
   moveDeckEntry, moveDeckEntryById, computeCostCurve,
@@ -435,6 +435,7 @@ export function initDeckTab({ db, deckStore, startersData, setEditingDeckId, get
         <button id="deck-export-btn">複製卡表文字</button>
         <button id="deck-share-image-btn" type="button">🖼️ 下載牌組分享圖（PNG）</button>
         <button id="deck-sim-btn" type="button">🤖 AI 模擬 ${DECK_SIM_GAMES} 場估勝率</button>
+        <button id="deck-sim-matrix-btn" type="button">📊 批次模擬報告（對全部預組）</button>
       </div>
       <div id="deck-sim-result" class="deck-sim-result"></div>
       ${historyHtml(deck)}
@@ -501,6 +502,36 @@ export function initDeckTab({ db, deckStore, startersData, setEditingDeckId, get
         btn.textContent = '🩺 下載健檢分享圖（PNG）';
       }
     });
+
+    // 批次模擬報告（批次23）：對全部同賽制正式預組逐一模擬，勝率矩陣表。
+    root.querySelector('#deck-sim-matrix-btn').onclick = async (e) => {
+      const box = root.querySelector('#deck-sim-result');
+      if (!result.valid) { box.textContent = '❌ 牌組不合法，先修正上方錯誤再模擬。'; return; }
+      if (missingCardIds(deck).length) { box.textContent = '⏳ 完整卡池背景載入中，載入完成再模擬。'; return; }
+      const btn = e.currentTarget;
+      btn.disabled = true;
+      try {
+        const matrix = await runDeckSimMatrix(deck, startersData.starters, db, {
+          gamesPerOpponent: 4,
+          onProgress: (done, total) => { box.textContent = `📊 批次模擬中… ${done}/${total} 場（對全部同賽制預組逐一對打、先後攻交替）`; },
+        });
+        const layout = buildSimMatrixLayout(matrix);
+        const rowHtml = (r, bold = false) => `<tr${bold ? ' style="font-weight:700"' : ''}>
+          <td class="stats-name">${escHtml(r.opponentName)}</td>
+          <td>${escHtml(r.recordText)}</td>
+          <td><span style="display:inline-block;vertical-align:middle;width:90px;height:10px;background:rgba(127,127,127,.25);border-radius:5px;overflow:hidden"><span style="display:block;height:100%;width:${Math.round(r.bar.ratio * 100)}%;background:${r.color}"></span></span> ${escHtml(r.winRateText)}</td>
+          <td>${escHtml(r.grade)}</td><td>${escHtml(r.avgTurnsText)}</td></tr>`;
+        box.innerHTML = `${escHtml(simMatrixText(matrix))}
+          <div class="stats-table-wrap"><table class="stats-table">
+          <thead><tr><th>對手預組</th><th>戰績</th><th>勝率</th><th>評級</th><th>平均回合</th></tr></thead>
+          <tbody>${layout.rows.map((r) => rowHtml(r)).join('')}${rowHtml(layout.totalRow, true)}</tbody></table></div>
+          <div class="hint-small">每副預組模擬 4 場（先後攻各半）。AI 對打估計、僅供組牌相對比較，不計入戰績/段位；場數少時勝率波動大。</div>`;
+      } catch (err) {
+        box.textContent = '批次模擬失敗：' + err.message;
+      } finally {
+        btn.disabled = false;
+      }
+    };
 
     root.querySelector('#deck-sim-btn').onclick = async (e) => {
       const box = root.querySelector('#deck-sim-result');

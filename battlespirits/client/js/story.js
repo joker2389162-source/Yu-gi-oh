@@ -20,6 +20,14 @@
 // 純函式與 storage 分離（storage 可注入假物件），方便 Node 測試。
 // 通關稱號接既有成就系統：achievements.js 的 storyCleared 指標
 // （story-1/5/10/15/20/25/30），本模組只提供進度與稱號定義供 UI 顯示。
+//
+// 批次23 外傳挑戰關卡（STORY_SIDE_STAGES，story-x1~x5）：三部之後的
+// 特殊勝利條件挑戰，通關正傳 story-30 後依序解鎖，進度沿用同一份
+// progress.cleared。已知限制：profileSync 同步白名單只驗 story-<數字>
+// （見 shared/engine/profileSync.js 的 STORY_STAGE_ID_RE），外傳進度
+// 不會同步到雲端、換裝置不會跟過去；本機端 replaceStoryProgress 會
+// 保留本機外傳紀錄，雲端寫回不會把本機外傳進度洗掉。外傳不計入
+// storyClearedCount，成就/稱號門檻維持正傳 30 關不變。
 
 export const STORY_PROGRESS_KEY = 'bs_story_progress_v1';
 export const STORY_DIFFICULTY_LABELS = { easy: '簡單', normal: '普通', hard: '困難' };
@@ -285,6 +293,70 @@ export const STORY_STAGES = [
   },
 ];
 
+// ---- 外傳挑戰關卡（批次23，story-x1~x5）----
+// 第九座燈塔亮起之後的日常外傳：守燈人們各自出一道「贏法」的題目，
+// 每關除打贏之外還要達成 goal 特殊勝利條件才算通關（只贏沒達成
+// 不記錄，見 recordStorySideResult）。goal 形狀（type 五種各一關）：
+//   { type: 'minLife', value }        獲勝且剩餘生命 >= value
+//   { type: 'maxTurns', value }       在 value 回合內（雙方合計）獲勝
+//   { type: 'noLifeLoss' }            無傷獲勝（剩餘生命 >= 起始生命）
+//   { type: 'deckOut' }               以對手牌庫抽乾（deck-out）獲勝
+//   { type: 'lowLifeComeback', value } 以剩餘生命 <= value（絕境）獲勝
+// goalText 為白話說明（UI 直接顯示）；判定見 evaluateStorySideGoal。
+// 解鎖：x1 需通關正傳 story-30，之後依序（見 isStorySideUnlocked）。
+export const STORY_SIDE_STAGES = [
+  {
+    id: 'story-x1', chapter: '外傳一・留一盞燈', title: '留一盞燈給自己',
+    opponentName: '霧港領航員・阿嵐', opponentDeckId: 'ETR-GREEN', difficulty: 'hard',
+    intro: '第九座燈塔亮起後的第一個清晨，阿嵐在碼頭邊等你，手裡是當年那封邀請函：「三部故事都走完了，現在考你贏法。守燈人不能把自己燒光——這一場，贏的時候至少留 3 格生命給自己，證明你還走得回霧港。」',
+    outro: '阿嵐把邀請函折成紙船放進海裡：「留得住自己的人，才守得住燈。下一道題在黃玉劇場，歌留多說她那齣戲不等人。」',
+    hint: '特殊勝利條件：獲勝且剩餘生命至少 3。對手是綠色永恆預組、生命 6；別用生命換場面，防守與解場優先，血量見底就先穩住再反擊。',
+    special: { opponentLife: 6 },
+    goal: { type: 'minLife', value: 3 },
+    goalText: '獲勝，且你的剩餘生命至少 3 格',
+  },
+  {
+    id: 'story-x2', chapter: '外傳二・不等的戲', title: '潮汐退去之前',
+    opponentName: '劇場假面客・歌留多', opponentDeckId: 'ETR-YELLOW', difficulty: 'hard',
+    intro: '黃玉劇場的新戲只演退潮的那一小段時間，歌留多戴著半張假面站在台口：「潮水一漲，戲就散了。我的題目很簡單——在 14 回合之內贏我。慢吞吞的守燈人，可是追不上潮汐的。」',
+    outro: '假面下傳來笑聲，潮水正好漫過劇場的台階：「夠快。雪原的霜華聽說了，她的題目跟你正好相反——她要你一滴血都不流。」',
+    hint: '特殊勝利條件：14 回合內（雙方回合合計）獲勝。你多 2 點起始儲備核心，開局就鋪滿場面搶攻，別留核心打防守戰；拖過回合數就算贏也不算通關。',
+    special: { playerReserveBonus: 2 },
+    goal: { type: 'maxTurns', value: 14 },
+    goalText: '在 14 回合內（雙方回合合計）獲勝',
+  },
+  {
+    id: 'story-x3', chapter: '外傳三・無傷的雪', title: '雪原上不留腳印',
+    opponentName: '守墓人・霜華', opponentDeckId: 'ETR-WHITE', difficulty: 'hard',
+    intro: '銀零雪原下了整夜的雪，霜華站在墓前，腳邊的雪面沒有一絲腳印：「守墓人的規矩是活人勿擾，外傳的規矩是我定的——這一場，不許掉任何一格生命。雪原上不留腳印的人，才配守這裡的燈。」',
+    outro: '霜華望著依舊平整的雪面，難得放軟了聲音：「無傷而退，很好。潮汐圖書館的司書澪在等你，她的題目要你把一整座圖書館讀完。」',
+    hint: '特殊勝利條件：無傷獲勝（剩餘生命不低於起始生命 5）。你多 1 點起始儲備；每一波攻擊都要攔下或用 Flash 處理，寧可慢攻也不要漏傷。',
+    special: { playerReserveBonus: 1 },
+    goal: { type: 'noLifeLoss' },
+    goalText: '無傷獲勝（你的生命一格都不能掉）',
+  },
+  {
+    id: 'story-x4', chapter: '外傳四・讀完圖書館', title: '最後一頁',
+    opponentName: '潮汐圖書館司書・澪', opponentDeckId: 'ETR-BLUE', difficulty: 'hard',
+    intro: '退潮時的潮汐圖書館裡，司書澪抱著一疊還沒編目的書頁：「每一種顏色、每一個名字都寫在這裡。我的題目是——不要打我的生命，把我的牌庫讀到最後一頁。讀完的人，才有資格在空白頁上寫字。」',
+    outro: '最後一張牌翻開，澪把空白頁推到你面前：「讀完的人，寫下的字才有重量。最後一道題在紅雲峽谷，燼說，那是他欠你的。」',
+    hint: '特殊勝利條件：以對手牌庫抽乾（deck-out）獲勝，打生命歸零不算。你的生命 6、對手生命 8；用破棄牌庫的效果與拖長局消耗對手 40 張牌庫，自己先求活下來。',
+    special: { playerLife: 6, opponentLife: 8 },
+    goal: { type: 'deckOut' },
+    goalText: '以對手牌庫抽乾（deck-out）的方式獲勝',
+  },
+  {
+    id: 'story-x5', chapter: '外傳五・絕境的燈', title: '最後一格生命',
+    opponentName: '吹燈人・燼', opponentDeckId: 'ETR-RED', difficulty: 'hard',
+    intro: '紅雲峽谷的風裡，燼握著當年吹熄六座燈的那口氣：「最後一道題是我出的。當年我站在熄滅的燈前，以為只剩黑暗——這一場，你要在只剩 1 格生命的絕境裡贏我。燈快滅的時候還亮著的，才叫守燈人。」',
+    outro: '燼看著你僅剩的那一格生命，第一次把吹燈的氣息收了回去：「絕境裡亮著的燈，比九座燈塔都亮。外傳到此為止——接下來的故事，等你自己命名。」',
+    hint: '特殊勝利條件：以剩餘生命 1 獲勝。你的起始生命 3、多 2 點起始儲備，對手生命 7；要先承受傷害降到 1 格再反殺，太早贏或多掉一格都不算通關，節奏要算準。',
+    special: { playerLife: 3, playerReserveBonus: 2, opponentLife: 7 },
+    goal: { type: 'lowLifeComeback', value: 1 },
+    goalText: '以剩餘生命 1 格的絕境狀態獲勝',
+  },
+];
+
 // 故事分部（UI 分組顯示用）：第一部 story-1~10《六色燈塔》、
 // 第二部 story-11~20《第八色》、第三部 story-21~30《第九色》；
 // 後一部需通關前一部（依序解鎖保證）。unlockHint 為鎖定時 UI 提示。
@@ -314,14 +386,42 @@ function defaultStorage() {
   }
 }
 
-const stageIds = () => new Set(STORY_STAGES.map((s) => s.id));
+// 本機進度接受的關卡 id：正傳 30 關＋外傳 5 關（外傳不同步雲端，
+// 見檔頭限制說明；雲端寫回保留本機外傳紀錄見 replaceStoryProgress）。
+const stageIds = () => new Set(
+  [...STORY_STAGES, ...STORY_SIDE_STAGES].map((s) => s.id),
+);
 
-export function storyStageById(id) {
+/** 正傳關卡查詢（不含外傳；recordStoryResult 只認正傳，避免繞過外傳 goal）。 */
+function mainStoryStageById(id) {
   return STORY_STAGES.find((s) => s.id === id) || null;
 }
 
+/** 外傳關卡查詢（story-x1~x5，找不到回 null）。 */
+export function storySideStageById(id) {
+  return STORY_SIDE_STAGES.find((s) => s.id === id) || null;
+}
+
+/**
+ * 關卡查詢（正傳＋外傳都查得到）：playUI 取關卡套 special/回合上限
+ * 時不必分正傳外傳。注意記錄通關請分流：正傳用 recordStoryResult、
+ * 外傳用 recordStorySideResult（需 won 且達成 goal）。
+ */
+export function storyStageById(id) {
+  return mainStoryStageById(id) || storySideStageById(id);
+}
+
+/** storyStageById 的別名（語意上明示含外傳，供新接線處使用）。 */
+export const allStoryStageById = storyStageById;
+
+/** 正傳序號（0~29；外傳/未知 id 回 -1，成就與分部計算只看正傳）。 */
 export function storyStageIndex(id) {
   return STORY_STAGES.findIndex((s) => s.id === id);
+}
+
+/** 外傳序號（0~4；正傳/未知 id 回 -1）。 */
+export function storySideStageIndex(id) {
+  return STORY_SIDE_STAGES.findIndex((s) => s.id === id);
 }
 
 /** 關卡所屬分部（STORY_PARTS 項目，找不到回 null）。 */
@@ -403,9 +503,22 @@ export function loadStoryProgress(storage = defaultStorage()) {
   }
 }
 
-/** 整包取代本機進度（雲端合併結果寫回用，見 profile.js mergeRemoteProfile）。 */
+/**
+ * 整包取代本機進度（雲端合併結果寫回用，見 profile.js mergeRemoteProfile）。
+ * 外傳進度不同步雲端（profileSync 只驗 story-<數字>），雲端合併結果
+ * 不會帶外傳紀錄：寫回時保留本機既有外傳紀錄（傳入值若有外傳紀錄
+ * 則以傳入值為準），避免同步一次就洗掉本機外傳通關。正傳行為不變。
+ */
 export function replaceStoryProgress(progress, storage = defaultStorage()) {
   const cleaned = cleanStoryProgress(progress);
+  const local = loadStoryProgress(storage);
+  for (const stage of STORY_SIDE_STAGES) {
+    if (!cleaned.cleared[stage.id] && local.cleared[stage.id]) {
+      cleaned.cleared[stage.id] = local.cleared[stage.id];
+      cleaned.updatedAt = Math.max(cleaned.updatedAt || 0,
+        local.cleared[stage.id].updatedAt || 0);
+    }
+  }
   saveStoryProgress(cleaned, storage);
   return cleaned;
 }
@@ -425,8 +538,19 @@ export function storyClearedCount(progress = loadStoryProgress()) {
   return STORY_STAGES.filter((s) => progress?.cleared?.[s.id]).length;
 }
 
-/** 第 index 關是否已解鎖：第 1 關永遠解鎖，其餘要前一關通關。 */
+/**
+ * 第 index 關是否已解鎖：第 1 關永遠解鎖，其餘要前一關通關。
+ * 傳入外傳 id/關卡物件時改走外傳解鎖規則（isStorySideUnlocked），
+ * UI 列表渲染不必先分流；數字一律視為正傳序號。
+ */
 export function isStoryStageUnlocked(stageOrId, progress = loadStoryProgress()) {
+  if (typeof stageOrId === 'string' && storySideStageById(stageOrId)) {
+    return isStorySideUnlocked(stageOrId, progress);
+  }
+  if (stageOrId && typeof stageOrId === 'object'
+    && STORY_SIDE_STAGES.includes(stageOrId)) {
+    return isStorySideUnlocked(stageOrId, progress);
+  }
   const idx = typeof stageOrId === 'number'
     ? stageOrId
     : typeof stageOrId === 'string'
@@ -435,6 +559,49 @@ export function isStoryStageUnlocked(stageOrId, progress = loadStoryProgress()) 
   if (idx < 0) return false;
   if (idx === 0) return true;
   return !!progress?.cleared?.[STORY_STAGES[idx - 1].id];
+}
+
+/**
+ * 外傳關卡是否已解鎖：x1 需通關正傳 story-30，之後依序
+ * （x2 需 x1 通關，依此類推）。stageOrId 可傳 id、關卡物件，
+ * 或外傳序號數字 0~4。未知關卡回 false。
+ */
+export function isStorySideUnlocked(stageOrId, progress = loadStoryProgress()) {
+  const idx = typeof stageOrId === 'number'
+    ? stageOrId
+    : typeof stageOrId === 'string'
+      ? storySideStageIndex(stageOrId)
+      : STORY_SIDE_STAGES.indexOf(stageOrId);
+  if (idx < 0 || idx >= STORY_SIDE_STAGES.length) return false;
+  if (idx === 0) return !!progress?.cleared?.['story-30'];
+  return !!progress?.cleared?.[STORY_SIDE_STAGES[idx - 1].id];
+}
+
+/** 外傳已通關關數（不計入 storyClearedCount/成就門檻）。 */
+export function storySideClearedCount(progress = loadStoryProgress()) {
+  return STORY_SIDE_STAGES.filter((s) => progress?.cleared?.[s.id]).length;
+}
+
+/**
+ * 外傳總覽：{ stages, clearedCount, total, unlocked, unlockedCount,
+ * completed, nextStage }。unlocked＝外傳區是否已開啟（story-30 通關）；
+ * stages 為 STORY_SIDE_STAGES 原始定義（每關解鎖/通關狀態用
+ * isStorySideUnlocked 與 progress.cleared[id] 查，同 storyPartProgress 慣例）。
+ */
+export function storySideProgress(progress = loadStoryProgress()) {
+  const clearedCount = storySideClearedCount(progress);
+  const unlockedCount = STORY_SIDE_STAGES
+    .filter((s) => isStorySideUnlocked(s, progress)).length;
+  return {
+    stages: STORY_SIDE_STAGES,
+    clearedCount,
+    total: STORY_SIDE_STAGES.length,
+    unlocked: isStorySideUnlocked(0, progress),
+    unlockedCount,
+    completed: clearedCount >= STORY_SIDE_STAGES.length,
+    nextStage: STORY_SIDE_STAGES.find((s) => !progress?.cleared?.[s.id]
+      && isStorySideUnlocked(s, progress)) || null,
+  };
 }
 
 /** 下一個未通關且已解鎖的關卡（全通關回 null）。 */
@@ -451,11 +618,36 @@ export function storyTitles(progress = loadStoryProgress()) {
   return { titles, current: unlocked[unlocked.length - 1] || null, clearedCount: count };
 }
 
+// 通關寫入共用邏輯（正傳/外傳同一份紀錄形狀）：保留第一次通關時間、
+// turns 取歷來最少、deckName 跟著最佳那場走（平手或無回合資料時更新
+// 為本次），與雲端合併取優規則一致。回 firstClear（是否首次通關）。
+function writeStoryClear(progress, stageId, { turns, deckName, now }, storage) {
+  const prev = progress.cleared[stageId];
+  const when = now instanceof Date && !Number.isNaN(now.getTime()) ? now : new Date();
+  const thisTurns = Number.isFinite(turns) && turns > 0 ? Math.floor(turns) : null;
+  const isBest = thisTurns !== null && (prev?.turns == null || thisTurns <= prev.turns);
+  progress.cleared[stageId] = {
+    clearedAt: prev?.clearedAt || when.toISOString(),
+    turns: isBest ? thisTurns : prev?.turns ?? thisTurns,
+    deckName: isBest || !prev?.deckName
+      ? (typeof deckName === 'string' && deckName.trim()
+        ? deckName.trim().slice(0, 60) : prev?.deckName ?? null)
+      : prev.deckName,
+    attempts: prev?.attempts || 1,
+    updatedAt: when.getTime(),
+  };
+  progress.updatedAt = Math.max(progress.updatedAt || 0, when.getTime());
+  saveStoryProgress(progress, storage);
+  return !prev;
+}
+
 /**
  * 記錄一關結果。只在獲勝時寫通關（保留第一次通關時間、累計嘗試次數
  * 需由呼叫端在開打時先 recordStoryAttempt）；落敗不寫入 cleared，
  * 但回傳目前進度供 UI 顯示。回 { progress, firstClear, clearedCount, newTitles }
  * newTitles 為這次新解鎖的稱號（第一次通關且跨過門檻才有）。
+ * 只認正傳關卡：外傳 id 傳進來不記錄（外傳須達成 goal，見
+ * recordStorySideResult），避免 UI 誤用繞過特殊勝利條件。
  */
 export function recordStoryResult(stageId, {
   won = false, turns = null, deckName = null, now = new Date(),
@@ -465,26 +657,8 @@ export function recordStoryResult(stageId, {
     storyTitles(progress).titles.filter((t) => t.unlocked).map((t) => t.id),
   );
   let firstClear = false;
-  if (won && storyStageById(stageId)) {
-    const prev = progress.cleared[stageId];
-    firstClear = !prev;
-    const when = now instanceof Date && !Number.isNaN(now.getTime()) ? now : new Date();
-    // 最佳紀錄：turns 取歷來最少回合，deckName 跟著最佳那場走
-    // （平手或無回合資料時更新為本次），與雲端合併取優規則一致。
-    const thisTurns = Number.isFinite(turns) && turns > 0 ? Math.floor(turns) : null;
-    const isBest = thisTurns !== null && (prev?.turns == null || thisTurns <= prev.turns);
-    progress.cleared[stageId] = {
-      clearedAt: prev?.clearedAt || when.toISOString(),
-      turns: isBest ? thisTurns : prev?.turns ?? thisTurns,
-      deckName: isBest || !prev?.deckName
-        ? (typeof deckName === 'string' && deckName.trim()
-          ? deckName.trim().slice(0, 60) : prev?.deckName ?? null)
-        : prev.deckName,
-      attempts: prev?.attempts || 1,
-      updatedAt: when.getTime(),
-    };
-    progress.updatedAt = Math.max(progress.updatedAt || 0, when.getTime());
-    saveStoryProgress(progress, storage);
+  if (won && mainStoryStageById(stageId)) {
+    firstClear = writeStoryClear(progress, stageId, { turns, deckName, now }, storage);
   }
   const after = storyTitles(progress);
   return {
@@ -492,6 +666,127 @@ export function recordStoryResult(stageId, {
     firstClear,
     clearedCount: after.clearedCount,
     newTitles: after.titles.filter((t) => t.unlocked && !beforeTitles.has(t.id)),
+  };
+}
+
+// deck-out 判定字串：引擎實際結束理由為「開始步驟時牌組為0張
+// （deck-out）」（shared/engine/game.js nextStep），其餘結束理由
+// （生命歸零/surrender/特殊勝利/回合上限）都不含這些字。
+const DECK_OUT_RE = /牌組為0|牌庫|抽乾|deck-?out/i;
+
+/**
+ * 外傳特殊勝利條件判定（純函式）：stage 可傳關卡物件或 id；
+ * game 形狀 { winner, turnNumber, players:[{life},{life}], log?, endReason? }
+ * （winner 0＝玩家獲勝；log 含 {type:'game-end', reason}）。
+ * 回 { met, reason }，reason 為白話說明（含實際數字，UI 直接顯示）。
+ * 未獲勝/未結束一律 met:false；未知 goal 型別不假裝達成。
+ */
+export function evaluateStorySideGoal(stage, game) {
+  const st = typeof stage === 'string' ? storySideStageById(stage) : stage;
+  const goal = st?.goal;
+  if (!st || !goal?.type) return { met: false, reason: '這關沒有特殊勝利條件' };
+  if (!game || game.winner === null || game.winner === undefined) {
+    return { met: false, reason: '對局尚未結束' };
+  }
+  if (game.winner !== 0) return { met: false, reason: '未獲勝，特殊條件不成立' };
+  const life = game.players?.[0]?.life;
+  const turns = game.turnNumber;
+  switch (goal.type) {
+    case 'minLife': {
+      const met = Number.isFinite(life) && life >= goal.value;
+      return {
+        met,
+        reason: met
+          ? `獲勝且剩餘生命 ${life} 格（需至少 ${goal.value} 格），條件達成`
+          : `已獲勝，但剩餘生命 ${Number.isFinite(life) ? life : '?'} 格，未達至少 ${goal.value} 格`,
+      };
+    }
+    case 'maxTurns': {
+      const met = Number.isFinite(turns) && turns <= goal.value;
+      return {
+        met,
+        reason: met
+          ? `在第 ${turns} 回合獲勝（上限 ${goal.value} 回合），條件達成`
+          : `已獲勝，但用了 ${Number.isFinite(turns) ? turns : '?'} 回合，超過上限 ${goal.value} 回合`,
+      };
+    }
+    case 'noLifeLoss': {
+      const startLife = Number.isFinite(st.special?.playerLife)
+        ? st.special.playerLife : 5;
+      const met = Number.isFinite(life) && life >= startLife;
+      return {
+        met,
+        reason: met
+          ? `無傷獲勝（剩餘生命 ${life} 格，起始 ${startLife} 格），條件達成`
+          : `已獲勝，但剩餘生命 ${Number.isFinite(life) ? life : '?'} 格，低於起始 ${startLife} 格，不是無傷`,
+      };
+    }
+    case 'deckOut': {
+      const endReasons = [
+        game.endReason,
+        ...(Array.isArray(game.log)
+          ? game.log.filter((e) => e?.type === 'game-end').map((e) => e.reason)
+          : []),
+      ].filter((r) => typeof r === 'string');
+      const met = endReasons.some((r) => DECK_OUT_RE.test(r));
+      return {
+        met,
+        reason: met
+          ? '以對手牌庫抽乾（deck-out）獲勝，條件達成'
+          : '已獲勝，但不是以對手牌庫抽乾的方式獲勝',
+      };
+    }
+    case 'lowLifeComeback': {
+      const value = Number.isFinite(goal.value) ? goal.value : 1;
+      const met = Number.isFinite(life) && life >= 1 && life <= value;
+      return {
+        met,
+        reason: met
+          ? `以剩餘生命 ${life} 格的絕境狀態獲勝，條件達成`
+          : `已獲勝，但剩餘生命 ${Number.isFinite(life) ? life : '?'} 格，不是 ${value} 格的絕境狀態`,
+      };
+    }
+    default:
+      return { met: false, reason: `未知特殊條件型別：${goal.type}` };
+  }
+}
+
+/**
+ * 記錄外傳一關結果：只有 won && goalMet 才寫通關（只贏沒達成條件
+ * 不記錄、也不解鎖下一關）。goalMet 未傳時若有 game 則以
+ * evaluateStorySideGoal 判定，won 未傳時同理由 game.winner 推導。
+ * 回 { progress, recorded, firstClear, goalMet, goalReason,
+ *      clearedCount, sideClearedCount, storyClearedCount, newTitles }
+ * clearedCount/sideClearedCount 為外傳通關數，storyClearedCount 為
+ * 正傳通關數（成就口徑）；外傳不發稱號，newTitles 恆為 []。
+ */
+export function recordStorySideResult(stageId, {
+  won, goalMet, game = null, turns = null, deckName = null, now = new Date(),
+} = {}, storage = defaultStorage()) {
+  const stage = storySideStageById(stageId);
+  const evaluated = game ? evaluateStorySideGoal(stage || stageId, game) : null;
+  const wonFinal = won !== undefined ? !!won : game?.winner === 0;
+  const goalMetFinal = goalMet !== undefined ? !!goalMet : !!evaluated?.met;
+  const progress = loadStoryProgress(storage);
+  let firstClear = false;
+  let recorded = false;
+  if (stage && wonFinal && goalMetFinal) {
+    firstClear = writeStoryClear(progress, stageId, {
+      turns: turns ?? game?.turnNumber ?? null, deckName, now,
+    }, storage);
+    recorded = true;
+  }
+  const sideClearedCount = storySideClearedCount(progress);
+  return {
+    progress,
+    recorded,
+    firstClear,
+    goalMet: goalMetFinal,
+    goalReason: evaluated?.reason || null,
+    clearedCount: sideClearedCount,
+    sideClearedCount,
+    storyClearedCount: storyClearedCount(progress),
+    newTitles: [],
   };
 }
 
@@ -532,7 +827,9 @@ export function storySpecialText(stage) {
     parts.push(`對手起始儲備核心 ${sp.opponentReserveBonus > 0 ? '+' : ''}${sp.opponentReserveBonus}`);
   }
   if (sp.turnLimit) parts.push(`回合上限 ${sp.turnLimit} 回合（雙方合計，超過未獲勝判定落敗）`);
-  return parts.length ? parts.join('；') : '一般規則（雙方生命 5）';
+  const base = parts.length ? parts.join('；') : '一般規則（雙方生命 5）';
+  // 外傳關卡另附特殊勝利條件（goalText），UI 卡片一處顯示完整。
+  return stage?.goalText ? `${base}；特殊勝利條件：${stage.goalText}` : base;
 }
 
 /**

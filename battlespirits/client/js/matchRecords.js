@@ -115,6 +115,18 @@ export function buildMatchRecord(input = {}) {
       && input.opponentRating !== null && input.opponentRating !== undefined
       ? Math.min(9999, Math.max(0, Math.floor(Number(input.opponentRating))))
       : null,
+    // 批次23 全域榜防洗分：是否排位場＋實際段位變化（上報附近期
+    // 排位摘要驗證一致性用）。舊紀錄沒有 → ranked false/delta null，
+    // 摘要只採有標記的場次，不硬猜。
+    ranked: mode === 'online' && input.ranked === true,
+    ratingDelta: mode === 'online' && input.ranked === true
+      && Number.isFinite(Number(input.ratingDelta))
+      && input.ratingDelta !== null && input.ratingDelta !== undefined
+      ? Math.min(25, Math.max(-15, Math.floor(Number(input.ratingDelta)))) : null,
+    ratingAfter: mode === 'online' && input.ranked === true
+      && Number.isFinite(Number(input.ratingAfter))
+      && input.ratingAfter !== null && input.ratingAfter !== undefined
+      ? Math.min(9999, Math.max(0, Math.floor(Number(input.ratingAfter)))) : null,
   };
 }
 

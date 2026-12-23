@@ -223,6 +223,17 @@ function sanitizeMatchRecord(raw) {
       && Number.isFinite(Number(raw.opponentRating))
       ? Math.min(9999, Math.max(0, Math.floor(Number(raw.opponentRating))))
       : null,
+    // 批次23：排位標記＋段位變化隨同步保留（全域榜上報摘要用），
+    // 規則與 client matchRecords.js 一致。
+    ranked: raw.mode === 'online' && raw.ranked === true,
+    ratingDelta: raw.mode === 'online' && raw.ranked === true
+      && raw.ratingDelta !== null && raw.ratingDelta !== undefined
+      && Number.isFinite(Number(raw.ratingDelta))
+      ? Math.min(25, Math.max(-15, Math.floor(Number(raw.ratingDelta)))) : null,
+    ratingAfter: raw.mode === 'online' && raw.ranked === true
+      && raw.ratingAfter !== null && raw.ratingAfter !== undefined
+      && Number.isFinite(Number(raw.ratingAfter))
+      ? Math.min(9999, Math.max(0, Math.floor(Number(raw.ratingAfter)))) : null,
   };
 }
 
