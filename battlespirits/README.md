@@ -817,3 +817,19 @@ Battle Spirits 為 BANDAI 的商標與著作。本專案為原創「地基」開
   等場景對應），切頁/開謎題自動換曲（淡出淡入、不重疊），
   BGM 未開啟時只記場景偏好不出聲。
   SW 升 v26，版本號 v26-improvements24。
+
+## 改進批次 25（結束回合按鈕緊急修復）
+- 根因：結束回合/選單/教學任務按鈕位於 `pointer-events:none` 的
+  `.bf-topstack` 內卻未恢復 `auto`，按鈕看得到按不下去（iPhone
+  實機回報）。修復：topstack 內互動元素一律 `pointer-events:auto`，
+  加 `touch-action:manipulation`；對局中隱藏 PWA 安裝引導卡，
+  直式引導卡右側留給結束回合按鈕。
+- 對戰 UI 防呆總檢：本機/線上共用 `boardViewFlags` 判定主要按鈕
+  可用性，矩陣測試覆蓋各步驟×回合×待處理×觀戰×已結束。
+- 每日謎題進度雲端同步：隨同步碼 profile 備份（日期聯集、同日
+  solved 取 OR、attempts 取 max、solvedAt 取最早，上限 730 天；
+  舊 profile 相容不洗雲端）。
+- 新手首局引導：從沒打過一場且沒看過引導者，第一場一般 PvE
+  自動開引導教學卡（可隨時結束、只自動一次；故事/每日/活動/
+  雙人/線上不自動）。
+- SW 升 v27，版本號 v27-improvements25。

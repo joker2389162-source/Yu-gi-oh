@@ -690,6 +690,17 @@ body.in-battle:has(#tab-play.active) { overflow: hidden; }
   pointer-events: none;
 }
 .bf-topstack .tutorial-hint-bar { pointer-events: auto; width: 100%; box-sizing: border-box; }
+/* 緊急修復（批次25）：bf-next/bf-menu-btn/bf-menu/bf-mission 都在
+   pointer-events:none 的 bf-topstack 裡，過去沒恢復 auto，導致結束回合
+   與選單按鈕看得到卻按不下去（iPhone 實機回報）。互動元素一律 auto。 */
+.bf-topstack .bf-next, .bf-topstack .bf-menu-btn,
+.bf-topstack .bf-menu, .bf-topstack .bf-mission { pointer-events: auto; }
+.bf-next, .bf-menu-btn, .bf-menu button, .bf-mission button {
+  touch-action: manipulation; -webkit-tap-highlight-color: transparent;
+  -webkit-user-select: none; user-select: none;
+}
+/* 對局中不讓 PWA 安裝引導卡蓋住戰場按鈕（離開對局才顯示） */
+body.in-battle .pwa-install-card { display: none; }
 /* 教學任務出現時頂部堆疊右移縮窄，避開左中任務框 */
 .battlefield:has(.bf-mission) .bf-topstack { left: 59%; width: min(470px, 44vw); }
 .bf-turn-chip {
@@ -1899,7 +1910,7 @@ html[data-colorblind="on"] .color-badges { display: inline-flex; }
 }
 .collection-share-btn:disabled { opacity: .55; cursor: wait; }
 @media (max-width: 759.98px) {
-  .guided-tutorial-card { left: 8px; bottom: 8px; width: calc(100vw - 16px); max-height: 42dvh; }
+  .guided-tutorial-card { left: 8px; bottom: 8px; width: calc(100vw - 132px); max-height: 42dvh; } /* 右側留給結束回合按鈕 */
   .collection-share-btn { width: 100%; }
 }
 @media (prefers-reduced-motion: reduce) {

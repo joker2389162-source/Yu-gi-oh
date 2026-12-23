@@ -164,6 +164,28 @@ export function nextMission(ctx, seenIds = []) {
   return null;
 }
 
+// 對戰主要按鈕可用性（批次25 防呆總檢）：本機/線上共用同一判定，
+// 避免兩邊 viewFlags 各寫一份日後漂移。canAdvance＝結束回合/推進按鈕
+// 可按：我的回合、無待結算攻擊、無待選效果、未結束、非觀戰。
+// isBlockViewer：呼叫端判定「攔截決定權是否在 viewer」（本機看
+// controllingIndex、線上看 viewer!==activePlayerIndex）。
+export function boardViewFlags({ viewer, activePlayerIndex, step, pendingAttack = null,
+  pendingEffectChoice = null, winner = null, spectator = false, isBlockViewer = false } = {}) {
+  const mine = !spectator && viewer === activePlayerIndex;
+  const free = !pendingAttack && !pendingEffectChoice;
+  return {
+    isMyTurnMain: mine && ['main', 'main2'].includes(step) && free,
+    isMyCoreStep: mine && step === 'core' && free,
+    isMyAttackStep: mine && step === 'attack' && free,
+    isBlockDecision: !spectator && !!pendingAttack && pendingAttack.flashPhase === 'block'
+      && !pendingEffectChoice && !!isBlockViewer,
+    isFlashPriority: !spectator && !!pendingAttack
+      && ['preBlock', 'postBlock'].includes(pendingAttack.flashPhase)
+      && pendingAttack.flashPriority === viewer && !pendingEffectChoice,
+    canAdvance: mine && free && (winner === null || winner === undefined),
+  };
+}
+
 // 對手思考中指示：輪到對手行動、且不需要我做決定時顯示。
 // 我要做決定（攔截/Flash 優先權/效果選目標/爆發）時不顯示，避免跟
 // 「輪到你」的提示打架；對局結束也不顯示。

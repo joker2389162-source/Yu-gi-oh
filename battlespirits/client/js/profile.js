@@ -11,7 +11,7 @@ import {
   sanitizeNickname, validateNickname, sanitizeProfile, mergeProfiles,
   sanitizeFavoriteCards, favoriteCardIds,
   sanitizeFriendsSync, sanitizeWeeklyPassSync, sanitizeWeeklyEventSync,
-  sanitizeDeckHistorySync,
+  sanitizeDeckHistorySync, sanitizeDailyPuzzleSync,
 } from '../../shared/engine/profileSync.js';
 import { loadRankSync, replaceRank } from '../../shared/engine/rank.js';
 import { loadMatchRecords, replaceMatchRecords } from './matchRecords.js';
@@ -38,6 +38,9 @@ const WEEKLY_EVENT_KEY = 'bs_weekly_event_v1';
 // 上傳前用來 prune 已刪除牌組的孤兒歷史（見下方說明）。
 const DECK_HISTORY_KEY = 'bs_deck_history_v1';
 const DECKS_KEY = 'bs_decks_v1';
+// 每日謎題（批次25）：直接讀寫 bs_daily_puzzle_v1 的 days，不 import
+// dailyPuzzle.js（謎題題庫不進首屏模組圖）。鍵名/形狀與 dailyPuzzle.js 一致。
+const DAILY_PUZZLE_KEY = 'bs_daily_puzzle_v1';
 
 function readJsonKey(storage, key, fallback) {
   try {
@@ -100,6 +103,20 @@ function exportDeckHistorySyncPayload(storage) {
 function replaceDeckHistoryFromSync(deckHistorySync, storage) {
   const clean = pruneDeckHistoryOrphans(sanitizeDeckHistorySync(deckHistorySync), storage);
   writeJsonKey(storage, DECK_HISTORY_KEY, clean);
+  return clean;
+}
+
+function exportDailyPuzzleSyncPayload(storage) {
+  const raw = readJsonKey(storage, DAILY_PUZZLE_KEY, null);
+  return sanitizeDailyPuzzleSync(raw && typeof raw === 'object' ? raw.days : null);
+}
+function replaceDailyPuzzleFromSync(dailyPuzzleSync, storage) {
+  const clean = sanitizeDailyPuzzleSync(dailyPuzzleSync);
+  // 寫回形狀與 dailyPuzzle.js savePuzzleProgress 一致：{ version:1, days }，
+  // 每筆補 dateKey 欄位（本機 cleanPuzzleDay 會再清理一次）。
+  const days = Object.fromEntries(Object.entries(clean)
+    .map(([dateKey, rec]) => [dateKey, { dateKey, ...rec }]));
+  writeJsonKey(storage, DAILY_PUZZLE_KEY, { version: 1, days });
   return clean;
 }
 
@@ -222,6 +239,7 @@ export function exportProfilePayload(storage = defaultStorage()) {
     weeklyPass: exportWeeklySyncPayload(storage), // 批次17：每週歷史/裝備
     weeklyEvent: exportWeeklyEventSyncPayload(storage), // 批次20：活動每週戰績（同週取 max 合併）
     deckHistory: exportDeckHistorySyncPayload(storage), // 批次22：版本歷史逐副聯集（孤兒先 prune）
+    dailyPuzzle: exportDailyPuzzleSyncPayload(storage), // 批次25：謎題進度日期聯集/同日取優
     updatedAt: Date.now(),
   });
 }
@@ -245,6 +263,7 @@ export function mergeRemoteProfile(remote, storage = defaultStorage()) {
   replaceWeeklyFromSync(profile.weeklyPass, storage); // 每週歷史聯集/裝備較新勝
   replaceWeeklyEventFromSync(profile.weeklyEvent, storage); // 活動戰績聯集/同週取 max、首勝取最早
   replaceDeckHistoryFromSync(profile.deckHistory, storage); // 版本歷史逐副聯集寫回（已刪牌組孤兒 prune）
+  replaceDailyPuzzleFromSync(profile.dailyPuzzle, storage); // 謎題進度聯集寫回（連勝/累計完成跨裝置）
   // 暱稱連同它的更新時間一起寫回，之後再上傳不會把舊暱稱當新暱稱壓回去。
   writeNickname(profile.nickname, profile.nicknameUpdatedAt, storage);
   return stats;

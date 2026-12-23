@@ -87,7 +87,8 @@ export const PROFILE_SYNC_LIMITS = {
   maxFriends: 100, // 好友列表上限（與 client friends.js MAX_FRIENDS 一致）
   maxFriendTombstones: 200, // 好友刪除墓碑上限（保留最新，180 天過期修剪）
   maxWeeklyHistory: 52, // 每週任務歷史上限（一年）
-  maxWeeklyEventWeeks: 26, // 限時活動戰績上限（半年，與 client weeklyEvent.js 一致）
+  maxWeeklyEventWeeks: 26,
+  maxPuzzleDays: 730, // 每日謎題紀錄上限（兩年，與 dailyRecords 一致） // 限時活動戰績上限（半年，與 client weeklyEvent.js 一致）
   maxDeckHistoryDecks: 50, // 有版本歷史的牌組數上限（保留最新活動者）
   maxDeckHistoryVersions: 20, // 每副牌組版本上限（與 client deckHistory.js 一致）
   maxDeckHistoryMainEntries: 60, // 單版快照主卡組卡種上限（正常牌組約 15 種上下）
@@ -156,6 +157,7 @@ export function emptyProfile() {
     weeklyPass: emptyWeeklyPassSync(),
     weeklyEvent: emptyWeeklyEventSync(),
     deckHistory: emptyDeckHistorySync(),
+    dailyPuzzle: emptyDailyPuzzleSync(),
     updatedAt: 0,
   };
 }
@@ -726,6 +728,61 @@ export function mergeWeeklyEventSync(local, remote, { now = Date.now() } = {}) {
   };
 }
 
+// ---- 每日謎題進度同步（批次25）----
+// dailyPuzzle = { [dateKey]: { puzzleId, solved, attempts, solvedAt } }，
+// 形狀同 client/js/dailyPuzzle.js 本機 days（bs_daily_puzzle_v1 的 days）。
+// solvedAt 本機為 ISO 字串；未解強制 null。合併：日期聯集、同日 solved
+// 取 OR、attempts 取 max（不相加防來回同步灌水）、solvedAt 取最早、
+// puzzleId 跟 attempts 較多者。
+const PUZZLE_ID_RE = /^[a-z0-9][a-z0-9-]{0,63}$/;
+export function emptyDailyPuzzleSync() { return {}; }
+export function sanitizeDailyPuzzleSync(raw, { now = Date.now() } = {}) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return emptyDailyPuzzleSync();
+  const entries = [];
+  for (const [dateKey, v] of Object.entries(raw)) {
+    if (!DATE_KEY_RE.test(dateKey) || !v || typeof v !== 'object') continue;
+    const solved = v.solved === true;
+    const attempts = Number.isFinite(v.attempts)
+      ? Math.min(9999, Math.max(0, Math.floor(v.attempts))) : 0;
+    let solvedAt = solved ? cleanIso(v.solvedAt) : null;
+    if (solvedAt && Date.parse(solvedAt) > now + CLOCK_SKEW_MS) {
+      solvedAt = new Date(now + CLOCK_SKEW_MS).toISOString();
+    }
+    entries.push([dateKey, {
+      puzzleId: typeof v.puzzleId === 'string' && PUZZLE_ID_RE.test(v.puzzleId) ? v.puzzleId : null,
+      solved, attempts, solvedAt,
+    }]);
+  }
+  entries.sort((a, b) => a[0].localeCompare(b[0]));
+  const out = {};
+  for (const [k, rec] of entries.slice(-PROFILE_SYNC_LIMITS.maxPuzzleDays)) out[k] = rec;
+  return out;
+}
+export function mergeDailyPuzzleSync(local, remote, { now = Date.now() } = {}) {
+  const a = sanitizeDailyPuzzleSync(local, { now });
+  const b = sanitizeDailyPuzzleSync(remote, { now });
+  const merged = { ...a };
+  for (const [dateKey, rec] of Object.entries(b)) {
+    const prev = merged[dateKey];
+    if (!prev) { merged[dateKey] = rec; continue; }
+    const solvedAts = [prev.solvedAt, rec.solvedAt].filter(Boolean).sort();
+    merged[dateKey] = {
+      puzzleId: rec.attempts > prev.attempts
+        ? (rec.puzzleId || prev.puzzleId) : (prev.puzzleId || rec.puzzleId),
+      solved: prev.solved || rec.solved,
+      attempts: Math.max(prev.attempts, rec.attempts),
+      solvedAt: (prev.solved || rec.solved) ? (solvedAts[0] || null) : null,
+    };
+  }
+  const dailyPuzzle = sanitizeDailyPuzzleSync(merged, { now });
+  return {
+    dailyPuzzle,
+    daysAdded: Object.keys(dailyPuzzle).filter((k) => !(k in a)).length,
+    solvedAdded: Object.entries(dailyPuzzle)
+      .filter(([k, r]) => r.solved && !a[k]?.solved).length,
+  };
+}
+
 // ---- 牌組版本歷史同步（批次22）----
 // deckHistory = { [deckId]: [snapshot...] }，snapshot 同 client
 // deckHistory.js 形狀 { savedAt, reason, name, format, main:[{id,qty}],
@@ -961,6 +1018,8 @@ export function sanitizeProfile(raw, { now = Date.now() } = {}) {
     weeklyEvent: sanitizeWeeklyEventSync(raw.weeklyEvent, { now }),
     // 舊 profile 無 deckHistory（批次22 前）→ 空（相容，不洗掉雲端版本歷史）。
     deckHistory: sanitizeDeckHistorySync(raw.deckHistory, { now }),
+    // 舊 profile 無 dailyPuzzle（批次25 前）→ 空（相容，不洗掉雲端謎題進度）。
+    dailyPuzzle: sanitizeDailyPuzzleSync(raw.dailyPuzzle, { now }),
     updatedAt: cleanTimestamp(raw.updatedAt, now),
   };
 }
@@ -1037,6 +1096,7 @@ export function mergeProfiles(local, remote, { now = Date.now() } = {}) {
   const weeklyMerge = mergeWeeklyPassSync(a.weeklyPass, b.weeklyPass, { now });
   const weeklyEventMerge = mergeWeeklyEventSync(a.weeklyEvent, b.weeklyEvent, { now });
   const deckHistoryMerge = mergeDeckHistorySync(a.deckHistory, b.deckHistory, { now });
+  const dailyPuzzleMerge = mergeDailyPuzzleSync(a.dailyPuzzle, b.dailyPuzzle, { now });
 
   const profile = {
     version: 1,
@@ -1053,6 +1113,7 @@ export function mergeProfiles(local, remote, { now = Date.now() } = {}) {
     weeklyPass: weeklyMerge.weeklyPass,
     weeklyEvent: weeklyEventMerge.weeklyEvent,
     deckHistory: deckHistoryMerge.deckHistory,
+    dailyPuzzle: dailyPuzzleMerge.dailyPuzzle,
     updatedAt: Math.max(a.updatedAt, b.updatedAt, now),
   };
   return {
@@ -1087,6 +1148,10 @@ export function mergeProfiles(local, remote, { now = Date.now() } = {}) {
         .reduce((s, versions) => s + versions.length, 0),
       deckHistoryDecksAdded: deckHistoryMerge.decksAdded,
       deckHistoryDecksTotal: Object.keys(deckHistoryMerge.deckHistory).length,
+      dailyPuzzleDaysAdded: dailyPuzzleMerge.daysAdded,
+      dailyPuzzleSolvedAdded: dailyPuzzleMerge.solvedAdded,
+      dailyPuzzleSolvedTotal: Object.values(dailyPuzzleMerge.dailyPuzzle)
+        .filter((r) => r.solved).length,
     },
   };
 }

@@ -109,6 +109,30 @@ function defaultStorage() {
   try { return typeof localStorage !== 'undefined' ? localStorage : null; } catch { return null; }
 }
 
+// 首局自動引導（批次25）：從沒打過任何一場、也沒看過引導的新手，
+// 第一場一般 PvE 自動開引導卡（可隨時結束、不鎖死）。教學/故事/每日/
+// 活動/錦標賽/合作/雙人/線上不自動開，避免打擾有目的的對局。
+export function shouldAutoStartFirstGuided({ mode, recordMode = null, special = false,
+  matchRecordCount = 0, guidedProgress = null } = {}) {
+  if (mode !== 'pve' || special) return false;
+  if (recordMode && recordMode !== 'pve') return false;
+  if (matchRecordCount > 0) return false;
+  if (guidedProgress) return false; // 看過/完成/自動開過就不重複打擾
+  return true;
+}
+// 自動開過就記一筆（即使馬上關掉也不再自動彈；手動入口永遠可重開）。
+export function markGuidedAutoStarted(storage = defaultStorage(), now = () => new Date()) {
+  if (!storage || loadGuidedProgress(storage)) return false;
+  try {
+    storage.setItem(GUIDED_TUTORIAL_KEY, JSON.stringify({
+      version: 1, completedSteps: 0, reachedSteps: 0,
+      totalSteps: GUIDED_STEPS.length, done: false,
+      completedAt: null, updatedAt: now().toISOString(),
+    }));
+    return true;
+  } catch { return false; }
+}
+
 // 讀已存進度（無/損壞回 null）。形狀：
 // { version, completedSteps, reachedSteps, totalSteps, done, completedAt, updatedAt }
 export function loadGuidedProgress(storage = defaultStorage()) {

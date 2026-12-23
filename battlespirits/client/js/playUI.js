@@ -8,7 +8,7 @@ import { NetClient, reconnectBanner, normalizeRoomCode, buildRoomInviteUrl, pars
 import { dateKeyOf, dailyPlan, loadDailyRecords, recordDailyResult, dailySummary, DAILY_DIFFICULTY_LABELS } from './dailyChallenge.js';
 import { cardArtHtml, KEYWORD_LABELS } from './cardView.js';
 import { stepHint, tutorialSeen } from './tutorial.js';
-import { mountGuidedTutorial, loadGuidedProgress } from './guidedTutorial.js'; // 批次22：引導式實戰教學
+import { mountGuidedTutorial, loadGuidedProgress, shouldAutoStartFirstGuided, markGuidedAutoStarted } from './guidedTutorial.js'; // 批次22：引導式實戰教學
 import {
   CHAPTER2_MISSIONS, applyChapter2Scenario, pickChapter2Cards,
   loadChapter2Progress, markChapter2MissionDone,
@@ -28,7 +28,7 @@ import {
 import { ensureOwnFriendIdentity } from './friends.js';
 import { colorBadgesHtml, battleKeyAction, boardAriaSummary, handCardAriaLabel, fieldCardAriaLabel } from './accessibility.js';
 import { recordSeasonRating } from './season.js';
-import { actionPrompt, handCardStatus, nextStepLabel, shouldAutoAdvance, AUTO_STEP_MESSAGES, STEP_PLAIN_LABELS, combatSummary, nextMission, TUTORIAL_MISSIONS, opponentThinking } from './boardUx.js';
+import { actionPrompt, handCardStatus, nextStepLabel, shouldAutoAdvance, AUTO_STEP_MESSAGES, STEP_PLAIN_LABELS, combatSummary, nextMission, TUTORIAL_MISSIONS, opponentThinking, boardViewFlags } from './boardUx.js';
 import { fanTransform, fanOverlap, lifeCrystals, shouldShowRotateOverlay, isPortraitViewport, logLine } from './battlefield.js';
 import { loadRank, applyRankResult, rankTierFor, rankResultText, RANK_WIN_POINTS, RANK_LOSS_POINTS } from '../../shared/engine/rank.js';
 import { preloadDeckArt, preloadStateArt } from './cardArtPreload.js';
@@ -1236,6 +1236,9 @@ export function initPlayTab({ db, deckStore, startersData }) {
   function startGuidedTutorial() {
     if (guidedUi) { const ui = guidedUi; guidedUi = null; ui.close(); }
     startTutorialMatch();
+    mountGuided();
+  }
+  function mountGuided() {
     guidedUi = mountGuidedTutorial({
       onAction: (action) => {
         // 放核心升 Lv：場上點選放核心的既有路徑只在 Core 步驟觸發，
@@ -1340,6 +1343,17 @@ export function initPlayTab({ db, deckStore, startersData }) {
     fxReset(); // 開局第一份盤面只當基準，不播開局抽牌等音效/動畫
     runAiUntilBlocked();
     renderBoard();
+    // 首局自動引導（批次25）：新手第一場一般 PvE 自動掛引導卡。
+    if (!guidedUi && shouldAutoStartFirstGuided({
+      mode, recordMode,
+      special: !!(daily || story || weekly || tournament || coop || chapter2),
+      matchRecordCount: loadMatchRecords().length,
+      guidedProgress: loadGuidedProgress(),
+    })) {
+      markGuidedAutoStarted();
+      mountGuided();
+      renderBoard(); // 同步引導狀態推導＋高亮
+    }
   }
 
   // Flash 窗口推進：AI 有優先權就自動打 Flash/放棄，AI 防守就決定攔截；
@@ -1586,14 +1600,11 @@ export function initPlayTab({ db, deckStore, startersData }) {
     lm.replay?.captureFromEngine(state, g.log);
     recordLocalIfEnded(lm);
 
-    const viewFlags = {
-      isMyTurnMain: viewer === g.activePlayerIndex && ['main', 'main2'].includes(g.currentStep) && !g.pendingAttack && !g.pendingEffectChoice,
-      isMyCoreStep: viewer === g.activePlayerIndex && g.currentStep === 'core' && !g.pendingAttack && !g.pendingEffectChoice,
-      isMyAttackStep: viewer === g.activePlayerIndex && g.currentStep === 'attack' && !g.pendingAttack && !g.pendingEffectChoice,
-      isBlockDecision: !!g.pendingAttack && g.pendingAttack.flashPhase === 'block' && !g.pendingEffectChoice && controllingIndex(lm) === viewer,
-      isFlashPriority: !!g.pendingAttack && ['preBlock', 'postBlock'].includes(g.pendingAttack.flashPhase) && g.pendingAttack.flashPriority === viewer && !g.pendingEffectChoice,
-      canAdvance: viewer === g.activePlayerIndex && !g.pendingAttack && !g.pendingEffectChoice && g.winner === null,
-    };
+    const viewFlags = boardViewFlags({
+      viewer, activePlayerIndex: g.activePlayerIndex, step: g.currentStep,
+      pendingAttack: g.pendingAttack, pendingEffectChoice: g.pendingEffectChoice,
+      winner: g.winner, isBlockViewer: controllingIndex(lm) === viewer,
+    });
 
     const hint = (lm.tutorial && hintsOn()) ? stepHint({
       winner: g.winner,
@@ -2132,14 +2143,11 @@ export function initPlayTab({ db, deckStore, startersData }) {
     }
     const viewer = net.playerIndex;
     const spectator = !!net.spectator;
-    const viewFlags = {
-      isMyTurnMain: !spectator && viewer === state.activePlayerIndex && ['main', 'main2'].includes(state.step) && !state.pendingAttack && !state.pendingEffectChoice,
-      isMyCoreStep: !spectator && viewer === state.activePlayerIndex && state.step === 'core' && !state.pendingAttack && !state.pendingEffectChoice,
-      isMyAttackStep: !spectator && viewer === state.activePlayerIndex && state.step === 'attack' && !state.pendingAttack && !state.pendingEffectChoice,
-      isBlockDecision: !spectator && !!state.pendingAttack && state.pendingAttack.flashPhase === 'block' && !state.pendingEffectChoice && viewer !== state.activePlayerIndex,
-      isFlashPriority: !spectator && !!state.pendingAttack && ['preBlock', 'postBlock'].includes(state.pendingAttack.flashPhase) && state.pendingAttack.flashPriority === viewer && !state.pendingEffectChoice,
-      canAdvance: !spectator && viewer === state.activePlayerIndex && !state.pendingAttack && !state.pendingEffectChoice && state.winner === null,
-    };
+    const viewFlags = boardViewFlags({
+      viewer, activePlayerIndex: state.activePlayerIndex, step: state.step,
+      pendingAttack: state.pendingAttack, pendingEffectChoice: state.pendingEffectChoice,
+      winner: state.winner, spectator, isBlockViewer: viewer !== state.activePlayerIndex,
+    });
     // 音效/動畫：線上只收到 state，用 recentLog 內容差異去重；
     // 第一份 state（開局/重連）fxPrevRecentLog 為 null，只當基準不重播舊事件。
     const newEntries = fxPrevRecentLog === null
