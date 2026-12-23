@@ -26,8 +26,8 @@ import { savedOrDefaultServerUrl } from './serverUrl.js';
 import { generateSyncCode, validateSyncCode, uploadAccount, downloadAccount } from './deckSyncClient.js';
 import { loadNickname, saveNickname, exportProfilePayload, mergeRemoteProfile, loadFavoriteCardIdSet } from './profile.js';
 import {
-  recordSeasonRating, seasonSummary, seasonLabel, seasonSettlementText,
-  acknowledgeSeasonSettlement, clearSeason,
+  recordSeasonRating, seasonSummary, seasonSettlementText,
+  acknowledgeSeasonSettlement, clearSeason, loadSeasonState, seasonRewardTotals,
 } from './season.js';
 import {
   computeAchievements, loadSeenAchievements, newlyUnlockedIds,
@@ -320,23 +320,32 @@ export function initStatsTab({ db = null } = {}) {
     </div>`;
   }
 
-  // 賽季與獎勵（批次10）：每月結算當月最高段位，跨月顯示結算提示。
-  // recordSeasonRating 冪等：同月更新峰值、跨月自動結算上月（見 season.js）。
+  // 賽季與獎勵（批次10＋批次18 發放/段位牆）：每月結算當月最高段位，
+  // 跨月結算時依最高段位發放徽章＋榮譽稱號＋徽章點數（同一賽季只發
+  // 一次，見 season.js grants 帳本），歷季最高段位展示在歷史段位牆。
+  // recordSeasonRating 冪等：同月更新峰值、跨月自動結算上月並發放。
   function seasonSectionHtml(rating) {
     const { state } = recordSeasonRating({ rating });
     const sum = seasonSummary(state, { rating });
-    const historyHtml = sum.history.length
-      ? `<div class="season-history">${sum.history.slice(0, 6).map((h) =>
-        `<span class="season-history-item" title="${escHtml(h.rewardDesc)}">${escHtml(seasonLabel(h.seasonKey))}：${h.badge} ${escHtml(h.tierLabel)}（最高 ${h.peakRating} 分）</span>`).join('')}</div>`
-      : '<p class="hint-small">尚無已結算賽季；本月結束後，下個月第一次開啟會結算本月最高段位。</p>';
+    const wallHtml = sum.historyWall.length
+      ? `<div class="season-wall" aria-label="歷史段位牆">${sum.historyWall.map((h) => `
+        <div class="season-wall-card season-wall-card--${escHtml(h.tierId)}${h.isBest ? ' season-wall-card--best' : ''}" title="${escHtml(h.rewardDesc)}">
+          <span class="season-wall-badge" aria-hidden="true">${h.badge}</span>
+          <strong>${escHtml(h.label)}</strong>
+          <span>${h.tierIcon} ${escHtml(h.tierLabel)}・最高 ${h.peakRating} 分</span>
+          <small>「${escHtml(h.honorTitle)}」＋${h.rewardPoints} 徽章點數${h.isBest ? '・歷季最佳' : ''}</small>
+        </div>`).join('')}</div>`
+      : '<p class="hint-small">尚無已結算賽季；本月結束後，下個月第一次開啟會結算本月最高段位並發放獎勵，歷季段位會展示在這面歷史段位牆上。</p>';
     return `<div class="season-stats">
       <h5>🗓️ ${escHtml(sum.label)}（剩 ${sum.daysLeft} 天）</h5>
       ${sum.pending ? `<div class="season-settlement" role="status">
         <span>${escHtml(seasonSettlementText(sum.pending))}</span>
         <button id="season-ack-btn" type="button">知道了</button>
       </div>` : ''}
-      <p class="hint-small">本月最高 ${sum.peakTier.icon} ${sum.peakTier.label}（${sum.peakRating} 分），月底結算預計獲得 ${sum.reward.badge} ${escHtml(sum.reward.title)}。${sum.nextReward ? `再 ${sum.nextReward.pointsToNext} 分達${sum.nextReward.tier.label}，獎勵升級為 ${sum.nextReward.badge} ${escHtml(sum.nextReward.title)}。` : '已是最高獎勵。'}賽季只結算榮譽徽章，段位分不重置。</p>
-      ${historyHtml}
+      <p class="hint-small">本月最高 ${sum.peakTier.icon} ${sum.peakTier.label}（${sum.peakRating} 分），月底結算預計獲得 ${sum.reward.badge} ${escHtml(sum.reward.title)}＋${sum.reward.points} 徽章點數（榮譽稱號「${escHtml(sum.reward.honorTitle)}」）。${sum.nextReward ? `再 ${sum.nextReward.pointsToNext} 分達${sum.nextReward.tier.label}，獎勵升級為 ${sum.nextReward.badge} ${escHtml(sum.nextReward.title)}＋${sum.nextReward.points} 點。` : '已是最高獎勵。'}賽季只結算榮譽，段位分不重置；同一賽季獎勵只發放一次。</p>
+      <p class="season-points">🎖️ 累計徽章點數 ${sum.badgePoints} 點・已結算 ${sum.settlements} 季${sum.bestHistory ? `・歷季最佳 ${sum.bestHistory.tierIcon} ${escHtml(sum.bestHistory.tierLabel)}（${sum.bestHistory.peakRating} 分）` : ''}</p>
+      <h6 class="season-wall-title">🧱 歷史段位牆</h6>
+      ${wallHtml}
     </div>`;
   }
 
@@ -357,6 +366,12 @@ export function initStatsTab({ db = null } = {}) {
       favoriteCount: loadFavoriteCardIdSet().size,
       rating: loadRank().rating,
       storyCleared: storyClearedCount(loadStoryProgress()),
+      // 賽季榮譽指標（批次18）：段位區已先 recordSeasonRating 結算/發放，
+      // 這裡讀帳本累計即可（歷史隨同步碼還原後帳本自動重建）。
+      ...(() => {
+        const totals = seasonRewardTotals(loadSeasonState());
+        return { seasonSettlements: totals.settlements, seasonBadgePoints: totals.badgePoints };
+      })(),
     });
     lastAchievements = result.achievements;
     const newly = new Set(newlyUnlockedIds(result.achievements, loadSeenAchievements()));
@@ -371,7 +386,7 @@ export function initStatsTab({ db = null } = {}) {
     </div>`).join('');
     return `<div class="achievements-stats">
       <h4>🏅 成就徽章（已解鎖 ${result.unlockedCount} / ${result.total}）</h4>
-      <p class="hint-small">依勝場、連勝、每日挑戰、收藏牌組、段位與故事模式通關自動解鎖；用同步碼還原戰績後徽章會跟著回來。${result.nextClosest ? `最接近解鎖：${result.nextClosest.icon} ${escHtml(result.nextClosest.title)}（還差 ${result.nextClosest.remaining} ${result.nextClosest.unit}）。` : '全部成就已解鎖！'}</p>
+      <p class="hint-small">依勝場、連勝、每日挑戰、收藏牌組、段位、故事模式通關與賽季結算榮譽自動解鎖；用同步碼還原戰績後徽章會跟著回來。${result.nextClosest ? `最接近解鎖：${result.nextClosest.icon} ${escHtml(result.nextClosest.title)}（還差 ${result.nextClosest.remaining} ${result.nextClosest.unit}）。` : '全部成就已解鎖！'}</p>
       <div class="achievements-grid">${cards}</div>
     </div>`;
   }

@@ -99,7 +99,7 @@ function fakeStorage() {
   assert.equal(r.state.current.seasonKey, '2027-04');
   // 壞資料清理
   assert.deepEqual(sanitizeSeasonState({ current: { seasonKey: 'bad' }, history: [null, { seasonKey: '2026-13' }] }),
-    { current: null, history: [], pending: null, acknowledgedKeys: [] }); // 批次11 新增已確認清單
+    { current: null, history: [], pending: null, acknowledgedKeys: [], grants: [] }); // 批次18 新增發放帳本
   const sum = seasonSummary(loadSeasonState(storage), { rating: 410, now: new Date(2027, 3, 15) });
   assert.equal(sum.label, '2027 年 4 月賽季');
   assert.equal(sum.daysLeft, 16);

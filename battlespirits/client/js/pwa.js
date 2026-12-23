@@ -1,7 +1,7 @@
 // PWA：註冊 service worker、安裝提示、更新。
 // 更新策略（修 Safari 停舊版）：註冊後主動 reg.update()，回前景與每 30 分鐘再查；
 // 有新版且不在對局中就自動 skipWaiting+reload 一次，對局中才顯示「有新版，點此更新」。
-export const APP_VERSION = 'v19-improvements17';
+export const APP_VERSION = 'v20-improvements18';
 
 export function shouldAutoApplyUpdate({ inBattle = false, hasWaiting = false } = {}) {
   return !!hasWaiting && !inBattle;

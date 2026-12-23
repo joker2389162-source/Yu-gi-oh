@@ -1,11 +1,14 @@
-// 故事模式（批次15 第一部 10 關＋批次16 第二部 10 關，共 20 關）：
-// 原創劇情關卡依序解鎖（第二部第 11 關需先通關第一部第 10 關）、
-// 通關記錄存 localStorage（bs_story_progress_v1），並隨 profile 同步碼
-// 雲端備份（shared/engine/profileSync.js 的 storyProgress，聯集合併）。
+// 故事模式（批次15 第一部＋批次16 第二部＋批次18 第三部，各 10 關、
+// 共 30 關）：原創劇情關卡依序解鎖（第二部第 11 關需先通關第一部
+// 第 10 關、第三部第 21 關需先通關第二部第 20 關）、通關記錄存
+// localStorage（bs_story_progress_v1），並隨 profile 同步碼雲端備份
+// （shared/engine/profileSync.js 的 storyProgress，聯集合併；該層只驗
+// story-<數字> 格式且上限 64 關，第三部沿用同一儲存/同步方式）。
 // 劇情與角色皆為本專案原創，不使用官方劇情/角色；對手牌組沿用既有
 // 預組（startersData），難度遞增靠 AI 難度＋對手預組（標準→永恆）
-// ＋特殊條件。第一部內部已分第一～四章，第二部接續第五～八章，
-// 避免章名重複；「部」由 STORY_PARTS 以關卡序號劃分（前 10／後 10）。
+// ＋特殊條件。第一部內部已分第一～四章，第二部接續第五～八章、
+// 第三部接續第九～十二章，避免章名重複；「部」由 STORY_PARTS 以
+// 關卡序號劃分（每部 10 關）。
 //
 // 特殊條件的實作方式（據實標示）：引擎 Game 沒有起始生命/回合上限
 // 選項，比照教學第二章（tutorialChapter2.applyChapter2Scenario）在
@@ -16,7 +19,7 @@
 //
 // 純函式與 storage 分離（storage 可注入假物件），方便 Node 測試。
 // 通關稱號接既有成就系統：achievements.js 的 storyCleared 指標
-// （story-1/5/10/15/20），本模組只提供進度與稱號定義供 UI 顯示。
+// （story-1/5/10/15/20/25/30），本模組只提供進度與稱號定義供 UI 顯示。
 
 export const STORY_PROGRESS_KEY = 'bs_story_progress_v1';
 export const STORY_DIFFICULTY_LABELS = { easy: '簡單', normal: '普通', hard: '困難' };
@@ -192,22 +195,115 @@ export const STORY_STAGES = [
     hint: '最終關：對手生命 8、多 2 點起始儲備、困難 AI＋紅色永恆預組；你的生命 4、多 1 點起始儲備，回合上限 26。把兩部學到的都用上。',
     special: { playerLife: 4, opponentLife: 8, opponentReserveBonus: 2, playerReserveBonus: 1, turnLimit: 26 },
   },
+  // ---- 第三部《第九色》（批次18，story-21~30）----
+  // 第八座燈塔亮起後，被記住的顏色沉進海底，化作一座只在退潮時
+  // 出現的「潮汐圖書館」：每一種顏色、每一個名字都被潮水寫成一頁。
+  // 但最近，書頁上的名字開始被逐一借走——借名的人沒有自己的名字，
+  // 只能披著別人的顏色行走。燼與無明同行，追查「未名者」與第九色：
+  // 那不是第八色之後的另一種顏色，而是還沒有被命名、屬於未來的顏色。
+  // 難度：全關困難 AI＋永恆預組，特殊條件由單一壓力逐步疊加，
+  // 最終關嚴於第二部最終關（無起始儲備加成、回合上限更短）。
+  {
+    id: 'story-21', chapter: '第九章・未名的潮汐', title: '退潮時的圖書館',
+    opponentName: '原野信使・雷音', opponentDeckId: 'ETR-GREEN', difficulty: 'hard',
+    intro: '第八座燈塔亮起的第三十天，碧雷原野的風帶來鹹味，雷音站在退潮露出的石階前，腳下是一座沉在海底的圖書館：「潮水每晚把顏色寫成書頁。今早，我的名字那一頁被撕走了——先打一場，確認站在我面前的是你，不是借了我名字的東西。」',
+    outro: '石階盡頭的大門緩緩開啟，門楣上刻著八種顏色的名字，第九格是空白的。雷音低聲說：「借名的人往黃玉劇場去了。那裡的人，最擅長戴別人的臉。」',
+    hint: '第三部開局即困難 AI＋綠色永恆預組，對手起始生命 6。先穩住場面，別被快速展開牽著走。',
+    special: { opponentLife: 6 },
+  },
+  {
+    id: 'story-22', chapter: '第九章・未名的潮汐', title: '借來的假面',
+    opponentName: '劇場假面客・歌留多', opponentDeckId: 'ETR-YELLOW', difficulty: 'hard',
+    intro: '黃玉劇場今晚演《借名之人》，歌留多戴著一張寫滿名字的假面，台詞卻一句也想不起來：「我的名字被借走了，連戲都演不下去。贏了我，我就把後台那面『名字牆』給你看——上面少了誰，一目了然。」',
+    outro: '名字牆上，六色守燈人的名字都在，唯獨你的名字只剩一半。歌留多摘下假面：「借名者借走一半，是在等你自己把另一半送過去。青樹森的蒼梧，昨晚也夢見自己的名字變淡了。」',
+    hint: '你的起始生命只有 4。黃色永恆預組節奏快，防守時保留 Flash 應對攻擊步驟，別貪鋪場。',
+    special: { playerLife: 4 },
+  },
+  {
+    id: 'story-23', chapter: '第十章・借名之人', title: '名字變淡的森林',
+    opponentName: '守林人・蒼梧', opponentDeckId: 'ETR-BLUE', difficulty: 'hard',
+    intro: '青樹森的樹幹上，蒼梧親手刻的名字正一筆一筆變淡。他站在第八座燈塔的光暈邊緣：「被記住的顏色不會褪，但名字會被借。想進潮汐圖書館的深處，先證明你的名字還喊得動你——用對戰喊。」',
+    outro: '蒼梧把一片刻著你名字的樹皮交給你：「帶著它，潮水就認得你。白妙工坊的小錬說，他驗出了借名者留下的墨——那墨是用沒有顏色的水調的。」',
+    hint: '回合上限 20 回合。藍色永恆預組擅長拖長局，場面成形就果斷進攻，別被拖到上限。',
+    special: { turnLimit: 20 },
+  },
+  {
+    id: 'story-24', chapter: '第十章・借名之人', title: '無色之墨',
+    opponentName: '工坊學徒・小錬', opponentDeckId: 'ETR-WHITE', difficulty: 'hard',
+    intro: '小錬把一滴無色之墨滴進驗芯爐，爐火燒出一行字：『借名者，未名者也。』他抓起牌組，難得嚴肅：「師父說，沒有名字的人借名字，是想被叫一次。想帶走這瓶墨去對質，先贏我——危險的東西只交給贏家，老規矩。」',
+    outro: '小錬把墨瓶封好：「未名者住在塔下之海，圖書館的最深處。去之前先過暗紫沼澤——夜鴞說，他昨晚聽見有人在數名字，數到你的就停了。」',
+    hint: '對手多 1 點起始儲備、回合上限 22 回合。白色永恆預組防守厚實，攻擊時機要算準，別浪費在無效交換。',
+    special: { opponentReserveBonus: 1, turnLimit: 22 },
+  },
+  {
+    id: 'story-25', chapter: '第十章・借名之人', title: '數名字的低語',
+    opponentName: '沼澤守夜人・夜鴞', opponentDeckId: 'ETR-PURPLE', difficulty: 'hard',
+    intro: '暗紫沼澤的霧裡，夜鴞坐在燈塔下，數著潮水送來的名字：「阿嵐、緋音、蒼梧……數到你，霧就自己停了。」他抬起頭，「吹燈人數核心，褪色者數顏色，未名者數名字。陪我打一場，讓我確認你的名字還在你身上。」',
+    outro: '夜鴞把一枚寫著你名字的貝殼交給你：「潮汐圖書館認名字不認臉。紅雲峽谷的燼在等你——他的名字，是第一個被借走的。」',
+    hint: '你的起始生命 4、對手生命 6。紫色永恆預組後勁強，解場時機留給關鍵精靈，攻守都要算準。',
+    special: { playerLife: 4, opponentLife: 6 },
+  },
+  {
+    id: 'story-26', chapter: '第十一章・塔下之海', title: '沒有名字的吹燈人',
+    opponentName: '吹燈人・燼', opponentDeckId: 'ETR-RED', difficulty: 'hard',
+    intro: '紅雲峽谷，燼站在風裡，影子卻沒有跟上來：「我的名字被借走了，現在連影子都不認我。未名者說，只要我把你的名字交出去，就還我。」他舉起牌組，眼底沒有灰，只有倔強，「我拒絕了。想確認我還是我，就打贏我——不許留手，老規矩。」',
+    outro: '燼的影子慢慢回到腳邊。他望向海的方向：「未名者不是要偷名字，是想知道『被叫名字』是什麼感覺。無明在銀零雪原等我們，他說塔下之海的門，只為有名字的人開。」',
+    hint: '對手多 2 點起始儲備、回合上限 20 回合，開局壓力極大。手牌不順先防守，等對手核心耗在鋪場上再反擊。',
+    special: { opponentReserveBonus: 2, turnLimit: 20 },
+  },
+  {
+    id: 'story-27', chapter: '第十一章・塔下之海', title: '無明的門',
+    opponentName: '初代守燈人的影子・無明', opponentDeckId: 'ETR-BLUE', difficulty: 'hard',
+    intro: '銀零雪原的墓前，無明站在第八座燈塔的灰白光裡，自己的名字第一次刻在墓碑旁：「我被記住之後，才發現圖書館最深處還有一頁空白——那是未名者的頁，寫了一百年，一個字也沒有。」他舉起牌組，「想開塔下之海的門，先證明你的名字經得起潮水沖。」',
+    outro: '墓碑旁的雪化開，露出通往海底的階梯。無明說：「第九色不在塔上，在所有名字被寫完之後，還剩下的那一頁。霜華守著階梯的最後一段。」',
+    hint: '你的起始儲備核心 -1、對手生命 7，資源戰。開局精打細算，每一點核心都要花在能站住場面的精靈上。',
+    special: { playerReserveBonus: -1, opponentLife: 7 },
+  },
+  {
+    id: 'story-28', chapter: '第十一章・塔下之海', title: '守階人的規矩',
+    opponentName: '守墓人・霜華', opponentDeckId: 'ETR-WHITE', difficulty: 'hard',
+    intro: '海底階梯的盡頭，霜華站在潮汐圖書館的正門前，門上掛著所有被借走的名字：「守墓人的規矩，活人勿擾；守階人的規矩，沒有名字的人勿擾。」她看著你，「你的名字只剩一半。想進去，先贏我，證明那一半還夠重。」',
+    outro: '霜華側身讓路，門上的名字一片片亮起：「未名者在最深處的空白頁前等你。他借走的名字都在這裡——他從來沒有用過任何一個，只是每天讀一遍。」',
+    hint: '你的起始生命只有 3，但多 2 點起始儲備；對手也多 1 點。用資源換速度，開局鋪滿場面搶節奏。',
+    special: { playerLife: 3, playerReserveBonus: 2, opponentReserveBonus: 1 },
+  },
+  {
+    id: 'story-29', chapter: '第十二章・第九色', title: '空白頁前的灰',
+    opponentName: '褪色者・灰', opponentDeckId: 'ETR-PURPLE', difficulty: 'hard',
+    intro: '圖書館最深處，灰坐在空白頁前，身邊堆著借來的名字，一個也沒戴上：「我曾經是被忘記的顏色，現在我守著還沒有名字的顏色。」他抬起頭，臉上是所有被記住的人的五官，「未名者就在這一頁裡。想見他，先回答我——沒有名字的東西，值得被記住嗎？用對戰回答。」',
+    outro: '灰把空白頁推向你，頁面深處傳來一個聲音，輕得像潮水退去：「我借了那麼多名字，只是想聽一次，有人叫的是我。」頁面開始浮現第九種顏色的微光。',
+    hint: '對手生命 8、多 1 點起始儲備、回合上限 20 回合。紫色永恆預組契約展開成形前，盡量壓低對手生命。',
+    special: { opponentLife: 8, opponentReserveBonus: 1, turnLimit: 20 },
+  },
+  {
+    id: 'story-30', chapter: '第十二章・第九色', title: '第九色',
+    opponentName: '未名者・空白頁', opponentDeckId: 'ETR-RED', difficulty: 'hard',
+    intro: '空白頁翻開，未名者站在第九種顏色的微光裡，披著你被借走的那一半名字：「六色是燈塔，第七色是六色一起亮著的樣子，第八色是被記得。」他舉起牌組，「那第九色呢？想替我命名，就先用你一路走來的所有名字，來回答。」',
+    outro: '第九座燈塔在潮汐圖書館的屋頂亮起，顏色無法形容——因為它還沒有名字，正等著未來的人去命名。未名者把借走的名字一片片還回去，輕聲說：「原來第九色，是『還沒被命名，所以誰都能成為的顏色』。」霧港的清晨，第三封邀請函放在碼頭上，署名欄是空白的，等你寫下。',
+    hint: '最終關：對手生命 8、多 2 點起始儲備、困難 AI＋紅色永恆預組；你的生命 4、沒有起始儲備加成，回合上限 24（嚴於第二部最終關）。把三部學到的都用上。',
+    special: { playerLife: 4, opponentLife: 8, opponentReserveBonus: 2, turnLimit: 24 },
+  },
 ];
 
 // 故事分部（UI 分組顯示用）：第一部 story-1~10《六色燈塔》、
-// 第二部 story-11~20《第八色》；第二部需通關第一部（依序解鎖保證）。
+// 第二部 story-11~20《第八色》、第三部 story-21~30《第九色》；
+// 後一部需通關前一部（依序解鎖保證）。unlockHint 為鎖定時 UI 提示。
 export const STORY_PARTS = [
-  { id: 'part-1', label: '第一部《六色燈塔》', startIndex: 0, endIndex: 9 },
-  { id: 'part-2', label: '第二部《第八色》', startIndex: 10, endIndex: 19 },
+  { id: 'part-1', label: '第一部《六色燈塔》', shortLabel: '第一部', startIndex: 0, endIndex: 9, unlockHint: null },
+  { id: 'part-2', label: '第二部《第八色》', shortLabel: '第二部', startIndex: 10, endIndex: 19, unlockHint: '通關第一部後解鎖' },
+  { id: 'part-3', label: '第三部《第九色》', shortLabel: '第三部', startIndex: 20, endIndex: 29, unlockHint: '通關第二部後解鎖' },
 ];
 
-// 通關稱號（與 achievements.js 的 story-1/5/10/15/20 成就對應，UI 顯示用）。
+// 通關稱號（與 achievements.js 的 story-1/5/10/15/20/25/30 成就對應，
+// UI 顯示用；結局稱號為 30 關「第九色的命名者」）。
 export const STORY_TITLES = [
   { id: 'story-title-1', icon: '🕯️', title: '點燈人', desc: '通關故事模式第 1 關', target: 1 },
   { id: 'story-title-5', icon: '🏮', title: '六色巡禮者', desc: '通關故事模式 5 關', target: 5 },
   { id: 'story-title-10', icon: '🌈', title: '第七色的見證者', desc: '通關故事模式第一部 10 關', target: 10 },
   { id: 'story-title-15', icon: '🧭', title: '霧海領航者', desc: '通關故事模式 15 關', target: 15 },
-  { id: 'story-title-20', icon: '🌌', title: '第八色的守燈人', desc: '通關故事模式全部 20 關', target: 20 },
+  { id: 'story-title-20', icon: '🌌', title: '第八色的守燈人', desc: '通關故事模式第二部 20 關', target: 20 },
+  { id: 'story-title-25', icon: '📚', title: '潮汐圖書館的讀者', desc: '通關故事模式 25 關', target: 25 },
+  { id: 'story-title-30', icon: '✒️', title: '第九色的命名者', desc: '通關故事模式全部 30 關', target: 30 },
 ];
 
 function defaultStorage() {
@@ -240,7 +336,7 @@ export function storyPartOf(stageOrId) {
 
 /**
  * 各分部進度：[{ ...part, stages, clearedCount, total, completed, unlocked }]
- * 第二部 unlocked＝第一部全通關（第 11 關依序解鎖的等價條件）。
+ * 後一部 unlocked＝前一部全通關（該部第一關依序解鎖的等價條件）。
  */
 export function storyPartProgress(progress = loadStoryProgress()) {
   return STORY_PARTS.map((part, i) => {
@@ -495,17 +591,21 @@ export function storySummary(progress = loadStoryProgress()) {
   const next = nextStoryStage(progress);
   const { current } = storyTitles(progress);
   const parts = storyPartProgress(progress);
-  const part2 = parts[1];
+  // 目前推進到的分部＝最後一個已解鎖者；其後一部（若有）顯示待解鎖。
+  const activePart = [...parts].reverse().find((p) => p.unlocked) || parts[0];
+  const lockedPart = parts[parts.indexOf(activePart) + 1] || null;
   return {
     clearedCount,
     total: STORY_STAGES.length,
     parts,
+    activePart,
     nextStage: next,
     currentTitle: current,
     text: clearedCount >= STORY_STAGES.length
-      ? `🌌 故事模式全通關（${clearedCount}/${STORY_STAGES.length}）${current ? `・稱號「${current.title}」` : ''}`
+      ? `✒️ 故事模式全通關（${clearedCount}/${STORY_STAGES.length}）${current ? `・稱號「${current.title}」` : ''}`
       : `📖 故事模式進度 ${clearedCount}/${STORY_STAGES.length}`
-        + (part2.unlocked ? `・第二部 ${part2.clearedCount}/${part2.total}` : '・第二部待解鎖（通關第一部後開啟）')
+        + `・${activePart.shortLabel} ${activePart.clearedCount}/${activePart.total}`
+        + (lockedPart ? `・${lockedPart.shortLabel}待解鎖（${lockedPart.unlockHint.replace('解鎖', '開啟')}）` : '')
         + `${next ? `・下一關：第 ${storyStageIndex(next.id) + 1} 關「${next.title}」` : ''}`
         + `${current ? `・稱號「${current.title}」` : ''}`,
   };

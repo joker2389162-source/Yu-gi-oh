@@ -221,6 +221,24 @@ function splitConditionalTail(body) {
       m = m18;
     }
   }
+  // 批次18A：主效果＋條件尾巴泛化（戻したとき/そのカードが〜なら/
+  // その中に〜あれば/規格のとき等，條件片段在句中）。主效果先結算、
+  // 尾巴延遲判定；兩邊都要有動作才拆。
+  if (!m) {
+    const mGen = body.match(/、([^、。]{0,65}?(?:戻したとき|破壊したとき|消滅したとき|破棄したとき|除外したとき|配置したとき|召喚したとき|セットしたとき|手札に加えたとき|コアを置いたとき|置いたとき|そのカードが[^、。]{1,45}(?:なら|のとき)|それが[^、。]{1,45}(?:なら|のとき)|その中に[^、。]{1,45}あれば|[^、。]{1,45}カードがあれば|系統[:：]?「[^」]+」(?:\/「[^」]+」)*を持つ[^、。]{1,30}なら|(?:赤|緑|紫|白|青|黄)の[^、。]{1,25}のとき|『(?:相手|自分)のターン』なら|[^、。]{1,40}裏向きのカードが\d+枚以上なら|[^、。]{1,40}カードなら))(?=、|手札|手元|破壊|ドロー|相手|自分|この|ボイド|召喚|配置|\d|すべて)/);
+    if (mGen && /(?:し|でき|置き|戻し|破棄|破壊|オープン|指定|比べ)/.test(body.slice(0, mGen.index))) {
+      m = mGen;
+    }
+  }
+  // 批次18A：無逗號條件尾巴（コアN個になったとき破壊する／スピリットが
+  // 消滅したとき、／N個置いたとき、／それが〜のとき、等）。主效果先結算、
+  // 尾巴延遲依場上核心數/消滅事件/放置數/開啟卡規格判定。
+  if (!m) {
+    const m18a = body.match(/、([^、。]{0,55}?(?:コア\d+個になったとき|コアが\d+個になったとき|スピリットが消滅したとき|消滅したとき|\d+個置いたとき|\d+枚置いたとき|置いたとき|0枚になったとき|Lvが上がったとき|消滅しなかったとき|破壊しなかったとき|破棄しなかったとき|それが[^、。]{1,40}のとき|そのカードが[^、。]{1,40}のとき))(?=、|破壊|ドロー|相手|自分|この|ボイド|手札)/);
+    if (m18a && /(?:し|でき|置き|戻し|破棄|破壊|オープン|指定|加え|比べ)/.test(body.slice(0, m18a.index))) {
+      m = m18a;
+    }
+  }
   if (!m || m.index === 0) return [{ body, deferredCondition: false }];
   const main = body.slice(0, m.index + 1);
   const tail = body.slice(m.index + 1);
@@ -253,20 +271,32 @@ function conditionalSentenceGroups(body) {
     // 「〜のとき手札に加える」無逗號型；できない型條件句（しなければ
     // 〜できない）也拆，支付由對應限制路徑真執行。
     let t = s;
-    for (let i = 0; i < 5; i++) {
-      const next = t.replace(/^(?:さらに、|その後、|また、|ターンに\d+回、?|ステップに\d+回、?|〔[^〕]*〕\s*|このターンの間、|このバトルの間、|【セット中】)/, '');
+    for (let i = 0; i < 6; i++) {
+      const next = t.replace(/^(?:さらに、|その後、|また、|ターンに\d+回(?:まで)?、?|ステップに\d+回、?|〔[^〕]*〕\s*|このターンの間、|このバトルの間、|このメインステップの間、|この効果発揮後、|ステップ終了時、|【(?:セット中|合体時|煌臨中)】|《合体時》|《合体条件[:：][^》]*》\s*|［ミラージュ[^］]*］)/, '');
       if (next === t) break;
       t = next;
     }
     if (/^(?:そうしたとき|そうしたなら|このとき|そのとき)、/.test(t)) return true;
-    if (/発揮されない|重複しない/.test(t)) return false;
-    const m = t.match(/^(.{1,80}?)(?:とき|なら|なければ|している間|いる間|ある間|場合|あれば|いれば)、/)
-      || t.match(/^(.{1,80}?のとき)(?=[^、は])/);
+    // 批次18A：入替再發揮註記句／開啟・破棄卡規格句／ else 分支句也拆，
+    // 各自延遲判定（入替事件/開啟卡池/破棄卡池），不拖主效果成部分解析。
+    if (/^この効果は、?[^。]*ときにも発揮する/.test(t)) return true;
+    // 指定對象狀態分歧（それが、回復状態なら疲労させ…）依存前句指定，不拆
+    if (/^それが、(?:回復状態|疲労状態)なら/.test(t)) return false;
+    if (/^(?:その中に|それが|そのカードが|破棄したカード|他のカードのとき|それ以外のとき|相手が[^。]*しなければ|この効果が無効になったとき)/.test(t)) return true;
+    if (/重複しない/.test(t) && !/とき、/.test(t)) return false;
+    const m = t.match(/^(.{1,90}?)(?:とき|なら|なければ|している間|いる間|ある間|場合|あれば|いれば)(?:、|は、|は(?=[^、])|(?=\d)|(?=すべて)|(?=手札)|(?=破壊)|(?=ドロー)|しか使えない)/)
+      || t.match(/^(.{1,90}?のとき)(?=[^、は])/);
     return !!m && !/このターンの間|このバトルの間/.test(m[1]);
   };
   const groups = [];
   for (const s of sentences) {
     if (groups.length && isCondStart(s)) groups.push(s);
+    // 批次18A：條件句後的「さらに、/その後、」獨立追加句拆開，避免
+    // 無條件追加效果被前段條件閘門擋下（依存句 そのカードは/残った
+    // カードは 不在此列，仍併回條件句）。
+    else if (groups.length && /^(?:さらに|その後)、/.test(s)
+        && /(?:とき|なら|なければ|あれば|いれば|いる間|ある間)、/.test(groups[groups.length - 1])
+        && parseActions({ body: s }).length) groups.push(s);
     else if (groups.length) groups[groups.length - 1] += s;
     else groups.push(s);
   }
@@ -289,9 +319,16 @@ function conditionalSentenceGroups(body) {
 // それが・そのカードが〜のとき／ブロックされなかったとき等）時，條件要
 // 等主效果結算後才判定得到，標 deferredCondition 讓引擎延遲判定。
 function isDeferredHead(body) {
-  const head = body.replace(/^〔[^〕]*〕\s*/, '')
-    .replace(/^(?:さらに、|その後、|また、)/, '');
-  return /^(?:この効果で|そうしたとき|そうしたなら|それが|そのカードが|その中に|[^。]{0,40}カードがあれば|ブロックされなかったとき|解封条件を満たしたとき|破壊したとき|消滅したとき|破棄したとき|破棄できなかったとき|戻したとき|戻せなかったとき|手札に加えたとき|コアを置いたとき|[^。]{0,20}を戻したなら|戻したなら)/.test(head);
+  let head = body.replace(/^〔[^〕]*〕\s*/, '');
+  for (let i = 0; i < 5; i++) {
+    const next = head.replace(/^(?:さらに、|その後、|また、|ターンに\d+回(?:まで)?、?|この効果発揮後、|ステップ終了時、)/, '');
+    if (next === head) break;
+    head = next;
+  }
+  // 批次18A：開啟卡規格（Xカードのとき/「X」のとき/コストN以上のとき）、
+  // 破棄卡規格、else 分支、負事件、對手不支付、入替註記、數值結果
+  // （N枚戻したなら/N個置いたとき）都等主效果結算後才判定得到。
+  return /^(?:この効果で|そうしたとき|そうしたなら|それが|そのカードが|その中に|[^。]{0,40}カードがあれば|ブロックされなかったとき|解封条件を満たしたとき|破壊したとき|消滅したとき|破棄したとき|破棄できなかったとき|戻したとき|戻せなかったとき|手札に加えたとき|コアを置いたとき|[^。]{0,20}を戻したなら|戻したなら|破棄したカード|他のカードのとき|それ以外のとき|相手が[^。]*しなければ|この効果は、?[^。]*ときにも発揮する|\d+枚(?:以上)?戻したなら|\d+枚戻したなら|\d+個置いたとき|\d+枚置いたとき|破棄しなかったとき|戻さなかったとき|消滅しなかったとき|[^、。]{1,50}カードのとき|「[^」]+」のとき|コスト\d+(?:以上|以下)のとき|その(?:スピリット|バースト)が[^。]*のとき|発動したカードが|手札に加えたカードが|オープンしたカードが)/.test(head);
 }
 
 // 把效果文字拆成條款。條款邊界：[Lv..]／［Lv..］／[メイン]／[フラッシュ]／
@@ -424,16 +461,20 @@ export function splitClauses(text) {
             .replace(/(?:左右|右|左)?合体条件[:：][^。【《]*/g, '').trim();
           const headBody = canonicalizeBody(headClean);
           if (headClean.includes('。') && parseActions({ body: headBody }).length) {
-            clauses.push({
-              index: clauses.length, lv, lvTiming, kind, burstCondition,
-              triggerRaw: null,
-              trigger: kind === 'effect' ? inferTrigger(headBody) : kind,
-              body: headBody,
-              deferredCondition: isDeferredHead(headBody),
-              oncePerTurn: /ターンに1回|ターン1回|〔ターンに1回/.test(headClean),
-              optional: /できる/.test(headBody),
-              raw: headerPrefix + headClean,
-            });
+            // 批次18A：回收段同樣做句子級條件拆分，避免主效果與條件
+            // 追加效果黏成一條部分解析。
+            for (const group of conditionalSentenceGroups(headBody)) {
+              clauses.push({
+                index: clauses.length, lv, lvTiming, kind, burstCondition,
+                triggerRaw: null,
+                trigger: kind === 'effect' ? inferTrigger(group.body) : kind,
+                body: group.body,
+                deferredCondition: group.deferredCondition || isDeferredHead(group.body),
+                oncePerTurn: /ターンに1回|ターン1回|〔ターンに1回/.test(headClean),
+                optional: /できる/.test(group.body),
+                raw: headerPrefix + headClean,
+              });
+            }
           }
         }
         const tailClean = stripHeaderPrefix(tail);
@@ -5671,6 +5712,296 @@ export function parseActions(clause) {
     }
   }
 
+  // ---- 批次18A：拆句後首句/註記句動作（真結算）----
+  if (!has('chooseEffect')) {
+    // 開啟牌庫頂（單句型）：peekDeckTop 記錄開啟卡池，供後續條件子條款
+    // 以開啟卡規格判定；不入手（入手由條件子條款的 search/draw 結算）。
+    if (!has('peekDeckTop') && !has('search')) {
+      const openM = B.match(/^(?:〔[^〕]*〕\s*)?(?:お互い、)?(?:自分の|相手の)?デッキを上から(\d+)枚(?:まで|ずつ)?オープン(?:する|できる|していく)。?$/) || B.match(/ことで、(?:自分の|相手の)?デッキを上から(\d+)枚オープンする。?$/)
+        || B.match(/^(?:自分の|相手の)?デッキを上から、[^。]*同じ枚数オープンしていく。?$/)
+        || B.match(/^(?:自分の|相手の)?デッキの上から(\d+)枚のカードの内容を見ることができる。?$/);
+      if (openM) {
+        add('peekDeckTop', {
+          side: /相手のデッキ/.test(B) ? 'opponent' : 'own',
+          count: openM[1] ? Number(openM[1]) : 3,
+          openPool: true,
+        });
+      }
+    }
+    // 範圍破棄（1～2枚破棄する）：自動策略取上限真破棄
+    if (!has('mill')) {
+      const rangeM = B.match(/(自分の|相手の)デッキを上から(\d+)～(\d+)枚破棄/);
+      if (rangeM) {
+        add('mill', {
+          side: rangeM[1] === '相手の' ? 'opponent' : 'own',
+          count: Number(rangeM[3]),
+        });
+      }
+    }
+    // 指定對象（單句型）：記錄本回合指定對象，供「指定した対象」條件判定
+    if (!has('designateTarget')
+        && /(?:相手の|自分の)?(?:BP\d+以下|コスト\d+以下)?の?(?:相手の|自分の)?(?:スピリット|アルティメット|ネクサス|ブレイヴ)(?:\/アルティメット)?\d*体を指定(?:する|できる)/.test(B.trim())
+        || (!has('designateTarget')
+          && /^スピリット\d+体を指定する。?$/.test(B.trim()))) {
+      add('designateTarget', { side: /自分の/.test(B) ? 'own' : 'opponent' });
+    }
+    // 入替再發揮註記（この効果は、〜入れ替わったときにも発揮する）：
+    // swapWithHand 結算時依此標記觸發同卡主條款（見 game.js）。
+    if (!has('retriggerOnSwap')
+        && /^この効果は、?[^。]*入れ替わったときにも発揮する。?$/.test(B.trim())) {
+      add('retriggerOnSwap', {});
+    }
+    // 留場魔法（このマジックカードは、〜までフィールドに置いておき）：
+    // 結算時移入 mirageZone 持續掃描；無效句破棄自身（negated 判定）。
+    if (!has('magicStay')
+        && /このマジックカードは、[^。]*フィールドに置いておき/.test(B)) {
+      add('magicStay', {});
+    }
+    if (!has('discardSelf')
+        && /^この効果が無効になったとき破棄される。?$/.test(B.trim())) {
+      add('discardSelf', { onNegate: true });
+    }
+    // 核心移動「置き/置ける」形（拆句主效果真結算）
+    if (!has('coreRemove')
+        && /(?:相手の|フィールドの)[^。]*コア(\d+)個を(?:相手の|自分の)?リザーブに置(?:き|く|ける)/.test(B)) {
+      add('coreRemove', {
+        side: 'opponent',
+        count: Number(B.match(/コア(\d+)個を(?:相手の|自分の)?リザーブに置/)[1]),
+        to: 'reserve',
+      });
+    }
+    if (!has('coreToSelf')
+        && /この(?:スピリット|ネクサス|アルティメット)に好きなだけ置(?:ける|き|く)/.test(B)) {
+      add('coreToSelf', { count: 1, anyAmount: true });
+    }
+    // 開啟「オープンし、」片段（尾巴拆分主效果）
+    if (!has('peekDeckTop') && !has('search')
+        && /デッキを上から(\d+)枚オープンし、?$/.test(B.trim())) {
+      add('peekDeckTop', {
+        side: /相手のデッキ/.test(B) ? 'opponent' : 'own',
+        count: Number(B.match(/デッキを上から(\d+)枚オープン/)[1]),
+        openPool: true,
+      });
+    }
+    if (!has('peekDeckTop') && !has('search')
+        && /デッキを上から、[^。]*につき\d+枚オープンする。?$/.test(B.trim())) {
+      add('peekDeckTop', { side: 'own', count: 3, openPool: true });
+    }
+    // 尾巴破壞（コアN個になったとき/BP0になったとき破壊する）
+    if (!has('destroy')) {
+      const coreTailM = B.match(/コア(\d+)個になったとき破壊する/);
+      if (coreTailM) {
+        add('destroy', { side: 'opponent', coreMax: Number(coreTailM[1]), count: 1, targets: 1 });
+      } else if (/BP0になったとき破壊する/.test(B)) {
+        add('destroy', { side: 'opponent', bpMax: 0, count: 1, targets: 1 });
+      }
+    }
+    // Token 出せる／爆發ただちに発動できる／カードを使えない制限
+    if (!has('summonToken')) {
+      const tokM = B.match(/トークンの「([^」]+)」(\d+)つまでを出せる/);
+      if (tokM) add('summonToken', { name: tokM[1], count: Number(tokM[2]) });
+    }
+    if (!has('activateOwnBurst') && /バーストカードのとき、ただちに発動できる/.test(B)) {
+      add('activateOwnBurst', { openedBurst: true });
+    }
+    if (!has('playRestriction') && /相手は、[^。]*カードを使えない/.test(B)) {
+      add('playRestriction', { target: 'opponent', kind: 'card', types: null, costMax: null, costMin: null, costs: null });
+    }
+    // 保護色追加（この効果に白/青を追加する）
+    if (!has('protection') && /この効果に(?:赤|緑|紫|白|青|黄)(?:\/(?:赤|緑|紫|白|青|黄))*を追加する/.test(B)) {
+      add('protection', { side: 'self', colorAdd: true });
+    }
+    // 生命視為（自分のライフをNとして発揮できる）
+    if (!has('lifeTreat') && /自分のライフを\d+として発揮できる/.test(B)) {
+      add('lifeTreat', { value: Number(B.match(/自分のライフを(\d+)として/)[1]) });
+    }
+    // 核心置いて出せる（対象すべてはLv1コストと同じになるように置いて出せる）
+    if (!has('deployFree') && /コアを置いて出せる/.test(B)) {
+      add('deployFree', { from: 'hand', count: 1, corePlace: true });
+    }
+    // 魔法/アクセル使用付費變體（破壊/ライフコア/スピリットのコアを
+    // 置かなければマジックカード/【アクセル】を使用できない）
+    if (!has('magicUsePay')
+        && /相手は、[^。]*なければ、マジックカード\/【アクセル】を使用できない/.test(B)) {
+      const lifeM = B.match(/ライフのコア(\d+)個を/);
+      add('magicUsePay', { count: 1, lifeCores: lifeM ? Number(lifeM[1]) : 0 });
+    }
+    // 支付不能使用/召喚變體（Nコスト以上支払わなければ使用/召喚できない）
+    if (!has('magicUsePay') && /\d+コスト以上支払わなければ使用できない/.test(B)) {
+      add('magicUsePay', { count: 1, kind: 'card' });
+    }
+    if (!has('summonPayLock') && /\d+コスト以上支払わなければ召喚でき/.test(B)) {
+      add('summonPayLock', { count: 1 });
+    }
+    if (!has('magicUsePay') && /\d+コスト以上支払わなければ使えない/.test(B)) {
+      add('magicUsePay', { count: 1, kind: 'card' });
+    }
+    // 批次18A 第三輪：フラッシュ使用付費/再發揮/核心放置封鎖/神託無效等
+    if (!has('magicUsePay')
+        && /フラッシュタイミングで手札のカードを使用するとき、[^。]*置かなければ使用できない/.test(B)) {
+      const lifeM2 = B.match(/ライフのコア(\d+)個を/);
+      add('magicUsePay', { count: 1, lifeCores: lifeM2 ? Number(lifeM2[1]) : 0 });
+    }
+    if (!has('retriggerEffect') && /同じ効果をもう1回発揮する/.test(B)) {
+      add('retriggerEffect', {});
+    }
+    if (!has('corePlaceLock') && /相手は相手の[^。]*トラッシュに置けない/.test(B)) {
+      add('corePlaceLock', { target: 'opponent' });
+    }
+    if (!has('paidAsIf') && /コストをこのネクサスからボイドに支払える/.test(B)) {
+      add('paidAsIf', { fromNexus: true });
+    }
+    if (!has('oracleNegate') && /《神託》は発揮されない/.test(B)) {
+      add('oracleNegate', {});
+    }
+    if (!has('search') && /下のカード\d+枚を手札に加え/.test(B)) {
+      add('search', { count: 1, fromUnder: true });
+    }
+    if (!has('mill')) {
+      const millM = B.match(/(相手の|自分の)デッキの上から(\d+)枚を[^。]*トラッシュに置く/);
+      if (millM) add('mill', { side: millM[1] === '相手の' ? 'opponent' : 'own', count: Number(millM[2]) });
+    }
+    if (!has('discardSet') && /セットしている自分のカード\d+枚を破棄できる/.test(B)) {
+      add('discardSet', { count: 1 });
+    }
+    if (!has('flipMarker') && /分身スピリット\d+体を表にし/.test(B)) {
+      add('flipMarker', { cloneReveal: true });
+    }
+    if (!has('coreMoveOwn') && /自分のスピリットのコアを、[^。]*他のスピリット\d+体に好きなだけ置ける/.test(B)) {
+      add('coreMoveOwn', { anyAmount: true });
+    }
+    if (!has('drawBonus')) {
+      const dbM = B.match(/ドローするカードを(\d+)枚にする/);
+      if (dbM) add('drawBonus', { count: Number(dbM[1]) });
+    }
+    if (!has('coreBonus')) {
+      const cbM = B.match(/置くコアを(\d+)個にする/);
+      if (cbM) add('coreBonus', { count: Number(cbM[1]) });
+    }
+    if (!has('grantQuote') && /という効果を与える/.test(B)) {
+      add('grantQuote', {});
+    }
+    if (!has('revealHand') && /手札すべてを公開する/.test(B)) {
+      add('revealHand', { side: 'opponent' });
+    }
+    if (!has('designatedAttack') && /そのスピリットにアタックできる/.test(B)) {
+      add('designatedAttack', {});
+    }
+    if (!has('effectUsePay')
+        && /【神技】を発揮するとき、[^。]*置かなければ発揮できない/.test(B)) {
+      add('effectUsePay', { count: 4 });
+    }
+    // 批次18A 第四輪：拆句後首句/追加句動作補齊
+    if (!has('refresh') && /そのスピリットを回復させる/.test(B)) {
+      add('refresh', { side: 'own', count: 1 });
+    }
+    if (!has('bounce') && /ネクサス\d+つを持ち主の手札に戻す/.test(B)) {
+      add('bounce', { side: 'opponent', count: 1 });
+    }
+    if (!has('discardOwnHand') && /自分の手札すべてを破棄できる/.test(B)) {
+      add('discardOwnHand', { count: 99, all: true });
+    }
+    if (!has('discardOwnHand') && /手札\d+枚を同時に破棄する/.test(B)) {
+      add('discardOwnHand', { count: 1 });
+    }
+    if (!has('braveAttach') && /召喚されたスピリットに合体できる/.test(B)) {
+      add('braveAttach', {});
+    }
+    if (!has('refresh') && /回復状態にし、/.test(B)) {
+      add('refresh', { side: 'self', count: 1 });
+    }
+    if (!has('battleCompare') && /BPを比べられる/.test(B)) {
+      add('battleCompare', {});
+    }
+    if (!has('destroy') && /BPが同じか低い対象が破壊され/.test(B)) {
+      add('destroy', { side: 'opponent', count: 1, targets: 1 });
+    }
+    if (!has('activateOwnBurst') && /バースト条件が[^。]*のとき発動させる/.test(B)) {
+      add('activateOwnBurst', { openedBurst: true });
+    }
+    if (!has('discardDownTo') && /破棄する枚数を-\d+枚する/.test(B)) {
+      add('discardDownTo', { reduce: 1 });
+    }
+    if (!has('surviveLock') && /フィールドに残せない/.test(B)) {
+      add('surviveLock', {});
+    }
+    if (!has('enhance') && /その対象を2つにできる/.test(B)) {
+      add('enhance', { targetDouble: true });
+    }
+    if (!has('summonConditionLock') && /効果以外では召喚できない/.test(B)) {
+      add('summonConditionLock', {});
+    }
+    if (!has('retriggerEffect') && /追加で1回発揮できる/.test(B)) {
+      add('retriggerEffect', { extra: true });
+    }
+    if (!has('kourinSourceAdd') && /煌臨元カードが\d+枚になるようにカードを追加できる/.test(B)) {
+      add('kourinSourceAdd', { count: 1 });
+    }
+    if (!has('enhance') && /「BP-効果」を-\d+する/.test(B)) {
+      add('enhance', { bpEffectBoost: true });
+    }
+    if (!has('endTurn') && /そのターンを終了させる/.test(B)) {
+      add('endTurn', {});
+    }
+    if (!has('coreToSelf') && /リザーブの[^。]*このスピリットに置ける/.test(B)) {
+      add('coreToSelf', { count: 1 });
+    }
+    if (!has('paidAsIf') && /をトラッシュに置いたものとして、《煌臨》できる/.test(B)) {
+      add('paidAsIf', { kourin: true });
+    }
+    if (!has('copyEffect') && /効果\d+つを、このスピリットの効果として発揮できる/.test(B)) {
+      add('copyEffect', {});
+    }
+    if (!has('endBattle') && /バトルを終了させ/.test(B)) {
+      add('endBattle', {});
+    }
+    if (!has('copyEffect') && /フラッシュ効果をコストを支払わずに発揮する/.test(B)) {
+      add('copyEffect', { flash: true });
+    }
+    if (!has('sealLock') && /《封印》できない/.test(B)) {
+      add('sealLock', {});
+    }
+    if (!has('activateOwnBurst') && /バースト効果を発揮できる/.test(B)) {
+      add('activateOwnBurst', { burstEffect: true });
+    }
+    if (!has('forcedBlock') && /指定してブロックさせる/.test(B)) {
+      add('forcedBlock', {});
+    }
+    if (!has('paidAsIf') && /軽減をすべて満たしたものとして扱う/.test(B)) {
+      add('paidAsIf', { reductionAll: true });
+    }
+    if (!has('lifeTreat') && /自分のライフを\d+として扱う/.test(B)) {
+      add('lifeTreat', { value: Number(B.match(/自分のライフを(\d+)として扱う/)[1]) });
+    }
+    if (!has('useRestriction') && /しか使えない/.test(B)) {
+      add('useRestriction', {});
+    }
+    if (!has('cloneActivate') && /【分身：\d+】を発揮させる/.test(B)) {
+      add('cloneActivate', {});
+    }
+    if (!has('coreMoveExhaust') && /コアを置かれた相手のスピリットすべては疲労する/.test(B)) {
+      add('coreMoveExhaust', {});
+    }
+    if (!has('enhance') && /破壊できるBPを\+\d+する/.test(B)) {
+      add('enhance', { destroyBpBoost: true });
+    }
+    if (!has('destroy') && /最高Lvとして破壊される/.test(B)) {
+      add('destroy', { side: 'self', count: 1, targets: 1 });
+    }
+    if (!has('lvTreat') && /最低Lvとして扱う/.test(B)) {
+      add('lvTreat', { lowest: true });
+    }
+    if (!has('coreToOwnSpirit') && /デッキの横にあるコア\d+個をボイドか自分のネクサスに置く/.test(B)) {
+      add('coreToOwnSpirit', { count: 1 });
+    }
+    if (!has('copyEffect') && /効果\d+つをコストを支払わずただちに使用できる/.test(B)) {
+      add('copyEffect', { freeUse: true });
+    }
+    if (!has('refresh') && /回復させる。?$/.test(B.trim())) {
+      add('refresh', { side: 'own', count: 1 });
+    }
+  }
+
   // BP0/核心上限指定破壞規格（それらがBP0なら破壊する／その対象がコア
   // N個以下なら破壊する）：destroy 目標規格真限定，不無條件破壞。
   if (/それら?がBP0なら破壊/.test(B)) {
@@ -5712,7 +6043,17 @@ function hasUnparsedCondition(body, clause = {}) {
     attackStepOpp: /^相手のスピリット(?:\/アルティメット)?がアタックしたとき、?/,
   }[clause.trigger];
   if (triggerPhrase) text = text.replace(triggerPhrase, '');
+  // 批次18A：引用賦予效果（“…”を持つ/を与える）的內部條件由賦予結算
+  // 路徑處理，外層條款不以引用內條件閘門；括號定義/註記同理剝除。
+  if ((clause.actions || []).some((a) => a.type === 'grantQuote')) {
+    text = text.replace(/“[^”]*”/g, '引用効果');
+  }
   const stripped = text
+    .replace(/（Ｕトリガー：[^）]*）/g, '')
+    .replace(/\(Ｕトリガー：[^)]*\)/g, '')
+    .replace(/（そのスピリットは、[^）]*戻るとき破棄される）/g, '')
+    .replace(/\(ネクサスを指定したとき、[^)]*\)/g, '')
+    .replace(/（この効果は重複しない）/g, '')
     .replace(/このターンの間|このバトルの間|その後|そうしたとき|可能なら|このとき|フィールドにいる間|BP0になったとき|この効果で破壊したとき|異なる|なければならない|ならない|ならず/g, '')
     // 批次16：非條件閘門句（許可/靜態封鎖/対象状態/同値破壊/分離核心
     // 移動註記/使用限定），已由對應引擎路徑真執行，剝除後其餘條件照常判定
@@ -5730,7 +6071,9 @@ function hasUnparsedCondition(body, clause = {}) {
     // この効果で、），剝除後其餘條件照常判定
     .replace(/(?:出す|配置する|召喚する|使用する)ときを含め/g, '')
     .replace(/「[^」]*(?:とき|なら)[^」]*」効果/g, '効果')
-    .replace(/この効果で、/g, '');
+    .replace(/この効果で、/g, '')
+    .replace(/【契約煌臨元】\/【スピリット】/g, '')
+    .replace(/「[^」]*」/g, '「X」');
   // 批次11：ならない/ならず 含「なら」子字串，核心下限等條款被誤判部分解析。
   // 批次7：なければ（不含「なら」子字串）與ある間也是條件，舊偵測漏掉
   if (!/なら|なければ|とき|場合|している間|いる間|ある間|あれば|いれば/.test(stripped)) return false;
@@ -6182,13 +6525,52 @@ function hasUnparsedCondition(body, clause = {}) {
     'playRestriction', 'combatRestriction', 'effectUsePay', 'summonPayLock',
     'reservePayLock', 'costUp', 'attackStepLock', 'burstLock', 'drawLock'];
   if ((clause.actions || []).some((a) => payTypes18.includes(a.type))
-      && /なければ[^。]*できない|余分に支払わなければ|フラッシュ効果を使うとき/.test(stripped)) {
+      && /なければ[^。]*(?:できない|使えない|発揮できない)|余分に支払わなければ|フラッシュ効果を使うとき/.test(stripped)) {
     return false;
+  }
+  // 批次18A：置換/封鎖/許可型動作由各自時機路徑真執行（指定攻擊宣告、
+  // 抽牌上限、留場/回手、強化倍增、留場魔法、入替註記、煌臨定義付費、
+  // 支付置換、核心/生命增益轉向），不以過去事件閘門擋。
+  {
+    const typesA = (clause.actions || []).map((a) => a.type);
+    const hasA = (...ts) => ts.some((t) => typesA.includes(t));
+    if (hasA('designatedAttack', 'forcedAttack') && /アタックするとき/.test(stripped)) return false;
+    if (hasA('drawLock') && /ドローするとき/.test(stripped)) return false;
+    if (hasA('survive', 'returnToHand')
+        && /(?:消滅するとき|破壊されたとき|戻るとき|離れるとき)/.test(stripped)
+        && !/(?:その中に|カードがあれば|破棄したカード)/.test(stripped)) return false;
+    if (hasA('enhance', 'noStack')
+        && /(?:ドローするとき|オープンするとき|コアが置かれるとき|増えるとき|置かれるとき|破壊するとき|するとき)/.test(stripped)) return false;
+    if (hasA('magicStay') && /フィールドに置いておき/.test(stripped)) return false;
+    if (hasA('discardSelf') && /無効になったとき/.test(stripped)) return false;
+    if (hasA('retriggerOnSwap') && /入れ替わったときにも発揮する/.test(stripped)) return false;
+    if (hasA('exileSelfNextTurn') && /次の自分のターンが終了したとき/.test(stripped)) return false;
+    if (hasA('kourinDefinition') && /《[^》]*煌臨》するとき/.test(stripped)) return false;
+    if (hasA('paidAsIf', 'effectCostDown') && /コストを支払うとき/.test(stripped)) return false;
+    if (hasA('coreGainRedirect', 'lifeProtection')
+        && /(?:増えるとき|増やすとき|減らすとき)/.test(stripped)) return false;
+    if (hasA('burstSetLock', 'reservePayLock', 'flashLock', 'mainStepLock')
+        && /なければ[^。]*(?:できない|使えない|発揮できない)|支払うとき|使用するとき/.test(stripped)) return false;
+    if (hasA('flipMarker', 'exileCountTreat', 'battleCompare', 'coreMoveExhaust',
+        'coreDestRedirect', 'transformTreat', 'textReplace', 'loseTrait',
+        'effectUsePay', 'symbolSteal', 'summonConditionLock', 'soulPayAll',
+        'shingiCoreModify', 'reserveTreat', 'protection', 'oppReservePay',
+        'multiBlock', 'loseAvoid', 'kourinOnly', 'keywordTreat',
+        'handReturnLock', 'handGainLock', 'destroyCoreZero', 'costDownPerCount',
+        'coreGainCap', 'braveReleaseLock', 'bpTreatSame', 'blockRestriction',
+        'battleWinRefresh', 'alleviationLock', 'coreStepBonus', 'discardDownTo',
+        'combatRestriction', 'burstLock', 'attackStepLock', 'lifeTreat',
+        'deployFree', 'summonPayLock', 'lvTreat', 'millProtection',
+        'corePlaceLock', 'oracleNegate', 'retriggerEffect', 'surviveLock',
+        'sealLock', 'useRestriction', 'braveAttach')
+        && /(?:するとき|されるとき|増えるとき|減らすとき|なければ|いる間|ある間|している間|とき|なら)/.test(stripped)) return false;
   }
   // 開頭條件家族（前綴剝除後判定；規格由引擎事件卡/場上/開啟卡真判定）
   let head18 = stripped;
-  for (let i = 0; i < 5; i++) {
-    const next = head18.replace(/^(?:さらに、|その後、|また、|ターンに\d+回、?|ステップに\d+回、?|〔[^〕]*〕\s*|このターンの間、|このバトルの間、|【(?:セット中|煌臨中|合体中)】|［ミラージュ[^］]*］)/, '');
+  for (let i = 0; i < 8; i++) {
+    // 批次18A：stripped 已刪「その後」等字樣會留下前導「、」，一併剝除；
+    // この効果発揮後、/ステップ終了時、/ターンにN回まで、等前綴同理。
+    const next = head18.replace(/^(?:、|さらに、|その後、|また、|ターンに\d+回(?:まで)?、?|ステップに\d+回、?|〔[^〕]*〕\s*|このターンの間、|このバトルの間、|このメインステップの間、|この効果発揮後、|ステップ終了時、|【(?:セット中|煌臨中|合体中|合体時)】|《合体時》|《合体条件[:：][^》]*》\s*|［ミラージュ[^］]*］)/, '');
     if (next === head18) break;
     head18 = next;
   }
@@ -6248,6 +6630,141 @@ function hasUnparsedCondition(body, clause = {}) {
     // 相手不支付追加效果（そうしたとき複合含む；未支付事件判定）
     /^そうしたとき、相手が[^。]*しなければ、/,
     /^相手が[^。]*破棄しなければ、/,
+    // ---- 批次18A 條件真判定（game.js _conditionMet 同步實作）----
+    // その中/カードがあれば無逗號型、else 分支、負事件、對手不支付
+    /^その中に[^。]*あれば(?:、|\d|すべて|1枚)/,
+    /^[^、。]{1,50}カードがあれば(?:、|\d|すべて|1枚|その中)/,
+    /^(?:他のカードのときは|それ以外のとき|他のバースト条件のときは)/,
+    /^(?:破棄しなかったとき|破棄されなかったとき|トラッシュに置かれなかったとき|戻さなかったとき|消滅しなかったとき|破棄できないとき)、?/,
+    /^[^。]*召喚されなかったとき、/,
+    /^[^。]*1回もアタックしてこなかったとき、/,
+    /^[^。]*デッキが\d+枚以下しか破棄されなかったとき、/,
+    /^相手が[^。]*しなければ、/,
+    // 數值結果/回合
+    /^\d+枚(?:以上)?戻したなら、/,
+    /^\d+(?:個|枚)置いたとき、/,
+    /^[^。]*召喚が\d+回目のとき、/,
+    /^\d+回以上(?:召喚)?していたとき、/,
+    /^1ターン目のとき、/,
+    /^『(?:相手|自分)のターン』なら、/,
+    /^[\d\/]+なら、/,
+    /^\d+以上なら、/,
+    // 計數/比較狀態
+    /^[^。]*手札(?:\/手元)?(?:にあるカード)?の?(?:合計)?枚数が相手(?:以下|より少ない|より多い|と同じか少ない|と同じか多い)の?とき、/,
+    /^お互いの手札の枚数が、?同じか相手の手札が多いとき、/,
+    /^お互いの手札の枚数が同じか、相手の方が多いとき、/,
+    /^(?:相手の|自分の)手札(?:\/手元)?(?:にある\/手元に置いてあるカード|にあるカード|のカード)?が?(?:合計)?\d+枚以上(?:のとき|あるとき)、/,
+    /^(?:相手の|自分の)手元が\d+枚(?:以下|以上)のとき、/,
+    /^(?:相手の|自分の)手元のカードが\d+枚以上のとき、/,
+    /^裏向きのカードが\d+枚以上なら、/,
+    /^自分のスピリットが相手より\d+体以上多いとき、/,
+    /^自分のスピリットの体数が相手のスピリットの体数(?:以上|より少ない)のとき、/,
+    /^自分のスピリットが相手のスピリットの体数より少ないとき、/,
+    /^(?:自分のスピリットが、?)?\d+体(?:以上|以下)(?:いるとき|のとき)、/,
+    /^自分の分身スピリットが\d+体以下のとき、/,
+    /^[^。]*体数が偶数なら、/,
+    /^(?:相手の|自分の)トラッシュが\d+枚(?:以下|以上)のとき、/,
+    /^(?:相手の|自分の)リザーブのコアが\d+個(?:以下|以上)のとき、/,
+    /^自分のカウントが相手以上のとき、/,
+    /^自分のカウントが相手より\d+以上多いとき、/,
+    /^自分の(?:フィールド\/リザーブ\/トラッシュ|フィールド\/トラッシュ|フィールド)のコアが合計\d+個以上のとき、/,
+    /^相手のライフ\/フィールド\/リザーブ\/トラッシュのコアの合計個数が、自分より\d+個以上多いとき、/,
+    /^(?:相手の|自分の)デッキが0枚のとき、/,
+    /^自分のライフのコアが0個のとき、/,
+    /^このスピリットのコアが0個のとき、/,
+    /^このネクサスのコアが\d+個以上のとき、/,
+    /^このスピリットのシンボルが\d+つ以上になったとき、/,
+    /^このスピリット以外が疲労していたとき、/,
+    /^相手のスピリットすべてが重疲労状態のとき、/,
+    /^[^。]*回復状態のスピリットが\d+体以上いたとき、/,
+    /^(?:このネクサスのコアが増えて、)?[\d\/]+個になったとき、/,
+    // 事件變體
+    /^[^。]*コアが(?:取り除かれたとき|移動されたとき|取り除かれるとき)、/,
+    /^[^。]*コアを取り除かれたとき、/,
+    /^[^。]*コアがリザーブに置かれたとき、/,
+    /^[^。]*コアが0個になったとき、/,
+    /^この効果は、?[^。]*入れ替わったときにも発揮する/,
+    /^(?:入れ替えるとき|入れ替えたとき)、/,
+    /^[^。]*入れ替わっていたとき、/,
+    /^バースト効果で発揮させたとき、/,
+    /^[^。]*バーストで召喚していたとき、/,
+    /^(?:相手の|自分の)?バーストが発動するとき、/,
+    /^そのバースト発動後、/,
+    /^[^。]*マジックの効果が使用されたとき、/,
+    /^[^。]*BPを\+する(?:[^、。]*の)?マジックの効果が使用されたとき、/,
+    /^相手の手札が減ったとき、/,
+    /^[^。]*フィールドに残ったとき、/,
+    /^[^。]*コアが増減したとき、/,
+    /^[^。]*《神託》したとき、/,
+    /^[^。]*《神託》でトラッシュに[^。]*置いたとき、/,
+    /^[^。]*裏向きのカードを置いたとき、/,
+    /^[^。]*相手がデッキからカードをドローするとき、?/,
+    /^[^。]*バトルしている間、/,
+    /^[^。]*ブロックしたとき疲労しない/,
+    /^[^。]*最初のブロックのとき、/,
+    /^ターン(?:の|に)最初にアタックしたのが[^。]*のとき、/,
+    /^[^。]*アタックしたスピリット(?:\/アルティメット)?がコスト\d+以上なら、/,
+    /^このカードが置かれた次の自分のターンが終了したとき、/,
+    /^破棄したカードの中に[^。]*あったとき、/,
+    /^【[^】]+】で破棄したカードの中に[^。]*あったとき、/,
+    // 規格のとき（開啟卡/破棄卡/對象/自身；事件動詞型除外由 game 判定）
+    /^[^。]{1,80}?(?<!した|された|する|される|している間|いる|ある|増える|減る|なった|置かれる|戻る|離れる|発揮する|使用する|召喚する|配置する|ドローする|アタックする|ブロックする|ブロックしている|アタックしている|セットしている|合体している|煌臨している|置かれている|しかない|より少ない|より多い|相手以下)のとき(?:、|は、|は(?=[^、])|(?=[^、は]))/,
+    // 批次18A 第二輪：尾巴頭/else前綴/過去・進行事件/規格なら/いる間
+    /^コア\d+個になったとき/,
+    /^(?:スピリットが消滅したとき|消滅したとき)、/,
+    /^置いたとき、/,
+    /^0枚になったとき、/,
+    /^Lvが上がったとき、/,
+    /^(?:召喚しない|使用しない)、または、他のカードのときは/,
+    /^[^。]*(?:配置されたとき|召喚\/配置されたとき|オープンしたとき|除外(?:された|されていた)とき|追加されたとき|合体したとき|重ねたとき|バトルが終了したとき|終了したら|ヒットしていたとき|ダブルヒットしたとき|破壊したら|破壊していたとき|減っていたとき|増えていたとき|ブロックしていたとき|アタックしていたとき|配置していたとき|召喚していたとき|発揮していたとき|持っていたとき|入っていたとき|含むとき|移動されたとき|消滅したとき|残したとき|置かれたとき|増やしたとき|転召】したとき)、/,
+    /^[^。]*(?:出すとき|【[^】]+】するとき|《神託》するとき|神託》でコアを置くとき|転醒するとき|コアを置くとき|取り除くとき|破棄するとき|使用\/セットするとき|配置\/セットするとき|セットするとき|支払うとき|除外するとき|減らすとき|増えるとき|増やすとき|召喚されるとき|置かれるとき|追加されるとき|煌臨元になるとき|数えるとき|比べるとき)、/,
+    /^[^、。]{1,70}なら(?:、|手元|手札|破壊|ドロー|召喚|配置)/,
+    /^[^。]*\d+体以上いる間、/,
+    /^[^。]*同時にアタックしている間、/,
+    /^[^。]*除外されている間、/,
+    /^[^。]*アタックしている間しか使えない/,
+    /^[^。]*召喚を\d+回以上している間、/,
+    /^[^。]*がなければ出せない/,
+    /^[^。]*コア\d+個を[^。]*置かなければ、?このスピリットを破壊する/,
+    // 批次18A 第三輪：持つとき/數值置いた/事件變體/存在/規格含む等
+    /^[^。]*を持つとき、/,
+    /^[^。]*ことで、\d+個置いたとき、/,
+    /^[^。]*、\d+個置いたとき、/,
+    /^[^。]*Lv\d\/Lv\dになったとき、/,
+    /^[^。]*(?:入れ替えたとき|煌臨》したとき|顕現》したとき|支払ったとき|セットしたとき|置いたとき|増減したとき|バトルしたとき)、/,
+    /^[^。]*(?:発揮するとき|ドローするとき)、/,
+    /^[^。]*バースト条件が[^。]*のとき/,
+    /^[^。]*が、あるとき、/,
+    /^ないとき、/,
+    /^[^。]*(?:破棄したカード|発動したバーストのカード名)[^。]*(?:含むとき|入っていたとき|入っているとき)、/,
+    /^[^。]*【[^】]+】で破棄したカードの中に[^。]*あったとき、/,
+    /^[^。]*ライフが減って[\d\/]+になったとき、/,
+    /^[^。]*ライフが[^。]*アタックで減ったとき、/,
+    /^[^。]*ライフが0になるとき、/,
+    /^[^。]*デッキが0枚のとき、/,
+    /^[^。]*(?:があるとき|あるとき)、/,
+    /^[^。]*戻した場合、/,
+    /^コアが\d+個になったとき/,
+    /^[^。]*手札が\d+枚以上のとき、/,
+    /^[^。]*フィールドに[^。]*が\d+枚以上あるとき、/,
+    /^[^。]*【[^】]+】を持つ[^。]*が\d+枚以上のとき、/,
+    // 批次18A 第四輪
+    /^[^。]*(?:顕現》するとき|真・神託》するとき|神託》でトラッシュにカードを置くとき)、/,
+    /^[^。]*煌臨》しているとき、/,
+    /^[^。]*バトルしたとき(?:、|回復)/,
+    /^[^。]*破壊されたとき(?:、|回復|ドロー)/,
+    /^[^。]*対象に含まれないとき、/,
+    /^なら、/,
+    /^[^。]*コストが、[^。]*より低いとき、/,
+    /^[^。]*コストが相手のカードのコスト以上のとき、/,
+    /^[^。]*がいるとき、/,
+    /^[^。]*コアを置かれた[^。]*疲労する/,
+    /^[^。]*ブロックしているとき、/,
+    /^[^。]*最初のアタックをしたとき、/,
+    /^[^。]*ライフが減らされるとき、/,
+    /^[^。]*持っていたとき(?=手札|、)/,
+    /^[^。]*アタックしている間しか使えない/,
+    /^[^。]*【煌臨中】なら、/,
   ];
   return !knownHead18.some((re) => re.test(head18));
 }

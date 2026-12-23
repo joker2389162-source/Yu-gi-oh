@@ -35,14 +35,23 @@ export const ACHIEVEMENTS = [
   { id: 'rank-gold', icon: '🥇', title: '黃金段位', desc: '段位分達 400（黃金）', metric: 'rating', target: 400, unit: '分' },
   { id: 'rank-diamond', icon: '💠', title: '鑽石段位', desc: '段位分達 800（鑽石）', metric: 'rating', target: 800, unit: '分' },
   { id: 'rank-master', icon: '👑', title: '大師段位', desc: '段位分達 1000（大師）', metric: 'rating', target: 1000, unit: '分' },
-  // 故事模式稱號（批次15 第一部＋批次16 第二部）：metric storyCleared
-  // 由 story.js 進度提供（進度隨同步碼雲端備份，換裝置還原後自動回來），
-  // 與 story.js 的 STORY_TITLES 對應。
+  // 故事模式稱號（批次15 第一部＋批次16 第二部＋批次18 第三部）：
+  // metric storyCleared 由 story.js 進度提供（進度隨同步碼雲端備份，
+  // 換裝置還原後自動回來），與 story.js 的 STORY_TITLES 對應。
   { id: 'story-1', icon: '🕯️', title: '點燈人', desc: '通關故事模式第 1 關', metric: 'storyCleared', target: 1, unit: '關' },
   { id: 'story-5', icon: '🏮', title: '六色巡禮者', desc: '通關故事模式 5 關', metric: 'storyCleared', target: 5, unit: '關' },
   { id: 'story-10', icon: '🌈', title: '第七色的見證者', desc: '通關故事模式第一部 10 關', metric: 'storyCleared', target: 10, unit: '關' },
   { id: 'story-15', icon: '🧭', title: '霧海領航者', desc: '通關故事模式 15 關', metric: 'storyCleared', target: 15, unit: '關' },
-  { id: 'story-20', icon: '🌌', title: '第八色的守燈人', desc: '通關故事模式全部 20 關', metric: 'storyCleared', target: 20, unit: '關' },
+  { id: 'story-20', icon: '🌌', title: '第八色的守燈人', desc: '通關故事模式第二部 20 關', metric: 'storyCleared', target: 20, unit: '關' },
+  { id: 'story-25', icon: '📚', title: '潮汐圖書館的讀者', desc: '通關故事模式 25 關', metric: 'storyCleared', target: 25, unit: '關' },
+  { id: 'story-30', icon: '✒️', title: '第九色的命名者', desc: '通關故事模式全部 30 關', metric: 'storyCleared', target: 30, unit: '關' },
+  // 賽季結算榮譽（批次18）：metric 由 season.js 發放帳本提供
+  // （seasonSettlements＝已結算賽季數、seasonBadgePoints＝累計徽章點數，
+  // 皆可由隨同步碼備份的賽季歷史重建，換裝置還原後自動回來）。
+  { id: 'season-1', icon: '🗓️', title: '賽季初結算', desc: '完成 1 次每月賽季結算', metric: 'seasonSettlements', target: 1, unit: '季' },
+  { id: 'season-6', icon: '🏵️', title: '半載征程', desc: '累計完成 6 次賽季結算', metric: 'seasonSettlements', target: 6, unit: '季' },
+  { id: 'season-points-100', icon: '🎖️', title: '徽章收藏者', desc: '賽季徽章點數累計 100 點', metric: 'seasonBadgePoints', target: 100, unit: '點' },
+  { id: 'season-points-300', icon: '🏅', title: '榮譽滿牆', desc: '賽季徽章點數累計 300 點', metric: 'seasonBadgePoints', target: 300, unit: '點' },
 ];
 
 const cleanCount = (v) => (Number.isFinite(v) ? Math.max(0, Math.floor(v)) : 0);
@@ -56,7 +65,7 @@ const cleanCount = (v) => (Number.isFinite(v) ? Math.max(0, Math.floor(v)) : 0);
  */
 export function computeAchievementMetrics({
   records = [], dailyRecords = {}, deckCount = 0, favoriteCount = 0, rating = 0,
-  storyCleared = 0,
+  storyCleared = 0, seasonSettlements = 0, seasonBadgePoints = 0,
 } = {}) {
   const list = (Array.isArray(records) ? records : [])
     .filter((r) => r && (r.result === 'win' || r.result === 'loss'));
@@ -86,6 +95,8 @@ export function computeAchievementMetrics({
     favoriteCount: cleanCount(favoriteCount),
     rating: cleanCount(rating),
     storyCleared: cleanCount(storyCleared),
+    seasonSettlements: cleanCount(seasonSettlements),
+    seasonBadgePoints: cleanCount(seasonBadgePoints),
   };
 }
 

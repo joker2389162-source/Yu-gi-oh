@@ -46,10 +46,10 @@ const clearStages = (storage, stages, opts = {}) => {
 
 // ---------- 1. 第二部關卡資料合法 ----------
 {
-  assert.equal(STORY_STAGES.length, 20, '故事共 20 關');
+  assert.equal(STORY_STAGES.length, 30, '故事共 30 關（批次18 第三部）');
   assert.deepEqual(STORY_STAGES.map((s) => s.id),
-    Array.from({ length: 20 }, (_, i) => `story-${i + 1}`), '關卡 id 連續 story-1~20');
-  const part2 = STORY_STAGES.slice(10);
+    Array.from({ length: 30 }, (_, i) => `story-${i + 1}`), '關卡 id 連續 story-1~30');
+  const part2 = STORY_STAGES.slice(10, 20);
   assert.equal(part2.length, 10, '第二部 10 關');
   const starterIds = new Set(starters.map((d) => d.id));
   const DIFF_RANK = { easy: 0, normal: 1, hard: 2 };
@@ -89,7 +89,7 @@ const clearStages = (storage, stages, opts = {}) => {
   assert.match(storySpecialText(part2[9]), /對手起始生命 8/);
   assert.match(storySpecialText(STORY_STAGES[16]), /起始儲備核心 -1/, '負儲備加成有白話說明');
   // 分部劃分
-  assert.equal(STORY_PARTS.length, 2);
+  assert.equal(STORY_PARTS.length, 3);
   assert.equal(storyPartOf('story-1').id, 'part-1');
   assert.equal(storyPartOf('story-10').id, 'part-1');
   assert.equal(storyPartOf('story-11').id, 'part-2');
@@ -105,8 +105,8 @@ const clearStages = (storage, stages, opts = {}) => {
   assert.equal(isStoryStageUnlocked('story-11', progress), false, '未通第一部時第 11 關鎖定');
   let parts = storyPartProgress(progress);
   assert.deepEqual(parts.map((p) => [p.clearedCount, p.total, p.unlocked]),
-    [[0, 10, true], [0, 10, false]]);
-  assert.match(storySummary(progress).text, /進度 0\/20/);
+    [[0, 10, true], [0, 10, false], [0, 10, false]]);
+  assert.match(storySummary(progress).text, /進度 0\/30/);
   assert.match(storySummary(progress).text, /第二部待解鎖/);
 
   // 通關第一部 9 關：第 11 關仍鎖定，下一關是第 10 關
@@ -124,21 +124,21 @@ const clearStages = (storage, stages, opts = {}) => {
   assert.equal(nextStoryStage(progress).id, 'story-11');
   parts = storyPartProgress(progress);
   assert.deepEqual(parts.map((p) => [p.clearedCount, p.completed, p.unlocked]),
-    [[10, true, true], [0, false, true]]);
-  assert.match(storySummary(progress).text, /進度 10\/20・第二部 0\/10/);
+    [[10, true, true], [0, false, true], [0, false, false]]);
+  assert.match(storySummary(progress).text, /進度 10\/30・第二部 0\/10/);
 
   // 通到 15 關：稱號「霧海領航者」；通到 20：全通關稱號＋摘要
   const r15 = clearStages(storage, STORY_STAGES.slice(10, 15));
   assert.deepEqual(r15.newTitles.map((t) => t.title), ['霧海領航者']);
   assert.equal(storyTitles(loadStoryProgress(storage)).current.title, '霧海領航者');
-  const r20 = clearStages(storage, STORY_STAGES.slice(15));
+  const r20 = clearStages(storage, STORY_STAGES.slice(15, 20));
   assert.equal(r20.clearedCount, 20);
   assert.deepEqual(r20.newTitles.map((t) => t.title), ['第八色的守燈人']);
   progress = loadStoryProgress(storage);
-  assert.equal(nextStoryStage(progress), null);
-  assert.match(storySummary(progress).text, /全通關（20\/20）/);
+  assert.equal(nextStoryStage(progress).id, 'story-21', '第二部通關解鎖第三部');
+  assert.match(storySummary(progress).text, /進度 20\/30・第三部 0\/10/);
   assert.equal(storyTitles(progress).current.title, '第八色的守燈人');
-  assert.deepEqual(STORY_TITLES.map((t) => t.target), [1, 5, 10, 15, 20]);
+  assert.deepEqual(STORY_TITLES.map((t) => t.target), [1, 5, 10, 15, 20, 25, 30]);
   // 成就系統同步擴充 15/20
   const ach15 = computeAchievements({ storyCleared: 15 });
   assert.equal(ach15.achievements.find((a) => a.id === 'story-15').unlocked, true);
@@ -340,14 +340,14 @@ const clearStages = (storage, stages, opts = {}) => {
 {
   const playUI = read('client/js/playUI.js');
   assert.match(playUI, /storyPartProgress/, 'playUI 用分部進度渲染');
-  assert.match(playUI, /通關第一部後解鎖/, '第二部鎖定提示');
+  assert.match(playUI, /unlockHint/, '分部鎖定提示通用化（批次18）');
   assert.match(playUI, /第二部《第八色》/, '故事列表顯示第二部');
   assert.match(playUI, /隨同步碼雲端備份/, '通關記錄雲端備份文案');
   assert.match(playUI, /最佳通關/, '最佳紀錄顯示');
   const profileJs = read('client/js/profile.js');
   assert.match(profileJs, /storyProgress: loadStoryProgress\(storage\)/, 'export 帶故事進度');
   assert.match(profileJs, /replaceStoryProgress\(profile\.storyProgress, storage\)/, 'merge 寫回故事進度');
-  ok('playUI 分部列表/x/20 摘要與 profile 接線（靜態檢查）');
+  ok('playUI 分部列表/x/30 摘要與 profile 接線（靜態檢查）');
 }
 
 console.log(`\ntest-improvements16-story: ${passed} 組全過`);

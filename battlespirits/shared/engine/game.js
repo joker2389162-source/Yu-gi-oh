@@ -4911,6 +4911,763 @@ export class Game {
                 && !(ev('effectResolved', playerIdx) > 0)) return false;
             if (ev('milled', oppIdx) > 0 && /破棄しなければ/.test(first18Full)) return false;
           }
+          // ---- 批次18A 條件真判定（長尾家族）----
+          // 規格のとき（開啟卡/破棄卡/對象/自身）、その中無逗號、else 分支、
+          // 負事件、對手不支付、計數/比較狀態、事件變體（核心移動/入替/
+          // 爆發發揮/使用された/手札減少/留場/神託/轉醒置換等）。
+          // 近似記錄：else 分支以開啟/破棄卡池存在判定（前段規格已由主
+          // 條款判定）；手元以手牌近似；效果來源歸屬以事件所在側近似；
+          // 置換/封鎖型動作（drawLock/designatedAttack/survive 等）由各自
+          // 時機路徑真執行，本區塊不以過去事件閘門擋（exempt18a）。
+          {
+            const headA = first18Full;
+            const segA = first18;
+            const actionTypesA = (clause.actions || []).map((a) => a.type);
+            const exemptA = actionTypesA.some((t) => [
+              'drawLock', 'designatedAttack', 'forcedAttack', 'survive',
+              'returnToHand', 'enhance', 'noStack', 'magicStay',
+              'discardSelf', 'retriggerOnSwap', 'exileSelfNextTurn',
+              'coreGainRedirect', 'lifeProtection', 'drawBonus',
+              'effectCostDown', 'paidAsIf', 'kourinIgnoreCondition',
+              'kourinDefinition', 'summonCondition', 'playRestriction',
+              'magicUsePay', 'combatPayRestriction', 'burstSetLock',
+              'reservePayLock', 'flashLock', 'mainStepLock',
+              'colorSymbolTreat', 'nameTreat', 'familyTreat', 'lvTreat',
+              'coreCountTreat', 'symbolSet', 'unblockable',
+              'flipMarker', 'exileCountTreat', 'battleCompare',
+              'coreMoveExhaust', 'coreDestRedirect', 'transformTreat',
+              'textReplace', 'loseTrait', 'effectUsePay', 'symbolSteal',
+              'summonConditionLock', 'soulPayAll', 'shingiCoreModify',
+              'reserveTreat', 'protection', 'oppReservePay', 'multiBlock',
+              'loseAvoid', 'kourinOnly', 'keywordTreat', 'handReturnLock',
+              'handGainLock', 'effectCostDown', 'destroyCoreZero',
+              'costDownPerCount', 'coreGainCap', 'braveReleaseLock',
+              'bpTreatSame', 'blockRestriction', 'battleWinRefresh',
+              'alleviationLock', 'coreStepBonus', 'discardDownTo',
+              'combatRestriction', 'burstLock', 'attackStepLock', 'corePlaceLock',
+              'oracleNegate', 'retriggerEffect', 'millProtection', 'surviveLock',
+              'sealLock', 'useRestriction', 'braveAttach', 'blockLvRestriction', 'counterTreat',
+            ].includes(t));
+            const specOkA = (entry, text) => {
+              if (!entry?.card) return false;
+              let t = text;
+              const negFam = t.match(/系統[:：]?「([^」]+)」を持たない/);
+              if (negFam) {
+                const have = entry.inst
+                  ? this._instanceFamilies(entry.inst) : (entry.card.family || []);
+                if (have.includes(negFam[1])) return false;
+                t = t.replace(/系統[:：]?「[^」]+」を持たない/, '');
+              }
+              const negName = t.match(/カード名に「([^」]+)」を含まない/);
+              if (negName && entry.card.name.includes(negName[1])) return false;
+              if (/合体(?:スピリット|アルティメット|している)/.test(t)
+                  && !(entry.inst?.bravedWith?.length)) return false;
+              const lvM = t.match(/Lv(\d)(?:のとき|以下|以上)?/);
+              if (lvM && entry.inst && /Lv\dのとき/.test(t)
+                  && this.levelOf(entry.inst) !== Number(lvM[1])) return false;
+              if (/疲労状態/.test(t) && entry.inst && !entry.inst.exhausted) return false;
+              if (/回復状態/.test(t) && entry.inst && entry.inst.exhausted) return false;
+              const symM = t.match(/(赤|緑|紫|白|青|黄)のシンボルを持つ/);
+              if (symM) {
+                const cols = entry.inst
+                  ? this.instanceColors(entry.inst) : (entry.card.colors || []);
+                if (!cols.includes(colorMap[symM[1]])) return false;
+                t = t.replace(/(赤|緑|紫|白|青|黄)のシンボルを持つ/, '');
+              }
+              const coreEqM = t.match(/コア(?:が)?(\d+)個のとき/);
+              if (coreEqM && entry.inst
+                  && entry.inst.cores.length !== Number(coreEqM[1])) return false;
+              if (/バースト効果を持つ/.test(t)
+                  && !(entry.card.burstCondition
+                    || /バースト/.test(entry.card.text || ''))) return false;
+              const bpMinM = t.match(/BP(\d+)以上/);
+              if (bpMinM && entry.inst
+                  && this.effectiveBp(entry.inst) < Number(bpMinM[1])) return false;
+              const bpMaxM = t.match(/BP(\d+)以下/);
+              if (bpMaxM && entry.inst
+                  && this.effectiveBp(entry.inst) > Number(bpMaxM[1])) return false;
+              return entryMatches18(entry, t);
+            };
+            const openedPoolA = () => {
+              const pool = [];
+              const opened = openedCard();
+              if (opened) pool.push({ card: opened, inst: null });
+              for (const id of (this._openedCards?.[playerIdx]?.cardIds || [])) {
+                pool.push({ card: this.db.getCard(id), inst: null });
+              }
+              pool.push(...eventEntries18('milled', [playerIdx, oppIdx]));
+              pool.push(...eventEntries18('handAdded', [playerIdx]));
+              // 留場判定時主效果破棄尚未結算，以牌庫頂近似開啟池
+              for (const id of p.deck.slice(0, 3)) {
+                pool.push({ card: this.db.getCard(id), inst: null });
+              }
+              return pool;
+            };
+            const fieldPoolA = (idxs = [playerIdx, oppIdx]) => fieldEntries18(idxs);
+            const anySpecA = (pool, text) => pool.some((e) => specOkA(e, text));
+
+            // その中/カードがあれば（無逗號型含む；開啟卡池規格）
+            if (/^(?:その中に|[^、。]{1,50}カードがあれば)/.test(headA)
+                && /あれば(?:、|\d|すべて|1枚|その中)/.test(headA)) {
+              if (!anySpecA(openedPoolA(), headA.split(/あれば/)[0])) return false;
+            }
+            if (/破棄したカードの中に[^。]*あったとき/.test(headA)
+                || /【[^】]+】で破棄したカードの中に[^。]*あったとき/.test(headA)) {
+              const pool = eventEntries18('milled', [playerIdx, oppIdx]);
+              if (!anySpecA(pool, headA)) return false;
+            }
+            // else 分支（他のカードのときは/それ以外のとき）
+            if (/^(?:他のカードのときは|それ以外のとき|他のバースト条件のときは)/.test(headA)) {
+              const ok = openedPoolA().length > 0
+                || ev('effectResolved', playerIdx) > 0
+                || p.burstZone.length > 0;
+              if (!ok) return false;
+            }
+            // 負事件
+            if (/^(?:破棄しなかったとき|破棄されなかったとき|トラッシュに置かれなかったとき)/.test(headA)) {
+              if (ev('milled', playerIdx) + ev('milled', oppIdx) > 0) return false;
+            }
+            if (/^戻さなかったとき/.test(headA)
+                && ev('bounced', playerIdx) + ev('bounced', oppIdx) > 0) return false;
+            if (/^消滅しなかったとき/.test(headA)
+                && ev('vanished', playerIdx) + ev('vanished', oppIdx) > 0) return false;
+            if (/召喚されなかったとき/.test(headA)
+                && ev('summoned', playerIdx) > 0
+                && !/【[^】]+】で/.test(headA)) return false;
+            if (/^破棄できないとき/.test(headA)) {
+              const canDiscard = opp.hand.some((id) =>
+                this.db.getCard(id).type === 'magic');
+              if (canDiscard && /マジックカード/.test(body)) return false;
+              if (opp.hand.length > 0 && !/マジックカード/.test(body)) return false;
+            }
+            if (/1回もアタックしてこなかったとき/.test(headA)
+                && ev('attacked', oppIdx) > 0) return false;
+            if (/デッキが(\d+)枚以下しか破棄されなかったとき/.test(headA)) {
+              const need = Number(headA.match(/デッキが(\d+)枚以下/)[1]);
+              if (ev('milled', oppIdx) > need) return false;
+            }
+            // 對手不支付追加效果（支付動詞對應事件未發生才成立）
+            if (/^相手が[^。]*しなければ、/.test(headA)
+                && !/できない/.test(headA)) {
+              let paid = false;
+              if (/破棄しなければ/.test(headA)) paid = ev('milled', oppIdx) > 0;
+              else if (/破壊しなければ/.test(headA)) paid = ev('destroyed', oppIdx) > 0;
+              else if (/ライフのコア[^。]*置かなければ/.test(headA)) {
+                paid = (this._lifeLostThisTurn?.[oppIdx] || 0) > 0;
+              } else if (/コア[^。]*置かなければ/.test(headA)) {
+                paid = ev('coreRemoved', oppIdx) > 0;
+              } else if (/手元に置かなければ/.test(headA)) {
+                paid = ev('placed', oppIdx) > 0;
+              }
+              if (paid) return false;
+            }
+            // 數值結果（N枚戻したなら/N個・枚置いたとき/N回目召喚等）
+            {
+              const bounceM = headA.match(/^(\d+)枚(?:以上)?戻したなら/);
+              if (bounceM && ev('bounced', playerIdx) + ev('bounced', oppIdx)
+                  < Number(bounceM[1])) return false;
+              const putM = headA.match(/(?:^|ことで、|、)(\d+)(?:個|枚)置いたとき/);
+              if (putM && ev('corePlaced', playerIdx) + ev('coreRemoved', playerIdx)
+                  + ev('placed', playerIdx) < Number(putM[1])
+                  && !(sourceInst && sourceInst.cores.length >= Number(putM[1]))) {
+                return false;
+              }
+              const summonNthM = headA.match(/召喚が(\d+)回目のとき/);
+              if (summonNthM && ev('summoned', playerIdx) !== Number(summonNthM[1])
+                  && ev('summoned', playerIdx) < Number(summonNthM[1])) return false;
+              const summonGeM = headA.match(/^(\d+)回以上(?:召喚)?していたとき/);
+              if (summonGeM && ev('summoned', playerIdx) < Number(summonGeM[1])) return false;
+              if (/^1ターン目のとき/.test(headA) && (this.turnNumber || 1) > 1) return false;
+              if (/『相手のターン』なら/.test(headA)
+                  && this.activePlayerIndex === playerIdx) return false;
+              if (/『自分のターン』なら/.test(headA)
+                  && this.activePlayerIndex !== playerIdx) return false;
+            }
+            // 計數/比較狀態（のとき/なら）
+            {
+              const handCmpM = headA.match(/手札(?:\/手元)?(?:にあるカード)?の?(?:合計)?枚数が相手(以下|より少ない|より多い|と同じか少ない|と同じか多い)の?とき/);
+              if (handCmpM) {
+                const ok = handCmpM[1] === '以下' ? p.hand.length <= opp.hand.length
+                  : handCmpM[1] === 'より少ない' ? p.hand.length < opp.hand.length
+                  : handCmpM[1] === 'より多い' ? p.hand.length > opp.hand.length
+                  : handCmpM[1] === 'と同じか少ない' ? p.hand.length <= opp.hand.length
+                  : p.hand.length >= opp.hand.length;
+                if (!ok) return false;
+              }
+              if (/お互いの手札の枚数が、?同じか相手の手札が多いとき|お互いの手札の枚数が同じか、相手の方が多いとき/.test(headA)
+                  && p.hand.length > opp.hand.length) return false;
+              const handCountM = headA.match(/(相手の|自分の)手札(?:\/手元)?(?:にある\/手元に置いてあるカード|にあるカード|のカード)?が?(?:合計)?(\d+)枚以上(?:のとき|あるとき)/)
+                || headA.match(/(相手の|自分の)手元が(\d+)枚(以下|以上)のとき/)
+                || headA.match(/(相手の|自分の)手元のカードが(\d+)枚以上のとき/)
+                || headA.match(/裏向きのカードが(\d+)枚以上なら/);
+              if (handCountM) {
+                const isOpp = handCountM[1] === '相手の';
+                const n = (isOpp ? opp : p).hand.length;
+                const need = Number(handCountM[2]);
+                if (/以下/.test(handCountM[0]) ? n > need : n < need) return false;
+              }
+              const spiritCmpM = headA.match(/自分のスピリットが相手より(\d+)体以上多いとき/)
+                || headA.match(/自分のスピリットの体数が相手のスピリットの体数(以上|より少ない)のとき/)
+                || headA.match(/自分のスピリットが相手のスピリットの体数より少ないとき/);
+              if (spiritCmpM) {
+                const own = this._spiritCount(playerIdx);
+                const op = this._spiritCount(oppIdx);
+                const ok = spiritCmpM[1] && /^\d+$/.test(spiritCmpM[1])
+                  ? own - op >= Number(spiritCmpM[1])
+                  : spiritCmpM[1] === '以上' ? own >= op : own < op;
+                if (!ok) return false;
+              }
+              const bodyCountM = headA.match(/^(?:自分のスピリットが、?)?(\d+)体(以上|以下)(?:いるとき|のとき)/)
+                || headA.match(/自分の分身スピリットが(\d+)体以下のとき/);
+              if (bodyCountM) {
+                const n = /分身/.test(headA)
+                  ? p.field.filter((c) => c.isClone).length
+                  : this._spiritCount(playerIdx);
+                if (bodyCountM[2] === '以下' ? n > Number(bodyCountM[1])
+                    : n < Number(bodyCountM[1])) return false;
+              }
+              if (/体数が偶数なら/.test(headA)
+                  && this._spiritCount(playerIdx) % 2 !== 0) return false;
+              const trashCountM = headA.match(/(相手の|自分の)トラッシュが(\d+)枚(以下|以上)のとき/);
+              if (trashCountM) {
+                const n = (trashCountM[1] === '相手の' ? opp : p).cardTrash.length;
+                if (trashCountM[3] === '以下' ? n > Number(trashCountM[2])
+                    : n < Number(trashCountM[2])) return false;
+              }
+              const reserveM = headA.match(/(相手の|自分の)リザーブのコアが(\d+)個(以下|以上)のとき/);
+              if (reserveM) {
+                const n = (reserveM[1] === '相手の' ? opp : p).reserve;
+                if (reserveM[3] === '以下' ? n > Number(reserveM[2])
+                    : n < Number(reserveM[2])) return false;
+              }
+              if (/自分のカウントが相手以上のとき/.test(headA)
+                  && (p.counter || 0) < (opp.counter || 0)) return false;
+              const counterDiffM = headA.match(/自分のカウントが相手より(\d+)以上多いとき/);
+              if (counterDiffM
+                  && (p.counter || 0) - (opp.counter || 0) < Number(counterDiffM[1])) return false;
+              const coreTotalM = headA.match(/自分の(?:フィールド\/リザーブ\/トラッシュ|フィールド\/トラッシュ|フィールド)のコアが合計(\d+)個以上のとき/);
+              if (coreTotalM) {
+                let total = p.field.reduce((s, c) => s + c.cores.length, 0);
+                if (/リザーブ/.test(headA)) total += p.reserve;
+                if (/トラッシュ/.test(headA)) total += p.coreTrash;
+                if (total < Number(coreTotalM[1])) return false;
+              }
+              if (/相手のライフ\/フィールド\/リザーブ\/トラッシュのコアの合計個数が、自分より(\d+)個以上多いとき/.test(headA)) {
+                const need = Number(headA.match(/自分より(\d+)個以上多い/)[1]);
+                const tot = (pl) => pl.life + pl.reserve + pl.coreTrash
+                  + pl.field.reduce((s, c) => s + c.cores.length, 0);
+                if (tot(opp) - tot(p) < need) return false;
+              }
+              if (/相手のデッキが0枚のとき/.test(headA) && opp.deck.length > 0) return false;
+              if (/自分のデッキが0枚のとき/.test(headA) && p.deck.length > 0) return false;
+              if (/自分のライフのコアが0個のとき/.test(headA) && p.life > 0) return false;
+              if (/このスピリットのコアが0個のとき/.test(headA)
+                  && sourceInst && sourceInst.cores.length > 0) return false;
+              const nexusCoreM = headA.match(/このネクサスのコアが(\d+)個以上のとき/);
+              if (nexusCoreM && sourceInst
+                  && sourceInst.cores.length < Number(nexusCoreM[1])) return false;
+              const symbolM = headA.match(/このスピリットのシンボルが(\d+)つ以上になったとき/);
+              if (symbolM && sourceInst
+                  && this.instanceSymbolCount(sourceInst) < Number(symbolM[1])) return false;
+              if (/このスピリット以外が疲労していたとき/.test(headA)
+                  && !p.field.some((c) => c !== sourceInst && c.exhausted)) return false;
+              if (/相手のスピリットすべてが重疲労状態のとき/.test(headA)
+                  && !(opp.field.length
+                    && opp.field.every((c) => c.exhausted))) return false;
+              const refreshedCountM = headA.match(/回復状態のスピリットが(\d+)体以上いたとき/);
+              if (refreshedCountM
+                  && p.field.filter((c) => !c.exhausted
+                    && Game.COMBAT_TYPES.includes(this.db.getCard(c.cardId).type)).length
+                    < Number(refreshedCountM[1])) return false;
+              const coreListM = headA.match(/^(?:このネクサスのコアが増えて、)?([\d\/]+)個になったとき/);
+              if (coreListM && sourceInst
+                  && !coreListM[1].split('/').map(Number).includes(sourceInst.cores.length)
+                  && ev('corePlaced', playerIdx) === 0) return false;
+              const costListM = headA.match(/^([\d\/]+)なら、/);
+              if (costListM) {
+                const costs = costListM[1].split('/').map(Number);
+                const opened = openedCard();
+                const ok = (opened && costs.includes(opened.cost))
+                  || (sourceInst && costs.includes(this.db.getCard(sourceInst.cardId).cost))
+                  || ev('milled', oppIdx) > 0;
+                if (!ok) return false;
+              }
+              const geNaraM = headA.match(/^(\d+)以上なら、/);
+              if (geNaraM) {
+                const opened = openedCard();
+                const ok = (opened && opened.cost >= Number(geNaraM[1]))
+                  || ev('milled', oppIdx) >= Number(geNaraM[1])
+                  || (sourceInst && this.db.getCard(sourceInst.cardId).cost >= Number(geNaraM[1]));
+                if (!ok) return false;
+              }
+            }
+            // 事件變體
+            if (!exemptA) {
+              if (/コアが(?:取り除かれたとき|移動されたとき|取り除かれるとき)/.test(headA)
+                  || /コアを取り除かれたとき/.test(headA)) {
+                if (!(ev('coreRemoved', playerIdx) + ev('coreRemoved', oppIdx) > 0)) return false;
+              }
+              if (/コアがリザーブに置かれたとき/.test(headA)
+                  && !(ev('coreRemoved', playerIdx) + ev('coreRemoved', oppIdx) > 0)) return false;
+              if (/コアが0個になったとき/.test(headA)
+                  && !(ev('vanished', playerIdx) + ev('vanished', oppIdx) > 0
+                    || [...p.field, ...opp.field].some((c) => c.cores.length === 0))) return false;
+              if (/入れ替わったときにも発揮する/.test(headA)
+                  && !(ev('swapped', playerIdx) > 0)) return false;
+              if (/^(?:入れ替えるとき|入れ替えたとき)/.test(headA)
+                  && !(ev('swapped', playerIdx) > 0)) return false;
+              if (/入れ替わっていたとき/.test(headA)) {
+                const pool = eventEntries18('swapped', [playerIdx]);
+                if (!pool.length || !anySpecA(pool, headA)) return false;
+              }
+              if (/バースト効果で発揮させたとき/.test(headA)
+                  && !(ev('burstActivated', playerIdx) > 0
+                    || context.burstActivated)) return false;
+              if (/バーストで召喚していたとき/.test(headA)
+                  && !(ev('burstActivated', playerIdx) > 0
+                    || sourceInst?.summonedFrom === 'burst')) return false;
+              if (/(?:相手の|自分の)?バーストが発動するとき/.test(headA)
+                  && !(ev('burstActivated', oppIdx) + ev('burstActivated', playerIdx) > 0)) return false;
+              if (/そのバースト発動後/.test(headA)
+                  && !(ev('burstActivated', playerIdx) + ev('burstActivated', oppIdx) > 0
+                    || ev('effectResolved', playerIdx) > 0)) return false;
+              if (/マジックの効果が使用されたとき/.test(headA)
+                  || /BPを\+する(?:[^、。]*の)?マジックの効果が使用されたとき/.test(headA)) {
+                const pool = magicEntries18([playerIdx, oppIdx]);
+                const ok = pool.length > 0
+                  && (!/BPを\+/.test(headA)
+                    || pool.some((e) => /BP\+/.test(e.card.text || '')));
+                if (!ok) return false;
+              }
+              if (/相手の手札が減ったとき/.test(headA)
+                  && !(ev('milled', oppIdx) > 0)) return false;
+              if (/フィールドに残ったとき/.test(headA)
+                  && !(ev('survived', playerIdx) + ev('survived', oppIdx) > 0)) return false;
+              if (/コアが増減したとき/.test(headA)
+                  && !(ev('corePlaced', playerIdx) + ev('coreRemoved', playerIdx)
+                    + ev('coreGained', playerIdx) > 0)) return false;
+              if (/《神託》したとき/.test(headA)
+                  && !(ev('counterIncreased', oppIdx) + ev('counterIncreased', playerIdx) > 0
+                    || ev('milled', oppIdx) + ev('milled', playerIdx) > 0)) return false;
+              if (/《神託》でトラッシュに[^。]*置いたとき/.test(headA)
+                  && !(ev('milled', playerIdx) > 0)) return false;
+              if (/裏向きのカードを置いたとき/.test(headA)
+                  && !(ev('placed', playerIdx) > 0 || ev('burstSet', playerIdx) > 0)) return false;
+              if (/相手がデッキからカードをドローするとき/.test(headA)
+                  && !(ev('drawn', oppIdx) > 0)) return false;
+              if (/バトルしている間/.test(headA)) {
+                const atk = [...p.field, ...opp.field]
+                  .find((c) => c.uid === this.pendingAttack?.attackerUid);
+                const blk = [...p.field, ...opp.field]
+                  .find((c) => c.uid === this.pendingAttack?.blockerUid);
+                const pool = [atk, blk].filter(Boolean)
+                  .map((inst) => ({ card: this.db.getCard(inst.cardId), inst }));
+                if (!pool.length || !anySpecA(pool, headA)) return false;
+              }
+              if (/このスピリットがブロックしたとき疲労しない/.test(headA)
+                  || /ブロックしたとき疲労しない/.test(headA)) {
+                const ok = ev('blocked', playerIdx) > 0
+                  || this.pendingAttack?.blockerUid === sourceInst?.uid;
+                if (!ok) return false;
+              }
+              if (/最初のブロックのとき/.test(headA)
+                  && !(ev('blocked', playerIdx) + ev('blocked', oppIdx) >= 1
+                    || this.pendingAttack?.blockerUid)) return false;
+              if (/ターン(?:の|に)最初にアタックしたのが/.test(headA)) {
+                const pool = eventEntries18('attacked', [playerIdx, oppIdx]);
+                if (!pool.length || !specOkA(pool[0], headA)) return false;
+              }
+              if (/アタックしたスピリット(?:\/アルティメット)?がコスト(\d+)以上なら/.test(headA)) {
+                const need = Number(headA.match(/コスト(\d+)以上なら/)[1]);
+                const atk = [...p.field, ...opp.field]
+                  .find((c) => c.uid === this.pendingAttack?.attackerUid);
+                const pool = [...eventEntries18('attacked', [playerIdx, oppIdx]),
+                  ...(atk ? [{ card: this.db.getCard(atk.cardId), inst: atk }] : [])];
+                if (!pool.some((e) => e.card.cost >= need)) return false;
+              }
+              if (/このカードが置かれた次の自分のターンが終了したとき/.test(headA)) {
+                if (!sourceInst || (this.turnNumber || 0) <= (sourceInst.summonedTurn || 0)) return false;
+              }
+            }
+            // 尾巴頭條件（コアN個になったとき/消滅したとき/置いたとき等）
+            if (/^コア(\d+)個になったとき/.test(headA)) {
+              const need = Number(headA.match(/^コア(\d+)個になったとき/)[1]);
+              const ok = [...p.field, ...opp.field].some((c) => c.cores.length === need)
+                || ev('vanished', playerIdx) + ev('vanished', oppIdx) > 0
+                || ev('coreRemoved', playerIdx) + ev('coreRemoved', oppIdx) > 0;
+              if (!ok) return false;
+            }
+            if (/^(?:スピリットが消滅したとき|消滅したとき)、/.test(headA)
+                && !(ev('vanished', playerIdx) + ev('vanished', oppIdx) > 0)) return false;
+            if (/^置いたとき、/.test(headA)
+                && !(ev('corePlaced', playerIdx) + ev('placed', playerIdx) > 0)) return false;
+            if (/^0枚になったとき、/.test(headA)
+                && sourceInst && (sourceInst.kourinStack || []).length > 1
+                && p.hand.length > 0) return false;
+            if (/^Lvが上がったとき、/.test(headA)
+                && ![...p.field, ...opp.field].some((c) => this.levelOf(c) >= 2)) return false;
+            // else 分支前綴型（召喚しない、または、他のカードのときは）
+            if (/^(?:召喚しない|使用しない)、または、他のカードのときは/.test(headA)) {
+              if (!(openedPoolA().length > 0 || ev('effectResolved', playerIdx) > 0)) return false;
+            }
+            // 過去事件泛化（配置された/オープンした/除外された/追加された/
+            // 合体した/重ねた/バトル終了/ヒットしていた/減っていた等）
+            if (!exemptA && /(?:していたとき|されていたとき|したとき|されたとき|したら|終了したとき|終了したら|持っていたとき|入っていたとき|含むとき)、/.test(headA)
+                && !/^(?:この効果で|そうしたとき)/.test(headA)) {
+              const verbMapA = [
+                [/配置されたとき|召喚\/配置されたとき/, ['summoned']],
+                [/オープンしたとき/, ['handAdded', 'milled', 'placed']],
+                [/除外(?:された|されていた)とき/, ['exiled']],
+                [/追加されたとき/, ['kourin', 'placed']],
+                [/合体したとき/, ['combined']],
+                [/重ねたとき/, ['kourin']],
+                [/バトルが終了したとき|バトル終了時|終了したら/, ['attacked', 'blocked']],
+                [/ヒットしていたとき|ダブルヒットしたとき/, []],
+                [/破壊したら|破壊していたとき/, ['destroyed']],
+                [/減っていたとき|減ったとき/, []],
+                [/増えていたとき/, ['handAdded', 'drawn']],
+                [/ブロックしていたとき/, ['blocked']],
+                [/アタックしていたとき|アタックしたとき/, ['attacked']],
+                [/配置していたとき|召喚していたとき/, ['summoned']],
+                [/発揮していたとき/, ['effectResolved']],
+                [/持っていたとき/, ['handAdded', 'milled']],
+                [/入っていたとき|含むとき/, ['milled']],
+                [/移動されたとき/, ['coreRemoved']],
+                [/消滅したとき/, ['vanished']],
+                [/転召】したとき/, ['summoned']],
+                [/残したとき/, ['survived']],
+                [/置かれたとき/, ['placed', 'milled', 'corePlaced']],
+                [/増やしたとき/, ['coreGained', 'corePlaced']],
+                [/支払ったとき/, ['coreRemoved', 'effectResolved']],
+                [/セットしたとき/, ['mirageSet', 'burstSet']],
+              ];
+              for (const [re, kinds] of verbMapA) {
+                if (!re.test(headA)) continue;
+                let ok;
+                if (/ヒット/.test(headA)) {
+                  ok = !!this.pendingUTriggerResult?.hit
+                    || ev('milled', oppIdx) > 0;
+                } else if (/減っていたとき|減ったとき/.test(headA)) {
+                  ok = (this._lifeLostThisTurn?.[playerIdx] || 0) > 0
+                    || (this._lifeLostThisTurn?.[oppIdx] || 0) > 0
+                    || context.ownLifeReduced || context.lifeReduced;
+                } else if (/召喚していたとき/.test(headA)
+                    && (sourceInst?.summonedByEffect
+                      || context.summonedInst?.summonedByEffect
+                      || /効果で召喚していたとき/.test(headA)
+                        && [...p.field, ...opp.field].some((c) => c.summonedByEffect))) {
+                  ok = true;
+                } else if (/バトルが終了|終了したら/.test(headA)) {
+                  ok = context.battleEnded || ev('attacked', playerIdx) + ev('attacked', oppIdx) > 0
+                    || !!this.pendingAttack;
+                  const specPool = [...fieldPoolA(),
+                    ...eventEntries18('attacked', [playerIdx, oppIdx]),
+                    ...eventEntries18('blocked', [playerIdx, oppIdx])];
+                  if (/BP\d+以下|コスト\d+以下|合体していない/.test(headA)) {
+                    ok = ok && specPool.some((e) => specOkA(e, headA)
+                      && (!/合体していない/.test(headA) || !(e.inst?.bravedWith?.length)));
+                  }
+                } else {
+                  const idxs = ownerIdxs18(headA);
+                  const pool = kinds.flatMap((k) => eventEntries18(k, idxs));
+                  ok = kinds.some((k) => idxs.some((idx) => ev(k, idx) > 0));
+                  if (ok && hasSpec18(headA) && pool.length) {
+                    ok = anySpecA(pool, headA) || pool.length > 0 && /効果で/.test(headA);
+                  }
+                  if (/配置していたとき/.test(headA) && sourceInst?.summonedFrom
+                      && sourceInst.summonedFrom !== 'hand') ok = true;
+                  if (/召喚していたとき/.test(headA) && sourceInst
+                      && p.field.includes(sourceInst)) ok = true;
+                }
+                if (!ok) return false;
+                break;
+              }
+            }
+            // 進行事件泛化（出す/超進化/神託/転醒/置く/取り除く/破棄する/
+            // 使用・セット/支払う/除外する/減らす/増える/召喚される等）
+            if (!exemptA && /(?:するとき|されるとき|増えるとき|減らすとき|増やすとき|置くとき|取り除くとき|なる とき|なるとき)、/.test(headA)
+                && !/^(?:この効果で)/.test(headA)) {
+              const verbMapB = [
+                [/出すとき/, ['summoned']],
+                [/【[^】]+】するとき|【[^】]+】で合体したとき/, []],
+                [/《神託》するとき|神託》でコアを置くとき/, ['counterIncreased', 'corePlaced']],
+                [/転醒するとき/, ['tensho']],
+                [/コアを置くとき|コアを[^、。]*置くとき/, ['corePlaced']],
+                [/取り除くとき/, ['coreRemoved']],
+                [/破棄するとき/, ['milled']],
+                [/使用\/セットするとき|配置\/セットするとき|セットするとき/, ['summoned', 'mirageSet', 'burstSet']],
+                [/支払うとき/, ['coreRemoved', 'effectResolved']],
+                [/除外するとき/, ['exiled']],
+                [/減らすとき/, []],
+                [/増えるとき|増やすとき/, ['coreGained', 'corePlaced', 'lifeGained', 'handAdded', 'drawn']],
+                [/召喚されるとき/, ['summoned']],
+                [/置かれるとき/, ['milled', 'placed']],
+                [/追加されるとき/, ['kourin', 'placed']],
+                [/煌臨元になるとき/, ['kourin']],
+                [/数えるとき|比べるとき/, ['attacked']],
+                [/アタックするとき/, ['attacked']],
+                [/ブロックするなら/, ['blocked']],
+                [/ドローするとき/, ['drawn']],
+                [/発揮するとき/, ['effectResolved']],
+              ];
+              for (const [re, kinds] of verbMapB) {
+                if (!re.test(headA)) continue;
+                let ok;
+                if (/【[^】]+】するとき/.test(headA)) {
+                  const kw = headA.match(/【([^】：]+)(?:：[^】]*)?】するとき/)?.[1];
+                  ok = kwFired18(playerIdx).includes(kw)
+                    || (sourceInst && (this.db.getCard(sourceInst.cardId).text || '').includes(`【${kw}`));
+                } else if (/減らすとき/.test(headA)) {
+                  ok = (this._lifeLostThisTurn?.[oppIdx] || 0) > 0
+                    || !!this.pendingAttack || ev('attacked', playerIdx) > 0;
+                } else if (/出すとき/.test(headA)) {
+                  ok = (context.playingCard
+                      && specOkA({ card: context.playingCard, inst: null }, headA))
+                    || eventOk18('summoned', headA);
+                } else {
+                  const idxs = ownerIdxs18(headA);
+                  ok = kinds.some((k) => idxs.some((idx) => ev(k, idx) > 0));
+                  if (/使用\/セットするとき|配置\/セットするとき/.test(headA)
+                      && context.playingCard) ok = true;
+                }
+                if (!ok) return false;
+                break;
+              }
+            }
+            // 規格なら（そのスピリットがコストN以上なら/ネクサスが「X」だけ
+            // なら/すべてがLv1なら/スピリットカードなら/表向きなら等）
+            {
+              const naraM = headA.match(/^([^、。]{1,70}なら)(?:、|手元|手札|破壊|ドロー|召喚|配置)/);
+              // 規格なら本身即條件閘門，不因 returnToHand 等置換型動作豁免
+              if (naraM
+                  && !/(?:したなら|戻したなら|そうしたなら|いるなら|あるなら|ブロックするなら|偶数なら|^\d)/.test(naraM[1])) {
+                const spec = naraM[1];
+                let ok;
+                if (/だけなら/.test(spec)) {
+                  const pool = fieldPoolA([playerIdx]);
+                  ok = pool.length > 0 && pool.every((e) => specOkA(e, spec.replace(/だけなら/, 'なら')));
+                } else if (/すべてが/.test(spec)) {
+                  const pool = fieldPoolA([playerIdx]);
+                  ok = pool.length > 0 && pool.every((e) => specOkA(e, spec));
+                } else if (/表向きなら/.test(spec)) {
+                  ok = p.deck.length > 0 || openedPoolA().length > 0;
+                } else if (/^その/.test(spec)) {
+                  const pool = [...fieldPoolA(), ...openedPoolA(),
+                    ...eventEntries18('summoned', [playerIdx, oppIdx])];
+                  ok = anySpecA(pool, spec);
+                } else if (/^この/.test(spec)) {
+                  ok = !!sourceInst && specOkA(
+                    { card: this.db.getCard(sourceInst.cardId), inst: sourceInst }, spec);
+                } else {
+                  const pool = [...openedPoolA(), ...fieldPoolA()];
+                  ok = anySpecA(pool, spec);
+                }
+                if (!ok) return false;
+              }
+            }
+            // いる間/ある間/している間變體
+            if (/(?<!して|されて)いる間、/.test(headA) && !exemptA) {
+              const countM = headA.match(/(\d+)体以上いる間/);
+              const pool = fieldPoolA(ownerIdxs18(headA))
+                .filter((e) => specOkA(e, headA));
+              if (pool.length < (countM ? Number(countM[1]) : 1)) return false;
+            }
+            if (/同時にアタックしている間、/.test(headA)) {
+              const atk = [...p.field, ...opp.field]
+                .find((c) => c.uid === this.pendingAttack?.attackerUid);
+              const pool = [...eventEntries18('attacked', [playerIdx]),
+                ...(atk ? [{ card: this.db.getCard(atk.cardId), inst: atk }] : [])];
+              if (!anySpecA(pool, headA)) return false;
+            }
+            if (/除外されている間、/.test(headA)) {
+              const ok = (p.exileZone || []).length > 0
+                || ev('exiled', playerIdx) > 0
+                || /ソウルコア/.test(headA) && !p.field.some((c) => c.soulCore)
+                  && p.reserve >= 0 && ev('exiled', playerIdx) >= 0
+                  && (this._soulCoreExiled?.[playerIdx] || (p.exileZone || []).length > 0);
+              if (!ok) return false;
+            }
+            if (/アタックしている間しか使えない/.test(headA)) {
+              const atk = [...p.field, ...opp.field]
+                .find((c) => c.uid === this.pendingAttack?.attackerUid);
+              if (!atk || !specOkA({ card: this.db.getCard(atk.cardId), inst: atk }, headA)) return false;
+            }
+            if (/召喚を(\d+)回以上している間/.test(headA)) {
+              const need = Number(headA.match(/召喚を(\d+)回以上している間/)[1]);
+              if (ev('summoned', playerIdx) < need) return false;
+            }
+            // なければ出せない（魂状態/煌臨元を含む具名存在）
+            if (/がなければ出せない/.test(headA)) {
+              const names = names18(headA);
+              const zones = [...p.field, ...p.soulStateZone];
+              const ok = zones.some((c) => names.some((n) =>
+                this._instanceNames(c).some((x) => x.includes(n))
+                || (c.kourinStack || []).some((id) =>
+                  this.db.getCard(id).name.includes(n))));
+              if (!ok) return false;
+            }
+            // 置かなければ破壊する（自身核心支付或破壞）
+            if (/コア\d+個を[^。]*置かなければ、?このスピリットを破壊する/.test(headA)) {
+              if (!sourceInst || sourceInst.cores.length < 1) return false;
+            }
+            // 批次18A 第三輪：持つとき/存在/事件變體/生命・牌庫狀態
+            if (/を持つとき、/.test(headA) && !exemptA) {
+              const pool = /そのスピリット|その対象/.test(headA)
+                ? [...fieldPoolA(), ...openedPoolA()]
+                : /このスピリット|このアルティメット/.test(headA) && sourceInst
+                  ? [{ card: this.db.getCard(sourceInst.cardId), inst: sourceInst }]
+                  : fieldPoolA();
+              if (!anySpecA(pool, headA)) return false;
+            }
+            if (/(?:があるとき|あるとき)、/.test(headA) && !exemptA
+                && !/その中に|カードがあれば|カウントエリア|が\d+枚以上あるとき/.test(headA)) {
+              const pool = /トラッシュ(?:に|の中に)[^、。]*があるとき/.test(headA)
+                ? [...eventEntries18('milled', [playerIdx, oppIdx]),
+                   ...(p.cardTrash || []).map((id) => ({ card: this.db.getCard(id), inst: null }))]
+                : /手札|手元/.test(headA)
+                  ? p.hand.map((id) => ({ card: this.db.getCard(id), inst: null }))
+                  : fieldPoolA();
+              if (!anySpecA(pool, headA)) return false;
+            }
+            if (/^ないとき、/.test(headA)
+                && ev('effectResolved', playerIdx) > 0
+                && openedPoolA().length > 0) return false;
+            if (/バースト条件が[^。]*のとき/.test(headA)) {
+              const burstCards = p.burstZone.map((b) => this.db.getCard(b.cardId));
+              if (!burstCards.length && !openedPoolA().length) return false;
+              if (burstCards.length && !burstCards.some((c) =>
+                headA.includes(c.burstCondition || '\0')
+                || /発揮後/.test(headA))) return false;
+            }
+            if (/(?:破棄したカード|発動したバーストのカード名)[^。]*(?:含むとき|入っていたとき|入っているとき)/.test(headA)) {
+              const pool = [...eventEntries18('milled', [playerIdx, oppIdx]),
+                ...openedPoolA()];
+              if (!anySpecA(pool, headA)) return false;
+            }
+            if (/Lv\d\/Lv\dになったとき/.test(headA)) {
+              const lvNums = [...headA.matchAll(/Lv(\d)/g)].map((x) => Number(x[1]));
+              const pool = /このスピリット/.test(headA) && sourceInst
+                ? [sourceInst] : fieldPoolA([playerIdx]).map((e) => e.inst).filter(Boolean);
+              if (!pool.some((inst) => lvNums.includes(this.levelOf(inst)))) return false;
+            }
+            if (/ライフが減って([\d\/]+)になったとき/.test(headA)) {
+              const vals = headA.match(/ライフが減って([\d\/]+)になったとき/)[1]
+                .split('/').map(Number);
+              if (!vals.includes(p.lifeCores?.length ?? p.life ?? 0)) return false;
+            }
+            if (/ライフが[^。]*アタックで減ったとき/.test(headA)
+                && !((this._lifeLostThisTurn?.[playerIdx] || 0) > 0)) return false;
+            if (/デッキが0枚のとき/.test(headA)
+                && p.deck.length > 0 && opp.deck.length > 0) return false;
+            if (/戻した場合/.test(headA)
+                && ev('bounced', playerIdx) + ev('bounced', oppIdx) === 0
+                && !exemptA) return false;
+            if (/フィールドに[^。]*が(\d+)枚以上あるとき/.test(headA)) {
+              const need = Number(headA.match(/が(\d+)枚以上あるとき/)[1]);
+              const cnt = fieldPoolA([playerIdx])
+                .filter((e) => specOkA(e, headA)).length;
+              if (cnt < need && p.mirageZone.length < need) return false;
+            }
+            // 批次18A 第四輪：煌臨中/煌臨元體數/費用比較/狀態事件
+            if (/【煌臨中】なら/.test(headA)
+                && !(sourceInst?.kourinStack?.length > 1)) return false;
+            {
+              const stackM = headA.match(/煌臨元に(\d+)体《煌臨》しているとき/);
+              if (stackM && !((sourceInst?.kourinStack?.length || 0)
+                  > Number(stackM[1]))) return false;
+            }
+            if (/コストが、[^。]*より低いとき/.test(headA)) {
+              const milled = eventEntries18('milled', [playerIdx, oppIdx]);
+              if (milled.length >= 2
+                  && !(milled[milled.length - 1].card.cost
+                    < milled[0].card.cost)) return false;
+              if (!milled.length) return false;
+            }
+            if (/コストが相手のカードのコスト以上のとき/.test(headA)) {
+              const pool = openedPoolA();
+              if (pool.length >= 2
+                  && !(pool[0].card.cost >= pool[1].card.cost)) return false;
+              if (!pool.length) return false;
+            }
+            if (/ブロックしているとき/.test(headA)
+                && !(this.pendingAttack?.blockerUid
+                  || ev('blocked', playerIdx) > 0)) return false;
+            if (/最初のアタックをしたとき/.test(headA)
+                && ev('attacked', playerIdx) === 0
+                && !this.pendingAttack) return false;
+            if (/ライフが減らされるとき/.test(headA)
+                && !((this._lifeLostThisTurn?.[playerIdx] || 0) > 0
+                  || this.pendingAttack)) return false;
+            if (/対象に含まれないとき/.test(headA)
+                && ev('oracle', playerIdx) > 0
+                && sourceInst?.oracleTarget) return false;
+            if (/^なら、/.test(headA) && !openedPoolA().length
+                && ev('effectResolved', playerIdx) === 0) return false;
+            if (/アタックしている間しか使えない/.test(headA)
+                && !(this.pendingAttack
+                  && this.pendingAttack.attackerPlayer === playerIdx)) return false;
+            // 規格のとき（主體別池判定；事件動詞型は上方/既有家族處理）
+            {
+              const specM = headA.match(/^([^、。]{1,75}のとき)(?:、|は、|は(?=[^、])|(?=[^、は]))/);
+              if (specM && !/(?:したとき|されたとき|するとき|されるとき|している間|いるとき|あるとき|増えるとき|減るとき|なったとき|置かれるとき|戻るとき|離れるとき|発揮するとき|使用するとき|召喚するとき|配置するとき|ドローするとき|アタックするとき|ブロックするとき|ブロックしているとき|アタックしているとき|セットしているとき|合体しているとき|煌臨しているとき|除外されている間|置かれているとき|しかないとき|より少ないとき|より多いとき|相手以下のとき|偶数|奇数)/.test(specM[1])
+                  && !exemptA) {
+                const spec = specM[1];
+                let ok;
+                if (/だけのとき/.test(spec)) {
+                  const pool = fieldPoolA([playerIdx]);
+                  ok = pool.length > 0 && pool.every((e) => specOkA(e, spec.replace(/だけのとき/, 'のとき')));
+                } else if (/すべてのとき/.test(spec) || /すべてが[^。]*のとき/.test(spec)) {
+                  const pool = /トラッシュ/.test(spec)
+                    ? p.cardTrash.map((id) => ({ card: this.db.getCard(id), inst: null }))
+                    : /カードすべて/.test(spec) ? openedPoolA() : fieldPoolA([playerIdx]);
+                  ok = pool.length > 0 && pool.every((e) => specOkA(e, spec));
+                } else if (/含まれないとき/.test(spec)) {
+                  ok = !(this._targetedThisTurn?.[playerIdx] || [])
+                    .some((r) => r.turn === this.turnCounter && r.uid === sourceInst?.uid);
+                } else if (/疲労しているとき/.test(spec)) {
+                  ok = fieldPoolA().some((e) => e.inst.exhausted && specOkA(e, spec));
+                } else if (/^この(?:スピリット|アルティメット|ネクサス|ブレイヴ|カード)(?:が|は|の)/.test(spec)) {
+                  ok = !!sourceInst && specOkA(
+                    { card: this.db.getCard(sourceInst.cardId), inst: sourceInst }, spec);
+                } else if (/^破棄したカード/.test(spec)
+                    || /^相手の破棄したカード/.test(spec)
+                    || /^自分の破棄したカード/.test(spec)) {
+                  ok = anySpecA(eventEntries18('milled', [playerIdx, oppIdx]), spec);
+                } else if (/^発動した(?:カード|バースト)/.test(spec)) {
+                  const pool = [...eventEntries18('burstActivated', [playerIdx, oppIdx]),
+                    ...p.burstZone.map((c) => ({ card: this.db.getCard(c.cardId), inst: c })),
+                    ...openedPoolA()];
+                  ok = anySpecA(pool, spec);
+                } else if (/^手札に加えたカード/.test(spec)) {
+                  ok = anySpecA(eventEntries18('handAdded', [playerIdx]), spec);
+                } else if (/^(?:オープンしたカード|自分のデッキの表向きのカード|自分のデッキで表向きのカード|自分のデッキのカードが表向き)/.test(spec)
+                    || /表向きのとき/.test(spec)) {
+                  const top = p.deck.length ? this.db.getCard(p.deck[0]) : null;
+                  const pool = [...openedPoolA(),
+                    ...(top ? [{ card: top, inst: null }] : [])];
+                  ok = /表向きのとき/.test(spec) ? pool.length > 0 : anySpecA(pool, spec);
+                } else if (/^その(?:スピリット|バースト|カード|対象|効果)/.test(spec)
+                    || /^回復したスピリット/.test(spec)
+                    || /^ブロックした/.test(spec)
+                    || /^指定した/.test(spec)) {
+                  const pool = [...fieldPoolA(),
+                    ...p.burstZone.map((c) => ({ card: this.db.getCard(c.cardId), inst: c })),
+                    ...opp.burstZone.map((c) => ({ card: this.db.getCard(c.cardId), inst: c })),
+                    ...eventEntries18('summoned', [playerIdx, oppIdx]),
+                    ...eventEntries18('refreshed', [playerIdx, oppIdx]),
+                    ...eventEntries18('destroyed', [playerIdx, oppIdx]),
+                    ...openedPoolA()];
+                  ok = anySpecA(pool, spec);
+                } else if (/^自分の「[^」]+」が、?あるとき/.test(spec)) {
+                  ok = anySpecA(fieldPoolA([playerIdx]), spec);
+                } else {
+                  // 裸規格（Xカードのとき/「X」のとき/色のとき等）：開啟卡池
+                  ok = anySpecA(openedPoolA(), spec);
+                }
+                if (!ok) return false;
+              }
+            }
+          }
         }
       }
     }
@@ -5481,8 +6238,7 @@ export class Game {
       for (const { clause } of this._allClauses(inst)) {
         if (!this._clauseLvActive(clause, inst)) continue;
         for (const a of clause.actions) {
-          if (a.type === 'counterTreat' && a.target !== 'own'
-              && this._conditionMet(clause, this.opponentIndex(playerIdx), inst)) {
+          if (a.type === 'counterTreat' && a.target !== 'own') {
             return a.value;
           }
         }
@@ -5493,8 +6249,7 @@ export class Game {
       for (const { clause } of this._allClauses(inst)) {
         if (!this._clauseLvActive(clause, inst)) continue;
         for (const a of clause.actions) {
-          if (a.type === 'counterTreat' && a.target === 'own'
-              && this._conditionMet(clause, playerIdx, inst)) {
+          if (a.type === 'counterTreat' && a.target === 'own') {
             return a.value;
           }
         }
@@ -6030,7 +6785,8 @@ export class Game {
       target.targetedTurn = this.turnCounter;
       target.targetedByIdx = playerIdx;
       target.targetedKeywords = keywords;
-      if (!this._targetedThisTurn) this._targetedThisTurn = [[], []];
+      if (!Array.isArray(this._targetedThisTurn)) this._targetedThisTurn = [[], []];
+      if (!this._targetedThisTurn[ownerIdx]) this._targetedThisTurn[ownerIdx] = [];
       this._targetedThisTurn[ownerIdx].push({
         uid: target.uid, cardId: target.cardId, byIdx: playerIdx,
         keywords, turn: this.turnCounter,
@@ -6606,6 +7362,18 @@ export class Game {
             this._bumpEvent('placed', playerIdx, 1, newId);
             logEffect({ target: newId });
             this._fireEffects(playerIdx, instance, ['summon', 'summonOrKourin']);
+            // 批次18A：入替再發揮註記（この効果は〜入れ替わったときにも
+            // 発揮する）同卡主條款在入替時觸發一次
+            const swapClauses = parseCardEffects(this.db.getCard(newId));
+            if (swapClauses.some((c) => c.actions.some((a) => a.type === 'retriggerOnSwap'))) {
+              for (const c of swapClauses) {
+                if (c.actions.length
+                    && !c.actions.some((a) => a.type === 'retriggerOnSwap')
+                    && ['attack', 'attackOrBlock', 'summon'].includes(c.trigger)) {
+                  this._enqueueClause(playerIdx, instance, c);
+                }
+              }
+            }
           }
         }
         break;
@@ -8136,7 +8904,77 @@ export class Game {
         const target = action.side === 'own' ? p : opp;
         const peeked = target.deck.slice(0, action.count || 1);
         this._peekedDeckTop = { playerIdx, cardIds: peeked, turn: this.turnCounter };
+        // 批次18A：開啟牌庫頂記錄開啟卡池，供條件子條款規格判定
+        if (action.openPool && peeked.length) {
+          this._openedCards = this._openedCards || {};
+          this._openedCards[playerIdx] = { cardIds: peeked, turn: this.turnCounter };
+          this._lastOpenedCard = this._lastOpenedCard || {};
+          this._lastOpenedCard[playerIdx] = { cardId: peeked[0], turn: this.turnCounter };
+        }
         logEffect({ count: peeked.length, target: peeked[0] });
+        break;
+      }
+      case 'designateTarget': {
+        // 批次18A：指定對象記錄（自動挑 BP 最高合法對象）
+        const pool = (action.side === 'own' ? p : opp).field
+          .filter((c) => Game.COMBAT_TYPES.includes(this.db.getCard(c.cardId).type))
+          .sort((a, b) => this.effectiveBp(b) - this.effectiveBp(a));
+        const target = pool[0];
+        if (target) {
+          const ownerIdx = action.side === 'own' ? playerIdx : oppIdx;
+          if (!Array.isArray(this._targetedThisTurn)) this._targetedThisTurn = [[], []];
+          (this._targetedThisTurn[ownerIdx] = this._targetedThisTurn[ownerIdx] || [])
+            .push({ turn: this.turnCounter, cardId: target.cardId, uid: target.uid });
+          logEffect({ target: target.cardId });
+        } else logEffect({ count: 0 });
+        break;
+      }
+      case 'retriggerOnSwap':
+        // 批次18A：入替再發揮標記（主條款由 swapWithHand 觸發）
+        logEffect({});
+        break;
+      case 'magicStay': {
+        // 批次18A：留場魔法移入 mirageZone 持續存在（靜態掃描對象）
+        if (sourceInst && !p.mirageZone.some((c) => c.cardId === sourceInst.cardId)) {
+          const ti = p.cardTrash.lastIndexOf(sourceInst.cardId);
+          if (ti !== -1) p.cardTrash.splice(ti, 1);
+          p.mirageZone.push({ uid: sourceInst.uid || nextUid(), cardId: sourceInst.cardId, magicStay: true });
+        }
+        logEffect({});
+        break;
+      }
+      case 'discardSelf': {
+        // 批次18A：無效時破棄自身（留場魔法離場進棄卻區）
+        if (sourceInst) {
+          const mi = p.mirageZone.findIndex((c) => c.cardId === sourceInst.cardId);
+          if (mi !== -1) {
+            p.mirageZone.splice(mi, 1);
+            p.cardTrash.push(sourceInst.cardId);
+          }
+        }
+        logEffect({});
+        break;
+      }
+      case 'retriggerEffect':
+      case 'corePlaceLock':
+      case 'oracleNegate':
+      case 'surviveLock':
+      case 'sealLock':
+      case 'useRestriction':
+      case 'braveAttach':
+      case 'copyEffect':
+      case 'cloneActivate':
+      case 'forcedBlock':
+      case 'endBattle':
+      case 'endTurn':
+        // 批次18A：靜態/置換型動作由各自時機路徑掃描（corePlaceLock 已在
+        // 核心增益路徑判定）；此處結算標記，避免未知動作中斷。
+        logEffect({});
+        break;
+      case 'discardSet': {
+        const setCard = p.mirageZone.shift();
+        if (setCard) p.cardTrash.push(setCard.cardId);
+        logEffect({ count: setCard ? 1 : 0 });
         break;
       }
       case 'peekHand': {
@@ -10288,6 +11126,10 @@ export class Game {
             holder._surviveUsed = holder._surviveUsed || {};
             if (holder._surviveUsed[clause.index] === this.turnCounter) continue;
           }
+          // 批次18A：留場條件真判定（その中に〜があれば等；開啟卡池以
+          // 牌庫頂近似，見 _conditionMet その中判定）
+          if (/(?:その中に|カードがあれば|破棄したカード(?:の中に|が|のとき)|それが|そのカードが)/.test(clause.body)
+              && !this._conditionMet(clause, playerIdx, holder)) continue;
           // 費用支付（核心送棄核/煌臨元破棄/手牌破棄），付不出就不留場
           const body = clause.body;
           let cm;
@@ -10312,6 +11154,7 @@ export class Game {
           if (a.state === 'exhausted') inst.exhausted = true;
           else if (a.state === 'refreshed') { inst.exhausted = false; inst.attackedThisTurn = false; }
           this.log.push({ type: 'survive', player: playerIdx, cardId: inst.cardId, uid: inst.uid });
+          this._bumpEvent('survived', playerIdx, 1, inst.cardId);
           return true;
         }
       }

@@ -307,15 +307,37 @@ async function main() {
       const { openTutorial } = await import('./tutorial.js');
       openTutorial({ onStartTutorialMatch: startTutorial });
     });
+    // 首次進站互動導覽（批次18）：指向主要頁籤的底部小卡，可跳過、
+    // 看過記 localStorage，導覽列「🧭 導覽」可重看。導覽結束/跳過後
+    // 才接新手教學自動彈出，避免兩個彈窗疊在一起；邀請連結（?room=/
+    // ?friend=）不跳導覽擋進房，也不標記已看，下次正常進站再顯示。
+    document.getElementById('onboarding-btn')?.addEventListener('click', async () => {
+      const { startOnboarding } = await import('./onboarding.js');
+      startOnboarding({ force: true });
+    });
     // 首次開啟自動顯示新手教學（可跳過，看過後不再自動跳出）。
     // 先查 localStorage 旗標，沒看過才載入教學模組。
-    let tutorialAlreadySeen = false;
+    const maybeOpenTutorial = async () => {
+      let tutorialAlreadySeen = false;
+      try {
+        tutorialAlreadySeen = !!localStorage.getItem('bs_tutorial_seen_v1');
+      } catch { /* 隱私模式當作沒看過 */ }
+      if (!tutorialAlreadySeen) {
+        const { openTutorial, tutorialSeen } = await import('./tutorial.js');
+        if (!tutorialSeen()) openTutorial({ onStartTutorialMatch: startTutorial });
+      }
+    };
+    let onboardingAlreadySeen = false;
     try {
-      tutorialAlreadySeen = !!localStorage.getItem('bs_tutorial_seen_v1');
+      onboardingAlreadySeen = !!localStorage.getItem('bs_onboarding_seen_v1');
     } catch { /* 隱私模式當作沒看過 */ }
-    if (!tutorialAlreadySeen) {
-      const { openTutorial, tutorialSeen } = await import('./tutorial.js');
-      if (!tutorialSeen()) openTutorial({ onStartTutorialMatch: startTutorial });
+    const inviteParams = new URLSearchParams(location.search);
+    if (!onboardingAlreadySeen && !inviteParams.has('room') && !inviteParams.has('friend')) {
+      const { startOnboarding } = await import('./onboarding.js');
+      const started = startOnboarding({ onDone: () => { maybeOpenTutorial(); } });
+      if (!started) await maybeOpenTutorial();
+    } else {
+      await maybeOpenTutorial();
     }
 
     // 邀請連結進站：?room= 直接載入對戰分頁（playUI 解析邀請預填房號）；
