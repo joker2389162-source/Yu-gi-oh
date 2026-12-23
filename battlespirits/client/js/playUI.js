@@ -54,6 +54,8 @@ import {
 import {
   decisionOwner, handoffState, sanitizePassPlayNames, HANDOFF_REASON_LABELS,
 } from './passPlay.js'; // 批次21：雙人同機傳遞交接遮罩
+import { buildDiagnosticReport, pendingSummary, recoveryHint, stuckHint } from './diagnostics.js'; // 批次26：錯誤回報診斷＋自救提示
+import { APP_VERSION } from './pwa.js';
 
 // 提示與自動步驟偏好：預設都開（新手打開就知道要做什麼），可關並記住。
 function prefOn(key) { try { return localStorage.getItem(key) !== '0'; } catch { return true; } }
@@ -122,6 +124,7 @@ export function initPlayTab({ db, deckStore, startersData }) {
   let selectedHand = null; // { index, cardId }
   let logOpen = false;
   let menuOpen = false;
+  let lastBoardDiag = null; // 批次26：最近一次盤面診斷上下文（複製診斷資訊用）
   let rotateOverlayDismissed = false;
   // 好友邀請連結（批次9）：開啟 ?room=XXXX 時解析房號、切到對戰分頁的
   // 連線模式預填；按「加入」才真的進房（不自動加入，避免用錯牌組）。
@@ -2159,6 +2162,7 @@ export function initPlayTab({ db, deckStore, startersData }) {
     root.innerHTML = boardHtml(state, {
       viewer, mode: 'online', selectionMode, fx, autoMsg: net.autoMsg || null, hintsOn: hintsOn(), autoStepsOn: autoStepsOn(),
       connBanner: reconnectBanner(net.connStatus, net.connDetail),
+      connStatus: net.connStatus || null,
       opponentThinking: !spectator && opponentThinking(state, viewer),
       rematchState: net.rematchState || 'idle',
       gameOverExtra: net.rankOutcome
@@ -2833,6 +2837,22 @@ export function initPlayTab({ db, deckStore, startersData }) {
   }
 
   function boardHtml(state, ctx, roomCode) {
+    // 批次26：記下診斷上下文，選單「複製診斷資訊」一鍵帶版本/模式/步驟。
+    lastBoardDiag = {
+      mode: ctx.mode || '', step: state.step, turnNumber: state.turnNumber,
+      isMyTurn: state.activePlayerIndex === ctx.viewer, spectator: !!ctx.spectator,
+      pending: pendingSummary(state), connStatus: ctx.connStatus || '',
+      canAdvance: !!ctx.canAdvance,
+    };
+    lastBoardDiag.hint = stuckHint({
+      mode: ctx.mode, winner: state.winner,
+      isMyTurn: state.activePlayerIndex === ctx.viewer,
+      canAdvance: !!ctx.canAdvance, pendingAttack: state.pendingAttack,
+      pendingEffectMine: !!state.pendingEffectChoice && state.pendingEffectChoice.playerIdx === ctx.viewer,
+      pendingBurstMine: !!state.pendingBurstHint && state.pendingBurstHint.ownerIdx === ctx.viewer,
+      isFlashPriority: !!ctx.isFlashPriority, isBlockDecision: !!ctx.isBlockDecision,
+      connStatus: ctx.connStatus, spectator: !!ctx.spectator,
+    });
     const me = state.players[ctx.viewer];
     const opp = state.players[ctx.viewer === 0 ? 1 : 0];
     const sel = ctx.selectionMode;
@@ -2975,6 +2995,7 @@ export function initPlayTab({ db, deckStore, startersData }) {
     return `
       <div class="battlefield${isPortrait ? ' battlefield--portrait' : ''}" data-orientation="${isPortrait ? 'portrait' : 'landscape'}">
         ${ctx.connBanner ? `<div class="conn-banner conn-banner--${ctx.connBanner.kind}" role="status" aria-live="polite">${escHtml(ctx.connBanner.text)}</div>` : ''}
+        ${(() => { const hint = recoveryHint({ online: typeof navigator === 'undefined' ? true : navigator.onLine, connStatus: ctx.connStatus, inBattle: true, mode: ctx.mode, hasOnlineSession: !!localStorage.getItem('bs_online_session') }); return hint && (ctx.connStatus === 'failed' || (typeof navigator !== 'undefined' && !navigator.onLine)) ? `<div class="recovery-hint recovery-hint--${hint.kind}" role="alert">${escHtml(hint.text)}</div>` : ''; })()}
         <div class="sr-only" role="status" aria-live="polite" aria-atomic="true">${escHtml(boardAriaSummary(state, { viewer: ctx.viewer, prompt, stepLabel: STEP_PLAIN_LABELS[state.step] || STEP_LABELS[state.step] || '' }))}</div>
         <div class="bf-field" aria-label="戰場">
           <div class="bf-emblem" aria-hidden="true">BS</div>
@@ -3010,6 +3031,8 @@ export function initPlayTab({ db, deckStore, startersData }) {
           <div class="bf-menu-keys hint-small">⌨️ 鍵盤：1~9 選手牌、Enter 操作卡片、←/→ 移動焦點、E 下一步、P 不用 Flash/不攔截、L 紀錄、M 選單、Esc 關閉</div>
           ${roomCode ? `<div class="room-code">房號：${roomCode}</div>
           <button type="button" id="copy-invite-btn" data-room-code="${escHtml(roomCode)}">🔗 複製邀請連結</button>` : ''}
+          <button type="button" id="copy-diagnostics-btn">🐞 複製診斷資訊（回報問題）</button>
+          ${lastBoardDiag?.hint ? `<div class="bf-menu-hint hint-small">${escHtml(lastBoardDiag.hint)}</div>` : ''}
         </div>` : ''}
 
         <button id="next-step-btn" class="bf-next" ${ctx.canAdvance ? '' : 'disabled'}>${ctx.spectator ? '👀 觀戰中（唯讀）' : nextStepLabel({ step: state.step, format: state.format, turnNumber: state.turnNumber, isMyTurn: state.activePlayerIndex === ctx.viewer })}</button>
@@ -3188,6 +3211,29 @@ export function initPlayTab({ db, deckStore, startersData }) {
     root.querySelector('#bf-menu-btn')?.addEventListener('click', () => { menuOpen = !menuOpen; renderBoard(); });
     root.querySelector('#copy-invite-btn')?.addEventListener('click', (e) =>
       copyInviteLink(e.currentTarget.dataset.roomCode, e.currentTarget));
+    root.querySelector('#copy-diagnostics-btn')?.addEventListener('click', async (e) => {
+      const btn = e.currentTarget;
+      let lastError = '';
+      try { lastError = sessionStorage.getItem('bs_last_error') || ''; } catch { /* ignore */ }
+      const report = buildDiagnosticReport({
+        version: APP_VERSION,
+        ...(lastBoardDiag || {}),
+        online: navigator.onLine,
+        viewport: { width: window.innerWidth, height: window.innerHeight },
+        standalone: window.matchMedia?.('(display-mode: standalone)')?.matches || navigator.standalone === true,
+        userAgent: navigator.userAgent,
+        lastError,
+        now: new Date().toISOString(),
+      });
+      try {
+        await navigator.clipboard.writeText(report);
+        const orig = btn.textContent;
+        btn.textContent = '✅ 已複製，貼給開發者即可';
+        setTimeout(() => { btn.textContent = orig; }, 2200);
+      } catch {
+        prompt('複製這段診斷資訊傳給開發者：', report);
+      }
+    });
     root.querySelector('#bf-rotate-dismiss')?.addEventListener('click', () => { rotateOverlayDismissed = true; renderBoard(); });
     root.querySelector('#hand-sheet-close')?.addEventListener('click', () => { selectedHand = null; renderBoard(); });
     root.querySelectorAll('.bf-fan .hand-card[data-card-id]').forEach((el) => {

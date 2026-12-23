@@ -67,6 +67,8 @@
     <!-- PWA 安裝引導（批次21）：pwa.js 依狀態顯示/隱藏（已安裝或
          瀏覽器不支援安裝時 hidden）；點了觸發系統安裝窗，iOS 開說明卡。 -->
     <button id="pwa-install-top-btn" type="button" class="pwa-install-top-btn" hidden>📱 加入主畫面</button>
+    <!-- 批次26：錯誤回報一鍵複製診斷（版本/所在頁/連線/裝置），app.js 接線 -->
+    <button id="report-issue-btn" type="button" class="report-issue-btn" title="複製診斷資訊，貼給開發者回報問題">🐞 回報問題</button>
     <div class="sound-controls">
       <button id="sound-mute-btn" type="button" aria-pressed="false" title="音效開啟中（點擊靜音）">🔊</button>
       <input id="sound-volume" type="range" min="0" max="100" step="1" value="70" aria-label="音效音量" title="音效音量" />
@@ -76,6 +78,8 @@
   </header>
 
   <div id="load-status" class="status">載入卡片資料中...</div>
+  <!-- 批次26：離線自救橫幅（app.js 依 online/offline 事件顯示/隱藏） -->
+  <div id="offline-banner" class="recovery-hint recovery-hint--bad" role="alert" hidden></div>
 
   <nav class="tabs">
     <button class="tab-btn active" data-tab="cards">🔍 卡片資料庫</button>

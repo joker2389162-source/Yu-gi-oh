@@ -1926,3 +1926,53 @@ html[data-colorblind="on"] .color-badges { display: inline-flex; }
 .daily-puzzle-explanation { line-height: 1.7; }
 .deck-fix-panel { margin: 8px 0; }
 .deck-fix-panel ul { margin: 6px 0; padding-left: 20px; line-height: 1.7; }
+
+/* ---- 批次26：UI 點擊攔截總檢＋觸控熱區＋錯誤回報/自救提示 ---- */
+/* 安全網：pointer-events:none 容器內的互動元素一律恢復可點。
+   批次25 的結束回合 bug 就是漏了這一條；之後在這些容器裡新增
+   按鈕/輸入框不用再逐一登記，diagnostics.auditPointerEvents 也會
+   在測試時掃描所有 none 容器防再犯。 */
+.bf-topstack button, .bf-topstack input, .bf-topstack select,
+.bf-topstack textarea, .bf-topstack a, .bf-topstack label,
+.bf-topcenter button, .bf-topcenter input, .bf-topcenter select,
+.bf-topcenter textarea, .bf-topcenter a, .bf-topcenter label,
+.bf-dialogs button, .bf-dialogs input, .bf-dialogs select,
+.bf-dialogs textarea, .bf-dialogs a, .bf-dialogs label,
+.bf-hand button, .bf-fan button { pointer-events: auto; }
+
+/* 觸控熱區：戰場關鍵按鈕最小 44px（Apple HIG），覆寫舊的
+   32–40px 小按鈕（合體/分離、攔截、Flash、聊天表情等）。 */
+.battlefield .combine-btn, .battlefield .separate-btn { min-height: 44px; min-width: 44px; padding: 8px 10px; }
+.block-choice-btn, .burst-activate-btn, .attack-btn { min-height: 44px; }
+.attack-controls button, .selection-box button { min-height: 44px; }
+.tutorial-hint-bar button { min-width: 44px; min-height: 44px; }
+.match-slow-banner button { min-height: 44px; }
+.chat-emotes button, .chat-send button, .chat-send input { min-height: 44px; }
+.bf-menu button { min-height: 44px; cursor: pointer; }
+.bf-menu-hint { line-height: 1.5; }
+
+/* 錯誤回報按鈕（頂欄）與自救提示橫幅 */
+.report-issue-btn {
+  min-height: 44px; padding: 6px 10px; border-radius: 8px; cursor: pointer;
+  border: 1px solid var(--border); background: var(--panel-2); color: var(--text);
+  font-weight: 700; font-size: 13px;
+}
+.recovery-hint {
+  margin: 8px auto; max-width: min(92vw, 680px); box-sizing: border-box;
+  padding: 10px 14px; border-radius: 12px; font-size: 14px; font-weight: 700;
+  line-height: 1.55; text-align: left;
+  background: rgba(20, 23, 28, 0.94); border: 1px solid var(--border); color: var(--text);
+}
+.recovery-hint--bad { border-color: var(--bad); color: #ffd2cc; }
+.recovery-hint--warn { border-color: var(--accent-2); color: #ffe1a8; }
+.battlefield .recovery-hint {
+  position: absolute; top: 104px; left: 50%; transform: translateX(-50%);
+  z-index: 61; margin: 0; pointer-events: none;
+}
+
+/* 批次26 稽核追加：PWA 更新按鈕兩處規則疊加（top:12px 未被覆寫）
+   會被拉成近全螢幕高蓋住戰場，且它專門在對局中出現——修 top:auto。
+   純文字橫幅/ sr-only 不擋點擊；魂狀態與聊天靜音熱區補 44px。 */
+.pwa-banner-btn { top: auto; }
+.conn-banner, .sr-only { pointer-events: none; }
+.soul-mirage-zone button, .chat-mute { min-height: 44px; }

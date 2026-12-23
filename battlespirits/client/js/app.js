@@ -9,7 +9,8 @@ import { loadDatabase } from './dataLoader.js';
 import { deckStore } from './deckStore.js';
 import { initCardsTab } from './cardsUI.js';
 import { initSoundControls, setBgmScene } from './sound.js';
-import { initPwa } from './pwa.js';
+import { initPwa, APP_VERSION } from './pwa.js';
+import { buildDiagnosticReport, recoveryHint } from './diagnostics.js'; // 批次26
 import { initAccessibility } from './accessibility.js';
 import { loadNickname } from './profile.js';
 
@@ -17,6 +18,55 @@ import { loadNickname } from './profile.js';
 // 在資料載入前就綁好，使用者第一下點擊就能解鎖。
 initSoundControls();
 initPwa(); // PWA 離線/安裝（不支援時靜默略過）
+
+// 批次26：錯誤回報＋斷線自救。
+// - 全域錯誤只記最近一筆到 sessionStorage（不含個資），診斷報告帶上。
+// - 頂欄「🐞 回報問題」一鍵複製診斷（版本/所在分頁/連線/裝置）。
+// - offline/online 事件顯示/隱藏離線自救橫幅（對局中另有盤面提示）。
+try {
+  window.addEventListener('error', (e) => {
+    try { sessionStorage.setItem('bs_last_error', `${e.message || 'error'} @ ${String(e.filename || '').split('/').pop()}:${e.lineno || '?'}`); } catch { /* ignore */ }
+  });
+  window.addEventListener('unhandledrejection', (e) => {
+    try { sessionStorage.setItem('bs_last_error', `promise: ${e.reason?.message || e.reason || 'unknown'}`); } catch { /* ignore */ }
+  });
+} catch { /* 非瀏覽器環境略過 */ }
+{
+  const reportBtn = document.getElementById('report-issue-btn');
+  reportBtn?.addEventListener('click', async () => {
+    const activeTab = document.querySelector('.tab-btn.active')?.dataset.tab || '';
+    let lastError = '';
+    try { lastError = sessionStorage.getItem('bs_last_error') || ''; } catch { /* ignore */ }
+    const report = buildDiagnosticReport({
+      version: APP_VERSION,
+      mode: document.body.classList.contains('in-battle') ? '對戰中' : `分頁:${activeTab || '未知'}`,
+      online: navigator.onLine,
+      viewport: { width: window.innerWidth, height: window.innerHeight },
+      standalone: window.matchMedia?.('(display-mode: standalone)')?.matches || navigator.standalone === true,
+      userAgent: navigator.userAgent,
+      lastError,
+      now: new Date().toISOString(),
+    });
+    try {
+      await navigator.clipboard.writeText(report);
+      const orig = reportBtn.textContent;
+      reportBtn.textContent = '✅ 已複製診斷';
+      setTimeout(() => { reportBtn.textContent = orig; }, 2200);
+    } catch {
+      prompt('複製這段診斷資訊傳給開發者：', report);
+    }
+  });
+  const offlineBanner = document.getElementById('offline-banner');
+  const syncOfflineBanner = () => {
+    if (!offlineBanner) return;
+    const hint = recoveryHint({ online: navigator.onLine, inBattle: document.body.classList.contains('in-battle') });
+    offlineBanner.hidden = !hint;
+    if (hint) offlineBanner.textContent = hint.text;
+  };
+  window.addEventListener('offline', syncOfflineBanner);
+  window.addEventListener('online', syncOfflineBanner);
+  syncOfflineBanner();
+}
 // 無障礙（批次10）：字體大小/色弱模式先套用再載資料，避免字體閃爍；
 // 切換時重畫文字型顏色標籤處（戰場徽章靠 CSS 即時顯示，不用重畫對局）。
 initAccessibility({

@@ -11,7 +11,7 @@
 //   頂欄按鈕可隨時重開說明卡。
 // - 引導卡可關閉並記住（localStorage），之後不再自動彈；頂欄按鈕保留
 //   作為低調入口（使用者主動點才再顯示/觸發），不每次打擾。
-export const APP_VERSION = 'v27-improvements25';
+export const APP_VERSION = 'v28-improvements26';
 
 export const INSTALL_DISMISS_KEY = 'bs_pwa_install_dismissed_v1';
 
