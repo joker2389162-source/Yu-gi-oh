@@ -1,5 +1,18 @@
 import { encodeDeck, decodeDeck } from '../../shared/engine/deckCode.js';
 import { mergeCollections, sanitizeCollection } from '../../shared/engine/deckSync.js';
+import {
+  recordDeckVersionBeforeEdit, listDeckHistory, deckVersionPatch,
+  clearDeckHistory, pruneDeckHistories, deckContentKey,
+} from './deckHistory.js';
+
+// 版本歷史（批次21）：只存本機（deckHistory.js），不進 exportSyncPayload，
+// 同步格式不變、舊 profile 相容。mutation 前先存「編輯前」狀態，
+// 連續編輯 60 秒內合併為一個基準版（見 deckHistory.js 說明）。
+function recordBeforeEdit(deck, reason = 'edit') {
+  try {
+    recordDeckVersionBeforeEdit(deck, { reason });
+  } catch { /* 歷史存不下不擋編輯 */ }
+}
 
 const KEY = 'bs_decks_v1';
 const TOMB_KEY = 'bs_deck_tombstones_v1'; // 雲端同步用刪除墓碑，見 shared/engine/deckSync.js
@@ -53,6 +66,7 @@ export const deckStore = {
     const deck = { id: newId(), name, format, main: [], contractCardId: null, updatedAt: Date.now() };
     cache.push(deck);
     save(cache);
+    recordBeforeEdit(deck, 'create');
     return deck;
   },
   cloneFrom(source, newName) {
@@ -66,11 +80,14 @@ export const deckStore = {
     };
     cache.push(deck);
     save(cache);
+    recordBeforeEdit(deck, 'create');
     return deck;
   },
   update(id, patch) {
     const d = this.get(id);
     if (!d) return null;
+    // 內容真的會變才存編輯前版本（同值 patch 不洗版）
+    if (deckContentKey({ ...d, ...patch }) !== deckContentKey(d)) recordBeforeEdit(d);
     Object.assign(d, patch);
     d.updatedAt = Date.now();
     save(cache);
@@ -78,6 +95,7 @@ export const deckStore = {
   },
   remove(id) {
     cache = cache.filter((d) => d.id !== id);
+    clearDeckHistory(id); // 批次21：刪牌組連同版本歷史一起清
     save(cache);
     // 墓碑：讓刪除能透過雲端同步傳到其他裝置（保留 180 天、上限 500 筆，
     // 合併時由 shared 邏輯修剪；這裡先去重保留最新）。
@@ -100,6 +118,7 @@ export const deckStore = {
     };
     cache.push(deck);
     save(cache);
+    recordBeforeEdit(deck, 'import');
     return deck;
   },
   // QR 掃描匯入（批次14）：parsed 為 decodeDeckQrPayload 結果（同 decodeDeck 形狀）。
@@ -114,6 +133,7 @@ export const deckStore = {
     };
     cache.push(deck);
     save(cache);
+    recordBeforeEdit(deck, 'import');
     return deck;
   },
   exportAllJson() {
@@ -141,6 +161,9 @@ export const deckStore = {
   addCard(deckId, cardId, delta = 1) {
     const d = this.get(deckId);
     if (!d) return;
+    // 實際會改變張數才存編輯前版本（減到 0 以下/不存在的卡減量不算）
+    const existing = d.main.find((e) => e.id === cardId);
+    if ((existing && delta !== 0) || (!existing && delta > 0)) recordBeforeEdit(d);
     const entry = d.main.find((e) => e.id === cardId);
     if (entry) {
       entry.qty = Math.max(0, entry.qty + delta);
@@ -182,6 +205,33 @@ export const deckStore = {
     tombstones = merged.tombstones;
     save(cache);
     saveTombstones(tombstones);
+    // 批次21：墓碑刪除/合併後不存在的牌組，歷史一併清掉不留孤兒
+    pruneDeckHistories(cache.map((d) => d.id));
     return merged.stats;
+  },
+
+  // ---- 版本歷史（批次21，本機 only，不進同步） ----
+  /** 某副牌組的版本列表（最新在前，含時間/張數摘要）。 */
+  history(id) {
+    return listDeckHistory(id);
+  },
+  /**
+   * 回復某版（以 savedAt 指定）：先強制存一版現況（回復錯了還能
+   * 回復回來），再套用舊版內容。回傳回復後的牌組，找不到回 null；
+   * 內容與現況相同直接回現況、不存版。
+   */
+  restoreVersion(id, savedAt) {
+    const d = this.get(id);
+    if (!d) return null;
+    const patch = deckVersionPatch(id, savedAt);
+    if (!patch) return null;
+    if (deckContentKey({ ...d, ...patch }) === deckContentKey(d)) return d;
+    try {
+      recordDeckVersionBeforeEdit(d, { reason: 'before-restore', force: true });
+    } catch { /* 存不下仍允許回復 */ }
+    Object.assign(d, patch);
+    d.updatedAt = Date.now();
+    save(cache);
+    return d;
   },
 };

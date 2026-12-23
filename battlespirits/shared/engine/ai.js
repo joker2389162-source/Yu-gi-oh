@@ -18,6 +18,13 @@
 // 關閉方式（A/B 對照舊 hard）：{ level:'hard', lookahead:false } 或
 // 逐玩家 { 0:'hard', 1:{ level:'hard', lookahead:false } }。
 // 可選 lookaheadBudgetMs（每決策時間預算）/ lookaheadCandidates（候選上限）。
+// 批次21 困難 lookahead 擴充：攔截決策（攔截者選擇/不攔截）與 Flash
+// 使用決策（用哪張/不用）也在 clone 上模擬「本次戰鬥結算＋本攻擊步驟
+// 剩餘攻擊（雙方舊 hard）」後以 evaluateBoard 選最佳，baseline 加先驗分。
+// 只關戰鬥模擬、保留批次20 主步驟/攻擊模擬（A/B 對照批次20）：
+// { level:'hard', combatLookahead:false }；lookahead:false 則全部關閉、
+// 行為與批次19 舊 hard 完全一致。戰鬥決策頻率高，預設預算/候選上限
+// 比主步驟小（80ms/4 候選），lookaheadBudgetMs/Candidates 有指定時沿用。
 // 線上模式雙方都是真人、不呼叫本檔；本機雙人也不呼叫。
 
 import { parseCardEffects } from './effects.js';
@@ -50,6 +57,18 @@ export function lookaheadEnabled(difficulty, playerIdx) {
   return difficulty.lookahead !== false;
 }
 
+// 批次21：戰鬥（攔截/Flash）lookahead 是否開啟。lookahead:false 全關；
+// combatLookahead:false 只關戰鬥模擬（= 批次20 行為，A/B 對照用）。
+export function combatLookaheadEnabled(difficulty, playerIdx) {
+  if (!lookaheadEnabled(difficulty, playerIdx)) return false;
+  if (!difficulty || typeof difficulty !== 'object') return true;
+  const perPlayer = playerIdx != null ? difficulty[playerIdx] : undefined;
+  if (perPlayer && typeof perPlayer === 'object' && perPlayer.combatLookahead !== undefined) {
+    return perPlayer.combatLookahead !== false;
+  }
+  return difficulty.combatLookahead !== false;
+}
+
 function lookaheadOptions(difficulty, playerIdx) {
   const perPlayer = difficulty && typeof difficulty === 'object' && playerIdx != null
     ? difficulty[playerIdx] : undefined;
@@ -59,7 +78,13 @@ function lookaheadOptions(difficulty, playerIdx) {
   const maxCandidates = src && Number.isFinite(src.lookaheadCandidates)
     ? Math.max(2, Math.floor(src.lookaheadCandidates)) : LOOKAHEAD_MAX_CANDIDATES;
   const horizon = src && src.lookaheadHorizon === 'oppMain' ? 'oppMain' : 'full';
-  return { budgetMs, maxCandidates, horizon };
+  // 批次21 戰鬥決策：未指定預算/候選時用較小預設（決策頻率高）；
+  // 有指定 lookaheadBudgetMs/Candidates 時沿用指定值（測試可放大/歸零）。
+  const combatBudgetMs = src && Number.isFinite(src.lookaheadBudgetMs)
+    ? Math.max(0, src.lookaheadBudgetMs) : COMBAT_LOOKAHEAD_BUDGET_MS;
+  const combatMaxCandidates = src && Number.isFinite(src.lookaheadCandidates)
+    ? Math.max(2, Math.floor(src.lookaheadCandidates)) : COMBAT_LOOKAHEAD_MAX_CANDIDATES;
+  return { budgetMs, maxCandidates, horizon, combatBudgetMs, combatMaxCandidates };
 }
 
 function rngFor(difficulty) {
@@ -1206,6 +1231,15 @@ export function aiDecideBlockForOpponent(game, defenderIdx, difficulty = 'normal
 
   if (diff === 'hard') {
     chosen = hardBlockChoice(game, defenderIdx, attacker);
+    // 批次21 攔截 lookahead：模擬各攔截者/不攔截的戰鬥結算＋剩餘攻擊。
+    // 指定攻擊的攔截者被規則綁定、不可攔截已在上方處理，都不模擬；
+    // 選不出/預算不足回 undefined，沿用啟發式 chosen（舊路徑不變）。
+    if (combatLookaheadEnabled(difficulty, defenderIdx)
+        && !game.pendingAttack.designatedUid) {
+      const simulated = lookaheadBlockChoice(
+        game, defenderIdx, difficulty, chosen, candidates, attacker);
+      if (simulated !== undefined) chosen = simulated;
+    }
   } else if (diff === 'easy') {
     // 簡單：常不攔截、或隨機挑攔截者（不做最佳攔截）；激突必須攔時隨機挑
     if (mustBlock && candidates.length) {
@@ -1475,7 +1509,17 @@ function aiFlashChoice(game, playerIdx, difficulty) {
     const best = scored[0];
     // 批次5 門檻隨費用線性：費1→1.75、費3→2.85、費5→3.95
     const threshold = 1.1 + best.cost * 0.48;
-    return best.score >= threshold ? best : null;
+    const baseline = best.score >= threshold ? best : null;
+    // 批次21 Flash lookahead：模擬「用某張/不用」後的戰鬥結算＋剩餘
+    // 攻擊（對手 Flash 回應、攔截選擇都由舊 hard 在 clone 內決定）。
+    // 明顯該用（分數遠超門檻）或明顯不用（遠低於門檻）不模擬省效能；
+    // 選不出/預算不足回 undefined，沿用啟發式 baseline。
+    if (combatLookaheadEnabled(difficulty, playerIdx)
+        && best.score < threshold + 6 && best.score > threshold - 3.5) {
+      const simulated = lookaheadFlashChoice(game, playerIdx, difficulty, baseline, scored);
+      if (simulated !== undefined) return simulated;
+    }
+    return baseline;
   }
   // 普通：原行為——打一張打得起的 Flash 魔法
   return candidates[0];
@@ -1535,18 +1579,28 @@ export function aiRunFlashWindows(game, aiPlayers, difficulty = 'normal') {
 const LOOKAHEAD_BUDGET_MS = 300;
 const LOOKAHEAD_MAX_CANDIDATES = 3;
 const LOOKAHEAD_BASELINE_BONUS = 0.4;
+// 批次21 戰鬥決策（攔截/Flash）每攻擊都可能發生，預算/候選較小；
+// horizon 也較短（本次戰鬥＋本攻擊步驟剩餘攻擊），單次模擬便宜。
+const COMBAT_LOOKAHEAD_BUDGET_MS = 80;
+const COMBAT_LOOKAHEAD_MAX_CANDIDATES = 4;
 const SIM_DIFFICULTY = { level: 'hard', lookahead: false };
 
 export const lookaheadStats = {
   decisions: 0, sims: 0, overrides: 0, budgetCuts: 0, abortedSims: 0,
-  totalMs: 0, maxDecisionMs: 0,
-  overridesByKind: { mainOther: 0, mainSkip: 0, attackOther: 0, attackStop: 0 },
+  totalMs: 0, maxDecisionMs: 0, combatDecisions: 0,
+  overridesByKind: {
+    mainOther: 0, mainSkip: 0, attackOther: 0, attackStop: 0,
+    blockOther: 0, blockNone: 0, flashUse: 0, flashPass: 0, flashOther: 0,
+  },
 };
 export function resetLookaheadStats() {
   Object.assign(lookaheadStats, {
     decisions: 0, sims: 0, overrides: 0, budgetCuts: 0, abortedSims: 0,
-    totalMs: 0, maxDecisionMs: 0,
-    overridesByKind: { mainOther: 0, mainSkip: 0, attackOther: 0, attackStop: 0 },
+    totalMs: 0, maxDecisionMs: 0, combatDecisions: 0,
+    overridesByKind: {
+      mainOther: 0, mainSkip: 0, attackOther: 0, attackStop: 0,
+      blockOther: 0, blockNone: 0, flashUse: 0, flashPass: 0, flashOther: 0,
+    },
   });
 }
 
@@ -1758,4 +1812,203 @@ function lookaheadAttackChoice(game, playerIdx, difficulty, baseline, attackers)
   if (chosenUid === null) return null;
   const instance = attackers.find((c) => c.uid === chosenUid);
   return instance ? { instance, designatedUid: null } : undefined;
+}
+
+// ---------------------------------------------------------------------------
+// 批次21 戰鬥 lookahead：攔截 / Flash 決策模擬
+// ---------------------------------------------------------------------------
+// horizon：候選動作 → 本次戰鬥結算（雙方 Flash A/B、攔截、爆發都以舊
+// hard 在 clone 內決定）→ 本攻擊步驟剩餘攻擊全跑完 → evaluateBoard。
+// 決策者是攻擊方時再扣「下回合對手反打」威脅懲罰（對手全場符號 vs
+// 我方未疲勞攔截者；攻擊者疲勞中擋不了反打，evaluateBoard 看不到這點）。
+// 決策者是防守方時攻擊步驟結束後就輪到自己回合，不另扣。
+// clone 內把 humanPlayers 設為雙方：引擎在無人類時會 _autoPassFlash
+// 跳過 Flash B（AI 對 AI 的既有行為），模擬若照跳，攔截決策會看不到
+// 「攔了再用 Flash B 翻盤」這條 PvE 真實存在的路線。設為雙方後效果
+// 選目標會暫停，改由 resolveSimChoice 以引擎 _aiCandidateScore（與
+// 困難 AI 自動選目標同一套威脅度評分）解掉，模擬與真實執行一致；
+// Flash 目標因此不另做分支（真實執行也是引擎自動選，分支了也套用
+// 不了）。真實 game 的 humanPlayers 完全不動。
+// 預算超時/結算卡住的候選回 -Infinity：baseline 先評估且超預算後
+// pickByLookahead 不再評估其他候選，最差退回啟發式 baseline。
+
+function resolveSimChoice(clone) {
+  const pending = clone.pendingEffectChoice;
+  if (!pending) return;
+  const candidates = pending.candidates || [];
+  if (!candidates.length) {
+    if (pending.optional) { clone.skipEffectChoice(pending.playerIdx); return; }
+    throw new Error('模擬效果選擇無候選');
+  }
+  const scoreOf = (cand) => {
+    try {
+      const s = clone._aiCandidateScore?.(pending.playerIdx, pending.action, cand);
+      return Number.isFinite(s) ? s : (cand.bp ?? 0);
+    } catch { return cand.bp ?? 0; }
+  };
+  const pick = [...candidates].sort((a, b) => scoreOf(b) - scoreOf(a))[0];
+  try {
+    clone.chooseEffectTarget(pending.playerIdx, pick.key);
+  } catch (e) {
+    if (pending.optional) clone.skipEffectChoice(pending.playerIdx);
+    else throw e;
+  }
+}
+
+// 把 clone 內的待結算事項（效果選目標/爆發/Flash 窗口/攔截）全跑完。
+// 回傳 false = 超預算或無進展卡住（呼叫端把該候選視為不可行）。
+function settleCombatWindows(clone, deadline) {
+  let guard = 0;
+  while (clone.winner === null && guard++ < 80) {
+    if (nowMs() > deadline) return false;
+    if (clone.pendingEffectChoice) { resolveSimChoice(clone); continue; }
+    if (clone.pendingBurstHint) {
+      aiAutoResolveBurst(clone, clone.pendingBurstHint.ownerIdx, SIM_DIFFICULTY);
+      continue;
+    }
+    if (!clone.pendingAttack) return true;
+    const pa = clone.pendingAttack;
+    const before = `${pa.flashPhase}|${pa.flashPriority}|${pa.blockerUid}|`
+      + `${(pa.flashPasses || []).length}|${clone._p(0).field.length}|`
+      + `${clone._p(1).field.length}|${clone._p(0).hand.length}|${clone._p(1).hand.length}`;
+    aiRunFlashWindows(clone, [0, 1], SIM_DIFFICULTY);
+    if (clone.pendingAttack && !clone.pendingEffectChoice && !clone.pendingBurstHint) {
+      const pa2 = clone.pendingAttack;
+      const after = `${pa2.flashPhase}|${pa2.flashPriority}|${pa2.blockerUid}|`
+        + `${(pa2.flashPasses || []).length}|${clone._p(0).field.length}|`
+        + `${clone._p(1).field.length}|${clone._p(0).hand.length}|${clone._p(1).hand.length}`;
+      if (after === before) return false; // 無進展，避免無限迴圈
+    }
+  }
+  return clone.winner !== null || !clone.pendingAttack;
+}
+
+// 攻擊方視角的下回合反打威脅：對手下回合全員復甦的符號傷害，
+// 扣掉我方未疲勞攔截者能擋下的部分（依生命加權，致命重罰）。
+function counterThreatPenalty(clone, meIdx) {
+  if (clone.winner !== null) return 0;
+  const oppIdx = clone.opponentIndex(meIdx);
+  const myLife = clone._p(meIdx).life;
+  const isCombatant = (inst) => inst.animated
+    || ['spirit', 'ultimate', 'brave'].includes(clone.db.getCard(inst.cardId).type);
+  const oppSymbols = clone._p(oppIdx).field.filter(isCombatant)
+    .map((c) => clone.instanceSymbolCount(c)).sort((a, b) => b - a);
+  const myBlockers = clone._p(meIdx).field
+    .filter((c) => clone.canCombat(c, 'block')).length;
+  const unblocked = oppSymbols.slice(myBlockers).reduce((s, n) => s + n, 0);
+  if (unblocked <= 0) return 0;
+  if (unblocked >= myLife) return 400;
+  return unblocked * (myLife <= 2 ? 5 : myLife <= 4 ? 3.6 : 2.6);
+}
+
+function simulateCombat(clone, meIdx, firstAction, deadline) {
+  clone.humanPlayers = [0, 1]; // 理由見上方區塊註解；只動 clone
+  firstAction(clone);
+  let settled = settleCombatWindows(clone, deadline);
+  let guard = 0;
+  while (settled && clone.winner === null && guard++ < 20) {
+    if (nowMs() > deadline) { settled = false; break; }
+    if (clone.pendingAttack || clone.pendingEffectChoice || clone.pendingBurstHint) {
+      settled = settleCombatWindows(clone, deadline);
+      continue;
+    }
+    const activeIdx = clone.activePlayerIndex;
+    const pick = aiPickAttacker(clone, activeIdx, SIM_DIFFICULTY);
+    if (!pick) break;
+    clone.declareAttack(activeIdx, pick.instance.uid, pick.designatedUid || null);
+    settled = settleCombatWindows(clone, deadline);
+  }
+  if (!settled || (clone.winner === null
+      && (clone.pendingAttack || clone.pendingEffectChoice))) {
+    lookaheadStats.abortedSims++;
+    return -Infinity;
+  }
+  let score = evaluateBoard(clone, meIdx);
+  if (meIdx === clone.activePlayerIndex) score -= counterThreatPenalty(clone, meIdx);
+  return score;
+}
+
+// 攔截決策：候選 = baseline 攔截者/不攔截 + 其他攔截者（贏交換最小
+// 優先、輸交換最便宜優先）。回傳 undefined = 沿用 baseline；null =
+// 不攔截；物件 = 改用該攔截者。激突（mustBlock）不含不攔截候選。
+function lookaheadBlockChoice(game, defenderIdx, difficulty, baseline, candidates, attacker) {
+  const { combatBudgetMs, combatMaxCandidates } = lookaheadOptions(difficulty, defenderIdx);
+  if (combatBudgetMs <= 0) return undefined; // 預算歸零直接退回啟發式
+  const mustBlock = game.hasClash(attacker);
+  const atkBp = game.effectiveBp(attacker);
+  if (candidates.length + (mustBlock ? 0 : 1) < 2) return undefined;
+  // 明顯正確不模擬：最小贏交換攔截者且對手無後續攻擊者；
+  // 或 baseline 不攔且攻擊者零符號（吃不到傷害）。
+  const atkIdx = game.opponentIndex(defenderIdx);
+  const remainingAttackers = game._p(atkIdx).field
+    .filter((c) => c.uid !== attacker.uid && game.canCombat(c)).length;
+  if (baseline && game.effectiveBp(baseline) > atkBp && remainingAttackers === 0
+      && (game.effectiveBp(baseline) - atkBp > 2000
+        || game._p(atkIdx).reserve < 3)) {
+    // 贏的幅度小且攻擊方核心充足時可能被 Flash B 翻盤，仍要模擬
+    const minWinningBp = Math.min(...candidates
+      .filter((c) => game.effectiveBp(c) > atkBp)
+      .map((c) => game.effectiveBp(c)));
+    if (game.effectiveBp(baseline) === minWinningBp) return undefined;
+  }
+  if (!baseline && game.instanceSymbolCount(attacker) === 0) return undefined;
+
+  const baselineUid = baseline?.uid ?? null;
+  const promise = [...candidates].sort((a, b) => {
+    const cat = (c) => (game.effectiveBp(c) > atkBp ? 0 : game.effectiveBp(c) === atkBp ? 1 : 2);
+    return cat(a) - cat(b)
+      || (cat(a) === 0
+        ? game.effectiveBp(a) - game.effectiveBp(b)
+        : instanceValue(game, a) - instanceValue(game, b));
+  }).map((c) => c.uid);
+  const ordered = [baselineUid,
+    ...(baselineUid !== null && !mustBlock ? [null] : []),
+    ...promise];
+  const uids = [...new Set(ordered)].slice(0, combatMaxCandidates);
+  if (uids.length < 2) return undefined;
+  lookaheadStats.combatDecisions++;
+  const seed = lookaheadSeed(game, defenderIdx, 0xb1);
+  const bestIdx = pickByLookahead(uids, combatBudgetMs, (uid, deadline) => {
+    const clone = cloneGameForLookahead(game, seed);
+    const score = simulateCombat(clone, defenderIdx,
+      (c) => c.declareBlock(defenderIdx, uid), deadline);
+    return score + (uid === baselineUid ? LOOKAHEAD_BASELINE_BONUS : 0);
+  });
+  const chosenUid = uids[bestIdx];
+  if (chosenUid === baselineUid) return undefined;
+  lookaheadStats.overridesByKind[chosenUid === null ? 'blockNone' : 'blockOther']++;
+  if (chosenUid === null) return null;
+  return candidates.find((c) => c.uid === chosenUid) ?? undefined;
+}
+
+// Flash 決策：候選 = baseline（用某張/不用）+ 不用/最佳卡 + 其他
+// Flash 卡（啟發式分數序）。回傳 undefined = 沿用 baseline；null =
+// 不用；物件 = 改用該卡（scored entry，格式同 aiFlashChoice baseline）。
+function lookaheadFlashChoice(game, playerIdx, difficulty, baseline, scored) {
+  const { combatBudgetMs, combatMaxCandidates } = lookaheadOptions(difficulty, playerIdx);
+  if (combatBudgetMs <= 0) return undefined; // 預算歸零直接退回啟發式
+  const baselineCardId = baseline?.cardId ?? null;
+  const ordered = [baselineCardId,
+    ...(baselineCardId !== null ? [null] : []),
+    ...scored.map((e) => e.cardId)];
+  const cardIds = [...new Set(ordered)].slice(0, combatMaxCandidates);
+  if (cardIds.length < 2) return undefined;
+  lookaheadStats.combatDecisions++;
+  const seed = lookaheadSeed(game, playerIdx, 0xf1);
+  const bestIdx = pickByLookahead(cardIds, combatBudgetMs, (cardId, deadline) => {
+    const clone = cloneGameForLookahead(game, seed);
+    const score = simulateCombat(clone, playerIdx, (c) => {
+      if (cardId === null) { c.passFlash(playerIdx); return; }
+      const handIndex = c._p(playerIdx).hand.indexOf(cardId);
+      if (handIndex === -1) throw new Error('模擬 Flash 卡不在手牌');
+      c.playCard(playerIdx, handIndex);
+    }, deadline);
+    return score + (cardId === baselineCardId ? LOOKAHEAD_BASELINE_BONUS : 0);
+  });
+  const chosenCardId = cardIds[bestIdx];
+  if (chosenCardId === baselineCardId) return undefined;
+  lookaheadStats.overridesByKind[
+    chosenCardId === null ? 'flashPass' : baselineCardId === null ? 'flashUse' : 'flashOther']++;
+  if (chosenCardId === null) return null;
+  return scored.find((e) => e.cardId === chosenCardId) ?? undefined;
 }

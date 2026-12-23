@@ -347,6 +347,43 @@ export function initDeckTab({ db, deckStore, startersData, setEditingDeckId, get
     });
   }
 
+  // 版本歷史（批次21）：編輯自動存版（deckStore/deckHistory，本機
+  // only、不進同步碼），列表顯示時間/張數摘要，可回復舊版（回復前
+  // deckStore 先存一版現況）。details 收合，不佔編輯區版面。
+  const HISTORY_REASON_LABELS = {
+    create: '建立時', import: '匯入時', edit: '編輯前', 'before-restore': '回復前現況',
+  };
+  function historyHtml(deck) {
+    const history = deckStore.history(deck.id);
+    const fmtTime = (ms) => {
+      const d = new Date(ms);
+      const pad = (n) => String(n).padStart(2, '0');
+      return `${d.getFullYear()}/${pad(d.getMonth() + 1)}/${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+    };
+    const rows = history.map((h) => `<div class="deck-history-row">
+        <span class="deck-history-meta">${fmtTime(h.savedAt)}・${escHtml(h.name || '（無名）')}・${FORMATS[h.format]?.label || escHtml(h.format)}・主卡組 ${h.total} 張（${h.kinds} 種）${h.contractCardId ? '・含契約卡指定' : ''}・${HISTORY_REASON_LABELS[h.reason] || '存版'}</span>
+        <button type="button" class="deck-history-restore" data-saved-at="${h.savedAt}">回復此版</button>
+      </div>`).join('');
+    return `<details class="deck-history">
+      <summary>🕘 版本歷史（${history.length} 版・自動存版）</summary>
+      <p class="hint-small">改牌組時自動把「編輯前」的構築存成一版（連續編輯 1 分鐘內合併為編輯開始前的狀態，每副最多 20 版）。回復舊版前會先把目前的構築也存一版，回復錯了還能再回復回來。歷史只存在這台裝置、不隨同步碼備份；刪除牌組會一併刪除它的歷史。</p>
+      ${rows || '<p class="hint-small">尚無版本紀錄；開始編輯後會自動存版。</p>'}
+    </details>`;
+  }
+  function wireHistory(deck) {
+    root.querySelectorAll('.deck-history-restore').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const savedAt = Number(btn.dataset.savedAt);
+        if (!confirm('回復到這一版？目前的構築會先自動存成一版，之後還能再回復回來。')) return;
+        const restored = deckStore.restoreVersion(deck.id, savedAt);
+        if (!restored) return alert('找不到這一版（可能已被新版本擠掉），請重新整理列表。');
+        renderList();
+        renderEditor();
+        cardsUIRef.render();
+      });
+    });
+  }
+
   function renderEditor() {
     refreshStarterHint();
     renderRecommend();
@@ -399,10 +436,12 @@ export function initDeckTab({ db, deckStore, startersData, setEditingDeckId, get
         <button id="deck-sim-btn" type="button">🤖 AI 模擬 ${DECK_SIM_GAMES} 場估勝率</button>
       </div>
       <div id="deck-sim-result" class="deck-sim-result"></div>
+      ${historyHtml(deck)}
       <div id="deck-card-list" class="deck-card-list"></div>
     `;
 
     wireLegality(deck);
+    wireHistory(deck);
     root.querySelector('#deck-clear-contract')?.addEventListener('click', () => {
       deckStore.update(deck.id, { contractCardId: null });
       renderEditor();

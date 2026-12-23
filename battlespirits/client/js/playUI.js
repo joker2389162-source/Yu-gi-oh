@@ -48,6 +48,9 @@ import {
   createMatchTimer, timerObserve, timerSnapshot, formatClock,
   slowReminder, timerDismiss, thinkingPlayerOf,
 } from './matchTimer.js';
+import {
+  decisionOwner, handoffState, sanitizePassPlayNames, HANDOFF_REASON_LABELS,
+} from './passPlay.js'; // 批次21：雙人同機傳遞交接遮罩
 
 // 提示與自動步驟偏好：預設都開（新手打開就知道要做什麼），可關並記住。
 function prefOn(key) { try { return localStorage.getItem(key) !== '0'; } catch { return true; } }
@@ -415,7 +418,7 @@ export function initPlayTab({ db, deckStore, startersData }) {
         <div class="story-panel" id="story-panel"></div>
         <div class="mode-tabs">
           <button class="mode-btn active" data-mode="pve">🤖 單機對電腦</button>
-          <button class="mode-btn" data-mode="hotseat">👥 本機雙人（同螢幕輪流）</button>
+          <button class="mode-btn" data-mode="hotseat">👥 雙人同機對戰（傳遞交接）</button>
           <button class="mode-btn" data-mode="coop">🤝 雙人合作 2v2（接力對 AI）</button>
           <button class="mode-btn" data-mode="online">🌐 連線對戰（自架伺服器）</button>
         </div>
@@ -736,8 +739,10 @@ export function initPlayTab({ db, deckStore, startersData }) {
 
     function renderHotseat() {
       body.innerHTML = `
-        <p class="hint">本機雙人：兩人輪流操作同一台裝置。雙方場面資訊都會顯示（適合面對面對戰），不做手牌遮蔽。</p>
+        <p class="hint">雙人同機對戰（pass-and-play）：兩位真人共用這台裝置輪流操作，各選一副牌組（自組或標準/永恆預組）。回合交接、Flash/攔截/爆發/效果選擇等對手決策時，會先跳全屏交接畫面遮住手牌——把裝置交給對方、由他按確認後才顯示他的手牌。不計段位分，勝負記入戰績「本機雙人」。</p>
+        <label>玩家1 名字 <input id="hs-name-a" type="text" maxlength="12" value="玩家1" /></label>
         <label>玩家1 卡組 <select id="hs-deck-a">${deckSelectOptions()}</select></label>
+        <label>玩家2 名字 <input id="hs-name-b" type="text" maxlength="12" value="玩家2" /></label>
         <label>玩家2 卡組 <select id="hs-deck-b">${deckSelectOptions()}</select></label>
         <div id="hs-deck-status" class="deck-status"></div>
         <label class="chk"><input type="checkbox" id="hs-tutorial" checked /> 顯示行動提示</label>
@@ -764,7 +769,11 @@ export function initPlayTab({ db, deckStore, startersData }) {
         const b = resolveDeck(selB.value);
         const block = deckBlockMessage(a) || deckBlockMessage(b);
         if (block) return alert(block);
-        startLocalMatch({ mode: 'hotseat', deckA: a, deckB: b, aiIndex: null, tutorial: body.querySelector('#hs-tutorial').checked });
+        startLocalMatch({
+          mode: 'hotseat', deckA: a, deckB: b, aiIndex: null,
+          tutorial: body.querySelector('#hs-tutorial').checked,
+          playerNames: [body.querySelector('#hs-name-a').value, body.querySelector('#hs-name-b').value],
+        });
       };
     }
 
@@ -1188,7 +1197,7 @@ export function initPlayTab({ db, deckStore, startersData }) {
     });
   }
 
-  function startLocalMatch({ mode, recordMode = null, deckA, deckB, aiIndex, aiDifficulty = 'normal', tutorial = false, seed = null, daily = null, chapter2 = false, tournament = null, coop = null, story = null, weekly = null }) {
+  function startLocalMatch({ mode, recordMode = null, deckA, deckB, aiIndex, aiDifficulty = 'normal', tutorial = false, seed = null, daily = null, chapter2 = false, tournament = null, coop = null, story = null, weekly = null, playerNames = null }) {
     const game = new Game([deckA, deckB], db, {
       seed, // 每日挑戰固定種子洗牌；一般對局 null = 隨機
       humanPlayers: mode === 'pve' ? [0] : [0, 1],
@@ -1228,7 +1237,11 @@ export function initPlayTab({ db, deckStore, startersData }) {
       // AI 隨機決策與洗牌共用種子亂數流（每日挑戰整場可重現）
       aiRng: seed !== null && seed !== undefined ? game.rng : null,
       // 再來一場：原樣重開同一組設定（每日挑戰同種子＝同手牌重試，練習不計）
-      rematchConfig: { mode, recordMode, deckA, deckB, aiIndex, aiDifficulty, tutorial, seed, daily, chapter2, tournament: null, story, weekly },
+      rematchConfig: { mode, recordMode, deckA, deckB, aiIndex, aiDifficulty, tutorial, seed, daily, chapter2, tournament: null, story, weekly, playerNames },
+      // 雙人同機（批次21）：玩家名字＋目前已確認拿到裝置的人
+      // （null = 尚未確認，renderLocalBoard 先顯示交接遮罩）
+      playerNames: mode === 'hotseat' ? sanitizePassPlayNames(playerNames) : null,
+      passHolder: null,
       deckNames: [deckA?.name || null, deckB?.name || null],
       // 批次9 分析欄位：牌組 id/主色/來源（預組或自組）
       deckIds: [deckA?.id || null, deckB?.id || null],
@@ -1433,6 +1446,34 @@ export function initPlayTab({ db, deckStore, startersData }) {
     if (msgs.length) lm.autoMsg = '⏩ ' + [...new Set(msgs)].join('、');
   }
 
+  // 雙人同機交接遮罩（批次21）：決策權換人時全屏遮住——不渲染盤面，
+  // 手牌資訊完全不在 DOM 裡；拿到裝置的人按確認才顯示他的盤面。
+  function renderHandoff(lm, hs) {
+    selectedHand = null;
+    selectionMode = null;
+    logOpen = false;
+    menuOpen = false;
+    const name = lm.playerNames?.[hs.owner] || `玩家${hs.owner + 1}`;
+    const reason = HANDOFF_REASON_LABELS[hs.reason] || HANDOFF_REASON_LABELS.turn;
+    root.innerHTML = `
+      <div class="passplay-handoff" role="dialog" aria-modal="true" aria-label="交接畫面">
+        <div class="passplay-handoff-card">
+          <div class="passplay-handoff-icon" aria-hidden="true">🙈</div>
+          <h3>請交給 ${escHtml(name)}</h3>
+          <p class="passplay-handoff-reason">${escHtml(reason)}</p>
+          <p class="hint-small">手牌已遮住。把裝置交給 ${escHtml(name)} 後，由他本人按下確認才會顯示手牌與盤面。</p>
+          <button id="passplay-confirm" type="button" class="begin-battle-btn">我是 ${escHtml(name)}，開始操作</button>
+          <button id="passplay-quit" type="button" class="passplay-quit-btn">離開對局（不記錄）</button>
+        </div>
+      </div>`;
+    root.querySelector('#passplay-confirm').onclick = () => {
+      lm.passHolder = hs.owner;
+      renderBoard();
+    };
+    root.querySelector('#passplay-quit').onclick = () => renderSetup();
+    root.querySelector('#passplay-confirm').focus();
+  }
+
   function renderLocalBoard() {
     const lm = match;
     const g = lm.game;
@@ -1443,7 +1484,16 @@ export function initPlayTab({ db, deckStore, startersData }) {
     autoAdvanceLocal(lm);
     if (lm.story) checkStoryTurnLimit(g, storyStageById(lm.story.stageId));
     if (lm.weeklyPlan) checkWeeklyEventTurnLimit(g, lm.weeklyPlan.rule);
-    const viewer = lm.mode === 'pve' ? 0 : controllingIndex(lm);
+    // 雙人同機（批次21）：決策權（回合/Flash/攔截/爆發/效果選擇）
+    // 不在目前持有裝置的人手上 → 先全屏交接遮罩，不渲染盤面。
+    if (lm.mode === 'hotseat') {
+      const hs = handoffState(g, lm.passHolder);
+      if (hs.needsHandoff) {
+        renderHandoff(lm, hs);
+        return;
+      }
+    }
+    const viewer = lm.mode === 'pve' ? 0 : (decisionOwner(g) ?? controllingIndex(lm));
     const state = g.getState(lm.mode === 'pve' ? 0 : null);
     // 先記重播 frame（含結束盤面）再寫戰績/存重播，順序不能顛倒。
     lm.replay?.captureFromEngine(state, g.log);
@@ -1571,6 +1621,7 @@ export function initPlayTab({ db, deckStore, startersData }) {
       viewer, mode: lm.mode, selectionMode, tutorialHint: hint, fx, autoMsg: lm.autoMsg || null, hintsOn: hintsOn(), autoStepsOn: autoStepsOn(), mission,
       opponentThinking: lm.mode === 'pve' && opponentThinking(state, viewer),
       gameOverExtra, rematchState: 'local',
+      playerNames: lm.playerNames,
       aiDifficultyLabel: lm.mode === 'pve' ? AI_DIFFICULTY_LABELS[lm.aiDifficulty] : null,
       ...viewFlags,
     });
@@ -1852,6 +1903,21 @@ export function initPlayTab({ db, deckStore, startersData }) {
       },
       onQuit: renderSetup,
     });
+    // 雙人同機（批次21）：手動遮手牌——要暫時放下裝置/離座時先遮住，
+    // 回來按交接確認才再顯示（holder 清空走同一條交接流程）。
+    if (lm.mode === 'hotseat' && g.winner === null) {
+      const maskBtn = document.createElement('button');
+      maskBtn.type = 'button';
+      maskBtn.id = 'passplay-mask-btn';
+      maskBtn.className = 'passplay-mask-btn';
+      maskBtn.textContent = '🙈 遮手牌';
+      maskBtn.title = '遮住手牌（交接/暫離時用），按確認才再顯示';
+      maskBtn.onclick = () => {
+        lm.passHolder = null;
+        renderBoard();
+      };
+      root.appendChild(maskBtn);
+    }
   }
 
   // ---- 線上計時器接線（純邏輯在 matchTimer.js）----
@@ -2321,6 +2387,8 @@ export function initPlayTab({ db, deckStore, startersData }) {
         endReason,
         opponentNickname: net.nicknames?.[net.playerIndex === 0 ? 1 : 0] || null,
         opponentFriendId: net.friendIds?.[net.playerIndex === 0 ? 1 : 0] || null,
+        // 批次21 本機排行榜：配對時已知的對手段位分（房號房通常 null）
+        opponentRating: net.opponentRating ?? null,
       });
       // 對手棄權（opponent-left）也存重播：最後 frame 是離開前的盤面，
       // 勝者由 endReason/winner 標示。自己中途離開不走到這裡、不存

@@ -42,6 +42,8 @@ import {
   equipWeeklyReward, weeklyBestPoints,
 } from './weeklyPass.js';
 import { loadWeeklyEventRecords } from './weeklyEvent.js'; // 批次20：活動成就指標來源
+import { loadFriends } from './friends.js'; // 批次21：本機排行榜好友名單
+import { buildLocalLeaderboard } from './leaderboard.js'; // 批次21：本機排行榜排序
 
 const escHtml = (v) => String(v ?? '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
 
@@ -318,6 +320,37 @@ export function initStatsTab({ db = null } = {}) {
       <div class="rank-ladder">${ladder}</div>
       <p class="hint-small">隨機對戰勝 +${RANK_WIN_POINTS} 分、敗 -${RANK_LOSS_POINTS} 分（下限 0）；配對優先找接近分數的對手，等越久範圍越寬。房號房、再戰、單機與教學不計分。段位分會隨下方同步碼雲端備份：換裝置輸入同一組同步碼下載還原即可接續（合併以較新的段位整包為準，敗場扣分也會同步；兩台同時打排位再同步，後同步者勝）。</p>
       ${seasonSectionHtml(rank.rating)}
+    </div>`;
+  }
+
+  // 本機排行榜（批次21）：自己＋好友依段位分排序。無伺服器全域榜，
+  // 全是本機資料：自己的段位/排位勝敗、好友名單與「與你的對戰」
+  // 勝敗、好友最近一次對戰時記錄到的段位（未知顯示未知、排後面）。
+  function leaderboardSectionHtml(records) {
+    const rank = loadRank();
+    const board = buildLocalLeaderboard({
+      self: { name: loadNickname().name || '你', rating: rank.rating, wins: rank.wins, losses: rank.losses },
+      friends: loadFriends(),
+      records,
+    });
+    const rows = board.rows.map((r) => `<tr class="${r.isSelf ? 'leaderboard-row--self' : ''}">
+        <td>${r.rank === 1 ? '🥇' : r.rank === 2 ? '🥈' : r.rank === 3 ? '🥉' : r.rank}</td>
+        <td class="stats-name">${escHtml(r.name)}${r.isSelf ? ' <span class="leaderboard-self-tag">你・第 ' + r.rank + ' 名</span>' : ''}</td>
+        <td>${r.tier ? `${r.tier.icon} ${r.tier.label}・${r.rating} 分` : '<span class="hint-small">段位未知</span>'}</td>
+        <td>${r.wins}</td>
+        <td>${r.winRate === null ? '—' : formatWinRate(r.winRate)}</td>
+        <td class="hint-small">${r.isSelf ? `排位 ${r.wins} 勝 ${r.losses} 敗` : (r.games ? `對你 ${r.wins} 勝 ${r.losses} 敗（共 ${r.games} 場）` : '尚無對戰紀錄')}</td>
+      </tr>`).join('');
+    return `<div class="leaderboard-stats">
+      <h4>🏆 本機排行榜（你與好友・依段位分排序）</h4>
+      <p class="hint-small">這是本機榜、不是伺服器全域榜：只用這台裝置的資料。你的段位與勝場是排位成績；好友勝場/勝率只計「與你的對戰紀錄」，好友段位是最近一次對戰時記錄到的分數（沒記錄到顯示未知、排在已知段位之後）。</p>
+      ${board.friendCount === 0
+        ? '<p class="hint-small">還沒有好友——點上方「👥 好友」用好友碼加朋友，打過對戰後這裡就會出現你們的段位排名。</p>'
+        : ''}
+      <div class="stats-table-wrap"><table class="stats-table leaderboard-table">
+        <thead><tr><th>名次</th><th>玩家</th><th>段位</th><th>勝場</th><th>勝率</th><th>備註</th></tr></thead>
+        <tbody>${rows}</tbody>
+      </table></div>
     </div>`;
   }
 
@@ -651,6 +684,7 @@ export function initStatsTab({ db = null } = {}) {
         <div class="stats-wrap">
           <h3>📊 戰績</h3>
           ${rankSectionHtml()}
+          ${leaderboardSectionHtml(records)}
           ${dailySectionHtml()}
           ${weeklySectionHtml(records)}
           ${achievementsSectionHtml(records)}
@@ -676,6 +710,7 @@ export function initStatsTab({ db = null } = {}) {
       <div class="stats-wrap">
         <h3>📊 戰績</h3>
         ${rankSectionHtml()}
+          ${leaderboardSectionHtml(records)}
         ${dailySectionHtml()}
         ${weeklySectionHtml(records)}
         ${achievementsSectionHtml(records)}

@@ -1,15 +1,94 @@
 // PWA：註冊 service worker、安裝提示、更新。
 // 更新策略（修 Safari 停舊版）：註冊後主動 reg.update()，回前景與每 30 分鐘再查；
 // 有新版且不在對局中就自動 skipWaiting+reload 一次，對局中才顯示「有新版，點此更新」。
-export const APP_VERSION = 'v22-improvements20';
+//
+// 安裝引導（批次21）：
+// - Chromium 系：監聽 beforeinstallprompt 保存事件，頂欄「加入主畫面」
+//   按鈕與底部引導卡的安裝鈕都觸發 prompt()，並等 userChoice；
+//   appinstalled 後全部隱藏。
+// - 已安裝（display-mode: standalone 或 iOS navigator.standalone）不顯示。
+// - iOS Safari 沒有 beforeinstallprompt：顯示說明卡（分享→加入主畫面），
+//   頂欄按鈕可隨時重開說明卡。
+// - 引導卡可關閉並記住（localStorage），之後不再自動彈；頂欄按鈕保留
+//   作為低調入口（使用者主動點才再顯示/觸發），不每次打擾。
+export const APP_VERSION = 'v23-improvements21';
+
+export const INSTALL_DISMISS_KEY = 'bs_pwa_install_dismissed_v1';
 
 export function shouldAutoApplyUpdate({ inBattle = false, hasWaiting = false } = {}) {
   return !!hasWaiting && !inBattle;
 }
 
+function defaultStorage() {
+  try {
+    return typeof localStorage !== 'undefined' ? localStorage : null;
+  } catch {
+    return null;
+  }
+}
+
+export function loadInstallDismissed(storage = defaultStorage()) {
+  try {
+    return storage?.getItem(INSTALL_DISMISS_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function saveInstallDismissed(storage = defaultStorage()) {
+  if (!storage) return false;
+  try {
+    storage.setItem(INSTALL_DISMISS_KEY, '1');
+    return true;
+  } catch {
+    return false; // 隱私模式存不下：這次關閉有效，下次可能再出現
+  }
+}
+
+// 是否已以安裝版（standalone）開啟：Chromium/Android 看 display-mode，
+// iOS Safari 看 navigator.standalone（舊式專有屬性）。
+export function isStandaloneDisplay({ matchMediaMatches = false, navigatorStandalone = false } = {}) {
+  return !!matchMediaMatches || !!navigatorStandalone;
+}
+
+// iOS Safari 判定：iPhone/iPad/iPod 的 Safari，或 iPadOS 桌面版 UA
+// （Macintosh＋多點觸控＋Safari）。CriOS/FxiOS/EdgiOS 等 iOS 其他
+// 瀏覽器排除（加入主畫面步驟不同，不給錯誤引導）。
+export function isIosSafari({ userAgent = '', platform = '', maxTouchPoints = 0 } = {}) {
+  const ua = String(userAgent || '');
+  if (/CriOS|FxiOS|EdgiOS|OPiOS|YaBrowser/i.test(ua)) return false;
+  if (!/Safari/i.test(ua)) return false;
+  if (/iPhone|iPad|iPod/i.test(ua)) return true;
+  const isIpadDesktopUa = /Macintosh/i.test(ua)
+    || (platform === 'MacIntel' && Number(maxTouchPoints) > 1);
+  return isIpadDesktopUa && Number(maxTouchPoints) > 1;
+}
+
+/**
+ * 安裝引導 UI 狀態（純函式）：
+ * 回 { banner: 'none'|'install'|'ios', topButton: boolean }
+ * - 已安裝/standalone：全隱藏
+ * - 有 beforeinstallprompt：可安裝；引導卡被關閉記住後只留頂欄按鈕
+ * - iOS Safari：說明卡；關閉記住後只留頂欄按鈕（點了重開說明）
+ * - 其他（無安裝事件的桌面瀏覽器等）：不顯示，避免給做不到的引導
+ */
+export function installUiState({
+  standalone = false,
+  installed = false,
+  dismissed = false,
+  hasPrompt = false,
+  iosSafari = false,
+} = {}) {
+  if (standalone || installed) return { banner: 'none', topButton: false };
+  if (hasPrompt) return { banner: dismissed ? 'none' : 'install', topButton: true };
+  if (iosSafari) return { banner: dismissed ? 'none' : 'ios', topButton: true };
+  return { banner: 'none', topButton: false };
+}
+
 export function initPwa() {
   const verEl = document.getElementById('app-version');
   if (verEl) verEl.textContent = `版本 ${APP_VERSION}`;
+  initInstallPrompt();
   if (!('serviceWorker' in navigator)) return;
   navigator.serviceWorker.register('./sw.js').then((reg) => {
     const inBattle = () => document.body.classList.contains('in-battle');
@@ -52,26 +131,115 @@ export function initPwa() {
       location.reload();
     });
   }).catch(() => { /* 非 https/localhost 等情況：無離線支援，遊戲照常 */ });
+}
 
+// 安裝引導 DOM 接線：頂欄按鈕（index.html #pwa-install-top-btn）＋
+// 底部引導卡（動態建立）。狀態判定全走 installUiState 純函式。
+function initInstallPrompt() {
   let deferredPrompt = null;
+  let installed = false;
+  let forceShowCard = false; // 使用者主動點頂欄按鈕（iOS 重看說明）
+
+  const standaloneNow = () => isStandaloneDisplay({
+    matchMediaMatches: typeof window.matchMedia === 'function'
+      && window.matchMedia('(display-mode: standalone)').matches,
+    navigatorStandalone: window.navigator?.standalone === true,
+  });
+  const iosSafariNow = () => isIosSafari({
+    userAgent: window.navigator?.userAgent || '',
+    platform: window.navigator?.platform || '',
+    maxTouchPoints: window.navigator?.maxTouchPoints || 0,
+  });
+
+  function removeCard() {
+    document.getElementById('pwa-install-card')?.remove();
+  }
+
+  function render() {
+    const dismissed = loadInstallDismissed() && !forceShowCard;
+    const state = installUiState({
+      standalone: standaloneNow(),
+      installed,
+      dismissed,
+      hasPrompt: !!deferredPrompt,
+      iosSafari: iosSafariNow(),
+    });
+    const topBtn = document.getElementById('pwa-install-top-btn');
+    if (topBtn) topBtn.hidden = !state.topButton;
+    removeCard();
+    if (state.banner === 'none') return;
+    const card = document.createElement('div');
+    card.id = 'pwa-install-card';
+    card.className = 'pwa-install-card';
+    card.setAttribute('role', 'dialog');
+    card.setAttribute('aria-label', '加入主畫面');
+    if (state.banner === 'ios') {
+      card.innerHTML = `
+        <strong>📱 加入主畫面，離線也能打 AI</strong>
+        <ol class="pwa-install-steps">
+          <li>點 Safari 下方（或上方）的「分享」按鈕 <span aria-hidden="true">⎋</span></li>
+          <li>往下找，點「加入主畫面」</li>
+          <li>點右上角「新增」，桌面就會出現 Battle Spirits 圖示</li>
+        </ol>
+        <div class="pwa-install-actions">
+          <button type="button" id="pwa-install-dismiss">知道了，不要再提醒</button>
+        </div>`;
+    } else {
+      card.innerHTML = `
+        <strong>📱 安裝到主畫面（離線可打 AI）</strong>
+        <p class="pwa-install-desc">安裝後像 App 一樣全螢幕開啟，沒網路也能組牌、打電腦。</p>
+        <div class="pwa-install-actions">
+          <button type="button" id="pwa-install-btn" class="pwa-install-primary">加入主畫面</button>
+          <button type="button" id="pwa-install-dismiss">不要再提醒</button>
+        </div>`;
+    }
+    document.body.appendChild(card);
+    card.querySelector('#pwa-install-dismiss')?.addEventListener('click', () => {
+      saveInstallDismissed();
+      forceShowCard = false;
+      render(); // 卡片消失，頂欄按鈕保留（主動點才再顯示）
+    });
+    card.querySelector('#pwa-install-btn')?.addEventListener('click', () => {
+      triggerInstallPrompt();
+    });
+  }
+
+  async function triggerInstallPrompt() {
+    if (!deferredPrompt) {
+      // iOS：沒有系統安裝彈窗，重開說明卡
+      forceShowCard = true;
+      render();
+      return;
+    }
+    const promptEvent = deferredPrompt;
+    deferredPrompt = null; // prompt() 只能用一次，先清掉避免重複觸發
+    removeCard();
+    try {
+      promptEvent.prompt();
+      const choice = await promptEvent.userChoice;
+      if (choice?.outcome === 'dismissed') {
+        // 使用者拒絕系統安裝窗：記住不再自動彈（頂欄按鈕等下次
+        // beforeinstallprompt 事件再出現，不給按了沒反應的按鈕）
+        saveInstallDismissed();
+      }
+    } catch { /* prompt 失敗（已用過/瀏覽器拒絕）：靜默，頂欄按鈕隨狀態隱藏 */ }
+    forceShowCard = false;
+    render();
+  }
+
+  document.getElementById('pwa-install-top-btn')
+    ?.addEventListener('click', () => triggerInstallPrompt());
+
   window.addEventListener('beforeinstallprompt', (ev) => {
-    ev.preventDefault();
+    ev.preventDefault(); // 擋下瀏覽器預設迷你提示，改用站內引導
     deferredPrompt = ev;
-    if (document.getElementById('pwa-install-btn')) return;
-    const btn = document.createElement('button');
-    btn.id = 'pwa-install-btn';
-    btn.type = 'button';
-    btn.className = 'pwa-banner-btn';
-    btn.textContent = '📱 安裝到主畫面（離線可打 AI）';
-    btn.onclick = async () => {
-      btn.remove();
-      deferredPrompt?.prompt();
-      await deferredPrompt?.userChoice.catch(() => {});
-      deferredPrompt = null;
-    };
-    document.body.appendChild(btn);
+    render();
   });
   window.addEventListener('appinstalled', () => {
-    document.getElementById('pwa-install-btn')?.remove();
+    installed = true;
+    deferredPrompt = null;
+    forceShowCard = false;
+    render(); // 卡片與頂欄按鈕全部隱藏
   });
+  render(); // iOS Safari 一進站就依狀態顯示（已關閉記住則只留頂欄按鈕）
 }

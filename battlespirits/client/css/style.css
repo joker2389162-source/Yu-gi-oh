@@ -1763,3 +1763,87 @@ html[data-colorblind="on"] .color-badges { display: inline-flex; }
   .deck-health-share-row button, .offline-art-row button { width: 100%; min-height: 44px; }
   .offline-art-row progress { flex-basis: 100%; }
 }
+
+/* 批次21：PWA 安裝引導、雙人同機交接遮罩、牌組版本歷史、本機排行榜 */
+.pwa-install-top-btn {
+  min-height: 40px; padding: 6px 12px; border-radius: 8px; cursor: pointer;
+  border: 1px solid var(--accent-2); background: var(--panel-2);
+  color: var(--text); font-weight: 700; white-space: nowrap;
+}
+.pwa-install-top-btn[hidden] { display: none; }
+.pwa-install-card {
+  position: fixed; left: 12px; right: 12px; bottom: 12px; z-index: 85;
+  max-width: 520px; margin: 0 auto; padding: 14px 16px;
+  border-radius: 14px; border: 1px solid var(--accent-2);
+  background: var(--panel-2); color: var(--text);
+  border: 1px solid rgba(255,255,255,.18); font-size: 14px; line-height: 1.55;
+}
+.pwa-install-desc { margin: 6px 0 0; color: var(--text-dim); }
+.pwa-install-steps { margin: 8px 0 0; padding-left: 22px; }
+.pwa-install-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.pwa-install-actions button {
+  flex: 1 1 auto; min-height: 44px; padding: 8px 14px; border-radius: 8px;
+  border: 1px solid var(--border); background: var(--panel);
+  color: var(--text); font-weight: 700; cursor: pointer;
+}
+.pwa-install-actions .pwa-install-primary {
+  border: none; background: linear-gradient(135deg, var(--accent-2), #ff7e5f);
+  color: #2a1400;
+}
+.passplay-handoff {
+  position: fixed; inset: 0; z-index: 90; display: grid; place-items: center;
+  background: radial-gradient(120% 120% at 50% 30%, #232936 0%, #10131a 70%);
+  padding: 20px; box-sizing: border-box;
+}
+.passplay-handoff-card {
+  width: min(440px, 100%); text-align: center; color: #eef1f5;
+  display: grid; gap: 10px; justify-items: stretch;
+}
+.passplay-handoff-icon { font-size: 56px; line-height: 1.1; }
+.passplay-handoff-card h3 { margin: 0; font-size: 28px; overflow-wrap: anywhere; }
+.passplay-handoff-reason { margin: 0; font-size: 16px; font-weight: 700; color: var(--accent-2); }
+.passplay-handoff-card .hint-small { color: #aab3c2; }
+.passplay-quit-btn {
+  min-height: 44px; border-radius: 8px; cursor: pointer;
+  border: 1px solid rgba(255,255,255,.3); background: transparent; color: #cdd5e1;
+}
+.passplay-mask-btn {
+  position: fixed; right: 12px; bottom: 12px; z-index: 70;
+  min-height: 44px; padding: 8px 16px; border-radius: 999px; cursor: pointer;
+  border: 1px solid rgba(255,255,255,.35); background: rgba(16,19,26,.88);
+  color: #eef1f5; font-weight: 800;
+}
+.deck-history {
+  border: 1px solid var(--border); border-radius: 12px;
+  padding: 10px 12px; margin: 12px 0; background: var(--panel);
+}
+.deck-history summary { cursor: pointer; font-weight: 800; min-height: 32px; }
+.deck-history-row {
+  display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
+  justify-content: space-between; padding: 8px 0;
+  border-top: 1px solid var(--border); font-size: 13px;
+}
+.deck-history-meta { flex: 1 1 260px; min-width: 0; overflow-wrap: anywhere; }
+.deck-history-restore {
+  flex: 0 0 auto; min-height: 40px; padding: 6px 14px; border-radius: 8px;
+  border: 1px solid var(--accent-2); background: var(--panel-2);
+  color: var(--text); font-weight: 700; cursor: pointer;
+}
+.leaderboard-stats {
+  border: 1px solid var(--border); border-radius: 12px;
+  padding: 12px; margin: 12px 0; background: var(--panel);
+}
+.leaderboard-stats h4 { margin: 0 0 8px; }
+.leaderboard-table td:first-child { font-weight: 800; }
+.leaderboard-row--self td {
+  background: rgba(255,184,77,.14); font-weight: 700;
+}
+.leaderboard-self-tag {
+  color: var(--accent-2); font-size: 12px; font-weight: 800; white-space: nowrap;
+}
+@media (max-width: 759.98px) {
+  .pwa-install-top-btn { min-height: 44px; padding: 6px 8px; font-size: 13px; }
+  .pwa-install-actions button { flex-basis: 100%; }
+  .passplay-mask-btn { bottom: 76px; }
+  .deck-history-restore { width: 100%; min-height: 44px; }
+}

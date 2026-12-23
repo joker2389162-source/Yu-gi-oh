@@ -64,6 +64,9 @@
         <input id="a11y-colorblind" type="checkbox" /> 色弱模式
       </label>
     </div>
+    <!-- PWA 安裝引導（批次21）：pwa.js 依狀態顯示/隱藏（已安裝或
+         瀏覽器不支援安裝時 hidden）；點了觸發系統安裝窗，iOS 開說明卡。 -->
+    <button id="pwa-install-top-btn" type="button" class="pwa-install-top-btn" hidden>📱 加入主畫面</button>
     <div class="sound-controls">
       <button id="sound-mute-btn" type="button" aria-pressed="false" title="音效開啟中（點擊靜音）">🔊</button>
       <input id="sound-volume" type="range" min="0" max="100" step="1" value="70" aria-label="音效音量" title="音效音量" />
