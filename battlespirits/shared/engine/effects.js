@@ -6803,7 +6803,14 @@ export function effectCoverage(cards) {
   let cardFull = 0, cardPartial = 0, cardNone = 0, cardNoText = 0;
   for (const card of cards) {
     const clauses = parseCardEffects(card);
-    if (!clauses.length) { cardNoText++; continue; }
+    // 批次19 卡片層級口徑修正：無效果文的素體卡（414 張）本來就沒有
+    // 效果可解析，舊口徑把它們算進分母卻不算完整，卡片完整率被壓在
+    // 97.2% 無法反映真實解析狀態。無效果文、或只有合體/煌臨條件
+    // （條件由 parseCombineCondition/parseKourinCondition 解析、引擎
+    // 實際使用）而無效果條款的卡，視為完整解析；cardNoText 仍照實
+    // 計數供報告。Q&A 污染文字（4 張）有條款但解析不出動作，
+    // 維持未解析、不灌水。
+    if (!clauses.length) { cardNoText++; cardFull++; continue; }
     let parsed = 0;
     for (const clause of clauses) {
       clauseTotal++;

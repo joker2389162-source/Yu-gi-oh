@@ -122,3 +122,83 @@ export function initAccessibility({ doc = typeof document !== 'undefined' ? docu
   colorChk?.addEventListener?.('change', () => update({ colorblind: colorChk.checked === true }));
   return { getSettings: () => settings, update };
 }
+
+// ---- 批次19：鍵盤操作對戰＋螢幕閱讀器標籤 ----
+
+/**
+ * 鍵盤事件 -> 對戰動作（純函式，playUI 依回傳執行）。
+ * - 1~9：選取第 N 張手牌（開啟操作面板）
+ * - e：下一步/結束步驟；l：開關對戰紀錄；m：開關選單
+ * - p：不用 Flash 繼續／不攔截（依當下狀態由 playUI 決定）
+ * - Escape：關閉面板/抽屜/選單
+ * - ArrowLeft/Right：同組卡片間移動焦點（手牌或場上卡）
+ * 輸入框打字、修飾鍵組合不攔截（回 null，讓瀏覽器/輸入法照常）。
+ */
+export function battleKeyAction(event = {}) {
+  const key = String(event.key || '');
+  if (!key || event.ctrlKey || event.metaKey || event.altKey) return null;
+  const tag = String(event.targetTag || '').toLowerCase();
+  if (tag === 'input' || tag === 'textarea' || tag === 'select' || event.targetEditable) {
+    return key === 'Escape' ? { type: 'close' } : null;
+  }
+  if (/^[1-9]$/.test(key)) return { type: 'select-hand', index: Number(key) - 1 };
+  switch (key) {
+    case 'e': case 'E': return { type: 'next-step' };
+    case 'l': case 'L': return { type: 'toggle-log' };
+    case 'm': case 'M': return { type: 'toggle-menu' };
+    case 'p': case 'P': return { type: 'pass' };
+    case 'Escape': return { type: 'close' };
+    case 'ArrowLeft': return { type: 'focus-prev' };
+    case 'ArrowRight': return { type: 'focus-next' };
+    default: return null;
+  }
+}
+
+/**
+ * 戰場 aria 摘要（螢幕閱讀器 live region 用）：回合/步驟/雙方生命與
+ * 場面數量/行動提示，一句話講完目前狀態。state 為引擎 getState 結果，
+ * prompt 為畫面上的行動提示（可含 HTML，會剝除標籤）。
+ */
+export function boardAriaSummary(state, { viewer = 0, prompt = '', stepLabel = '' } = {}) {
+  if (!state?.players?.length) return '';
+  const me = state.players[viewer];
+  const opp = state.players[viewer === 0 ? 1 : 0];
+  const plainPrompt = String(prompt || '').replace(/<[^>]*>/g, '').trim();
+  if (state.winner !== null && state.winner !== undefined) {
+    return `對局結束，${state.winner === viewer ? '你獲勝' : '對手獲勝'}。你的生命 ${me.life}，對手生命 ${opp.life}。`;
+  }
+  const parts = [
+    `第 ${state.turnNumber} 回合${stepLabel ? `，${stepLabel}` : ''}`,
+    state.activePlayerIndex === viewer ? '你的回合' : '對手回合',
+    `你的生命 ${me.life}，可用核心 ${me.reserve}，手牌 ${me.handCount ?? me.hand?.length ?? 0} 張，場上 ${me.field.length} 張`,
+    `對手生命 ${opp.life}，場上 ${opp.field.length} 張`,
+  ];
+  if (plainPrompt) parts.push(plainPrompt);
+  return parts.join('。') + '。';
+}
+
+/** 手牌卡 aria-label：名稱＋費用＋可否打出（螢幕閱讀器逐張讀）。 */
+export function handCardAriaLabel(card, { index = 0, costTotal = null, playable = null } = {}) {
+  if (!card) return '手牌（隱藏）';
+  const name = card.nameZh || card.name || '未知卡片';
+  const bits = [`手牌第 ${index + 1} 張：${name}`];
+  if (card.cost != null) bits.push(`費用 ${card.cost}${costTotal != null && costTotal !== card.cost ? `，實付 ${costTotal}` : ''}`);
+  if (card.bp != null) bits.push(`BP ${card.bp}`);
+  if (playable === true) bits.push('可以打出，按 Enter 開啟操作');
+  else if (playable === false) bits.push('目前不能打出，按 Enter 看原因');
+  return bits.join('，');
+}
+
+/** 場上卡 aria-label：誰的＋名稱＋BP＋核心＋狀態＋可否操作。 */
+export function fieldCardAriaLabel(card, inst = {}, { owner = 'me', canAttack = false, canBlock = false } = {}) {
+  if (!card) return '場上卡片';
+  const name = card.nameZh || card.name || '未知卡片';
+  const bits = [`${owner === 'me' ? '你的' : '對手的'}${name}`];
+  if (inst.bp != null) bits.push(`BP ${inst.bp}`);
+  bits.push(`核心 ${(inst.cores || []).length} 個`);
+  if (inst.exhausted) bits.push('疲勞狀態');
+  if (canAttack) bits.push('可以攻擊，按 Enter 宣告攻擊');
+  else if (canBlock) bits.push('可以攔截，按 Enter 宣告攔截');
+  else bits.push('按 Enter 放大看效果');
+  return bits.join('，');
+}

@@ -14,7 +14,7 @@ import {
 } from './tutorialChapter2.js';
 import { CHAPTER3_LESSONS, loadChapter3Progress, openTutorialChapter3 } from './tutorialChapter3.js';
 import { loadNickname, saveNickname } from './profile.js';
-import { addMatchRecord, makeMatchRecordId, dominantDeckColor, deckKindOf } from './matchRecords.js';
+import { addMatchRecord, makeMatchRecordId, dominantDeckColor, deckKindOf, loadMatchRecords } from './matchRecords.js';
 import { createReplayRecorder, saveReplay, MAX_REPLAYS } from './replay.js';
 import { playSound, playSoundBatch, soundsFromLogEntries, diffRecentLog } from './sound.js';
 import { createCoopSession, currentLeg, recordLegResult, coopSummary, saveCoopHistory, saveCoopSession, loadCoopSession, loadCoopHistory } from './coop.js';
@@ -25,7 +25,7 @@ import {
   createDanmakuRateLimiter, danmakuEnabled, setDanmakuEnabled, sanitizeDanmakuText,
 } from './emote.js';
 import { ensureOwnFriendIdentity } from './friends.js';
-import { colorBadgesHtml } from './accessibility.js';
+import { colorBadgesHtml, battleKeyAction, boardAriaSummary, handCardAriaLabel, fieldCardAriaLabel } from './accessibility.js';
 import { recordSeasonRating } from './season.js';
 import { actionPrompt, handCardStatus, nextStepLabel, shouldAutoAdvance, AUTO_STEP_MESSAGES, STEP_PLAIN_LABELS, combatSummary, nextMission, TUTORIAL_MISSIONS, opponentThinking } from './boardUx.js';
 import { fanTransform, fanOverlap, lifeCrystals, shouldShowRotateOverlay, isPortraitViewport, logLine } from './battlefield.js';
@@ -39,6 +39,11 @@ import {
   nextStoryStage, storyStageById, storyStageIndex, storySpecialText, storySummary, storyPartProgress, storyPartOf,
   recordStoryResult, recordStoryAttempt, applyStoryScenario, checkStoryTurnLimit,
 } from './story.js';
+import {
+  weeklyEventPlan, applyWeeklyEventScenario, checkWeeklyEventTurnLimit,
+  loadWeeklyEventRecords, recordWeeklyEventResult, weeklyEventSummary,
+} from './weeklyEvent.js';
+import { recommendOpponent, RECOMMEND_DIFFICULTY_LABELS } from './matchRecommend.js';
 
 // 提示與自動步驟偏好：預設都開（新手打開就知道要做什麼），可關並記住。
 function prefOn(key) { try { return localStorage.getItem(key) !== '0'; } catch { return true; } }
@@ -395,6 +400,7 @@ export function initPlayTab({ db, deckStore, startersData }) {
             <span class="hint-small">${notifyPermission() === 'unsupported' ? '此瀏覽器不支援通知' : notifyPermission() === 'denied' ? '通知已被瀏覽器封鎖，請到網站設定開啟' : '網站開啟/回前景且今日未完成、過提醒時間才通知（每天一次）'}</span>
           </div>
         </div>
+        <div class="weekly-event" id="weekly-event-panel"></div>
         <div class="tournament-panel" id="tournament-panel">${tournamentHtml()}</div>
         <div class="story-panel" id="story-panel"></div>
         <div class="mode-tabs">
@@ -527,6 +533,51 @@ export function initPlayTab({ db, deckStore, startersData }) {
     }
     renderStoryPanel();
 
+    // 限時活動（批次19）：每週特殊規則輪替，AI 預組/難度由週序號決定；
+    // 玩家自選出戰牌組，本週戰績存本機（首勝標記）。
+    function renderWeeklyPanel() {
+      const panel = root.querySelector('#weekly-event-panel');
+      if (!panel) return;
+      const plan = weeklyEventPlan(undefined, startersData.starters);
+      const sum = weeklyEventSummary(loadWeeklyEventRecords(), plan.weekKey);
+      panel.innerHTML = `
+        <div class="weekly-event-head">
+          <span>🎪 限時活動</span>
+          <span class="weekly-event-rule">${plan.rule.icon} 本週規則「${escHtml(plan.rule.name)}」</span>
+          <span class="weekly-event-meta">${escHtml(plan.label)}・剩 ${plan.daysLeft} 天</span>
+        </div>
+        <p class="daily-desc">${escHtml(plan.rule.desc)}<br>
+        本週對手：AI「${escHtml(plan.aiDeck?.name || '—')}」（難度：${RECOMMEND_DIFFICULTY_LABELS[plan.difficulty]}）。特殊規則雙方同等適用，不計段位分。</p>
+        <div class="daily-row">
+          <label>我的出戰卡組 <select id="weekly-my-deck">${deckSelectOptions()}</select></label>
+          <span class="daily-status">${escHtml(sum.text)}</span>
+          <button id="weekly-start-btn" type="button">${sum.cleared ? '🔁 再戰一場' : '⚔️ 挑戰本週活動'}</button>
+        </div>
+        <div id="weekly-status" class="deck-status"></div>`;
+      const deckSel = panel.querySelector('#weekly-my-deck');
+      const statusEl = panel.querySelector('#weekly-status');
+      const check = () => {
+        const block = deckBlockMessage(resolveDeck(deckSel.value))
+          || deckBlockMessage(plan.aiDeck);
+        statusEl.className = 'deck-status ' + (block ? 'bad' : 'ok');
+        statusEl.textContent = block || '✅ 牌組合法，可以開始挑戰';
+        return block;
+      };
+      deckSel.onchange = check;
+      check();
+      panel.querySelector('#weekly-start-btn').onclick = () => {
+        const block = check();
+        if (block) return alert(block);
+        startLocalMatch({
+          mode: 'pve', recordMode: 'weekly',
+          deckA: resolveDeck(deckSel.value), deckB: plan.aiDeck, aiIndex: 1,
+          aiDifficulty: plan.difficulty, tutorial: true,
+          weekly: { weekKey: plan.weekKey, ruleId: plan.rule.id },
+        });
+      };
+    }
+    renderWeeklyPanel();
+
     const body = root.querySelector('#mode-body');
     const buttons = root.querySelectorAll('.mode-btn');
 
@@ -590,6 +641,7 @@ export function initPlayTab({ db, deckStore, startersData }) {
           </div>
           <span class="hint-small" id="pve-difficulty-desc">${AI_DIFFICULTY_DESCRIPTIONS[aiDifficulty]}</span>
         </div>
+        <div class="match-recommend" id="pve-recommend" aria-label="配對推薦"></div>
         <div id="pve-vs" class="vs-panel" aria-label="對戰雙方"></div>
         <div id="pve-deck-status" class="deck-status"></div>
         <label class="chk"><input type="checkbox" id="pve-tutorial" checked /> 顯示行動提示（每步驟大字告訴你現在要做什麼）</label>
@@ -631,6 +683,38 @@ export function initPlayTab({ db, deckStore, startersData }) {
       myDeckSel.onchange = checkStatus;
       aiDeckSel.onchange = checkStatus;
       checkStatus();
+      // 配對推薦（批次19）：依段位＋近期勝率推薦 AI 難度與對手預組，
+      // 一鍵套用；不強制，套用後仍可手動改。
+      const renderRecommend = () => {
+        const box = body.querySelector('#pve-recommend');
+        if (!box) return;
+        const myDeck = resolveDeck(myDeckSel.value);
+        const rec = recommendOpponent({
+          rating: loadRank().rating,
+          starters: startersData.starters,
+          records: loadMatchRecords(),
+          excludeDeckId: myDeck?.id || null,
+        });
+        box.innerHTML = rec.deck
+          ? `<strong>🎯 配對推薦</strong><span>${escHtml(rec.reason)}：對手「${escHtml(rec.deck.name)}」・${RECOMMEND_DIFFICULTY_LABELS[rec.difficulty]} AI</span>
+             <button type="button" id="pve-recommend-apply">套用推薦</button>`
+          : '<strong>🎯 配對推薦</strong><span>預組載入中，稍候再試。</span>';
+        box.querySelector('#pve-recommend-apply')?.addEventListener('click', () => {
+          if (rec.deck) aiDeckSel.value = rec.deck.id;
+          aiDifficulty = rec.difficulty;
+          storeAiDifficulty(aiDifficulty);
+          body.querySelectorAll('.difficulty-btn').forEach((b) => {
+            const active = b.dataset.difficulty === aiDifficulty;
+            b.classList.toggle('active', active);
+            b.setAttribute('aria-pressed', String(active));
+          });
+          body.querySelector('#pve-difficulty-desc').textContent =
+            AI_DIFFICULTY_DESCRIPTIONS[aiDifficulty];
+          checkStatus();
+        });
+      };
+      renderRecommend();
+      myDeckSel.addEventListener('change', renderRecommend);
       body.querySelector('#pve-start').onclick = () => {
         const myDeck = resolveDeck(myDeckSel.value);
         const aiDeck = startersData.starters.find((s) => s.id === aiDeckSel.value);
@@ -1094,7 +1178,7 @@ export function initPlayTab({ db, deckStore, startersData }) {
     });
   }
 
-  function startLocalMatch({ mode, recordMode = null, deckA, deckB, aiIndex, aiDifficulty = 'normal', tutorial = false, seed = null, daily = null, chapter2 = false, tournament = null, coop = null, story = null }) {
+  function startLocalMatch({ mode, recordMode = null, deckA, deckB, aiIndex, aiDifficulty = 'normal', tutorial = false, seed = null, daily = null, chapter2 = false, tournament = null, coop = null, story = null, weekly = null }) {
     const game = new Game([deckA, deckB], db, {
       seed, // 每日挑戰固定種子洗牌；一般對局 null = 隨機
       humanPlayers: mode === 'pve' ? [0] : [0, 1],
@@ -1107,6 +1191,9 @@ export function initPlayTab({ db, deckStore, startersData }) {
     if (chapter2) applyChapter2Scenario(game, db);
     // 故事模式特殊條件：起始生命/儲備覆寫（回合上限在 renderLocalBoard 判定）。
     if (story) applyStoryScenario(game, storyStageById(story.stageId));
+    // 限時活動特殊規則（批次19）：雙方同等套用。
+    const weeklyPlan = weekly ? weeklyEventPlan(weekly.weekKey, startersData.starters) : null;
+    if (weeklyPlan) applyWeeklyEventScenario(game, weeklyPlan.rule);
     const recordId = makeMatchRecordId(recordMode || mode);
     match = {
       kind: 'local', game, mode, aiIndex,
@@ -1122,13 +1209,16 @@ export function initPlayTab({ db, deckStore, startersData }) {
       coopNextSession: null,
       story, // 故事模式關卡（null = 一般對局）；結束時記通關/稱號
       storyResult: null,
+      weekly, // 限時活動（null = 一般對局）；結束時記本週戰績
+      weeklyPlan,
+      weeklyResult: null,
       chapter2, // 第二章任務清單與完成偵測（見 tutorialChapter2.js）
       missionList: chapter2 ? CHAPTER2_MISSIONS : TUTORIAL_MISSIONS,
       surrenderedBy: null,
       // AI 隨機決策與洗牌共用種子亂數流（每日挑戰整場可重現）
       aiRng: seed !== null && seed !== undefined ? game.rng : null,
       // 再來一場：原樣重開同一組設定（每日挑戰同種子＝同手牌重試，練習不計）
-      rematchConfig: { mode, recordMode, deckA, deckB, aiIndex, aiDifficulty, tutorial, seed, daily, chapter2, tournament: null, story },
+      rematchConfig: { mode, recordMode, deckA, deckB, aiIndex, aiDifficulty, tutorial, seed, daily, chapter2, tournament: null, story, weekly },
       deckNames: [deckA?.name || null, deckB?.name || null],
       // 批次9 分析欄位：牌組 id/主色/來源（預組或自組）
       deckIds: [deckA?.id || null, deckB?.id || null],
@@ -1303,6 +1393,12 @@ export function initPlayTab({ db, deckStore, startersData }) {
         }),
       };
     }
+    if (lm.weekly) {
+      lm.weeklyResult = recordWeeklyEventResult({
+        weekKey: lm.weekly.weekKey, ruleId: lm.weekly.ruleId,
+        won: lm.game.winner === 0,
+      });
+    }
     saveReplay(lm.replay?.finalize({ winner: lm.game.winner, endReason }));
   }
 
@@ -1333,8 +1429,10 @@ export function initPlayTab({ db, deckStore, startersData }) {
     // 故事模式回合上限：AI 回合或自動步驟把回合數推過上限時，
     // 在擷取重播/記錄戰績前判定落敗（引擎本身沒有回合上限）。
     if (lm.story) checkStoryTurnLimit(g, storyStageById(lm.story.stageId));
+    if (lm.weeklyPlan) checkWeeklyEventTurnLimit(g, lm.weeklyPlan.rule);
     autoAdvanceLocal(lm);
     if (lm.story) checkStoryTurnLimit(g, storyStageById(lm.story.stageId));
+    if (lm.weeklyPlan) checkWeeklyEventTurnLimit(g, lm.weeklyPlan.rule);
     const viewer = lm.mode === 'pve' ? 0 : controllingIndex(lm);
     const state = g.getState(lm.mode === 'pve' ? 0 : null);
     // 先記重播 frame（含結束盤面）再寫戰績/存重播，順序不能顛倒。
@@ -1452,6 +1550,12 @@ export function initPlayTab({ db, deckStore, startersData }) {
       } else {
         gameOverExtra = `📖 第 ${idx + 1} 關「${stage?.title || ''}」挑戰失敗。提示：${stage?.hint || ''} 按「再來一場」重試本關，或回對戰頁換一副牌組。`;
       }
+    }
+    if (lm.weekly && g.winner !== null && lm.weeklyResult) {
+      const rule = lm.weeklyPlan?.rule;
+      gameOverExtra = g.winner === 0
+        ? `🎪 限時活動「${rule?.name || ''}」挑戰成功！${lm.weeklyResult.firstWin ? '本週首勝達成 ✅' : `本週 ${lm.weeklyResult.record.wins} 勝 / ${lm.weeklyResult.record.attempts} 場`}（下週規則自動輪替）`
+        : `🎪 限時活動「${rule?.name || ''}」挑戰失敗，本週 ${lm.weeklyResult.record.attempts} 場尚未獲勝——按「再來一場」重試，或回對戰頁換牌組。`;
     }
     root.innerHTML = boardHtml(state, {
       viewer, mode: lm.mode, selectionMode, tutorialHint: hint, fx, autoMsg: lm.autoMsg || null, hintsOn: hintsOn(), autoStepsOn: autoStepsOn(), mission,
@@ -2482,7 +2586,7 @@ export function initPlayTab({ db, deckStore, startersData }) {
         fx?.attackerUid === c.uid ? (owner === 'me' ? 'field-card--attack-up' : 'field-card--attack-down') : '',
         fx?.blockerUid === c.uid ? 'field-card--block' : '',
       ].filter(Boolean).join(' ');
-      return `<div class="field-card${selectable ? ' field-card--selectable' : ''}${chosen ? ' field-card--chosen' : ''}${canAttack ? ' field-card--can-attack' : ''}${canBlock ? ' field-card--can-block' : ''}${c.exhausted ? ' field-card--exhausted' : ''}${fxClass ? ' ' + fxClass : ''}" data-uid="${c.uid}" data-owner="${owner}" data-card-id="${card.id}" title="點一下放大看效果">
+      return `<div class="field-card${selectable ? ' field-card--selectable' : ''}${chosen ? ' field-card--chosen' : ''}${canAttack ? ' field-card--can-attack' : ''}${canBlock ? ' field-card--can-block' : ''}${c.exhausted ? ' field-card--exhausted' : ''}${fxClass ? ' ' + fxClass : ''}" data-uid="${c.uid}" data-owner="${owner}" data-card-id="${card.id}" title="點一下放大看效果" tabindex="0" role="button" aria-label="${escHtml(fieldCardAriaLabel(card, c, { owner, canAttack, canBlock }))}">
         ${cardArtHtml(card, { small: true })}
         <div class="fc-name">${escHtml(card.nameZh || card.name)}</div>
         ${colorBadgesHtml(card.colors)}
@@ -2572,6 +2676,7 @@ export function initPlayTab({ db, deckStore, startersData }) {
     return `
       <div class="battlefield${isPortrait ? ' battlefield--portrait' : ''}" data-orientation="${isPortrait ? 'portrait' : 'landscape'}">
         ${ctx.connBanner ? `<div class="conn-banner conn-banner--${ctx.connBanner.kind}" role="status" aria-live="polite">${escHtml(ctx.connBanner.text)}</div>` : ''}
+        <div class="sr-only" role="status" aria-live="polite" aria-atomic="true">${escHtml(boardAriaSummary(state, { viewer: ctx.viewer, prompt, stepLabel: STEP_PLAIN_LABELS[state.step] || STEP_LABELS[state.step] || '' }))}</div>
         <div class="bf-field" aria-label="戰場">
           <div class="bf-emblem" aria-hidden="true">BS</div>
           <div class="bf-half bf-half--opp"><div class="field">${renderField(opp, 'opp')}</div></div>
@@ -2601,6 +2706,7 @@ export function initPlayTab({ db, deckStore, startersData }) {
           ${!ctx.spectator && state.winner === null ? '<button id="surrender-btn" class="bf-menu-surrender">🏳️ 投降</button>' : ''}
           <label class="board-toggle"><input type="checkbox" id="hints-toggle" ${ctx.hintsOn === false ? '' : 'checked'} /> 行動提示</label>
           <label class="board-toggle"><input type="checkbox" id="auto-steps-toggle" ${ctx.autoStepsOn === false ? '' : 'checked'} /> 自動步驟</label>
+          <div class="bf-menu-keys hint-small">⌨️ 鍵盤：1~9 選手牌、Enter 操作卡片、←/→ 移動焦點、E 下一步、P 不用 Flash/不攔截、L 紀錄、M 選單、Esc 關閉</div>
           ${roomCode ? `<div class="room-code">房號：${roomCode}</div>
           <button type="button" id="copy-invite-btn" data-room-code="${escHtml(roomCode)}">🔗 複製邀請連結</button>` : ''}
         </div>` : ''}
@@ -2619,7 +2725,7 @@ export function initPlayTab({ db, deckStore, startersData }) {
         </div>` : ''}
 
         <div class="bf-dialogs">
-        ${state.winner !== null ? `<div class="game-over${fx?.diff.winnerChanged ? ' game-over--pop' : ''}">
+        ${state.winner !== null ? `<div class="game-over${fx?.diff.winnerChanged ? ' game-over--pop' : ''}" role="alert">
           <span>🏆 對局結束，${ctx.spectator || ctx.playerNames ? escHtml(playerName(state.winner)) : state.winner === ctx.viewer ? '你' : '對手'}獲勝！</span>
           ${ctx.gameOverExtra ? `<span class="game-over-extra">${escHtml(ctx.gameOverExtra)}</span>` : ''}
           ${ctx.rematchState === 'local' ? '<button id="rematch-btn" type="button">🔁 再來一場</button>' : ''}
@@ -2737,7 +2843,7 @@ export function initPlayTab({ db, deckStore, startersData }) {
               const drawnIdx = i - (me.hand.length - drawnCount);
               const drawnClass = drawnCount > 0 && drawnIdx >= 0 ? ' hand-card--drawn' : '';
               const selectedClass = selHand && selHand.index === i ? ' hand-card--selected' : '';
-              return `<div class="hand-card${status.playable ? ' hand-card--playable' : ' hand-card--unplayable'}${drawnClass}${selectedClass}" data-idx="${i}" data-card-id="${card.id}" ${fanStyle} title="${escHtml(card.nameZh || card.name)}（點一下操作）">
+              return `<div class="hand-card${status.playable ? ' hand-card--playable' : ' hand-card--unplayable'}${drawnClass}${selectedClass}" data-idx="${i}" data-card-id="${card.id}" ${fanStyle} title="${escHtml(card.nameZh || card.name)}（點一下操作）" tabindex="0" role="button" aria-pressed="${selHand && selHand.index === i ? 'true' : 'false'}" aria-label="${escHtml(handCardAriaLabel(card, { index: i, costTotal, playable: status.playable }))}">
                 ${cardArtHtml(card, { small: true })}
                 <span class="hc-cost-badge" title="實付核心">${costTotal}</span>
                 <div class="hc-name">${escHtml(card.nameZh || card.name)}${card.contractCard ? ' <span class="tag tag--contract">契約</span>' : ''}</div>
@@ -2890,6 +2996,58 @@ export function initPlayTab({ db, deckStore, startersData }) {
       btn.addEventListener('click', () => cb.onChooseEffect(btn.dataset.key));
     });
     root.querySelector('#skip-effect-btn')?.addEventListener('click', cb.onSkipEffect);
+
+    // 批次19 鍵盤操作：卡片 Enter/Space 等同點擊；全域快捷鍵見
+    // accessibility.battleKeyAction。root.onkeydown 用覆寫避免每次
+    // 重繪累積 listener；只在戰場存在時作用，設定頁打字不受影響。
+    root.querySelectorAll('.hand-card[data-card-id], .field-card').forEach((el) => {
+      el.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          el.click();
+        }
+      });
+    });
+    root.onkeydown = (e) => {
+      if (!root.querySelector('.battlefield')) return;
+      const action = battleKeyAction({
+        key: e.key, ctrlKey: e.ctrlKey, metaKey: e.metaKey, altKey: e.altKey,
+        targetTag: e.target?.tagName, targetEditable: e.target?.isContentEditable,
+      });
+      if (!action) return;
+      if (action.type === 'select-hand') {
+        const el = root.querySelector(`.bf-fan .hand-card[data-idx="${action.index}"]`);
+        if (el) { e.preventDefault(); el.focus(); el.click(); }
+      } else if (action.type === 'next-step') {
+        const btn = root.querySelector('#next-step-btn');
+        if (btn && !btn.disabled) { e.preventDefault(); btn.click(); }
+      } else if (action.type === 'pass') {
+        const btn = root.querySelector('#pass-flash-btn')
+          || root.querySelector('.block-choice-btn--pass');
+        if (btn) { e.preventDefault(); btn.click(); }
+      } else if (action.type === 'toggle-log') {
+        e.preventDefault(); logOpen = !logOpen; renderBoard();
+      } else if (action.type === 'toggle-menu') {
+        e.preventDefault(); menuOpen = !menuOpen; renderBoard();
+      } else if (action.type === 'close') {
+        if (selectedHand || logOpen || menuOpen) {
+          e.preventDefault();
+          selectedHand = null; logOpen = false; menuOpen = false;
+          renderBoard();
+        }
+      } else if (action.type === 'focus-prev' || action.type === 'focus-next') {
+        const focusables = [...root.querySelectorAll(
+          '.bf-fan .hand-card[data-card-id], .field-card')];
+        if (!focusables.length) return;
+        e.preventDefault();
+        const cur = focusables.indexOf(document.activeElement);
+        const delta = action.type === 'focus-next' ? 1 : -1;
+        const next = cur === -1
+          ? focusables[0]
+          : focusables[(cur + delta + focusables.length) % focusables.length];
+        next.focus();
+      }
+    };
   }
 
   renderSetup();

@@ -311,9 +311,9 @@ function fakeStorage() {
 
 // 7. SW v15 / 版本 / UI 接線
 {
-  assert.equal(APP_VERSION, 'v20-improvements18');
+  assert.equal(APP_VERSION, 'v21-improvements19');
   const sw = read('client/sw.js');
-  assert.match(sw, /bs-shell-v20/);
+  assert.match(sw, /bs-shell-v21/);
   assert.ok(sw.includes("'./js/pushNotify.js'"), 'SW 預快取 pushNotify');
   assert.match(sw, /addEventListener\('push'/);
   assert.match(sw, /notificationclick/);

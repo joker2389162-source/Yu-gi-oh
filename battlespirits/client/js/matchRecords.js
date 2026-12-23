@@ -17,7 +17,7 @@ export { DECK_COLORS, DECK_COLOR_LABELS, dominantDeckColor, deckKindOf };
 export const MATCH_RECORDS_KEY = 'bs_match_records_v1';
 export const MAX_MATCH_RECORDS = 200;
 
-export const MATCH_MODES = ['pve', 'hotseat', 'online', 'tutorial', 'coop', 'story'];
+export const MATCH_MODES = ['pve', 'hotseat', 'online', 'tutorial', 'coop', 'story', 'weekly'];
 export const MATCH_MODE_LABELS = {
   pve: '單機對電腦',
   hotseat: '本機雙人',
@@ -25,6 +25,7 @@ export const MATCH_MODE_LABELS = {
   tutorial: '教學對局',
   coop: '雙人合作 2v2',
   story: '故事模式',
+  weekly: '限時活動',
 };
 export const AI_DIFFICULTY_LABELS = { easy: '簡單', normal: '普通', hard: '困難' };
 
@@ -99,7 +100,7 @@ export function buildMatchRecord(input = {}) {
       ? null : effectiveMyIndex === firstPlayerIndex,
     turns,
     // AI 難度只在對電腦時有意義（教學固定簡單）；雙人／線上存 null。
-    aiDifficulty: mode === 'pve' || mode === 'tutorial' || mode === 'coop' || mode === 'story' ? aiDifficulty : null,
+    aiDifficulty: mode === 'pve' || mode === 'tutorial' || mode === 'coop' || mode === 'story' || mode === 'weekly' ? aiDifficulty : null,
     endReason: typeof input.endReason === 'string' && input.endReason ? input.endReason : 'game-end',
     // 批次17 好友對戰戰績：線上對手暱稱/好友 ID（playUI 從伺服器
     // nicknames/friendIds 帶入；舊紀錄/單機沒有 → null，不硬猜）。

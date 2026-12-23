@@ -70,7 +70,7 @@ const ok = (n) => { passed++; console.log('ok -', n); };
   assert.ok(pwa.includes('有新版，點此更新'));
   assert.ok(APP_VERSION.length > 0);
   const sw = read('client/sw.js');
-  assert.match(sw, /bs-shell-v(?:[7-9]|1[0-9]|20)/);
+  assert.match(sw, /bs-shell-v\d+/);
   assert.ok(sw.includes('isCode') && sw.includes('return isCode ? network'));
   ok('SW：主動查更新、非對局自動套用、程式碼網路優先防版本混雜');
 }

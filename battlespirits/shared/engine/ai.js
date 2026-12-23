@@ -63,29 +63,98 @@ function handCards(game, playerIdx) {
     .map((cardId, handIndex) => ({ cardId, handIndex, card: game.db.getCard(cardId) }));
 }
 
-// 場上卡片的綜合價值（BP＋符號＋費用），供困難 AI 做交換計算。
+// 批次19 評估函數強化：效果動作依實際收益計價（舊版只看「有沒有
+// 效果」一律 +0.7，抽牌/破壞與微小 BP+ 同價，召喚規劃會選錯牌）。
+// 觸發型（召喚時/攻擊時）全價、常駐型打折、爆發條款另有 burstSetScore。
+const ACTION_VALUE = {
+  destroy: 2.6, bounce: 2.2, bottomDeck: 2.4, topDeck: 2.0,
+  exhaust: 1.6, coreRemove: 1.8, draw: 1.5, search: 1.6,
+  trashToHand: 1.4, summonFree: 2.4, mill: 1.1, discardOpponentHand: 1.5,
+  refresh: 1.2, unblockable: 1.3, bpModify: 0.7, coreFromTrash: 0.7,
+  coreFromReserve: 0.5, lifeGain: 1.0, damage: 1.8, forcedAttack: 0.9,
+  combatLock: 1.1, effectLoss: 1.2, symbolSet: 1.0,
+};
+export function effectClauseValue(card) {
+  let v = 0;
+  for (const clause of parseCardEffects(card)) {
+    if (!clause.actions.length) continue;
+    let clauseValue = 0;
+    for (const a of clause.actions) {
+      clauseValue += (ACTION_VALUE[a.type] ?? 0.45) * (a.all ? 1.7 : 1)
+        * (a.count && a.count > 1 ? 1 + Math.min(2, a.count - 1) * 0.35 : 1);
+    }
+    // 常駐/條件型效果兌現較慢打折；爆發條款不計（設置價值另算）
+    if (clause.kind === 'burst') continue;
+    if (clause.trigger === 'static' || clause.conditionalIgnored) clauseValue *= 0.55;
+    v += Math.min(3.2, clauseValue);
+  }
+  return Math.min(4.5, v);
+}
+
+// 關鍵字戰鬥價值：激突逼攔、不可攔截/指定攻擊繞防、裝甲/不死抗移除。
+function keywordValue(card) {
+  const text = card.text || '';
+  let v = 0;
+  if (/激突/.test(text)) v += 0.7;
+  if (/ブロックされない|指定してアタック/.test(text)) v += 0.8;
+  if (/破壊されない|消滅しない|手札に戻らない/.test(text)) v += 0.7;
+  if (/煌臨/.test(text)) v += 0.5;
+  if (/バースト/.test(text) || card.burst) v += 0.4;
+  return v;
+}
+
+// 場上卡片的綜合價值（BP＋符號＋費用＋效果＋關鍵字），供困難 AI 做交換計算。
+// 疲勞狀態本回合不能攻守，價值打折；身上核心多代表投資大、被移除損失大。
 function instanceValue(game, inst) {
   const card = game.db.getCard(inst.cardId);
-  return game.effectiveBp(inst) / 1000
+  let v = game.effectiveBp(inst) / 1000
     + game.instanceSymbolCount(inst) * 1.3
     + (card.cost || 0) * 0.3
+    + effectClauseValue(card) * 0.55
+    + keywordValue(card) * 0.6
     + (inst.bravedWith?.length || 0) * 1.5
-    + ((inst.kourinStack?.length || 1) > 1 ? 0.8 : 0);
+    + ((inst.kourinStack?.length || 1) > 1 ? 0.8 : 0)
+    + Math.max(0, (inst.cores?.length || 0) - 1) * 0.18;
+  if (inst.exhausted) v *= 0.82;
+  return v;
 }
 
 // 手牌卡片打出後的預期價值（召喚規劃用）。
 function cardValue(game, card) {
-  const clauses = parseCardEffects(card);
-  const hasUsefulEffect = clauses.some((c) => c.actions.length > 0);
-  if (card.type === 'nexus') return 2.1 + (hasUsefulEffect ? 0.8 : 0);
+  const effectValue = effectClauseValue(card);
+  if (card.type === 'nexus') return 2.1 + effectValue * 0.8;
+  if (card.type === 'magic') return 0.8 + effectValue;
   const lv1Bp = card.bpLevels?.length
     ? (card.bpLevels.find((l) => l.bp != null)?.bp ?? card.bp ?? 0)
     : (card.bp || 0);
-  let v = lv1Bp / 1000 + game.symbolCount(card) * 1.3 + (hasUsefulEffect ? 0.7 : 0);
+  let v = lv1Bp / 1000 + game.symbolCount(card) * 1.3
+    + effectValue * 0.75 + keywordValue(card);
   if (card.type === 'brave') v += 1.1; // 合體價值
   if (card.type === 'ultimate') v += 1.0;
   if (card.contractCard) v += 0.6; // 魂狀態保險
   return v;
+}
+
+/**
+ * 場面評估（批次19）：正值代表 playerIdx 佔優。
+ * 生命（越接近致命權重越高）＋場上總價值＋手牌＋儲備核心＋
+ * 爆發設置＋牌庫（抽乾判負風險）。供攻擊/攔截/魔法時機的
+ * 前瞻比較與測試驗證，不直接取代既有啟發式決策。
+ */
+export function evaluateBoard(game, playerIdx) {
+  const me = game._p(playerIdx);
+  const opp = game._p(game.opponentIndex(playerIdx));
+  if (game.winner === playerIdx) return 1000;
+  if (game.winner !== null && game.winner !== undefined) return -1000;
+  const lifeScore = (life) => life * 2.2 + (life <= 2 ? life * 2.5 : 0);
+  const side = (p, idx) => lifeScore(p.life)
+    + p.field.reduce((s, inst) => s + instanceValue(game, inst), 0)
+    + p.hand.length * 0.85
+    + Math.min(p.reserve, 8) * 0.32
+    + (p.burstZone?.length || 0) * 1.1
+    + (p.soulStateZone?.length || 0) * 0.9
+    - (p.deck.length <= 5 ? (6 - p.deck.length) * 1.4 : 0);
+  return side(me, playerIdx) - side(opp, game.opponentIndex(playerIdx));
 }
 
 function isFlashMagic(card) {
@@ -231,8 +300,12 @@ function aiKourin(game, playerIdx, diff, rng, actions) {
         ? [kourinCards[Math.floor(rng() * kourinCards.length)]]
         : [kourinCards[0]];
     for (const { handIndex } of ordered) {
+      // 批次19：煌臨疊在最弱的宿主上（煌臨後以煌臨卡為主體），
+      // 保留強力精靈獨立作戰；舊版疊最強的等於把兩隻戰力合併成一隻。
+      // 例外：宿主有合體 Brave 時保留（合體符號會跟著煌臨體）。
       const hosts = [...game._p(playerIdx).field]
-        .sort((a, b) => game.effectiveBp(b) - game.effectiveBp(a));
+        .sort((a, b) => ((b.bravedWith?.length || 0) - (a.bravedWith?.length || 0))
+          || instanceValue(game, a) - instanceValue(game, b));
       let done = false;
       for (const host of hosts) {
         try {
@@ -409,7 +482,22 @@ function planSummons(game, playerIdx, candidates, reserve) {
       for (const color of item.card.colors || []) nextColors[color] = (nextColors[color] || 0) + 1;
       const rest = remaining.filter((_, j) => j !== i);
       const sub = search(rest, cores - cost, nextColors);
-      const score = item.value + sub.score;
+      // 批次19 協同獎勵：這張卡的顏色能幫手牌其他卡折抵（或同色
+      // 系統湊數），先召它有額外價值；搜尋本來只看費用省多少，
+      // 沒算「解鎖後續大卡」這層。封頂避免為協同硬召弱卡。
+      let synergy = 0;
+      for (const other of rest) {
+        if (other.card.costAlleviationColor
+            && (item.card.colors || []).includes(other.card.costAlleviationColor)
+            && (colors[other.card.costAlleviationColor] || 0)
+              < (other.card.costAlleviationCount ?? 1)) {
+          synergy += 0.45;
+        }
+      }
+      // 節奏：前期（回合<=3）便宜卡先鋪場價值更高（下回合就能攻擊
+      // ＋提供折抵），後期改看原始價值。只微調不翻盤。
+      const tempo = game.turnNumber <= 3 && cost <= 3 ? 0.35 : 0;
+      const score = item.value + Math.min(0.9, synergy) + tempo + sub.score;
       if (score > best.score) {
         best = { score, chosen: [item, ...sub.chosen], leftover: sub.leftover };
       }
@@ -488,7 +576,13 @@ function hardAttachCores(game, playerIdx, actions) {
       const next = card.bpLevels.find((l) => l.cores > inst.cores.length);
       if (!next) continue;
       const need = next.cores - inst.cores.length;
-      const gain = next.bp !== null ? next.bp - game.effectiveBp(inst) : 2500; // 據點 Lv2 效果價值
+      let gain = next.bp !== null ? next.bp - game.effectiveBp(inst) : 2500; // 據點 Lv2 效果價值
+      // 批次19：升 Lv 解鎖新效果條款（［Lv2］等）本身有價值，
+      // BP 漲幅小也值得貼（舊版只看 BP 漲幅 <1500 就跳過）。
+      const curLv = game.levelOf?.(inst) ?? 1;
+      const unlocksClause = parseCardEffects(card)
+        .some((c) => c.lv && c.lv.min > curLv && c.lv.min <= next.lv && c.actions.length);
+      if (unlocksClause) gain += 1800;
       if (gain < 1500) continue;
       const crossesBlocker = isMain1 && game.canCombat(inst)
         && game.effectiveBp(inst) <= bestBlockerBp
@@ -585,13 +679,38 @@ function aiMainStepHard(game, playerIdx, rng) {
         const mainClauses = parseCardEffects(entry.card).filter((c) => c.kind === 'magicMain');
         const mainActions = mainClauses.flatMap((c) => c.actions);
         const cost = game.playCost(playerIdx, entry.card).total;
+        // 批次19 場面感知：移除/疲勞沒目標或目標太弱就留著（舊版
+        // 無條件 +3，對手空場也把破壞魔法打掉）；BP+ 要能讓攻擊者
+        // 壓過攔截者才有價值；回復生命只在生命告急時值得。
+        const oppIdx = game.opponentIndex(playerIdx);
+        const oppField = game._p(oppIdx).field
+          .filter((c) => ['spirit', 'ultimate', 'brave'].includes(game.db.getCard(c.cardId).type));
+        const bestOppValue = oppField.length
+          ? Math.max(...oppField.map((c) => instanceValue(game, c))) : 0;
+        const myAttackers = p.field.filter((c) => game.canCombat(c));
+        const oppBlockers = game._p(oppIdx).field.filter((c) => game.canCombat(c, 'block'));
+        const bestBlockerBp = oppBlockers.length
+          ? Math.max(...oppBlockers.map((c) => game.effectiveBp(c))) : 0;
         let score = 0;
         for (const a of mainActions) {
           if (['draw', 'search', 'trashToHand', 'summonFree'].includes(a.type)) score += 2.5;
-          else if (['destroy', 'bounce', 'exhaust'].includes(a.type)) score += 3;
-          else if (a.type === 'unblockable') score += 2;
-          else if (a.type === 'bpModify') score += 1;
-          else score += 0.8;
+          else if (['destroy', 'bounce', 'bottomDeck', 'topDeck'].includes(a.type)) {
+            score += bestOppValue >= 2.2 ? 3.2 : bestOppValue >= 1.4 ? 1.6 : -2;
+          } else if (a.type === 'exhaust') {
+            const threat = oppField.filter((c) => !c.exhausted)
+              .reduce((sum, c) => sum + game.instanceSymbolCount(c), 0);
+            score += threat >= 2 ? 2.6 : threat === 1 ? 1.2 : -2;
+          } else if (a.type === 'unblockable') {
+            score += myAttackers.length && oppBlockers.length ? 2.4 : -1;
+          } else if (a.type === 'bpModify' && a.amount > 0) {
+            const crosses = myAttackers.some((c) => game.effectiveBp(c) <= bestBlockerBp
+              && game.effectiveBp(c) + a.amount > bestBlockerBp);
+            score += crosses ? 2.6 : 0.4;
+          } else if (a.type === 'bpModify' && a.amount < 0) {
+            score += oppField.some((c) => game.effectiveBp(c) + a.amount <= 0) ? 3 : 0.6;
+          } else if (a.type === 'lifeGain' || a.type === 'damage') {
+            score += p.life <= 3 || a.type === 'damage' ? 2.2 : 0.5;
+          } else score += 0.8;
         }
         // 同時是 Flash 魔法時，留著的機會成本更高
         if (isFlashMagic(entry.card)) score -= 1.2;
@@ -791,7 +910,7 @@ function hardPickAttacker(game, playerIdx) {
     // 1 點傷害保留攔截者，不攻等於白白放棄傷害與疲勞對手攔截者的機會。
     // 價值上限與 BP 下限控制送怪風險；防守保留者已在 candidates 外。
     if (bp >= bestBlockerBp * 0.75 && symbols >= 1 && opp.life >= 3
-        && instanceValue(game, attacker) <= 2.2) {
+        && instanceValue(game, attacker) <= 2.9) {
       return { instance: attacker, designatedUid: null };
     }
     // 其餘都是虧本攻擊（被攔截免費送掉、又打不到生命），留著防守
@@ -801,7 +920,7 @@ function hardPickAttacker(game, playerIdx) {
   if (blockers.length === 1 && candidates.length >= 2) {
     const smallest = candidates[0];
     const restSymbols = candidates.slice(1).reduce((sum, c) => sum + symbolsOf(c), 0);
-    if (restSymbols >= opp.life - 1 && instanceValue(game, smallest) <= 3.2) {
+    if (restSymbols >= opp.life - 1 && instanceValue(game, smallest) <= 3.9) {
       return { instance: smallest, designatedUid: null };
     }
   }
@@ -899,9 +1018,11 @@ function hardBlockChoice(game, defenderIdx, attacker) {
 
   // 生命價值（批次5 校準）：分段估值 3.2/4.4/5.8（舊 3.4/5.0/6.6）。
   // A/B 驗證：降到 2.2~4.0 會退步（吃太多傷害），此檔位直對舊版約 50%。
+  // 批次19：instanceValue 納入效果/關鍵字後整體尺度上升約 15%，
+  // 生命估值同步上調，維持攔截/吃傷害的相對權衡。
   const lifeValue = atkSymbols >= p.life
     ? 100
-    : p.life >= 4 ? 3.2 : p.life === 3 ? 4.4 : 5.8;
+    : p.life >= 4 ? 3.6 : p.life === 3 ? 4.9 : 6.4;
   // 自己手上有打得起的 BP+ Flash 能翻輸攔時，攔截成本大幅降低
   let myFlashBoost = 0;
   let myFlashCost = 0;
@@ -1062,6 +1183,21 @@ export function aiDecideBurstActivation(game, playerIdx, availableUids, difficul
       // 困難：效果有實質收益才發動；解析不到收益的留著等下次觸發
       const card = game.db.getCard(burstInst.cardId);
       if (burstSetScore(game, card) <= 1) continue;
+      // 批次19 情境判斷：爆發效果主要是移除/疲勞對手精靈、但對手
+      // 場上沒值得打的目標時先留著等下次觸發，不空發。
+      const burstActions = parseCardEffects(card)
+        .filter((c) => c.kind === 'burst').flatMap((c) => c.actions)
+        .filter((a) => a.type !== 'enhance'); // enhance 只是強化移除上限
+      const removalOnly = burstActions.length > 0 && burstActions.every((a) =>
+        ['destroy', 'bounce', 'bottomDeck', 'topDeck', 'exhaust', 'coreRemove'].includes(a.type));
+      if (removalOnly) {
+        const oppIdx = game.opponentIndex(playerIdx);
+        const targets = game._p(oppIdx).field
+          .filter((c) => ['spirit', 'ultimate', 'brave'].includes(game.db.getCard(c.cardId).type));
+        const bestTarget = targets.length
+          ? Math.max(...targets.map((c) => instanceValue(game, c))) : 0;
+        if (bestTarget < 2.0) continue;
+      }
     }
     try {
       game.activateBurst(playerIdx, uid);
@@ -1242,7 +1378,7 @@ function aiFlashChoice(game, playerIdx, difficulty) {
       .sort((a, b) => (b.score - b.cost * 0.3) - (a.score - a.cost * 0.3));
     const best = scored[0];
     // 批次5 門檻隨費用線性：費1→1.75、費3→2.85、費5→3.95
-    const threshold = 1.2 + best.cost * 0.55;
+    const threshold = 1.1 + best.cost * 0.48;
     return best.score >= threshold ? best : null;
   }
   // 普通：原行為——打一張打得起的 Flash 魔法

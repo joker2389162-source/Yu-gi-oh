@@ -1706,3 +1706,18 @@ html[data-colorblind="on"] .color-badges { display: inline-flex; }
 @media (max-width: 759.98px) {
   .season-wall { grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)); }
 }
+
+/* 批次19：限時活動面板、配對推薦、鍵盤焦點與螢幕閱讀器 */
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+.hand-card:focus-visible, .field-card:focus-visible { outline: 3px solid var(--accent-2); outline-offset: 2px; z-index: 45; }
+.bf-menu-keys { padding: 4px 2px; line-height: 1.5; }
+.weekly-event { border: 1px solid var(--accent-2); border-radius: 12px; padding: 12px; margin: 12px 0; background: var(--panel); }
+.weekly-event-head { display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline; font-weight: 800; }
+.weekly-event-rule { font-size: 1.05rem; }
+.weekly-event-meta { color: var(--text-dim); font-size: 0.85rem; }
+.match-recommend { border: 1px dashed var(--border); border-radius: 10px; padding: 10px 12px; margin: 10px 0; background: var(--panel-2); display: grid; gap: 6px; }
+.match-recommend button { justify-self: start; min-height: 40px; padding: 6px 14px; border-radius: 8px; font-weight: 700; cursor: pointer; }
+@media (max-width: 759.98px) {
+  .weekly-event { padding: 10px; }
+  .match-recommend button { width: 100%; }
+}
