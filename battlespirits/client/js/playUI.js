@@ -56,6 +56,18 @@ import {
 } from './passPlay.js'; // 批次21：雙人同機傳遞交接遮罩
 import { buildDiagnosticReport, pendingSummary, recoveryHint, stuckHint } from './diagnostics.js'; // 批次26：錯誤回報診斷＋自救提示
 import { APP_VERSION } from './pwa.js';
+// 批次28：效果選擇框顯示效果種類（玩家知道自己在選什麼）。
+const EFFECT_ACTION_LABELS = {
+  destroy: '破壞', exhaust: '疲勞', refresh: '回復', bounce: '回手牌',
+  bottomDeck: '回牌庫底', topDeck: '回牌庫頂', bpModify: 'BP 修正',
+  coreRemove: '移除核心', unblockable: '不可攔截', trashToHand: '棄牌區回收',
+  summonFree: '免費召喚', summonPaid: '付費召喚', discardOwnHand: '棄手牌',
+  coreToOwnSpirit: '放核心', deployFree: '免費配置', coreFromTrash: '付掉區核心移動',
+  coreFromReserve: '儲備核心移動', bpSet: 'BP 設定', forcedAttack: '強制攻擊',
+  effectLoss: '失去效果', symbolSet: '符號設定', combatLock: '攻防封鎖',
+  lifeBlockTarget: '生命封鎖指定', costUpNamed: '費用修正指定', designateTarget: '指定對象',
+};
+import { STEP_ACTION_AUDIT, BOARD_INFO_AUDIT } from './rulesAudit.js'; // 批次28：規則速查
 
 // 提示與自動步驟偏好：預設都開（新手打開就知道要做什麼），可關並記住。
 function prefOn(key) { try { return localStorage.getItem(key) !== '0'; } catch { return true; } }
@@ -125,6 +137,9 @@ export function initPlayTab({ db, deckStore, startersData }) {
   let logOpen = false;
   let menuOpen = false;
   let lastBoardDiag = null; // 批次26：最近一次盤面診斷上下文（複製診斷資訊用）
+let lastBoardState = null; // 批次28：最近一次盤面 state（棄牌區檢視用）
+let lastBoardViewer = 0;
+let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」回呼
   let rotateOverlayDismissed = false;
   // 好友邀請連結（批次9）：開啟 ?room=XXXX 時解析房號、切到對戰分頁的
   // 連線模式預填；按「加入」才真的進房（不自動加入，避免用錯牌組）。
@@ -1540,6 +1555,7 @@ export function initPlayTab({ db, deckStore, startersData }) {
       pendingAttack: g.pendingAttack,
       pendingEffectChoice: g.pendingEffectChoice,
       pendingBurstMine: g.pendingBurstHint && (lm.mode === 'hotseat' || g.pendingBurstHint.ownerIdx === 0),
+      pendingBurst: g.pendingBurstHint,
       winner: g.winner,
       autoEnabled: autoStepsOn(),
     })) {
@@ -1606,6 +1622,7 @@ export function initPlayTab({ db, deckStore, startersData }) {
     const viewFlags = boardViewFlags({
       viewer, activePlayerIndex: g.activePlayerIndex, step: g.currentStep,
       pendingAttack: g.pendingAttack, pendingEffectChoice: g.pendingEffectChoice,
+      pendingBurstHint: g.pendingBurstHint,
       winner: g.winner, isBlockViewer: controllingIndex(lm) === viewer,
     });
 
@@ -1755,6 +1772,11 @@ export function initPlayTab({ db, deckStore, startersData }) {
         if (lm.mode === 'pve' && g.activePlayerIndex === lm.aiIndex && !g.pendingAttack) runAiUntilBlocked();
         renderBoard();
       },
+      onPlayFromZone: (zone, index) => {
+        try { g.playCardFromZone(viewer, zone, index); } catch (e) { return alert(e.message); }
+        if (lm.mode === 'pve' && g.activePlayerIndex === lm.aiIndex && !g.pendingAttack) runAiUntilBlocked();
+        renderBoard();
+      },
       onSetBurst: (handIndex) => {
         try {
           g.setBurst(viewer, handIndex);
@@ -1775,14 +1797,28 @@ export function initPlayTab({ db, deckStore, startersData }) {
       // 批次27：核心自由移動（主要步驟）＋魂核心交換。
       onDetachCore: (uid) => {
         try { g.detachCore(viewer, uid); } catch (e) { return alert(e.message); }
+        if (guidedUi && viewer === 0) guidedUi.notify('core-move');
         renderBoard();
       },
       onMoveCore: (sourceUid, targetUid) => {
         try { g.moveCoreBetweenField(viewer, sourceUid, targetUid); } catch (e) { return alert(e.message); }
+        if (guidedUi && viewer === 0) guidedUi.notify('core-move');
         renderBoard();
       },
       onSwapSoulCore: (targetUid) => {
         try { g.swapSoulCore(viewer, targetUid); } catch (e) { return alert(e.message); }
+        if (guidedUi && viewer === 0) guidedUi.notify('soul-swap');
+        renderBoard();
+      },
+      // 批次28：魂核心當一般核心增減數量（不只等量交換）。
+      onAttachSoulCore: (uid) => {
+        try { g.attachCore(viewer, uid, 1, { soul: true }); } catch (e) { return alert(e.message); }
+        if (guidedUi && viewer === 0) guidedUi.notify('soul-swap');
+        renderBoard();
+      },
+      onDetachSoulCore: (uid) => {
+        try { g.detachCore(viewer, uid, 1, { soul: true }); } catch (e) { return alert(e.message); }
+        if (guidedUi && viewer === 0) guidedUi.notify('soul-swap');
         renderBoard();
       },
       onStartCoreMove: (uid) => {
@@ -1801,9 +1837,9 @@ export function initPlayTab({ db, deckStore, startersData }) {
         selectionMode = { type: 'combine', braveUid };
         renderBoard();
       },
-      onSeparateBrave: (hostUid) => {
+      onSeparateBrave: (hostUid, braveCardId = null) => {
         try {
-          g.separateBrave(viewer, hostUid);
+          g.separateBrave(viewer, hostUid, braveCardId);
         } catch (e) {
           return alert(e.message);
         }
@@ -1820,6 +1856,7 @@ export function initPlayTab({ db, deckStore, startersData }) {
           selectionMode = null;
           if (sourceUid !== uid) {
             try { g.moveCoreBetweenField(viewer, sourceUid, uid); } catch (e) { return alert(e.message); }
+            if (guidedUi && viewer === 0) guidedUi.notify('core-move');
           }
           renderBoard();
         } else if (selectionMode.type === 'soulKourin') {
@@ -1988,7 +2025,7 @@ export function initPlayTab({ db, deckStore, startersData }) {
         renderBoard();
       },
       onSkipBurst: () => {
-        g.pendingBurstHint = null;
+        try { g.skipBurst(g.pendingBurstHint?.ownerIdx ?? viewer); } catch { g.pendingBurstHint = null; }
         if (lm.mode === 'pve' && g.activePlayerIndex === lm.aiIndex && !g.pendingAttack) runAiUntilBlocked();
         renderBoard();
       },
@@ -2173,6 +2210,7 @@ export function initPlayTab({ db, deckStore, startersData }) {
     const viewFlags = boardViewFlags({
       viewer, activePlayerIndex: state.activePlayerIndex, step: state.step,
       pendingAttack: state.pendingAttack, pendingEffectChoice: state.pendingEffectChoice,
+      pendingBurstHint: state.pendingBurstHint,
       winner: state.winner, spectator, isBlockViewer: viewer !== state.activePlayerIndex,
     });
     // 音效/動畫：線上只收到 state，用 recentLog 內容差異去重；
@@ -2214,10 +2252,13 @@ export function initPlayTab({ db, deckStore, startersData }) {
         : null,
       onPlay: (handIndex) => net.action('play', { handIndex }),
       onSetBurst: (handIndex) => net.action('set-burst', { handIndex }),
+      onPlayFromZone: (zone, index) => net.action('play-from-zone', { zone, index }),
       onAttachCore: (uid) => net.action('attach-core', { targetUid: uid }),
       onDetachCore: (uid) => net.action('detach-core', { sourceUid: uid }),
       onMoveCore: (sourceUid, targetUid) => net.action('move-core', { sourceUid, targetUid }),
       onSwapSoulCore: (targetUid) => net.action('swap-soul-core', { targetUid }),
+      onAttachSoulCore: (uid) => net.action('attach-core', { targetUid: uid, amount: 1, soul: true }),
+      onDetachSoulCore: (uid) => net.action('detach-core', { sourceUid: uid, amount: 1, soul: true }),
       onStartCoreMove: (uid) => {
         selectionMode = { type: 'coreMove', sourceUid: uid };
         renderBoard();
@@ -2232,7 +2273,7 @@ export function initPlayTab({ db, deckStore, startersData }) {
       onManifest: (handIndex) => net.action('manifest', { handIndex }),
       onChooseEffect: (targetKey) => net.action('choose-effect', { targetKey }),
       onSkipEffect: () => net.action('skip-effect'),
-      onSkipBurst: () => {},
+      onSkipBurst: () => net.action('skip-burst'),
       onStartKourin: (handIndex) => {
         selectionMode = { type: 'kourin', handIndex };
         renderBoard();
@@ -2245,7 +2286,7 @@ export function initPlayTab({ db, deckStore, startersData }) {
         selectionMode = { type: 'combine', braveUid };
         renderBoard();
       },
-      onSeparateBrave: (hostUid) => net.action('separate-brave', { hostUid }),
+      onSeparateBrave: (hostUid, braveCardId = null) => net.action('separate-brave', { hostUid, braveCardId }),
       onStartUltimate: (handIndex) => {
         selectionMode = { type: 'ultimate', handIndex, chosen: [] };
         renderBoard();
@@ -2838,6 +2879,7 @@ export function initPlayTab({ db, deckStore, startersData }) {
         step: st.step, isMyTurn: st.activePlayerIndex === net.playerIndex,
         pendingAttack: st.pendingAttack, pendingEffectChoice: st.pendingEffectChoice,
         pendingBurstMine: st.pendingBurstHint && st.pendingBurstHint.ownerIdx === net.playerIndex,
+        pendingBurst: st.pendingBurstHint,
         winner: st.winner, autoEnabled: autoStepsOn(),
       }) && net.lastAutoKey !== autoKey) {
         net.lastAutoKey = autoKey;
@@ -2872,7 +2914,53 @@ export function initPlayTab({ db, deckStore, startersData }) {
     document.body.appendChild(overlay);
   }
 
+  // 批次28：棄牌區內容檢視（雙方皆可看，公開資訊）。
+  function openTrashViewer(owner) {
+    document.querySelector('.trash-view-overlay')?.remove();
+    const st = lastBoardState; if (!st) return;
+    const idx = owner === 'me' ? lastBoardViewer : (lastBoardViewer === 0 ? 1 : 0);
+    const p = st.players[idx];
+    const names = (p.cardTrash || []).map((id) => db.getCard(id)?.nameZh || db.getCard(id)?.name || id);
+    const canPlayFromTrash = (id) => /トラッシュにあるこのカードは[^。]{0,60}使用できる/.test(db.getCard(id)?.text || '');
+    const overlay = document.createElement('div');
+    overlay.className = 'trash-view-overlay';
+    overlay.setAttribute('role', 'dialog');
+    overlay.setAttribute('aria-label', '棄牌區內容');
+    overlay.innerHTML = `<div class="trash-view-panel">
+      <h3>${owner === 'me' ? '你的' : '對手的'}棄牌區（${names.length} 張・付掉核心 ◆${p.coreTrash}）</h3>
+      ${names.length ? `<ol class="trash-view-list">${names.map((n, i) => `<li>${escHtml(n)}${owner === 'me' && canPlayFromTrash(p.cardTrash[i]) ? ` <button type="button" class="trash-play-btn" data-index="${i}">從棄卻區使用</button>` : ''}</li>`).join('')}</ol>` : '<p>（棄牌區是空的）</p>'}
+      <button type="button" class="trash-view-close">關閉</button></div>`;
+    overlay.addEventListener('click', (e) => {
+      const playBtn = e.target.closest('.trash-play-btn');
+      if (playBtn) { overlay.remove(); lastBoardCallbacks?.onPlayFromZone?.('trash', Number(playBtn.dataset.index)); return; }
+      if (e.target === overlay || e.target.closest('.trash-view-close')) overlay.remove();
+    });
+    document.body.appendChild(overlay);
+  }
+
+  // 批次28：規則速查（八步驟能做什麼＋盤面資訊位置，資料源 rulesAudit.js）。
+  function openRulesQuickRef() {
+    document.querySelector('.rules-quick-overlay')?.remove();
+    const overlay = document.createElement('div');
+    overlay.className = 'rules-quick-overlay';
+    overlay.setAttribute('role', 'dialog');
+    overlay.setAttribute('aria-label', '規則速查');
+    overlay.innerHTML = `<div class="rules-quick-panel">
+      <h3>📜 規則速查：八步驟能做什麼</h3>
+      ${STEP_ACTION_AUDIT.map((st) => `<section class="rules-quick-step">
+        <h4>${escHtml(st.label)}</h4><p class="hint-small">${escHtml(st.auto)}</p>
+        <ul>${st.actions.map((a) => `<li><strong>${escHtml(a.name)}</strong>：${escHtml(a.ui)}</li>`).join('')}</ul>
+      </section>`).join('')}
+      <section class="rules-quick-step"><h4>盤面資訊在哪看</h4>
+        <ul>${BOARD_INFO_AUDIT.map((b) => `<li><strong>${escHtml(b.info)}</strong>：${escHtml(b.where)}</li>`).join('')}</ul>
+      </section>
+      <button type="button" class="rules-quick-close">關閉</button></div>`;
+    overlay.addEventListener('click', (e) => { if (e.target === overlay || e.target.closest('.rules-quick-close')) overlay.remove(); });
+    document.body.appendChild(overlay);
+  }
+
   function boardHtml(state, ctx, roomCode) {
+    lastBoardState = state; lastBoardViewer = ctx.viewer;
     // 批次26：記下診斷上下文，選單「複製診斷資訊」一鍵帶版本/模式/步驟。
     lastBoardDiag = {
       mode: ctx.mode || '', step: state.step, turnNumber: state.turnNumber,
@@ -2894,7 +2982,7 @@ export function initPlayTab({ db, deckStore, startersData }) {
     const sel = ctx.selectionMode;
     const fx = ctx.fx || null;
     const enterUids = new Set(fx?.diff.newFieldUids || []);
-    const isCombatType = (c) => ['spirit', 'ultimate', 'brave'].includes(db.getCard(c.cardId).type);
+    const isCombatType = (c) => ['spirit', 'ultimate', 'brave'].includes(db.getCard(c.cardId).type) || !!c.animated; // 批次28：animated Nexus 可攻擊/攔截
     const myAttackers = me.field.filter((c) => isCombatType(c) && !c.exhausted);
     const myBlockers = me.field.filter((c) => isCombatType(c) && !c.exhausted);
     const playableCount = ctx.isMyTurnMain
@@ -2958,6 +3046,8 @@ export function initPlayTab({ db, deckStore, startersData }) {
             ${c.soulCore
               ? `<button type="button" class="soul-swap-btn" data-uid="" title="魂核心與儲備一般核心交換（數量不變）">魂回儲備</button>`
               : `<button type="button" class="soul-swap-btn" data-uid="${c.uid}" ${cores < 1 || !['reserve'].includes(me.soulCoreLocation || 'reserve') && !me.soulCoreHolderUid ? 'disabled' : ''} title="把魂核心換到這張卡上（與1顆一般核心同時交換，數量不變）">🔴魂放這</button>`}
+            ${!c.soulCore && (me.soulCoreLocation || 'reserve') === 'reserve' ? `<button type="button" class="soul-attach-btn" data-uid="${c.uid}" title="把魂核心放上這張卡（核心數量+1）">🔴＋</button>` : ''}
+            ${c.soulCore ? `<button type="button" class="soul-detach-btn" data-uid="${c.uid}" title="只把魂核心移回儲備（核心數量-1）">🔴−</button>` : ''}
           </div>`;
         })() : ''}
         ${c.exhausted ? '<span class="tag tag--exhausted">疲勞（橫置）</span>' : ''}
@@ -2967,7 +3057,7 @@ export function initPlayTab({ db, deckStore, startersData }) {
         ${canAttack ? '<div class="fc-action">⚔️ 點我攻擊</div>' : ''}
         ${canBlock ? '<div class="fc-action">🛡️ 點我攔截</div>' : ''}
         ${owner === 'me' && ctx.isMyTurnMain && card.type === 'brave' ? `<button class="combine-btn" data-uid="${c.uid}">合體</button>` : ''}
-        ${owner === 'me' && ctx.isMyTurnMain && c.bravedWith?.length ? `<button class="separate-btn" data-uid="${c.uid}">分離 Brave</button>` : ''}
+        ${owner === 'me' && ctx.isMyTurnMain && c.bravedWith?.length ? c.bravedWith.map((b) => `<button class="separate-btn" data-uid="${c.uid}" data-brave-card-id="${b.cardId}" title="把這張 Brave 分離回精靈狀態（主要步驟）">分離「${escHtml(db.getCard(b.cardId).nameZh || db.getCard(b.cardId).name)}」</button>`).join('') : ''}
       </div>`;
     }).join('') || '<div class="field-empty">場上還沒有精靈</div>';
 
@@ -2991,7 +3081,8 @@ export function initPlayTab({ db, deckStore, startersData }) {
           <span class="bf-soul-core${p.soulCoreLocation === 'reserve' ? '' : ' bf-soul-core--used'}" title="${escHtml(soulLabel)}"></span>
         </span>
         <span class="bf-sub bf-soul-label">🔴 ${escHtml(soulLabel)}</span>
-        <span class="bf-sub">爆發 Burst ${p.burstZoneCount}・付掉 ${p.coreTrash}</span>
+        <span class="bf-sub">${p.soulCoreLocation === 'reserve' ? `一般 ${Math.max(0, p.reserve - 1)}＋魂1` : `一般 ${p.reserve}`}・爆發 ${p.burstZoneCount}・付掉 ${p.coreTrash}</span>
+        <span class="bf-sub">計數 ${p.counter || 0}・除外 ${(p.exileZone || []).length}</span>
       </div>`;
     };
     const lifeHtml = (p, owner) => `
@@ -3001,11 +3092,11 @@ export function initPlayTab({ db, deckStore, startersData }) {
       </div>`;
     const deckTrashHtml = (p, owner) => `
       <div class="bf-zone bf-deck" title="牌庫 Deck"><span class="bf-label">Deck 牌庫</span><strong>🂠 ${p.deckCount}</strong></div>
-      <div class="bf-zone bf-trash" title="棄牌區 Trash"><span class="bf-label">Trash 棄牌</span><strong>${p.cardTrash?.length ?? 0}</strong><span class="bf-sub">◆ ${p.coreTrash}</span></div>
-      ${owner === 'opp' ? `<div class="bf-zone bf-opphand" title="對手手牌"><span class="bf-label">手牌</span><strong>${p.handCount}</strong></div>` : ''}`;
+      <div class="bf-zone bf-trash" title="棄牌區 Trash（付掉核心 ◆ 數）"><span class="bf-label">Trash 棄牌</span><strong>${p.cardTrash?.length ?? 0}</strong><span class="bf-sub">◆付掉 ${p.coreTrash}</span><button type="button" class="trash-view-btn" data-owner="${owner}">看內容</button></div>
+      <div class="bf-zone bf-opphand" title="${owner === 'opp' ? '對手手牌' : '你的手牌'}"><span class="bf-label">手牌</span><strong>${p.handCount ?? p.hand.length}</strong></div>`;
 
     // 觀戰者的 pendingBurstHint 已遮蔽（只有 ownerIdx/count），不顯示發動面板。
-    const showBurstPanel = !ctx.spectator && state.pendingBurstHint && state.pendingBurstHint.ownerIdx === ctx.viewer;
+    const showBurstPanel = !ctx.spectator && state.pendingBurstHint && state.pendingBurstHint.ownerIdx === ctx.viewer && !state.pendingEffectChoice;
     const vp = viewportSize();
     const isPortrait = isPortraitViewport(vp);
     const showRotate = shouldShowRotateOverlay({
@@ -3019,7 +3110,7 @@ export function initPlayTab({ db, deckStore, startersData }) {
       const needsSacrificeUI = card.type === 'ultimate' && card.summonCondition?.type === 'sacrifice';
       return `
         ${ctx.isMyTurnMain && !needsSacrificeUI ? `<button class="play-btn" data-idx="${i}" ${status.playable ? '' : 'disabled'}>${status.verb}</button>` : ''}
-        ${ctx.isMyTurnMain && (card.burst || /バースト[:：]/.test(card.text || '')) ? `<button class="setburst-btn" data-idx="${i}">設置爆發</button>` : ''}
+        ${ctx.isMyTurnMain && (card.burst || /バースト[:：]/.test(card.text || '')) ? `<button class="setburst-btn" data-idx="${i}" ${(lastBoardState?.burstSetThisTurn || 0) >= 1 ? 'disabled title="本回合已設置過爆發"' : ''}>設置爆發${(lastBoardState?.burstSetThisTurn || 0) >= 1 ? '（本回合已設置）' : ''}</button>` : ''}
         ${(ctx.isMyTurnMain || ctx.isFlashPriority) && (card.kourin || /煌臨/.test(card.text || '')) ? `<button class="kourin-btn" data-idx="${i}">煌臨</button>` : ''}
         ${ctx.isMyTurnMain && card.type === 'brave' ? `<button class="direct-brave-btn" data-idx="${i}" ${status.playable ? '' : 'disabled'}>合體召喚</button>` : ''}
         ${ctx.isMyTurnMain && /ミラージュ：コスト\d+/.test(card.text || '') ? `<button class="set-mirage-btn" data-idx="${i}">設置幻影</button>` : ''}
@@ -3087,6 +3178,7 @@ export function initPlayTab({ db, deckStore, startersData }) {
           <div class="bf-menu-keys hint-small">⌨️ 鍵盤：1~9 選手牌、Enter 操作卡片、←/→ 移動焦點、E 下一步、P 不用 Flash/不攔截、L 紀錄、M 選單、Esc 關閉</div>
           ${roomCode ? `<div class="room-code">房號：${roomCode}</div>
           <button type="button" id="copy-invite-btn" data-room-code="${escHtml(roomCode)}">🔗 複製邀請連結</button>` : ''}
+          <button type="button" id="rules-quick-btn">📜 規則速查（八步驟能做什麼）</button>
           <button type="button" id="copy-diagnostics-btn">🐞 複製診斷資訊（回報問題）</button>
           ${lastBoardDiag?.hint ? `<div class="bf-menu-hint hint-small">${escHtml(lastBoardDiag.hint)}</div>` : ''}
         </div>` : ''}
@@ -3149,8 +3241,8 @@ export function initPlayTab({ db, deckStore, startersData }) {
           <div class="effect-choice-box">
             ${state.pendingEffectChoice.waiting || state.pendingEffectChoice.playerIdx !== ctx.viewer
               ? `<p>✨ 對手正在選擇「${escHtml((db.getCard(state.pendingEffectChoice.sourceCardId)?.nameZh || db.getCard(state.pendingEffectChoice.sourceCardId)?.name) || '')}」的效果目標...</p>`
-              : `<p>✨ 「${escHtml((db.getCard(state.pendingEffectChoice.sourceCardId)?.nameZh || db.getCard(state.pendingEffectChoice.sourceCardId)?.name) || '')}」效果：點一個目標（還需選 ${state.pendingEffectChoice.remaining} 個）</p>
-                 ${state.pendingEffectChoice.candidates.map((c) => `<button class="effect-choice-btn" data-key="${c.key}">${escHtml((db.getCard(c.cardId)?.nameZh || db.getCard(c.cardId)?.name) || c.cardId)}${c.bp != null ? `（BP ${c.bp}）` : ''}${c.zone === 'trash' ? '（棄牌區）' : c.zone === 'hand' ? '（手牌）' : ''}</button>`).join('')}
+              : `<p>✨ 「${escHtml((db.getCard(state.pendingEffectChoice.sourceCardId)?.nameZh || db.getCard(state.pendingEffectChoice.sourceCardId)?.name) || '')}」效果（${escHtml(EFFECT_ACTION_LABELS[state.pendingEffectChoice.actionType] || '選擇目標')}）：點一個目標（還需選 ${state.pendingEffectChoice.remaining} 個）</p>
+                 ${state.pendingEffectChoice.candidates.map((c) => `<button class="effect-choice-btn" data-key="${c.key}">${c.ownerIdx != null ? (c.ownerIdx === ctx.viewer ? '自己・' : '對手・') : ''}${escHtml((db.getCard(c.cardId)?.nameZh || db.getCard(c.cardId)?.name) || c.cardId)}${c.bp != null ? `（BP ${c.bp}）` : ''}${c.cores != null ? ` ◆${c.cores}` : ''}${c.exhausted ? ' 疲勞中' : ''}${c.zone === 'trash' ? '（棄牌區）' : c.zone === 'hand' ? '（手牌）' : c.zone === 'soul' ? '（魂狀態）' : c.zone === 'deckTop' ? '（牌庫上方）' : '（場上）'}</button>`).join('')}
                  ${state.pendingEffectChoice.optional ? '<button id="skip-effect-btn">不發動這個效果</button>' : ''}`}
           </div>
         ` : ''}
@@ -3171,9 +3263,13 @@ export function initPlayTab({ db, deckStore, startersData }) {
           </div>
         ` : ''}
 
+        ${(opp.soulStateZone?.length || opp.mirageZone?.length) ? `<div class="soul-mirage-zone soul-mirage-zone--opp" aria-label="對手魂狀態與幻影區">
+          ${(opp.soulStateZone || []).map((c) => `<span class="tag tag--soul">對手魂狀態：${escHtml(db.getCard(c.cardId).nameZh || db.getCard(c.cardId).name)}</span>`).join('')}
+          ${(opp.mirageZone || []).map((c) => `<span class="tag tag--mirage">對手幻影設置中：${escHtml(db.getCard(c.cardId).nameZh || db.getCard(c.cardId).name)}</span>`).join('')}
+        </div>` : ''}
         ${(me.soulStateZone?.length || me.mirageZone?.length) ? `<div class="soul-mirage-zone">
           ${(me.soulStateZone || []).map((c) => `<span class="tag tag--soul">魂狀態：${escHtml((db.getCard(c.cardId).nameZh || db.getCard(c.cardId).name))}</span>
-            ${ctx.isMyTurnMain ? `<button class="soul-kourin-btn" data-uid="${c.uid}">契約煌臨</button><button class="soul-summon-btn" data-uid="${c.uid}">重新召喚</button>` : ''}`).join('')}
+            ${ctx.isMyTurnMain || ctx.isFlashPriority ? `<button class="soul-kourin-btn" data-uid="${c.uid}">契約煌臨${ctx.isFlashPriority && !ctx.isMyTurnMain ? '（Flash）' : ''}</button>` : ''}${ctx.isMyTurnMain ? `<button class="soul-summon-btn" data-uid="${c.uid}">重新召喚</button>` : ''}`).join('')}
           ${(me.mirageZone || []).map((c) => `<span class="tag tag--mirage">幻影設置中：${escHtml((db.getCard(c.cardId).nameZh || db.getCard(c.cardId).name))}</span>`).join('')}
         </div>` : ''}
 
@@ -3249,6 +3345,7 @@ export function initPlayTab({ db, deckStore, startersData }) {
   }
 
   function wireBoardControls(cb) {
+    lastBoardCallbacks = cb;
     root.querySelector('#quit-btn')?.addEventListener('click', () => {
       if (confirm(cb.quitWarning || '確定離開對局？')) cb.onQuit();
     });
@@ -3292,6 +3389,8 @@ export function initPlayTab({ db, deckStore, startersData }) {
       }
     });
     root.querySelector('#bf-rotate-dismiss')?.addEventListener('click', () => { rotateOverlayDismissed = true; renderBoard(); });
+    root.querySelectorAll('.trash-view-btn').forEach((btn) => btn.addEventListener('click', (e) => { e.stopPropagation(); openTrashViewer(btn.dataset.owner); }));
+    root.querySelector('#rules-quick-btn')?.addEventListener('click', () => { menuOpen = false; openRulesQuickRef(); });
     root.querySelector('#hand-sheet-close')?.addEventListener('click', () => { selectedHand = null; renderBoard(); });
     root.querySelectorAll('.bf-fan .hand-card[data-card-id]').forEach((el) => {
       el.addEventListener('click', () => {
@@ -3354,7 +3453,7 @@ export function initPlayTab({ db, deckStore, startersData }) {
       btn.addEventListener('click', (e) => { e.stopPropagation(); cb.onStartCombine(btn.dataset.uid); });
     });
     root.querySelectorAll('.separate-btn').forEach((btn) => {
-      btn.addEventListener('click', (e) => { e.stopPropagation(); cb.onSeparateBrave(btn.dataset.uid); });
+      btn.addEventListener('click', (e) => { e.stopPropagation(); cb.onSeparateBrave(btn.dataset.uid, btn.dataset.braveCardId || null); });
     });
     // 批次27：核心自由移動按鈕（主要步驟）。
     root.querySelectorAll('.core-plus-btn').forEach((btn) => {
@@ -3376,6 +3475,12 @@ export function initPlayTab({ db, deckStore, startersData }) {
         cb.onSwapSoulCore?.(btn.dataset.uid || null);
       });
     });
+    root.querySelectorAll('.soul-attach-btn').forEach((btn) => {
+      btn.addEventListener('click', (e) => { e.stopPropagation(); cb.onAttachSoulCore?.(btn.dataset.uid); });
+    });
+    root.querySelectorAll('.soul-detach-btn').forEach((btn) => {
+      btn.addEventListener('click', (e) => { e.stopPropagation(); cb.onDetachSoulCore?.(btn.dataset.uid); });
+    });
     root.querySelectorAll('.kourin-btn').forEach((btn) => {
       btn.addEventListener('click', () => cb.onStartKourin(Number(btn.dataset.idx)));
     });
@@ -3392,8 +3497,6 @@ export function initPlayTab({ db, deckStore, startersData }) {
           cb.onDeclareAttack(el.dataset.uid, null);
         } else if (el.classList.contains('field-card--can-block')) {
           cb.onDeclareBlock(el.dataset.uid);
-        } else if (cb.isMyCoreStep && el.dataset.owner === 'me') {
-          cb.onAttachCore(el.dataset.uid);
         } else if (el.dataset.cardId) {
           openCardZoom(db.getCard(el.dataset.cardId));
         }

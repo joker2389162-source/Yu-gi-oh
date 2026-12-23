@@ -37,7 +37,7 @@ function fakeStorage(initial = {}) {
 
 // ---------- 1a. 步驟定義 ----------
 {
-  assert.ok(GUIDED_STEPS.length >= 8 && GUIDED_STEPS.length <= 10, '8-10 步');
+  assert.ok(GUIDED_STEPS.length >= 8 && GUIDED_STEPS.length <= 12, '8-12 步');
   assert.equal(new Set(GUIDED_STEPS.map((s) => s.id)).size, GUIDED_STEPS.length, 'id 不重複');
   const allEvents = GUIDED_STEPS.flatMap((s) => s.events);
   for (const e of ['summon', 'next-step', 'attack', 'block-decision', 'flash-pass', 'end-turn']) {
@@ -48,7 +48,7 @@ function fakeStorage(initial = {}) {
     assert.ok(s.target, `${s.id} 有高亮選擇器`);
   }
   assert.equal(GUIDED_TUTORIAL_KEY, 'bs_guided_tutorial_v1');
-  ok('引導步驟定義（9 步、事件齊全）');
+  ok('引導步驟定義（11 步、事件齊全）');
 }
 
 // ---------- 1b. 狀態機完整走完＋進度存取 ----------
@@ -62,7 +62,7 @@ function fakeStorage(initial = {}) {
     { index: t.progress.index, total: t.progress.total, completed: t.progress.completed },
     { index: 0, total: GUIDED_STEPS.length, completed: 0 },
   );
-  const walk = ['select-hand', 'summon', 'attach-core', 'next-step', 'attack',
+  const walk = ['select-hand', 'summon', 'attach-core', 'core-move', 'soul-swap', 'next-step', 'attack',
     'confirm', 'flash-pass', 'end-turn', 'block-decision'];
   for (const e of walk) {
     const r = t.advance(e);
@@ -98,7 +98,7 @@ function fakeStorage(initial = {}) {
 // ---------- 1d. 下一步事件先發生 → 排隊自動接續 ----------
 {
   const t = createGuidedTutorial({ storage: fakeStorage() });
-  for (const e of ['select-hand', 'summon', 'attach-core', 'next-step', 'attack']) t.advance(e);
+  for (const e of ['select-hand', 'summon', 'attach-core', 'core-move', 'soul-swap', 'next-step', 'attack']) t.advance(e);
   assert.equal(t.current().id, 'block-decision');
   // 攔截判定步驟中先按了不用 Flash：排隊，不推進目前步
   const q = t.advance('flash-pass');
@@ -141,6 +141,8 @@ function fakeStorage(initial = {}) {
   assert.equal(t.sync({ myFieldCount: 1, isMyTurn: true, step: 'main' }), 1);
   assert.equal(t.current().id, 'attach-core');
   t.advance('attach-core');
+  t.advance('core-move'); // 批次28：核心移動實作步
+  t.advance('soul-swap'); // 批次28：魂核心實作步
   // 已推進到攻擊步驟 → 推進步自動完成
   assert.equal(t.sync({ isMyTurn: true, step: 'attack' }), 1);
   assert.equal(t.current().id, 'attack');

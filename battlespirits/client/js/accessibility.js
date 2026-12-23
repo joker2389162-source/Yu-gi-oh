@@ -170,8 +170,8 @@ export function boardAriaSummary(state, { viewer = 0, prompt = '', stepLabel = '
   const parts = [
     `第 ${state.turnNumber} 回合${stepLabel ? `，${stepLabel}` : ''}`,
     state.activePlayerIndex === viewer ? '你的回合' : '對手回合',
-    `你的生命 ${me.life}，可用核心 ${me.reserve}，手牌 ${me.handCount ?? me.hand?.length ?? 0} 張，場上 ${me.field.length} 張`,
-    `對手生命 ${opp.life}，場上 ${opp.field.length} 張`,
+    `你的生命 ${me.life}，可用核心 ${me.reserve}，付掉 ${me.coreTrash}，魂核心${me.soulCoreLocation === 'reserve' ? '在儲備' : '不在儲備'}，手牌 ${me.handCount ?? me.hand?.length ?? 0} 張，牌庫 ${me.deckCount} 張，棄牌 ${(me.cardTrash || []).length} 張，場上 ${me.field.length} 張`,
+    `對手生命 ${opp.life}，可用核心 ${opp.reserve}，付掉 ${opp.coreTrash}，手牌 ${opp.handCount ?? opp.hand?.length ?? 0} 張，牌庫 ${opp.deckCount} 張，棄牌 ${(opp.cardTrash || []).length} 張，場上 ${opp.field.length} 張`,
   ];
   if (plainPrompt) parts.push(plainPrompt);
   return parts.join('。') + '。';

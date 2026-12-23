@@ -1983,3 +1983,23 @@ html[data-colorblind="on"] .color-badges { display: inline-flex; }
 .fc-core-count { font-weight:800; min-width:2.2em; text-align:center; }
 .fc-soul-core { color:#ff5a5a; font-weight:800; }
 .bf-soul-label { color:#ffb3b3; font-weight:700; }
+
+/* 批次28：棄牌區檢視＋規則速查＋盤面資訊補齊 */
+.trash-view-btn { min-height:44px; padding:4px 10px; border-radius:8px; font-weight:700; touch-action:manipulation; }
+.trash-view-overlay, .rules-quick-overlay {
+  position:fixed; inset:0; z-index:70; background:rgba(0,0,0,.78);
+  display:flex; align-items:center; justify-content:center; padding:16px;
+}
+.trash-view-panel, .rules-quick-panel {
+  background:var(--panel); border-radius:14px; padding:16px; width:100%;
+  max-width:520px; max-height:92vh; overflow-y:auto; text-align:left;
+}
+.trash-view-list { line-height:1.7; padding-left:1.4em; }
+.trash-view-close, .rules-quick-close {
+  width:100%; min-height:48px; margin-top:12px; font-size:16px; font-weight:700;
+  border:none; border-radius:10px; background:var(--accent); color:#0b1220; cursor:pointer;
+}
+.rules-quick-step { border-top:1px solid var(--border); padding:8px 0; }
+.rules-quick-step h4 { margin:4px 0; }
+.rules-quick-step ul { margin:4px 0; padding-left:1.3em; line-height:1.65; }
+.soul-mirage-zone--opp { opacity:.92; }

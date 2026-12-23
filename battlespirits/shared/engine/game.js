@@ -6703,7 +6703,7 @@ export class Game {
     return pool.map((c) => ({ key: c.uid, uid: c.uid, cardId: c.cardId, bp: this.effectiveBp(c), ownerIdx: sideIdx }));
   }
 
-  static CHOICE_ACTIONS = ['destroy', 'exhaust', 'refresh', 'bounce', 'bottomDeck', 'topDeck', 'bpModify', 'coreRemove', 'unblockable', 'trashToHand', 'summonFree', 'summonPaid', 'discardOwnHand', 'coreToOwnSpirit', 'deployFree', 'coreFromTrash', 'coreFromReserve', 'bpSet', 'forcedAttack', 'effectLoss', 'symbolSet', 'combatLock', 'lifeBlockTarget', 'costUpNamed'];
+  static CHOICE_ACTIONS = ['destroy', 'exhaust', 'refresh', 'bounce', 'bottomDeck', 'topDeck', 'bpModify', 'coreRemove', 'unblockable', 'trashToHand', 'summonFree', 'summonPaid', 'discardOwnHand', 'coreToOwnSpirit', 'deployFree', 'coreFromTrash', 'coreFromReserve', 'bpSet', 'forcedAttack', 'effectLoss', 'symbolSet', 'combatLock', 'lifeBlockTarget', 'costUpNamed', 'designateTarget'];
 
   _maybePauseForChoice(playerIdx, sourceInst, clause, action) {
     if (!this.humanPlayers.includes(playerIdx)) return false;
@@ -6712,7 +6712,10 @@ export class Game {
     if (action.side === 'self' || action.all) return false;
     const candidates = this._choiceCandidates(playerIdx, sourceInst, action);
     if (!candidates.length) return false;
-    const count = action.targets || action.count || 1;
+    // 批次28：count 對這些 action 是數值（移除核心數/符號數等）不是目標數，
+    // 只認 targets，否則會要玩家選錯數量的目標。
+    const valueCountTypes = ['coreRemove', 'coreToOwnSpirit', 'coreFromTrash', 'coreFromReserve', 'symbolSet'];
+    const count = action.targets || (valueCountTypes.includes(action.type) ? 1 : action.count || 1);
     const optional = clause.optional || /まで/.test(clause.body);
     if (!optional && candidates.length <= count) return false; // 沒得選，自動全套用
     this.pendingEffectChoice = {
@@ -6879,6 +6882,10 @@ export class Game {
       });
     }
     switch (action.type) {
+      case 'designateTarget':
+        // 批次28：玩家自選指定對象（被指定追蹤已在上方記錄）
+        logEffect({ target: target.cardId });
+        break;
       case 'destroy':
         if (action.side === 'opponent' && this._hasProtection(target, sourceInst, playerIdx)) {
           logEffect({ target: target.cardId, blockedByProtection: true });
@@ -7337,8 +7344,9 @@ export class Game {
         });
         if (action.side === 'own' && action.type === 'destroy') sorted.reverse();
       }
+      const valueCountTypes = ['coreRemove', 'coreToOwnSpirit', 'coreFromTrash', 'coreFromReserve', 'symbolSet'];
       const picks = sorted.slice(0, (action.all || action.each)
-        ? sorted.length : (action.targets || action.count || 1));
+        ? sorted.length : (action.targets || (valueCountTypes.includes(action.type) ? 1 : action.count || 1)));
       for (const pick of picks) this._applyOneTarget(playerIdx, sourceInst, clause, action, pick);
       return undefined;
     }
@@ -7884,7 +7892,7 @@ export class Game {
             c.actions.some((a) => a.type === 'burstActivateSelf') && /破棄されたとき/.test(c.body));
           if (canActivate) {
             opp.burstZone.push(b);
-            try { this.activateBurst(oppIdx, b.uid); } catch { opp.cardTrash.push(b.cardId); }
+            try { this.activateBurst(oppIdx, b.uid, { fromEffect: true }); } catch { opp.cardTrash.push(b.cardId); }
           } else {
             opp.cardTrash.push(b.cardId);
             this._bumpEvent('milled', oppIdx, 1, b.cardId);
@@ -7995,7 +8003,7 @@ export class Game {
             const [cardId] = p.hand.splice(idx, 1);
             p.burstZone.push({ uid: nextUid(), cardId });
             try {
-              this.activateBurst(playerIdx, p.burstZone[p.burstZone.length - 1].uid);
+              this.activateBurst(playerIdx, p.burstZone[p.burstZone.length - 1].uid, { fromEffect: true });
             } catch { /* 結算中略過 */ }
             logEffect({ target: cardId });
           }
@@ -8010,7 +8018,7 @@ export class Game {
             p.cardTrash.push(...top);
             p.burstZone.push({ uid: nextUid(), cardId });
             try {
-              this.activateBurst(playerIdx, p.burstZone[p.burstZone.length - 1].uid);
+              this.activateBurst(playerIdx, p.burstZone[p.burstZone.length - 1].uid, { fromEffect: true });
             } catch { /* 結算中略過 */ }
             logEffect({ target: cardId });
           } else {
@@ -8021,7 +8029,7 @@ export class Game {
         {
           const want = action.count || 1;
           for (let n = 0; n < want && p.burstZone.length; n++) {
-            try { this.activateBurst(playerIdx, p.burstZone[0].uid); } catch { break; }
+            try { this.activateBurst(playerIdx, p.burstZone[0].uid, { fromEffect: true }); } catch { break; }
             logEffect({});
           }
         }
@@ -10622,9 +10630,17 @@ export class Game {
     });
   }
 
-  activateBurst(playerIdx, uid) {
+  activateBurst(playerIdx, uid, opts = {}) {
     this._assertGameRunning();
     this._assertNoPendingChoice();
+    // 批次28：玩家主動發動必須在觸發窗口內（pendingBurstHint 含此卡）；
+    // 效果結算內部發動（fromEffect）不受此限。
+    if (!opts.fromEffect) {
+      const hint = this.pendingBurstHint;
+      if (!hint || hint.ownerIdx !== playerIdx || !hint.uids.includes(uid)) {
+        throw new Error('爆發條件尚未達成，不能發動');
+      }
+    }
     const p = this._p(playerIdx);
     const idx = p.burstZone.findIndex((b) => b.uid === uid);
     if (idx === -1) throw new Error('找不到該爆發卡');
@@ -10749,6 +10765,16 @@ export class Game {
   // ---- 魂狀態復活 / ミラージュ / 顕現 ----
   // 契約卡被破壞後進入魂狀態；可從魂狀態契約煌臨到自己精靈上，
   // 或在主要步驟支付費用重新召喚。
+  // 批次28：放棄本次爆發發動機會（卡片留爆發區，下次觸發再判斷）。
+  skipBurst(playerIdx) {
+    this._assertGameRunning();
+    if (!this.pendingBurstHint || this.pendingBurstHint.ownerIdx !== playerIdx) {
+      throw new Error('目前沒有可放棄的爆發發動機會');
+    }
+    this.pendingBurstHint = null;
+    this.log.push({ type: 'burst-skipped', player: playerIdx });
+  }
+
   kourinFromSoul(playerIdx, soulUid, targetUid) {
     this._assertGameRunning();
     this._assertNoPendingChoice();
@@ -10866,6 +10892,9 @@ export class Game {
   manifestSummon(playerIdx, handIndex) {
     this._assertGameRunning();
     this._assertNoPendingChoice();
+    if (playerIdx !== this.activePlayerIndex || !['main', 'main2'].includes(this.currentStep)) {
+      throw new Error('顕現只能在自己的主要步驟進行');
+    }
     const p = this._p(playerIdx);
     const cardId = p.hand[handIndex];
     if (!cardId) throw new Error('手牌索引無效');
@@ -11010,10 +11039,14 @@ export class Game {
   }
 
   _assertFlashPriority(playerIdx) {
+    // 批次28：嚴格判定——沒有攻擊進行中、或不在 Flash 窗口（攔截決定
+    // 階段等）一律擋下，避免攻擊步驟任意時刻打 Flash 魔法/煌臨。
     const pa = this.pendingAttack;
-    if (this.currentStep === 'attack' && pa && ['preBlock', 'postBlock'].includes(pa.flashPhase)) {
-      if (pa.flashPriority !== playerIdx) throw new Error('現在不是你的 Flash 優先權');
+    if (this.currentStep !== 'attack' || !pa
+        || !['preBlock', 'postBlock'].includes(pa.flashPhase)) {
+      throw new Error('目前不是 Flash 時機');
     }
+    if (pa.flashPriority !== playerIdx) throw new Error('現在不是你的 Flash 優先權');
   }
 
   _flashUsed(playerIdx) {
@@ -11570,14 +11603,15 @@ export class Game {
       index: p.index,
       name: p.name,
       deckCount: p.deck.length,
-      hand: hideHand ? p.hand.map(() => null) : p.hand,
+      hand: hideHand ? p.hand.map(() => null) : [...p.hand],
       handCount: p.hand.length,
       field: p.field.map((c) => ({ ...c, bp: this.effectiveBp(c) })),
       burstZoneCount: p.burstZone.length,
-      soulStateZone: p.soulStateZone,
-      mirageZone: p.mirageZone,
+      soulStateZone: [...p.soulStateZone],
+      mirageZone: [...p.mirageZone],
       counter: p.counter || 0,
-      cardTrash: p.cardTrash,
+      exileZone: [...(p.exileZone || [])],
+      cardTrash: [...p.cardTrash],
       life: p.life,
       reserve: p.reserve,
       coreTrash: p.coreTrash,
@@ -11593,6 +11627,7 @@ export class Game {
       pendingAttack: this.pendingAttack,
       pendingBurstHint: this.pendingBurstHint,
       pendingUTriggerResult: this.pendingUTriggerResult,
+      burstSetThisTurn: this.burstSetThisTurn,
       winner: this.winner,
       recentLog: this.log.slice(-10),
       pendingEffectChoice: this.pendingEffectChoice ? (
@@ -11604,7 +11639,12 @@ export class Game {
               actionType: this.pendingEffectChoice.actionType,
               remaining: this.pendingEffectChoice.remaining,
               optional: this.pendingEffectChoice.optional,
-              candidates: this.pendingEffectChoice.candidates.map((c) => ({ key: c.key, cardId: c.cardId, bp: c.bp ?? null, zone: c.zone || 'field' })),
+              candidates: this.pendingEffectChoice.candidates.map((c) => {
+                const inst = c.uid ? this.players.flatMap((pl) => pl.field).find((x) => x.uid === c.uid) : null;
+                return { key: c.key, cardId: c.cardId, bp: c.bp ?? null, zone: c.zone || 'field',
+                  ownerIdx: c.ownerIdx ?? null, cores: inst ? inst.cores.length : null,
+                  exhausted: inst ? !!inst.exhausted : null };
+              }),
             }
           : {
               playerIdx: this.pendingEffectChoice.playerIdx,

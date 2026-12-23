@@ -214,7 +214,7 @@ const record = (id, finishedAt, extra = {}) => ({
   g.declareAttack(0, 'ch2-brave-host');
   g.passFlash(1);
   g.playCard(0, g._p(0).hand.indexOf(cards.flashId));
-  if (g.pendingEffectChoice) g.chooseEffectTarget(0, 'ch2-brave-host');
+  while (g.pendingEffectChoice) g.chooseEffectTarget(0, g.pendingEffectChoice.candidates[0].key); // 批次28：指定對象等也走玩家選擇
   assert.ok(CHAPTER2_MISSIONS[0].goal(g), '任務1 Flash 完成');
   g.passFlash(1); g.passFlash(0);
   g.declareBlock(1, null);

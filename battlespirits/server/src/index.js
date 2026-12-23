@@ -588,15 +588,40 @@ function assertCanAct(game, idx, name, payload = {}) {
     return;
   }
   if (['choose-effect', 'skip-effect'].includes(name)) throw new Error('目前沒有等待選擇的效果');
-  // Flash 魔法：攻擊步驟、攻擊結算前，雙方都可以使用
-  if (name === 'play' && game.currentStep === 'attack' && game.pendingAttack) {
+  // 批次28：爆發窗口未處理時，只允許發動/放棄爆發（限擁有者）與投降，
+  // 其他動作擋下，避免對手推進步驟清掉發動機會。
+  if (game.pendingBurstHint) {
+    if (['activate-burst', 'skip-burst'].includes(name)) {
+      if (game.pendingBurstHint.ownerIdx !== idx) throw new Error('不是你的爆發發動機會');
+      return;
+    }
+    throw new Error('請先處理爆發發動機會（發動或先不用）');
+  }
+  if (['activate-burst', 'skip-burst'].includes(name)) {
+    throw new Error('爆發條件尚未達成，不能發動');
+  }
+  // Flash 魔法/煌臨/契約煌臨：必須在 Flash 窗口且優先權在自己（批次28 嚴格化）
+  const flashWindow = game.currentStep === 'attack' && game.pendingAttack
+    && ['preBlock', 'postBlock'].includes(game.pendingAttack.flashPhase)
+    && game.pendingAttack.flashPriority === idx;
+  if (name === 'play' && game.currentStep === 'attack') {
     const cardId = game._p(idx).hand[payload.handIndex];
     const card = cardId ? db.getCard(cardId) : null;
-    if (card?.type === 'magic' && /フラッシュ/.test(card.text || '')) return;
-    throw new Error('攻擊步驟只能使用 Flash 魔法');
+    if (flashWindow && card?.type === 'magic' && /フラッシュ/.test(card.text || '')) return;
+    throw new Error('目前不是你的 Flash 時機');
   }
   const coreActions = ['attach-core', 'detach-core', 'move-core', 'swap-soul-core']; // 批次27
-  if (name === 'kourin' && game.currentStep === 'attack') return; // Flash 煌臨
+  if (['kourin', 'soul-kourin'].includes(name) && game.currentStep === 'attack') {
+    if (!flashWindow) throw new Error('目前不是你的 Flash 時機');
+    return; // Flash 煌臨/契約煌臨
+  }
+  // 批次28：顯現/魂狀態召喚/幻影設置限自己主要步驟（引擎亦有守衛，縱深防禦）
+  if (['manifest', 'soul-summon', 'set-mirage', 'play-from-zone'].includes(name)) {
+    if (game.pendingAttack) throw new Error('攻擊結算中，請先處理完攻擊');
+    if (idx !== active) throw new Error('現在不是你的回合');
+    if (!['main', 'main2'].includes(game.currentStep)) throw new Error('現在不是主要步驟');
+    return;
+  }
   if (['combine-brave', 'separate-brave'].includes(name)) {
     if (idx !== active) throw new Error('現在不是你的回合');
     if (!['main', 'main2'].includes(game.currentStep)) throw new Error('合體/分離只能在主要步驟');
@@ -635,9 +660,7 @@ function assertCanAct(game, idx, name, payload = {}) {
     if (idx !== active) throw new Error('只有現在回合的玩家可以推進步驟');
     if (game.pendingAttack) throw new Error('攻擊結算中，請先處理完攻擊');
   }
-  if (name === 'activate-burst') {
-    // 任一方在自己的爆發卡可發動時都能發動，這裡不做額外限制。
-  }
+  // activate-burst/skip-burst 已在上方爆發窗口判定處理（批次28）。
 }
 
 const ACTION_HANDLERS = {
@@ -658,6 +681,8 @@ const ACTION_HANDLERS = {
   'set-mirage': (game, idx, payload) => game.setMirage(idx, payload.handIndex),
   'manifest': (game, idx, payload) => game.manifestSummon(idx, payload.handIndex),
   'activate-burst': (game, idx, payload) => game.activateBurst(idx, payload.uid),
+  'skip-burst': (game, idx) => game.skipBurst(idx),
+  'play-from-zone': (game, idx, payload) => game.playCardFromZone(idx, payload.zone, payload.index),
   kourin: (game, idx, payload) => game.kourinPlace(idx, payload.handIndex, payload.targetUid),
   'combine-brave': (game, idx, payload) => game.combineBrave(idx, payload.braveUid, payload.hostUid),
   'separate-brave': (game, idx, payload) => game.separateBrave(idx, payload.hostUid, payload.braveCardId || null),

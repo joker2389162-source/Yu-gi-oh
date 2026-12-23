@@ -11,9 +11,10 @@ export const AUTO_STEP_MESSAGES = {
 export function isAutoStep(step) { return AUTO_STEPS.includes(step); }
 
 // 是否應自動推進：我的回合、自動步驟、沒有待處理攻擊/選目標/爆發、未結束。
-export function shouldAutoAdvance({ step, isMyTurn, pendingAttack, pendingEffectChoice, pendingBurstMine, winner, autoEnabled = true }) {
+export function shouldAutoAdvance({ step, isMyTurn, pendingAttack, pendingEffectChoice, pendingBurstMine, pendingBurst = null, winner, autoEnabled = true }) {
+  // 批次28：任一方的爆發窗口未處理都不自動推進（避免清掉對手的發動機會）。
   return !!autoEnabled && !!isMyTurn && isAutoStep(step)
-    && !pendingAttack && !pendingEffectChoice && !pendingBurstMine
+    && !pendingAttack && !pendingEffectChoice && !pendingBurstMine && !pendingBurst
     && (winner === null || winner === undefined);
 }
 
@@ -170,9 +171,10 @@ export function nextMission(ctx, seenIds = []) {
 // isBlockViewer：呼叫端判定「攔截決定權是否在 viewer」（本機看
 // controllingIndex、線上看 viewer!==activePlayerIndex）。
 export function boardViewFlags({ viewer, activePlayerIndex, step, pendingAttack = null,
-  pendingEffectChoice = null, winner = null, spectator = false, isBlockViewer = false } = {}) {
+  pendingEffectChoice = null, pendingBurstHint = null, winner = null, spectator = false, isBlockViewer = false } = {}) {
   const mine = !spectator && viewer === activePlayerIndex;
-  const free = !pendingAttack && !pendingEffectChoice;
+  // 批次28：爆發窗口未處理時不算 free（推進/出牌等先擋下，等發動或放棄）。
+  const free = !pendingAttack && !pendingEffectChoice && !pendingBurstHint;
   return {
     isMyTurnMain: mine && ['main', 'main2'].includes(step) && free,
     isMyCoreStep: mine && step === 'core' && free,

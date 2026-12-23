@@ -380,6 +380,7 @@ const resolve = (g, playerIdx, source, clause, action) =>
   const burstCard = db.allCards().find((c) => clausesOf(c.id).some((cl) => cl.kind === 'burst'));
   g3._p(1).burstZone = [{ uid: 'burst1', cardId: burstCard.id }];
   g3._p(1).reserve = 1;
+  g3.pendingBurstHint = { ownerIdx: 1, uids: ['burst1'] }; // 批次28：發動需在觸發窗口
   assert.throws(() => g3.activateBurst(1, 'burst1'), /儲備|不足|支付/,
     '爆發發動費用不足被擋');
   assert.equal(g3._p(1).burstZone.length, 1, '付不出時爆發保留');
