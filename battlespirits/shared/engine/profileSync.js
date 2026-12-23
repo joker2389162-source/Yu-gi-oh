@@ -15,7 +15,7 @@
 //   season: { current, history, pendingKey, acknowledgedKeys }, // 賽季峰值/結算（批次11）
 //   achievementsSeen: [achievementId...], // 成就已看過清單（批次11，聯集）
 //   storyProgress: { cleared: { [stageId]: { clearedAt, turns, deckName,
-//                      attempts, updatedAt } }, updatedAt }, // 故事通關（批次16）
+//                      attempts, updatedAt } }, updatedAt }, // 故事通關（批次16 正傳＋批次24 外傳 x1~x5）
 //   friends: { list: [{ id, nickname, note, addedAt, updatedAt }],
 //              tombstones: [{ id, deletedAt }] }, // 好友列表（批次17）
 //   weeklyPass: { currentWeekKey, history: [{ weekKey, points,
@@ -50,11 +50,15 @@
 //     不會自動更新），要在好友面板把新碼傳給朋友重新加。
 //   - weeklyPass history 依 weekKey 聯集取較高分（結算快照只升不降）；
 //     equipped（頭像框/稱號）以 updatedAt 較新者勝；currentWeekKey 取較新週。
-//   - storyProgress 已通關關卡取聯集（任一裝置通關即通關）；每關
+//   - storyProgress 已通關關卡取聯集（任一裝置通關即通關，正傳
+//     story-<數字> 與外傳 story-x1~x5 同步規則相同，批次24）；每關
 //     clearedAt 取最早（首次通關）、turns 取最少（最佳紀錄，deckName
 //     跟著最佳那場）、attempts 取 max（兩台裝置嘗試次數不相加，避免
-//     重複同步灌水）、updatedAt 取 max。舊 profile 無此欄位視為空進度，
-//     不會洗掉雲端故事進度；本機清除進度同戰績一樣不傳播（無墓碑）。
+//     重複同步灌水）、updatedAt 取 max。舊 profile 無此欄位、或舊版
+//     profile 還沒有外傳紀錄，都視為該部分空進度，聯集合併不會洗掉
+//     本機/雲端既有紀錄；本機清除進度同戰績一樣不傳播（無墓碑）。
+//     外傳只同步通關紀錄，不計入正傳通關數/成就門檻（口徑在
+//     client/js/story.js 的 storyClearedCount，只數正傳）。
 //   - weeklyEvent 依週鍵取聯集；同週 attempts/wins 取 max（兩台裝置不相加，
 //     避免重複同步灌水；代價是兩台各打的場次只記較多那台）、firstWinAt 取
 //     最早（首次通關）、ruleId 跟 attempts 較多者（平手保留 local/非空者）。
@@ -79,7 +83,7 @@ export const PROFILE_SYNC_LIMITS = {
   maxFavoriteCards: 1000, // 收藏＋取消墓碑合計上限（超過保留最新 1000 筆）
   maxSeasonHistory: 24,
   maxAchievementsSeen: 200,
-  maxStoryStages: 64, // 故事關卡紀錄上限（現 20 關，預留擴充；超過保留較新者）
+  maxStoryStages: 64, // 故事關卡紀錄上限（現正傳 30＋外傳 5 關，預留擴充；超過保留較新者）
   maxFriends: 100, // 好友列表上限（與 client friends.js MAX_FRIENDS 一致）
   maxFriendTombstones: 200, // 好友刪除墓碑上限（保留最新，180 天過期修剪）
   maxWeeklyHistory: 52, // 每週任務歷史上限（一年）
@@ -384,13 +388,25 @@ export function sanitizeAchievementsSeen(raw) {
     .sort().slice(0, PROFILE_SYNC_LIMITS.maxAchievementsSeen);
 }
 
-// ---- 故事模式進度同步（批次16）----
+// ---- 故事模式進度同步（批次16 正傳＋批次24 外傳）----
 // storyProgress = { cleared: { [stageId]: { clearedAt, turns, deckName,
 //   attempts, updatedAt } }, updatedAt }，形狀同 client/js/story.js 本機進度。
-// shared 層不 import client 的關卡定義：stageId 只驗格式（story-<數字>），
-// 未知關卡（例如較新版本 client 的關卡）原樣保留，舊 client 寫回本機時
-// 由 story.js cleanStoryProgress 丟棄未知 id，不影響已知關卡。
-const STORY_STAGE_ID_RE = /^story-\d{1,3}$/;
+// shared 層不 import client 的關卡定義：stageId 只驗格式——正傳
+// story-<1~3 位數字>（未知正傳關卡如較新版本 client 的關卡原樣保留，
+// 舊 client 寫回本機時由 story.js cleanStoryProgress 丟棄未知 id，
+// 不影響已知關卡）；外傳嚴格只接受 story-x1~x5（批次23 定義的五關，
+// story-x0/x6/x10、story-X1、夾帶空白/注入字串一律丟棄，不預留
+// 未知外傳關卡，避免任意字串進雲端 profile；未來新增外傳關卡時
+// 此白名單要同步擴充）。
+const STORY_STAGE_ID_RE = /^story-(?:\d{1,3}|x[1-5])$/;
+
+// 關卡排序鍵：正傳依編號在前，外傳 x1~x5 排在正傳之後（1001~1005）。
+// 供 sanitize 超上限裁切平手判定（先保正傳前段）與輸出排序穩定用；
+// 直接 Number('x1') 會是 NaN，外傳會誤排到最前面。
+function storyStageOrder(id) {
+  const suffix = id.slice('story-'.length);
+  return suffix.startsWith('x') ? 1000 + Number(suffix.slice(1)) : Number(suffix);
+}
 
 export function emptyStoryProgress() {
   return { cleared: {}, updatedAt: 0 };
@@ -414,9 +430,10 @@ function sanitizeStoryRecord(raw, now) {
 }
 
 /**
- * 清理故事進度。也接受陣列形狀（['story-1', ...] 視為已通關、無紀錄細節）
- * 方便舊/手寫資料；壞 id/壞值丟棄，不 throw。超過上限保留 updatedAt
- * 較新者（平手保留關卡編號較小者，確保前段關卡不被擠掉）。
+ * 清理故事進度。也接受陣列形狀（['story-1', 'story-x1', ...] 視為
+ * 已通關、無紀錄細節）方便舊/手寫資料；壞 id/壞值丟棄，不 throw。
+ * 超過上限保留 updatedAt 較新者（平手保留排序較前者——正傳在前、
+ * 外傳在後，確保前段關卡不被擠掉）。
  */
 export function sanitizeStoryProgress(raw, { now = Date.now() } = {}) {
   const entries = [];
@@ -436,8 +453,8 @@ export function sanitizeStoryProgress(raw, { now = Date.now() } = {}) {
   } else {
     return emptyStoryProgress();
   }
-  const stageNo = (id) => Number(id.slice('story-'.length)) || 0;
-  entries.sort((a, b) => (b[1].updatedAt - a[1].updatedAt) || (stageNo(a[0]) - stageNo(b[0])));
+  entries.sort((a, b) => (b[1].updatedAt - a[1].updatedAt)
+    || (storyStageOrder(a[0]) - storyStageOrder(b[0])));
   const cleared = {};
   let updatedAt = cleanTimestamp(raw?.updatedAt, now);
   for (const [id, record] of entries.slice(0, PROFILE_SYNC_LIMITS.maxStoryStages)) {
@@ -445,18 +462,21 @@ export function sanitizeStoryProgress(raw, { now = Date.now() } = {}) {
     cleared[id] = record;
     updatedAt = Math.max(updatedAt, record.updatedAt);
   }
-  // 依關卡編號排序輸出，JSON 穩定、方便比對。
+  // 依關卡順序排序輸出（正傳編號在前、外傳 x1~x5 在後），JSON 穩定。
   const sorted = {};
-  for (const id of Object.keys(cleared).sort((a, b) => stageNo(a) - stageNo(b))) {
+  for (const id of Object.keys(cleared)
+    .sort((a, b) => storyStageOrder(a) - storyStageOrder(b))) {
     sorted[id] = cleared[id];
   }
   return { cleared: sorted, updatedAt };
 }
 
 /**
- * 合併兩份故事進度：已通關聯集；每關 clearedAt 取最早、turns 取最少
- * （最佳紀錄，deckName 跟著最佳那場，平手取 updatedAt 較新者）、
- * attempts/updatedAt 取 max。輸入先經 sanitize，不修改輸入。
+ * 合併兩份故事進度（正傳＋外傳同一套規則）：已通關聯集——任一邊
+ * 沒有的關卡不刪除，舊 profile 無外傳紀錄不會洗掉另一邊的外傳
+ * 通關；每關 clearedAt 取最早、turns 取最少（最佳紀錄，deckName
+ * 跟著最佳那場，平手取 updatedAt 較新者）、attempts/updatedAt 取
+ * max。輸入先經 sanitize，不修改輸入。
  */
 export function mergeStoryProgress(local, remote, { now = Date.now() } = {}) {
   const a = sanitizeStoryProgress(local, { now });
@@ -931,7 +951,8 @@ export function sanitizeProfile(raw, { now = Date.now() } = {}) {
     favoriteCards: sanitizeFavoriteCards(raw.favoriteCards, { now }),
     season: sanitizeSeasonSync(raw.season, { now }),
     achievementsSeen: sanitizeAchievementsSeen(raw.achievementsSeen),
-    // 舊 profile 無 storyProgress 欄位 → 空進度（相容，不洗掉雲端進度）。
+    // 舊 profile 無 storyProgress 欄位、或批次24 前的 profile 無外傳
+    // 紀錄 → 該部分空進度（相容，聯集合併不洗掉既有進度）。
     storyProgress: sanitizeStoryProgress(raw.storyProgress, { now }),
     // 舊 profile 無 friends/weeklyPass（批次17 前）→ 空（相容，不洗掉雲端）。
     friends: sanitizeFriendsSync(raw.friends, { now }),

@@ -16,6 +16,8 @@ import {
   parseCustomBanlist, formatCustomBanlist, loadCustomBanlist, saveCustomBanlist,
   checkDeckLegality,
 } from './deckEditorPlus.js';
+import { suggestDeckFixes, applyDeckFixes, requiredDeckFixes } from './deckFix.js';
+import { playSound } from './sound.js';
 const escHtml = (v) => String(v ?? '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
 
 export function initDeckTab({ db, deckStore, startersData, setEditingDeckId, getEditingDeckId, cardsUIRef }) {
@@ -158,6 +160,76 @@ export function initDeckTab({ db, deckStore, startersData, setEditingDeckId, get
   // renderEditor 每次加減卡都會重畫，分析跟著即時更新。
   // 自訂禁用清單草稿（renderEditor 重畫時保留未儲存輸入）。
   let customBanlistDraft = null;
+
+  // 匯入健檢自動修正（批次24）：匯入代碼/檔案/QR 後檢查新牌組，
+  // 有問題就在編輯器上方列修正建議＋「一鍵套用修正」。pending 只記
+  // deckId，建議清單每次 renderEditor 以當下構築重算（手動改牌後
+  // 清單跟著更新、修好自動消失）。完整卡池未載入完且有未知卡時
+  // 不判定（未知卡可能只是還沒載入，誤刪會毀牌組）。
+  const pendingImportFixIds = new Set();
+  let deckFixNotice = null; // { deckId, text }：套用/略過後顯示重新驗證結果
+
+  function checkImportedDeck(deck) {
+    if (!deck) return 0;
+    if (!db.isComplete() && missingCardIds(deck).length) return 0;
+    const required = requiredDeckFixes(suggestDeckFixes(deck, db, deck.format));
+    if (required.length) pendingImportFixIds.add(deck.id);
+    else pendingImportFixIds.delete(deck.id);
+    return required.length;
+  }
+
+  function importFixPanelHtml(deck) {
+    let html = '';
+    if (deckFixNotice && deckFixNotice.deckId === deck.id) {
+      html += `<div class="deck-status ok" aria-live="polite">${escHtml(deckFixNotice.text)}</div>`;
+    }
+    if (!pendingImportFixIds.has(deck.id)) return html;
+    const fixes = suggestDeckFixes(deck, db, deck.format);
+    const required = requiredDeckFixes(fixes);
+    if (!required.length) {
+      pendingImportFixIds.delete(deck.id);
+      return html;
+    }
+    const optional = fixes.filter((f) => f.optional);
+    html += `<div class="deck-status bad deck-fix-panel" aria-live="polite">
+      <div>🩺 匯入健檢發現 ${required.length} 個可自動修正的問題：</div>
+      ${required.map((f) => `<div class="err">・${escHtml(f.message)}</div>`).join('')}
+      ${optional.map((f) => `<div class="warn">・（可選建議，不自動套用）${escHtml(f.message)}</div>`).join('')}
+      <div class="deck-actions">
+        <button id="deck-fix-apply-btn" type="button">🔧 一鍵套用修正</button>
+        <button id="deck-fix-dismiss-btn" type="button">略過，自己改</button>
+      </div>
+    </div>`;
+    return html;
+  }
+
+  function wireImportFixPanel(deck) {
+    root.querySelector('#deck-fix-apply-btn')?.addEventListener('click', () => {
+      const required = requiredDeckFixes(suggestDeckFixes(deck, db, deck.format));
+      const fixed = applyDeckFixes(deck, required, db);
+      deckStore.update(deck.id, {
+        main: fixed.main, format: fixed.format, contractCardId: fixed.contractCardId,
+      });
+      pendingImportFixIds.delete(deck.id);
+      const result = validateDeck(fixed, db);
+      const total = fixed.main.reduce((n, e) => n + e.qty, 0);
+      deckFixNotice = {
+        deckId: deck.id,
+        text: result.valid
+          ? `🔧 已套用 ${required.length} 項修正，重新驗證：✅ 合法卡組（主卡組 ${total} 張）。`
+          : `🔧 已套用 ${required.length} 項修正，重新驗證仍不合法（主卡組 ${total} 張）：${result.errors.join('；')}`,
+      };
+      playSound('fixApply');
+      renderList();
+      renderEditor();
+      cardsUIRef.render();
+    });
+    root.querySelector('#deck-fix-dismiss-btn')?.addEventListener('click', () => {
+      pendingImportFixIds.delete(deck.id);
+      deckFixNotice = { deckId: deck.id, text: '已略過自動修正建議，可在下方編輯器手動調整。' };
+      renderEditor();
+    });
+  }
 
   function analysisHtml(deck) {
     const a = analyzeDeck(deck, db);
@@ -416,6 +488,7 @@ export function initDeckTab({ db, deckStore, startersData, setEditingDeckId, get
         ${result.errors.map((e) => `<div class="err">・${e}</div>`).join('')}
         ${result.warnings.map((w) => `<div class="warn">・${w}</div>`).join('')}
       </div>
+      ${importFixPanelHtml(deck)}
       ${analysisHtml(deck)}
       ${legalityHtml(deck)}
       <div class="contract-slot">
@@ -444,6 +517,7 @@ export function initDeckTab({ db, deckStore, startersData, setEditingDeckId, get
 
     wireLegality(deck);
     wireHistory(deck);
+    wireImportFixPanel(deck);
     root.querySelector('#deck-clear-contract')?.addEventListener('click', () => {
       deckStore.update(deck.id, { contractCardId: null });
       renderEditor();
@@ -711,16 +785,20 @@ export function initDeckTab({ db, deckStore, startersData, setEditingDeckId, get
     const kind = classifyQrText(text);
     if (kind === 'deck-code') {
       const deck = deckStore.importCode(text.trim());
+      const fixCount = checkImportedDeck(deck);
       setEditingDeckId(deck.id); renderList(); renderEditor();
-      alert(`已匯入「${deck.name}」（掃到的是牌組代碼）。`);
+      alert(`已匯入「${deck.name}」（掃到的是牌組代碼）。`
+        + (fixCount ? `\n\n🩺 匯入健檢發現 ${fixCount} 個問題，已在編輯器上方列出修正建議，可按「一鍵套用修正」。` : ''));
       return;
     }
     if (kind !== 'deck-qr') throw new Error('掃到的不是本遊戲的牌組 QR／代碼，請確認對方顯示的是牌組 QR。');
     if (!db.isComplete()) throw new Error('完整卡池還在背景載入中，QR 索引需要完整卡池才能還原，請稍候載入完成再掃。');
     const parsed = decodeDeckQrText(text.trim(), qrPoolIds());
     const deck = deckStore.importParsed(parsed);
+    const fixCount = checkImportedDeck(deck);
     setEditingDeckId(deck.id); renderList(); renderEditor();
-    alert(`已匯入「${deck.name}」（${deck.main.reduce((n, e) => n + e.qty, 0)} 張）。`);
+    alert(`已匯入「${deck.name}」（${deck.main.reduce((n, e) => n + e.qty, 0)} 張）。`
+      + (fixCount ? `\n\n🩺 匯入健檢發現 ${fixCount} 個問題，已在編輯器上方列出修正建議，可按「一鍵套用修正」。` : ''));
   }
 
   root.querySelector('#deck-import-code-btn').onclick = () => {
@@ -728,13 +806,16 @@ export function initDeckTab({ db, deckStore, startersData, setEditingDeckId, get
     if (!code) return;
     try {
       const deck = deckStore.importCode(code);
+      const fixCount = checkImportedDeck(deck);
       setEditingDeckId(deck.id);
       renderList();
       renderEditor();
       // 代碼本身合法但卡號查不到：先匯入再白話提醒（可能是完整卡池還在
       // 背景載入，或代碼來自不同版本），不要整副擋下。
       const unknown = deck.main.filter((e) => !db.hasCard(e.id));
-      alert(`已匯入「${deck.name}」。` + (unknown.length
+      alert(`已匯入「${deck.name}」。` + (fixCount
+        ? `\n\n🩺 匯入健檢發現 ${fixCount} 個問題，已在編輯器上方列出修正建議，可按「一鍵套用修正」。`
+        : '') + (unknown.length
         ? `\n\n⚠️ 其中 ${unknown.length} 種卡目前查不到（${unknown.slice(0, 5).map((e) => e.id).join('、')}${unknown.length > 5 ? '…' : ''}）：若完整卡池還在背景載入，等載入完成會自動顯示；若載入後仍查不到，可能是代碼來自不同版本，請向分享者確認。`
         : ''));
     } catch (e) {
@@ -783,9 +864,23 @@ export function initDeckTab({ db, deckStore, startersData, setEditingDeckId, get
     const file = e.target.files[0];
     if (!file) return;
     try {
+      const beforeIds = new Set(deckStore.all().map((d) => d.id));
       const added = deckStore.importAllJson(await file.text());
+      const newDecks = deckStore.all().filter((d) => !beforeIds.has(d.id));
+      let fixDeckCount = 0;
+      let firstFixDeck = null;
+      for (const d of newDecks) {
+        if (checkImportedDeck(d)) {
+          fixDeckCount++;
+          if (!firstFixDeck) firstFixDeck = d;
+        }
+      }
+      if (firstFixDeck) setEditingDeckId(firstFixDeck.id);
       renderList();
-      alert(`已匯入 ${added} 副牌組。`);
+      renderEditor();
+      alert(`已匯入 ${added} 副牌組。` + (fixDeckCount
+        ? `\n\n🩺 其中 ${fixDeckCount} 副匯入健檢有問題，已切換到第一副並在編輯器上方列出修正建議，可按「一鍵套用修正」；其餘副在左側點選後也會顯示各自的修正面板。`
+        : ''));
     } catch (err) {
       alert('匯入失敗：這不是有效的牌組備份檔。請選擇先前用「匯出全部牌組（檔案）」下載的 .json 檔；若你拿到的是 BSDECK1. 開頭的牌組代碼，請改用上方「匯入牌組代碼」。');
     }

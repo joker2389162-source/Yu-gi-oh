@@ -8,7 +8,7 @@
 import { loadDatabase } from './dataLoader.js';
 import { deckStore } from './deckStore.js';
 import { initCardsTab } from './cardsUI.js';
-import { initSoundControls } from './sound.js';
+import { initSoundControls, setBgmScene } from './sound.js';
 import { initPwa } from './pwa.js';
 import { initAccessibility } from './accessibility.js';
 import { loadNickname } from './profile.js';
@@ -33,6 +33,9 @@ const tabPanels = document.querySelectorAll('.tab-panel');
 function switchTab(name) {
   tabButtons.forEach((b) => b.classList.toggle('active', b.dataset.tab === name));
   tabPanels.forEach((p) => p.classList.toggle('active', p.id === `tab-${name}`));
+  // BGM 場景切換（批次24）：對戰頁 battle 曲、其餘 lobby 曲；
+  // BGM 未開啟時只記場景偏好，不會自己出聲。
+  try { setBgmScene(name === 'play' ? 'battle' : 'lobby'); } catch { /* 音效失敗不擋切頁 */ }
 }
 
 let playUIRef = null;
@@ -266,6 +269,26 @@ async function main() {
         friendsPanel.hidden = true;
         friendsBtn.setAttribute('aria-expanded', 'false');
       }
+    });
+    // 每日謎題殘局（批次24）：面板第一次開才載入 dailyPuzzle.js。
+    const puzzlePanel = document.getElementById('puzzle-panel');
+    const puzzleBtn = document.getElementById('puzzle-btn');
+    let puzzleInited = false;
+    puzzleBtn?.addEventListener('click', async () => {
+      if (!puzzlePanel.hidden) {
+        puzzlePanel.hidden = true;
+        puzzleBtn.setAttribute('aria-expanded', 'false');
+        try { setBgmScene('lobby'); } catch { /* 同上 */ }
+        return;
+      }
+      puzzlePanel.hidden = false;
+      puzzleBtn.setAttribute('aria-expanded', 'true');
+      puzzlePanel.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      try { setBgmScene('puzzle'); } catch { /* 同上 */ }
+      if (puzzleInited) return;
+      puzzleInited = true;
+      const { renderDailyPuzzle } = await import('./dailyPuzzle.js');
+      renderDailyPuzzle(document.getElementById('puzzle-root'));
     });
     // 每週任務跨週結算（批次17）：idle 背景把已結束週次結算進歷史，
     // 不用先開戰績頁；本週進度在戰績頁即時推導顯示。

@@ -64,11 +64,10 @@ export function parseRoomInvite(input) {
   }
 }
 
-// ---- 房間密碼（批次23）----
-// 建房可設 4–16 字元密碼（選填），加入密碼房須帶正確密碼；
-// 伺服器只存雜湊、不回傳明文。觀戰不需密碼（知房號即可觀戰，
-// 密碼只擋「加入對局」）、rejoin 用 token 不需密碼——UI 文案
-// 須據實說明，別讓房主以為密碼房完全私密。
+// ---- 房間密碼（批次23 加入＋批次24 觀戰）----
+// 建房可設 4–16 字元密碼（選填），加入與觀戰密碼房都須帶正確
+// 密碼（批次24 起知房號不能再免費觀戰）；伺服器只存雜湊、不
+// 回傳明文。rejoin 用 token 不需密碼。
 export const ROOM_PASSWORD_MIN_LENGTH = 4;
 export const ROOM_PASSWORD_MAX_LENGTH = 16;
 
@@ -194,10 +193,16 @@ export class NetClient {
 
   // 觀戰：唯讀加入房間（雙方手牌由伺服器遮蔽；不能操作，可看聊天，
   // 可送彈幕/觀戰表情，見下方 danmaku/spectatorEmote）。
-  // 觀戰不需房間密碼（批次23）：密碼只擋加入對局，知房號者
-  // 仍可觀戰密碼房——UI 須據實說明此限制。
-  spectateRoom(code, nickname = '') {
-    this.send({ type: 'spectate_room', code, nickname });
+  // password（批次24）：尾參數字串，或 options 物件 { password }，
+  // 同 joinRoom 模式。密碼房沒帶/帶錯，伺服器回 error
+  // （'此房間需要密碼才能觀戰'／'房間密碼錯誤，無法觀戰'；與加入
+  // 共用限流，同連線連錯 5 次暫時拒絕）。無密碼房不帶欄位。
+  spectateRoom(code, nickname = '', password = '') {
+    const raw = password && typeof password === 'object' ? password.password : password;
+    const msg = { type: 'spectate_room', code, nickname };
+    const cleaned = normalizeRoomPassword(raw);
+    if (cleaned) msg.password = cleaned;
+    this.send(msg);
   }
 
   leaveSpectate() {

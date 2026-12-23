@@ -445,11 +445,13 @@ const winsFrom = (n, startAt, step = MIN) =>
     assert.equal(listed.hasPassword, true, '大廳 publicRooms 標 hasPassword');
     assert.ok(!JSON.stringify(listed).includes('secret123'));
 
-    // 觀戰不需密碼
+    // 觀戰密碼房也需密碼（批次24 補上批次23 限制）
     const spectator = client(); clients.push(spectator); await spectator.ready;
     spectator.send({ type: 'spectate_room', code: created.code, nickname: '觀眾' });
+    assert.equal((await spectator.next('error')).message, '此房間需要密碼才能觀戰');
+    spectator.send({ type: 'spectate_room', code: created.code, nickname: '觀眾', password: 'secret123' });
     assert.equal((await spectator.next('spectator_joined')).code, created.code,
-      '密碼房可不帶密碼觀戰（已知限制）');
+      '帶正確密碼可觀戰密碼房');
 
     // 加入：缺密碼→需要密碼；錯 5 次→暫時拒絕（正確也拒）
     const attacker = client(); clients.push(attacker); await attacker.ready;

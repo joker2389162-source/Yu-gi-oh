@@ -514,7 +514,7 @@ export function initPlayTab({ db, deckStore, startersData }) {
             aria-pressed="${st.id === stage.id}"
             title="${stUnlocked ? escHtml(st.title) : (i === 0 ? '通關正傳 30 關後解鎖' : '通關前一外傳關後解鎖')}">${stCleared ? '✅' : stUnlocked ? '⭐' : '🔒'} 外${i + 1}</button>`;
         }).join('')}</div>
-        <p class="hint-small">外傳每關有特殊勝利條件（見下方關卡說明），只贏對局不夠、達成條件才算通關。外傳進度只存這台裝置（同步碼白名單只含正傳，換裝置不跟過去）。</p>`;
+        <p class="hint-small">外傳每關有特殊勝利條件（見下方關卡說明），只贏對局不夠、達成條件才算通關。外傳進度隨同步碼雲端備份，換裝置還原同步碼即可接續。</p>`;
       const partRows = storyPartProgress(progress).map((part) => `
         <div class="story-chapter story-part-head">${escHtml(part.label)}（${part.clearedCount}/${part.total}）${part.unlocked ? '' : ` 🔒 ${escHtml(part.unlockHint)}`}</div>
         <div class="story-stage-row" role="group" aria-label="${escHtml(part.label)}關卡選擇">${part.stages.map(stageButton).join('')}</div>`).join('');
@@ -913,7 +913,7 @@ export function initPlayTab({ db, deckStore, startersData }) {
           <button id="online-join">加入房間</button>
           <button id="online-spectate" type="button">👀 觀戰此房號</button>
         </div>
-<p class="hint-small">房間密碼（批次23）：建立時填了密碼，別人加入要輸入同一組密碼（公開房會在大廳標 🔒）；觀戰不需密碼，知道房號仍可觀戰。建立房間後會出現「複製邀請連結」按鈕，把連結傳給朋友，點開就能帶入房號加入（對局中 ☰ 選單也能複製）。</p>
+<p class="hint-small">房間密碼：建立時填了密碼，別人加入或觀戰都要輸入同一組密碼（公開房會在大廳標 🔒，點加入/觀戰會跳出輸入框；用房號觀戰密碼房時，請先把密碼填在上方密碼欄）。建立房間後會出現「複製邀請連結」按鈕，把連結傳給朋友，點開就能帶入房號加入（對局中 ☰ 選單也能複製）。</p>
         <p class="hint-small">觀戰是唯讀的：雙方手牌隱藏、只能看場面與公開資訊，不能操作或傳聊天訊息，但可以送彈幕/觀戰表情給全房（可以看玩家聊天，玩家看得到觀戰人數）。不需要選牌組，輸入房號或在大廳點「觀戰」即可。</p>
         <div class="lobby-panel">
           <div class="lobby-title">🏠 大廳 <span id="lobby-summary" class="hint-small">連線到伺服器後顯示…</span></div>
@@ -1042,17 +1042,27 @@ export function initPlayTab({ db, deckStore, startersData }) {
           const q = info.queues || {};
           lobbySummary.textContent = `在線 ${info.online} 人｜配對等待：標準賽 ${q.standard || 0}、永恆賽 ${q.eternal || 0}、無制限 ${q.unlimited || 0}｜進行中對局 ${info.activeGames} 場｜觀戰中 ${info.spectators || 0} 人`;
           const waitingHtml = (info.publicRooms || []).map((r) => `<div class="lobby-room"><span>公開房 ${escHtml(r.code)}（${escHtml(FORMATS[r.format]?.label || r.format || '')}）房主：${escHtml(r.hostNickname || '（未設定暱稱）')}・牌組：${escHtml(r.deckName || '未命名')}${r.hasPassword ? '・🔒 需密碼' : ''}・👀 觀戰 ${r.spectatorCount || 0} 人</span><span class="lobby-room-actions"><button type="button" data-join-public="${escHtml(r.code)}">加入</button><button type="button" data-spectate-public="${escHtml(r.code)}">👀 觀戰</button></span></div>`).join('');
-          const spectatableHtml = (info.spectatableRooms || []).map((r) => `<div class="lobby-room"><span>進行中 ${escHtml(r.code)}（${escHtml(FORMATS[r.format]?.label || r.format || '')}）${escHtml(r.nicknames?.[0] || '玩家1')} vs ${escHtml(r.nicknames?.[1] || '玩家2')}・第 ${r.turnNumber || 1} 回合・👀 觀戰 ${r.spectatorCount || 0} 人</span><button type="button" data-spectate-public="${escHtml(r.code)}">👀 觀戰</button></div>`).join('');
+          const spectatableHtml = (info.spectatableRooms || []).map((r) => `<div class="lobby-room"><span>進行中 ${escHtml(r.code)}（${escHtml(FORMATS[r.format]?.label || r.format || '')}）${escHtml(r.nicknames?.[0] || '玩家1')} vs ${escHtml(r.nicknames?.[1] || '玩家2')}・第 ${r.turnNumber || 1} 回合${r.hasPassword ? '・🔒 需密碼' : ''}・👀 觀戰 ${r.spectatorCount || 0} 人</span><button type="button" data-spectate-public="${escHtml(r.code)}">👀 觀戰</button></div>`).join('');
           lobbyRoomsEl.innerHTML = (waitingHtml + spectatableHtml)
             || '<p class="hint-small">目前沒有公開房間。你可以建立公開房，或按隨機對戰等配對。</p>';
           lobbyRoomsEl.querySelectorAll('[data-spectate-public]').forEach((btn) => {
             btn.onclick = async () => {
+              // 觀戰密碼房須密碼（批次24）：等待中/進行中列表都帶
+              // hasPassword，比照加入流程先 prompt（取消就不進、
+              // 不關大廳連線），密碼經 startOnlineMatch 傳給 server。
+              const room = [...(info.publicRooms || []), ...(info.spectatableRooms || [])]
+                .find((r) => r.code === btn.dataset.spectatePublic);
+              let password = '';
+              if (room?.hasPassword) {
+                password = window.prompt('此房間需要密碼，請輸入房間密碼（觀戰）：') || '';
+                if (!password) return;
+              }
               closeLobby();
               statusEl.textContent = '加入觀戰中...';
               try {
                 await startOnlineMatch({
                   url: body.querySelector('#ws-url').value, deck: null, join: null,
-                  statusEl, spectate: btn.dataset.spectatePublic, nickname: currentNickname(),
+                  statusEl, spectate: btn.dataset.spectatePublic, nickname: currentNickname(), password,
                 });
               } catch (e) { statusEl.textContent = '觀戰失敗：' + e.message; }
             };
@@ -1147,9 +1157,14 @@ export function initPlayTab({ db, deckStore, startersData }) {
         statusEl.textContent = '加入觀戰中...';
         try {
           closeLobby();
+          // 房號觀戰不知道該房有無密碼（不像大廳列表有 hasPassword
+          // 可先 prompt）：比照房號加入，帶上方密碼欄的值；密碼房
+          // 沒填/填錯 server 回「需要密碼才能觀戰/密碼錯誤，無法
+          // 觀戰」，填好密碼欄再按一次即可。
           await startOnlineMatch({
             url: body.querySelector('#ws-url').value, deck: null, join: null,
             statusEl, spectate: code, nickname: currentNickname(),
+            password: body.querySelector('#online-room-password').value.trim(),
           });
         } catch (e) {
           statusEl.textContent = '觀戰失敗：' + e.message;
@@ -2786,7 +2801,7 @@ export function initPlayTab({ db, deckStore, startersData }) {
     if (resume) {
       net.token = resume.token;
       net.rejoinRoom(resume.code, resume.token, nickname || loadNickname().name, ownFriendId());
-    } else if (spectate) net.spectateRoom(spectate, nickname);
+    } else if (spectate) net.spectateRoom(spectate, nickname, password); // 觀戰密碼房須密碼（批次24）
     else if (queue) net.queueJoin(deck, nickname, loadRank().rating, ownFriendId());
     else if (join) net.joinRoom(join, deck, nickname, ownFriendId(), password);
     else net.createRoom(deck, { isPublic, nickname, friendId: ownFriendId(), password });

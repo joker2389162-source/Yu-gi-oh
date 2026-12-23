@@ -2,8 +2,9 @@
 // 共 30 關）：原創劇情關卡依序解鎖（第二部第 11 關需先通關第一部
 // 第 10 關、第三部第 21 關需先通關第二部第 20 關）、通關記錄存
 // localStorage（bs_story_progress_v1），並隨 profile 同步碼雲端備份
-// （shared/engine/profileSync.js 的 storyProgress，聯集合併；該層只驗
-// story-<數字> 格式且上限 64 關，第三部沿用同一儲存/同步方式）。
+// （shared/engine/profileSync.js 的 storyProgress，聯集合併；該層驗
+// story-<數字> 與外傳 story-x1~x5 格式且上限 64 關，第三部與外傳
+// 沿用同一儲存/同步方式）。
 // 劇情與角色皆為本專案原創，不使用官方劇情/角色；對手牌組沿用既有
 // 預組（startersData），難度遞增靠 AI 難度＋對手預組（標準→永恆）
 // ＋特殊條件。第一部內部已分第一～四章，第二部接續第五～八章、
@@ -23,11 +24,12 @@
 //
 // 批次23 外傳挑戰關卡（STORY_SIDE_STAGES，story-x1~x5）：三部之後的
 // 特殊勝利條件挑戰，通關正傳 story-30 後依序解鎖，進度沿用同一份
-// progress.cleared。已知限制：profileSync 同步白名單只驗 story-<數字>
-// （見 shared/engine/profileSync.js 的 STORY_STAGE_ID_RE），外傳進度
-// 不會同步到雲端、換裝置不會跟過去；本機端 replaceStoryProgress 會
-// 保留本機外傳紀錄，雲端寫回不會把本機外傳進度洗掉。外傳不計入
-// storyClearedCount，成就/稱號門檻維持正傳 30 關不變。
+// progress.cleared。批次24 起外傳進度隨同步碼雲端備份（profileSync
+// 白名單嚴格接受 story-x1~x5，聯集合併/最佳回合規則同正傳）；舊裝置
+// 的舊 profile 沒有外傳紀錄時聯集合併不會洗掉本機外傳，
+// replaceStoryProgress 另保留本機外傳紀錄作舊伺服器（白名單未含
+// 外傳、寫回缺外傳）的保護。外傳不計入 storyClearedCount，成就/
+// 稱號門檻維持正傳 30 關不變。
 
 export const STORY_PROGRESS_KEY = 'bs_story_progress_v1';
 export const STORY_DIFFICULTY_LABELS = { easy: '簡單', normal: '普通', hard: '困難' };
@@ -386,8 +388,8 @@ function defaultStorage() {
   }
 }
 
-// 本機進度接受的關卡 id：正傳 30 關＋外傳 5 關（外傳不同步雲端，
-// 見檔頭限制說明；雲端寫回保留本機外傳紀錄見 replaceStoryProgress）。
+// 本機進度接受的關卡 id：正傳 30 關＋外傳 5 關（兩者都隨同步碼
+// 雲端備份，見檔頭；雲端寫回保留本機外傳紀錄見 replaceStoryProgress）。
 const stageIds = () => new Set(
   [...STORY_STAGES, ...STORY_SIDE_STAGES].map((s) => s.id),
 );
@@ -505,9 +507,11 @@ export function loadStoryProgress(storage = defaultStorage()) {
 
 /**
  * 整包取代本機進度（雲端合併結果寫回用，見 profile.js mergeRemoteProfile）。
- * 外傳進度不同步雲端（profileSync 只驗 story-<數字>），雲端合併結果
- * 不會帶外傳紀錄：寫回時保留本機既有外傳紀錄（傳入值若有外傳紀錄
- * 則以傳入值為準），避免同步一次就洗掉本機外傳通關。正傳行為不變。
+ * 批次24 起外傳進度也同步雲端，正常情況下傳入的合併結果已含外傳
+ * 聯集（舊 profile 無外傳紀錄時聯集天然保留本機那份）。寫回時仍
+ * 保留本機既有外傳紀錄作保護（傳入值若有外傳紀錄則以傳入值為準，
+ * 即合併後的最佳紀錄）：若對方是批次24 前的舊伺服器，白名單會把
+ * 外傳剝掉、寫回缺外傳，也不洗掉本機外傳通關。正傳行為不變。
  */
 export function replaceStoryProgress(progress, storage = defaultStorage()) {
   const cleaned = cleanStoryProgress(progress);
@@ -533,7 +537,8 @@ function saveStoryProgress(progress, storage) {
   }
 }
 
-/** 已通關關數（成就 storyCleared 指標與稱號判定用）。 */
+/** 正傳已通關關數（成就 storyCleared 指標與稱號判定用；外傳雖同步
+ * 雲端，仍不計入此數，成就口徑維持正傳 30 關）。 */
 export function storyClearedCount(progress = loadStoryProgress()) {
   return STORY_STAGES.filter((s) => progress?.cleared?.[s.id]).length;
 }

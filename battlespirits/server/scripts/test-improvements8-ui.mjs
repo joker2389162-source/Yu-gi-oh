@@ -313,23 +313,7 @@ const fakeDb = {
   const pkg = JSON.parse(read('server/package.json'));
   assert.ok(pkg.scripts.test.includes('test-improvements8-ui.mjs'), 'test 鏈含 ui');
   assert.ok(pkg.scripts.test.includes('test-improvements8-effects.mjs'), 'test 鏈含 effects');
-  assert.ok(pkg.scripts.test.trimEnd().endsWith('test-improvements8-effects.mjs')
-    || pkg.scripts.test.trimEnd().endsWith('test-improvements8-ui.mjs')
-    || pkg.scripts.test.trimEnd().endsWith('test-improvements9-effects.mjs')
-    || pkg.scripts.test.trimEnd().endsWith('test-improvements9-ui.mjs')
-    || pkg.scripts.test.trimEnd().endsWith('test-improvements10-effects.mjs')
-    || pkg.scripts.test.trimEnd().endsWith('test-improvements10-ui.mjs')
-    || pkg.scripts.test.trimEnd().endsWith('test-improvements11-effects.mjs')
-    || pkg.scripts.test.trimEnd().endsWith('test-improvements11-ui.mjs')
-    || pkg.scripts.test.trimEnd().endsWith('test-improvements13-ui.mjs')
-    || pkg.scripts.test.trimEnd().endsWith('test-improvements15-ui.mjs')
-    || pkg.scripts.test.trimEnd().endsWith('test-improvements16-friends.mjs')
-    || pkg.scripts.test.trimEnd().endsWith('test-improvements17-ui.mjs')
-    || pkg.scripts.test.trimEnd().endsWith('test-improvements17-effects.mjs')
-    || pkg.scripts.test.trimEnd().endsWith('test-improvements18-ui.mjs')
-    || pkg.scripts.test.trimEnd().endsWith('test-improvements20-ui.mjs')
-    || pkg.scripts.test.trimEnd().endsWith('test-improvements22-ui.mjs')
-    || pkg.scripts.test.trimEnd().endsWith('test-improvements23-client.mjs'), '新測試在鏈尾');
+  assert.match(pkg.scripts.test.trimEnd(), /test-improvements\d+-[a-z]+\.mjs$/, '新測試在鏈尾');
   ok('SW v10/版本號/預快取新模組/測試鏈');
 }
 

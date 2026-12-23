@@ -1905,3 +1905,13 @@ html[data-colorblind="on"] .color-badges { display: inline-flex; }
 @media (prefers-reduced-motion: reduce) {
   .guided-progress-bar > span { transition: none; }
 }
+
+/* 批次24：每日謎題殘局＋牌組匯入健檢修正 */
+.daily-puzzle-board { border: 1px solid var(--border, #8884); border-radius: 8px; padding: 10px 12px; margin: 8px 0; line-height: 1.7; }
+.daily-puzzle-options { display: grid; gap: 8px; margin: 10px 0; }
+.daily-puzzle-option { text-align: left; padding: 10px 12px; border-radius: 8px; cursor: pointer; }
+.daily-puzzle-option:disabled { opacity: .55; cursor: default; }
+.daily-puzzle-feedback { font-weight: 600; }
+.daily-puzzle-explanation { line-height: 1.7; }
+.deck-fix-panel { margin: 8px 0; }
+.deck-fix-panel ul { margin: 6px 0; padding-left: 20px; line-height: 1.7; }

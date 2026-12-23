@@ -31,9 +31,9 @@
 //                                                         recent=最近20場排位結果佐證，沒帶欄位
 //                                                         ＝舊版相容，規則見 leaderboardStore.js）
 //     { type:'leaderboard_list', reqId, limit? }          全域排行榜前 N 名（預設50，不含 playerId 全文）
-//     { type:'spectate_room', code, nickname? }           加入觀戰（唯讀：不能操作/傳訊息，可看聊天；
-//                                                         不需房間密碼——密碼只擋加入對局，知房號
-//                                                         者仍可觀戰密碼房，此為已知限制）
+//     { type:'spectate_room', code, nickname?, password? } 加入觀戰（唯讀：不能操作/傳訊息，可看聊天；
+//                                                         批次24 起密碼房觀戰也須帶正確 password，
+//                                                         錯誤限流與 join_room 共用計數）
 //     { type:'tourn_create', deck, nickname?, difficulty? } 建立線上錦標賽房（8 人單淘汰、AI 補位）
 //     { type:'tourn_join', code, deck, nickname? }        加入錦標賽房（賽制須與房主相同）
 //     { type:'tourn_ready', ready }                       準備/取消準備（房主開賽前全員須準備）
@@ -265,7 +265,7 @@ function lobbyInfo() {
         hostNickname: room.nicknames[0] || '',
         spectatorCount: room.spectators.size,
         waitingSince: room.createdAt,
-        hasPassword: !!room.passwordHash, // 批次23：只標示有無，不回雜湊
+        hasPassword: !!room.passwordHash, // 批次23/24：只標示有無（加入/觀戰 prompt 用），不回雜湊
       });
     } else if (room.game && room.game.winner === null) {
       spectatableRooms.push({
@@ -275,7 +275,8 @@ function lobbyInfo() {
         spectatorCount: room.spectators.size,
         turnNumber: room.game.turnNumber,
         startedAt: room.createdAt,
-        hasPassword: !!room.passwordHash,
+        hasPassword: !!room.passwordHash, // 進行中列表同樣標示，觀戰 prompt 用
+
       });
     }
   }
@@ -422,15 +423,17 @@ const LEADERBOARD_LIMITS = {
   recentLimit: LEADERBOARD_RECENT_LIMIT,
 };
 
-// ---- 房間密碼（批次23）----
+// ---- 房間密碼（批次23 加入＋批次24 觀戰）----
 // 建房可設 4–16 字元密碼，伺服器只存 sha256(房號:密碼) 雜湊
 // （房號當 salt，同一密碼在不同房雜湊不同），不存明文、不回傳
-// 明文或雜湊，lobby/room_created 只給 hasPassword 布林。密碼只
-// 擋 join_room 加入對局：觀戰不需密碼（知房號可觀戰密碼房，
-// 已知限制）、rejoin 用 token 不需密碼。加入失敗限流：同一 ws
-// 連續密碼錯誤 5 次後暫時拒絕 60 秒（計數掛在 ws 上，斷線重連
-// 會重置——簡單防爆破，不是強力防護；缺密碼不計次，那是 UI
-// 詢問流程而非猜測）。
+// 明文或雜湊，lobby/room_created 只給 hasPassword 布林。密碼擋
+// join_room 加入對局與 spectate_room 觀戰（批次24 起知房號不能
+// 再免費觀戰密碼房）；rejoin 用 token 不需密碼。失敗限流：同一
+// ws 連續密碼錯誤 5 次後暫時拒絕 60 秒，加入與觀戰共用同一組
+// 計數/封鎖（猜的是同一組房間密碼，分開計會讓嘗試次數翻倍，
+// 且封鎖期間兩條路都拒）；計數掛在 ws 上，斷線重連會重置——
+// 簡單防爆破，不是強力防護；缺密碼不計次，那是 UI 詢問流程
+// 而非猜測；帶正確密碼（任一條路）重置計數。
 export const ROOM_PASSWORD_MIN_LENGTH = 4;
 export const ROOM_PASSWORD_MAX_LENGTH = 16;
 const ROOM_PASSWORD_MAX_FAILURES = 5;
@@ -445,6 +448,37 @@ export function verifyRoomPassword(code, password, expectedHash) {
   const actual = Buffer.from(hashRoomPassword(code, password.trim()), 'hex');
   const expected = Buffer.from(expectedHash, 'hex');
   return actual.length === expected.length && timingSafeEqual(actual, expected);
+}
+
+/**
+ * 房間密碼檢查（join_room / spectate_room 共用）：無密碼房直接通過；
+ * 密碼房須帶正確 password，否則 throw 中文錯誤（missingMessage /
+ * wrongMessage 由呼叫端依動作給，錯誤訊息要讓玩家分得出是加入還是
+ * 觀戰被擋）。限流計數掛 ws 且兩條路共用（見上方房間密碼說明）：
+ * 連續錯 5 次封鎖 60 秒（封鎖期間連正確密碼也拒）、缺密碼不計次、
+ * 正確重置計數。
+ */
+function assertRoomPassword(ws, room, rawPassword, { missingMessage, wrongMessage }) {
+  if (!room.passwordHash) return;
+  const nowMs = Date.now();
+  if (ws.roomPasswordBlockedUntil && nowMs < ws.roomPasswordBlockedUntil) {
+    throw new Error('房間密碼錯誤次數過多，請稍後再試');
+  }
+  if (ws.roomPasswordBlockedUntil && nowMs >= ws.roomPasswordBlockedUntil) {
+    ws.roomPasswordBlockedUntil = 0;
+    ws.roomPasswordFailures = 0;
+  }
+  const provided = typeof rawPassword === 'string' ? rawPassword.trim() : '';
+  if (!provided) throw new Error(missingMessage);
+  if (!verifyRoomPassword(room.code, provided, room.passwordHash)) {
+    ws.roomPasswordFailures = (ws.roomPasswordFailures || 0) + 1;
+    if (ws.roomPasswordFailures >= ROOM_PASSWORD_MAX_FAILURES) {
+      ws.roomPasswordBlockedUntil = nowMs + ROOM_PASSWORD_BLOCK_MS;
+    }
+    throw new Error(wrongMessage);
+  }
+  ws.roomPasswordFailures = 0;
+  ws.roomPasswordBlockedUntil = 0;
 }
 
 // create_room 的 password 清理：未帶/空字串＝不設密碼（回 null）；
@@ -1521,30 +1555,12 @@ wss.on('connection', (ws, req) => {
         const room = rooms.get(msg.code);
         if (!room) throw new Error('找不到房間，請確認房號');
         if (room.sockets[1]) throw new Error('房間已滿（可以改用觀戰加入）');
-        // 房間密碼（批次23）：有密碼須帶正確 password。限流：
-        // 同一 ws 連續錯 5 次後暫時拒絕 60 秒（連正確密碼也拒，
-        // 計數掛 ws、斷線重置，簡單防爆破）；缺密碼不計次。
-        if (room.passwordHash) {
-          const nowMs = Date.now();
-          if (ws.roomPasswordBlockedUntil && nowMs < ws.roomPasswordBlockedUntil) {
-            throw new Error('房間密碼錯誤次數過多，請稍後再試');
-          }
-          if (ws.roomPasswordBlockedUntil && nowMs >= ws.roomPasswordBlockedUntil) {
-            ws.roomPasswordBlockedUntil = 0;
-            ws.roomPasswordFailures = 0;
-          }
-          const provided = typeof msg.password === 'string' ? msg.password.trim() : '';
-          if (!provided) throw new Error('此房間需要密碼');
-          if (!verifyRoomPassword(room.code, provided, room.passwordHash)) {
-            ws.roomPasswordFailures = (ws.roomPasswordFailures || 0) + 1;
-            if (ws.roomPasswordFailures >= ROOM_PASSWORD_MAX_FAILURES) {
-              ws.roomPasswordBlockedUntil = nowMs + ROOM_PASSWORD_BLOCK_MS;
-            }
-            throw new Error('房間密碼錯誤');
-          }
-          ws.roomPasswordFailures = 0;
-          ws.roomPasswordBlockedUntil = 0;
-        }
+        // 房間密碼（批次23）：有密碼須帶正確 password；限流與
+        // 觀戰共用計數（assertRoomPassword）。
+        assertRoomPassword(ws, room, msg.password, {
+          missingMessage: '此房間需要密碼',
+          wrongMessage: '房間密碼錯誤',
+        });
         const result = validateDeck(msg.deck, db);
         if (!result.valid) throw new Error('卡組不合法：' + result.errors.join('；'));
         room.sockets[1] = ws;
@@ -1564,8 +1580,8 @@ wss.on('connection', (ws, req) => {
         return;
       }
 
-      // 觀戰不需房間密碼（批次23 已知限制：知房號可觀戰密碼房，
-      // 密碼只擋加入對局）。手牌遮蔽見 spectator.js。
+      // 觀戰密碼房須帶正確密碼（批次24；批次23 前知房號即可觀戰
+      // 密碼房的限制已移除）。手牌遮蔽見 spectator.js。
       if (msg.type === 'spectate_room') {
         if (ws.roomCode) throw new Error('你已經在對局房間裡了，不能同時觀戰');
         if (ws.queueFormat) throw new Error('配對等待中不能觀戰，請先取消配對');
@@ -1573,6 +1589,12 @@ wss.on('connection', (ws, req) => {
         const code = typeof msg.code === 'string' ? msg.code.trim().toUpperCase() : '';
         const room = rooms.get(code);
         if (!room) throw new Error('找不到房間，請確認房號（房間可能已結束）');
+        // 先驗密碼再查觀戰人數上限：未通過密碼者不需知道房間狀態
+        // 細節；限流與加入共用計數（assertRoomPassword）。
+        assertRoomPassword(ws, room, msg.password, {
+          missingMessage: '此房間需要密碼才能觀戰',
+          wrongMessage: '房間密碼錯誤，無法觀戰',
+        });
         if (room.spectators.size >= MAX_SPECTATORS_PER_ROOM) {
           throw new Error(`觀戰人數已滿（上限 ${MAX_SPECTATORS_PER_ROOM} 人）`);
         }
