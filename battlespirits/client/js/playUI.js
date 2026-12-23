@@ -20,6 +20,11 @@ import { playSound, playSoundBatch, soundsFromLogEntries, diffRecentLog } from '
 import { createCoopSession, currentLeg, recordLegResult, coopSummary, saveCoopHistory, saveCoopSession, loadCoopSession, loadCoopHistory } from './coop.js';
 import { diffBoardStates, fallbackSoundsFromDiff } from './boardFx.js';
 import { EMOTES, CHAT_MAX_LENGTH, shouldShowChat, appendLobbyMessage, LOBBY_CHAT_HISTORY_LIMIT, loadMutedNicknames, saveMutedNicknames, toggleMutedNickname, isLobbyMessageMuted } from '../../shared/engine/chat.js';
+import {
+  SPECTATOR_EMOTES, DANMAKU_MAX_LENGTH, emoteButtonsHtml, appendDanmaku,
+  createDanmakuRateLimiter, danmakuEnabled, setDanmakuEnabled, sanitizeDanmakuText,
+} from './emote.js';
+import { ensureOwnFriendIdentity } from './friends.js';
 import { colorBadgesHtml } from './accessibility.js';
 import { recordSeasonRating } from './season.js';
 import { actionPrompt, handCardStatus, nextStepLabel, shouldAutoAdvance, AUTO_STEP_MESSAGES, STEP_PLAIN_LABELS, combatSummary, nextMission, TUTORIAL_MISSIONS, opponentThinking } from './boardUx.js';
@@ -781,7 +786,7 @@ export function initPlayTab({ db, deckStore, startersData }) {
           <button id="online-spectate" type="button">👀 觀戰此房號</button>
         </div>
 <p class="hint-small">建立房間後會出現「複製邀請連結」按鈕，把連結傳給朋友，點開就能帶入房號加入（對局中 ☰ 選單也能複製）。</p>
-        <p class="hint-small">觀戰是唯讀的：雙方手牌隱藏、只能看場面與公開資訊，不能操作或傳訊息（可以看玩家聊天，玩家看得到觀戰人數）。不需要選牌組，輸入房號或在大廳點「觀戰」即可。</p>
+        <p class="hint-small">觀戰是唯讀的：雙方手牌隱藏、只能看場面與公開資訊，不能操作或傳聊天訊息，但可以送彈幕/觀戰表情給全房（可以看玩家聊天，玩家看得到觀戰人數）。不需要選牌組，輸入房號或在大廳點「觀戰」即可。</p>
         <div class="lobby-panel">
           <div class="lobby-title">🏠 大廳 <span id="lobby-summary" class="hint-small">連線到伺服器後顯示…</span></div>
           <div id="lobby-rooms" class="lobby-rooms"></div>
@@ -1866,6 +1871,7 @@ export function initPlayTab({ db, deckStore, startersData }) {
         renderBoard();
       },
       onQuit: () => {
+        document.getElementById('danmaku-layer')?.replaceChildren();
         net.intentionalClose = true;
         if (net.spectator) net.leaveSpectate();
         else {
@@ -1883,21 +1889,28 @@ export function initPlayTab({ db, deckStore, startersData }) {
     const spectator = !!net.spectator;
     const whoOf = (e) => {
       if (!spectator && e.from === viewer) return '我';
+      if (e.from === undefined || e.from === null) return e.fromNickname || '觀戰者';
       return e.fromNickname || net.nicknames?.[e.from] || (spectator ? `玩家${e.from + 1}` : '對手');
     };
     const rows = (net.chatLog || [])
       .filter((e) => spectator || shouldShowChat({ from: e.from, myIndex: viewer, muted: net.chatMuted }))
-      .map((e) => `<div class="chat-row ${!spectator && e.from === viewer ? 'mine' : 'theirs'}"><span class="chat-who">${escHtml(whoOf(e))}</span> ${e.emote ? '💬 ' : ''}${escHtml(e.text)}</div>`)
+      .map((e) => `<div class="chat-row ${!spectator && e.from === viewer ? 'mine' : 'theirs'}"><span class="chat-who">${escHtml(whoOf(e))}</span> ${e.icon ? `${escHtml(e.icon)} ` : e.emote ? '💬 ' : ''}${escHtml(e.text)}</div>`)
       .join('');
     return `<div class="chat-drawer${net.chatOpen ? ' chat-drawer--open' : ''}">
       <button type="button" id="chat-toggle-btn" class="chat-toggle-btn" aria-label="對戰聊天">💬${!net.chatOpen && net.chatUnread ? `<span class="chat-unread">${net.chatUnread}</span>` : ''}</button>
       <div class="chat-panel">
-      <div class="chat-head"><span>💬 對戰聊天${spectator ? '（觀戰唯讀）' : ''}</span>
+      <div class="chat-head"><span>💬 對戰聊天${spectator ? '（觀戰彈幕）' : ''}</span>
+        <label class="chat-mute"><input type="checkbox" id="danmaku-toggle" ${net.danmakuOn ? 'checked' : ''} /> 彈幕</label>
         ${spectator ? '' : `<label class="chat-mute"><input type="checkbox" id="chat-muted" ${net.chatMuted ? 'checked' : ''} /> 靜音對手</label>`}</div>
-      <div class="chat-log">${rows || `<p class="hint-small">還沒有訊息。訊息傳給同房對手與觀戰者（觀戰者唯讀、不能傳），不保存、重連不重播。</p>`}</div>
+      <div class="chat-log">${rows || `<p class="hint-small">還沒有訊息。玩家聊天傳給同房對手與觀戰者；觀戰者可送彈幕/表情給全房。訊息不保存、重連不重播。</p>`}</div>
       ${spectator
-        ? '<p class="hint-small chat-readonly-note">👀 觀戰者只能看聊天，不能傳訊息或表情。</p>'
-        : `<div class="chat-emotes">${EMOTES.map((e) => `<button type="button" data-emote="${escHtml(e.id)}">${escHtml(e.label)}</button>`).join('')}</div>
+        ? `<div class="chat-emotes">${emoteButtonsHtml(SPECTATOR_EMOTES, 'data-spec-emote')}</div>
+      <div class="chat-send">
+        <input id="danmaku-input" type="text" maxlength="${DANMAKU_MAX_LENGTH}" placeholder="送彈幕給全房（最多 ${DANMAKU_MAX_LENGTH} 字，10 秒最多 3 則）" value="${escHtml(net.danmakuDraft || '')}" />
+        <button type="button" id="danmaku-send-btn">送彈幕</button>
+      </div>
+      <p class="hint-small chat-readonly-note">👀 觀戰者不能操作或傳聊天訊息，但可以送彈幕與觀戰表情（防洗版限頻）。</p>`
+        : `<div class="chat-emotes">${emoteButtonsHtml(EMOTES)}</div>
       <div class="chat-send">
         <input id="chat-input" type="text" maxlength="${CHAT_MAX_LENGTH}" placeholder="傳訊息給對手（最多 ${CHAT_MAX_LENGTH} 字，觀戰者看得到）" value="${escHtml(net.chatDraft || '')}" />
         <button type="button" id="chat-send-btn">送出</button>
@@ -1906,14 +1919,68 @@ export function initPlayTab({ db, deckStore, startersData }) {
     </div>`;
   }
 
+  // 彈幕漂浮層掛在 body（不隨 renderBoard 重畫消失），離開對局時清空。
+  function danmakuLayer() {
+    let layer = document.getElementById('danmaku-layer');
+    if (!layer) {
+      layer = document.createElement('div');
+      layer.id = 'danmaku-layer';
+      layer.className = 'danmaku-layer';
+      layer.setAttribute('aria-hidden', 'true');
+      document.body.appendChild(layer);
+    }
+    return layer;
+  }
+  function showDanmaku(net, entry) {
+    if (!net.danmakuOn) return;
+    net.danmakuSeq = (net.danmakuSeq || 0) + 1;
+    appendDanmaku(danmakuLayer(), entry, net.danmakuSeq);
+  }
+
   function wireChatPanel(net, viewer) {
     root.querySelector('#chat-toggle-btn')?.addEventListener('click', () => {
       net.chatOpen = !net.chatOpen;
       if (net.chatOpen) net.chatUnread = 0;
       renderBoard();
     });
+    const danmakuToggle = root.querySelector('#danmaku-toggle');
+    if (danmakuToggle) {
+      danmakuToggle.onchange = (ev) => {
+        net.danmakuOn = ev.target.checked;
+        setDanmakuEnabled(net.danmakuOn);
+        if (!net.danmakuOn) document.getElementById('danmaku-layer')?.replaceChildren();
+      };
+    }
+    // 觀戰彈幕/表情（批次17）：client 先限頻預檢（與 server 同規則），
+    // 送出後等 server 廣播回來才顯示（不本地回顯，避免被限頻時假顯示）。
+    const danmakuInput = root.querySelector('#danmaku-input');
+    if (danmakuInput) {
+      danmakuInput.addEventListener('input', () => { net.danmakuDraft = danmakuInput.value; });
+      const sendDanmaku = () => {
+        const checked = sanitizeDanmakuText(danmakuInput.value);
+        if (!checked.ok) { alert(checked.error); return; }
+        if (!net.danmakuLimiter.tryAcquire()) {
+          alert('彈幕太頻繁，請稍等一下（10 秒最多 3 則）');
+          return;
+        }
+        net.danmaku(checked.text);
+        net.danmakuDraft = '';
+        danmakuInput.value = '';
+      };
+      root.querySelector('#danmaku-send-btn').onclick = sendDanmaku;
+      danmakuInput.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') sendDanmaku(); });
+      root.querySelectorAll('[data-spec-emote]').forEach((btn) => {
+        btn.onclick = () => {
+          if (!net.danmakuLimiter.tryAcquire()) {
+            alert('彈幕太頻繁，請稍等一下（10 秒最多 3 則）');
+            return;
+          }
+          net.spectatorEmote(btn.dataset.specEmote);
+        };
+      });
+    }
     const input = root.querySelector('#chat-input');
-    if (!input) { // 觀戰唯讀：只有開關抽屜與捲動
+    if (!input) { // 觀戰：無玩家聊天輸入，只有彈幕/表情與捲動
       const logEl = root.querySelector('.chat-log');
       if (logEl) logEl.scrollTop = logEl.scrollHeight;
       return;
@@ -1935,8 +2002,9 @@ export function initPlayTab({ db, deckStore, startersData }) {
         const emote = EMOTES.find((e) => e.id === btn.dataset.emote);
         if (!emote) return;
         net.emote(emote.id);
-        net.chatLog.push({ from: viewer, text: emote.label, emote: true });
+        net.chatLog.push({ from: viewer, text: emote.label, emote: true, icon: emote.icon });
         if (net.chatLog.length > 50) net.chatLog.splice(0, net.chatLog.length - 50);
+        showDanmaku(net, { text: emote.label, icon: emote.icon, nickname: '我', kind: 'emote' });
         renderBoard();
       };
     });
@@ -1956,8 +2024,19 @@ export function initPlayTab({ db, deckStore, startersData }) {
     fxBaselinePending = true; // 第一份 state 只當音效/動畫基準
     localStorage.setItem('bs_server_url', url);
     const net = new NetClient(url);
-    net.spectator = !!spectate; // 觀戰唯讀：不操作、不聊天、不記戰績/重播
+    net.spectator = !!spectate; // 觀戰：不操作、不記戰績/重播，可送彈幕/觀戰表情
     net.nicknames = [null, null];
+    net.friendIds = [null, null]; // 雙方好友 ID（好友對戰戰績用，批次17）
+    net.danmakuOn = danmakuEnabled();
+    net.danmakuDraft = '';
+    net.danmakuSeq = 0;
+    net.danmakuLimiter = createDanmakuRateLimiter();
+    document.getElementById('danmaku-layer')?.replaceChildren();
+    // 自己的好友 ID 隨建房/加入/配對/重連送給 server 轉交對手記錄戰績。
+    const ownFriendId = () => {
+      try { return ensureOwnFriendIdentity({ nickname: nickname || loadNickname().name }).id; }
+      catch { return ''; }
+    };
     net.spectatorCount = 0;
     net.roomCode = resume?.code || join || spectate;
     net.lastState = null;
@@ -2051,6 +2130,8 @@ export function initPlayTab({ db, deckStore, startersData }) {
         firstPlayerIndex: meta.firstPlayerIndex === 1 ? 1 : 0,
         turns: net.lastState?.turnNumber ?? null,
         endReason,
+        opponentNickname: net.nicknames?.[net.playerIndex === 0 ? 1 : 0] || null,
+        opponentFriendId: net.friendIds?.[net.playerIndex === 0 ? 1 : 0] || null,
       });
       // 對手棄權（opponent-left）也存重播：最後 frame 是離開前的盤面，
       // 勝者由 endReason/winner 標示。自己中途離開不走到這裡、不存
@@ -2076,6 +2157,7 @@ export function initPlayTab({ db, deckStore, startersData }) {
     const syncNames = (m) => {
       if (m.deckMeta && typeof m.deckMeta === 'object') net.deckMeta = m.deckMeta;
       if (Array.isArray(m.nicknames)) net.nicknames = m.nicknames;
+      if (Array.isArray(m.friendIds)) net.friendIds = m.friendIds;
       if (Number.isInteger(m.spectatorCount)) net.spectatorCount = m.spectatorCount;
       if (Number.isInteger(m.count)) net.spectatorCount = m.count;
     };
@@ -2159,7 +2241,28 @@ export function initPlayTab({ db, deckStore, startersData }) {
       if (match?.kind === 'online' && match.net === net) renderBoard();
     };
     net.on('chat', (m) => pushChat({ from: m.from, text: String(m.text ?? ''), fromNickname: m.fromNickname || '' }));
-    net.on('emote', (m) => pushChat({ from: m.from, text: String(m.label ?? ''), emote: true, fromNickname: m.fromNickname || '' }));
+    net.on('emote', (m) => {
+      pushChat({ from: m.from, text: String(m.label ?? ''), emote: true, icon: m.icon || '', fromNickname: m.fromNickname || '' });
+      if (!net.chatMuted) {
+        showDanmaku(net, {
+          text: String(m.label ?? ''), icon: m.icon || '',
+          nickname: m.fromNickname || '對手', kind: 'emote',
+        });
+      }
+    });
+    // 觀戰彈幕/表情廣播（批次17）：漂浮顯示＋進聊天紀錄；自己送的也走
+    // 這條回來才顯示（server 廣播含送出者）。
+    net.on('danmaku', (m) => {
+      pushChat({ from: null, text: String(m.text ?? ''), fromNickname: m.fromNickname || '觀戰者' });
+      showDanmaku(net, { text: String(m.text ?? ''), nickname: m.fromNickname || '觀戰者', kind: 'danmaku' });
+    });
+    net.on('spectator_emote', (m) => {
+      pushChat({ from: null, text: String(m.label ?? ''), emote: true, icon: m.icon || '', fromNickname: m.fromNickname || '觀戰者' });
+      showDanmaku(net, {
+        text: String(m.label ?? ''), icon: m.icon || '',
+        nickname: m.fromNickname || '觀戰者', kind: 'emote',
+      });
+    });
     net.on('opponent_joined', (m) => {
       waitingRoomCode = null;
       syncNames(m);
@@ -2174,9 +2277,10 @@ export function initPlayTab({ db, deckStore, startersData }) {
         ? `👀 觀戰中：${net.nicknames[0] || '玩家1'} vs ${net.nicknames[1] || '玩家2'}（唯讀）`
         : `👀 已加入觀戰房 ${m.code}，等待對局開始…（唯讀）`;
       if (!net.lastState) {
-        root.innerHTML = `<p class="hint">👀 觀戰房 ${escHtml(m.code)}：等待雙方開局…房主 ${escHtml(net.nicknames[0] || '（未設定暱稱）')}。觀戰唯讀，雙方手牌隱藏。</p>
+        root.innerHTML = `<p class="hint">👀 觀戰房 ${escHtml(m.code)}：等待雙方開局…房主 ${escHtml(net.nicknames[0] || '（未設定暱稱）')}。雙方手牌隱藏；開局後可送彈幕/觀戰表情。</p>
           <button id="spectate-quit-btn" type="button">離開觀戰</button>`;
         root.querySelector('#spectate-quit-btn').onclick = () => {
+          document.getElementById('danmaku-layer')?.replaceChildren();
           net.intentionalClose = true;
           net.leaveSpectate();
           net.ws?.close();
@@ -2263,7 +2367,7 @@ export function initPlayTab({ db, deckStore, startersData }) {
         if (net.intentionalClose) return;
         try {
           await net.connect();
-          net.rejoinRoom(net.roomCode, net.token, nickname);
+          net.rejoinRoom(net.roomCode, net.token, nickname, ownFriendId());
           return; // 成功後由 rejoined 事件切成「已重連」橫幅
         } catch { /* 繼續重試 */ }
       }
@@ -2301,11 +2405,11 @@ export function initPlayTab({ db, deckStore, startersData }) {
     });
     if (resume) {
       net.token = resume.token;
-      net.rejoinRoom(resume.code, resume.token, nickname || loadNickname().name);
+      net.rejoinRoom(resume.code, resume.token, nickname || loadNickname().name, ownFriendId());
     } else if (spectate) net.spectateRoom(spectate, nickname);
-    else if (queue) net.queueJoin(deck, nickname, loadRank().rating);
-    else if (join) net.joinRoom(join, deck, nickname);
-    else net.createRoom(deck, { isPublic, nickname });
+    else if (queue) net.queueJoin(deck, nickname, loadRank().rating, ownFriendId());
+    else if (join) net.joinRoom(join, deck, nickname, ownFriendId());
+    else net.createRoom(deck, { isPublic, nickname, friendId: ownFriendId() });
   }
 
   function openCardZoom(card) {

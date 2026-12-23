@@ -68,7 +68,7 @@ export class NetClient {
   constructor(url) {
     this.url = url;
     this.ws = null;
-    this.handlers = { state: [], error: [], room_created: [], joined: [], rejoined: [], opponent_joined: [], opponent_left: [], opponent_disconnected: [], opponent_reconnected: [], rematch_waiting: [], rematch_requested: [], rematch_declined: [], rematch_started: [], chat: [], emote: [], queue_joined: [], queue_left: [], match_found: [], lobby_info: [], lobby_chat: [], lobby_chat_history: [], lobby_chat_reported: [], lobby_chat_removed: [], spectator_joined: [], spectator_left: [], spectator_count: [], spectator_rematch: [], room_closed: [], tourn_state: [], tourn_match: [], tourn_left: [], push_result: [], friend_presence: [], friend_presence_update: [], friend_challenge: [], friend_challenge_result: [], open: [], close: [] };
+    this.handlers = { state: [], error: [], room_created: [], joined: [], rejoined: [], opponent_joined: [], opponent_left: [], opponent_disconnected: [], opponent_reconnected: [], rematch_waiting: [], rematch_requested: [], rematch_declined: [], rematch_started: [], chat: [], emote: [], queue_joined: [], queue_left: [], match_found: [], lobby_info: [], lobby_chat: [], lobby_chat_history: [], lobby_chat_reported: [], lobby_chat_removed: [], spectator_joined: [], spectator_left: [], spectator_count: [], spectator_rematch: [], danmaku: [], spectator_emote: [], room_closed: [], tourn_state: [], tourn_match: [], tourn_left: [], push_result: [], friend_presence: [], friend_presence_update: [], friend_challenge: [], friend_challenge_result: [], open: [], close: [] };
   }
 
   on(type, cb) {
@@ -104,13 +104,13 @@ export class NetClient {
     this.ws.send(JSON.stringify(obj));
   }
 
-  createRoom(deck, { isPublic = false, nickname = '' } = {}) {
-    this.send({ type: 'create_room', deck, public: isPublic === true, nickname });
+  createRoom(deck, { isPublic = false, nickname = '', friendId = '' } = {}) {
+    this.send({ type: 'create_room', deck, public: isPublic === true, nickname, friendId });
   }
 
   // 隨機配對（排位）：帶本機段位分，伺服器優先配接近分數者（rank.js）。
-  queueJoin(deck, nickname = '', rating = 0) {
-    this.send({ type: 'queue_join', deck, nickname, rating });
+  queueJoin(deck, nickname = '', rating = 0, friendId = '') {
+    this.send({ type: 'queue_join', deck, nickname, rating, friendId });
   }
 
   queueLeave() {
@@ -149,15 +149,16 @@ export class NetClient {
     this.send({ type: 'friend_challenge', toFriendId, roomCode });
   }
 
-  joinRoom(code, deck, nickname = '') {
-    this.send({ type: 'join_room', code, deck, nickname });
+  joinRoom(code, deck, nickname = '', friendId = '') {
+    this.send({ type: 'join_room', code, deck, nickname, friendId });
   }
 
-  rejoinRoom(code, token, nickname = '') {
-    this.send({ type: 'rejoin_room', code, token, nickname });
+  rejoinRoom(code, token, nickname = '', friendId = '') {
+    this.send({ type: 'rejoin_room', code, token, nickname, friendId });
   }
 
-  // 觀戰：唯讀加入房間（雙方手牌由伺服器遮蔽；不能操作/傳訊息，可看聊天）。
+  // 觀戰：唯讀加入房間（雙方手牌由伺服器遮蔽；不能操作，可看聊天，
+  // 可送彈幕/觀戰表情，見下方 danmaku/spectatorEmote）。
   spectateRoom(code, nickname = '') {
     this.send({ type: 'spectate_room', code, nickname });
   }
@@ -180,6 +181,16 @@ export class NetClient {
 
   emote(emoteId) {
     this.send({ type: 'emote', emoteId });
+  }
+
+  // 觀戰彈幕/表情（批次17）：僅觀戰中可送，server 廣播給同房玩家+觀戰者
+  // （含自己，client 不本地回顯）；限長 60 字、10 秒最多 3 則（共用視窗）。
+  danmaku(text) {
+    this.send({ type: 'danmaku', text });
+  }
+
+  spectatorEmote(emoteId) {
+    this.send({ type: 'spectator_emote', emoteId });
   }
 
   // 投降（server 驗證對局未結束後判對手獲勝）。UI 端要先跳確認。

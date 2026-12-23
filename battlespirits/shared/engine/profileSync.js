@@ -16,6 +16,11 @@
 //   achievementsSeen: [achievementId...], // 成就已看過清單（批次11，聯集）
 //   storyProgress: { cleared: { [stageId]: { clearedAt, turns, deckName,
 //                      attempts, updatedAt } }, updatedAt }, // 故事通關（批次16）
+//   friends: { list: [{ id, nickname, note, addedAt, updatedAt }],
+//              tombstones: [{ id, deletedAt }] }, // 好友列表（批次17）
+//   weeklyPass: { currentWeekKey, history: [{ weekKey, points,
+//                 completedTaskIds, settledAt }], equipped, updatedAt },
+//                 // 每週任務歷史/裝備（批次17；本週進度由戰績推導不存）
 //   updatedAt,
 // }
 //
@@ -32,6 +37,15 @@
 //     取較高分，空裝置（0 分、時間 0）不會洗掉雲端段位（見 rank.js）。
 //   - favoriteCards 逐卡以 updatedAt 較新者勝，取消收藏（starred:false）
 //     是墓碑、會傳播到其他裝置；平手保留收藏（starred 勝）。
+//   - friends 依好友 ID 取聯集，同 ID 以 updatedAt 較新者勝（暱稱/備註
+//     跟著較新者）；刪除靠墓碑傳播（deletedAt >= 好友 updatedAt 時刪除，
+//     墓碑保留 180 天/上限 200 筆，同牌組墓碑限制：太久沒同步的裝置
+//     可能讓已刪好友復活）。刪除後重新加好友（updatedAt 較新）會勝過墓碑。
+//     注意：同步的是「我的好友列表」，不含自己的好友身分 ID——換裝置
+//     還原列表後，自己的好友碼仍是新裝置產生的那組（好友那邊存的舊 ID
+//     不會自動更新），要在好友面板把新碼傳給朋友重新加。
+//   - weeklyPass history 依 weekKey 聯集取較高分（結算快照只升不降）；
+//     equipped（頭像框/稱號）以 updatedAt 較新者勝；currentWeekKey 取較新週。
 //   - storyProgress 已通關關卡取聯集（任一裝置通關即通關）；每關
 //     clearedAt 取最早（首次通關）、turns 取最少（最佳紀錄，deckName
 //     跟著最佳那場）、attempts 取 max（兩台裝置嘗試次數不相加，避免
@@ -51,6 +65,9 @@ export const PROFILE_SYNC_LIMITS = {
   maxSeasonHistory: 24,
   maxAchievementsSeen: 200,
   maxStoryStages: 64, // 故事關卡紀錄上限（現 20 關，預留擴充；超過保留較新者）
+  maxFriends: 100, // 好友列表上限（與 client friends.js MAX_FRIENDS 一致）
+  maxFriendTombstones: 200, // 好友刪除墓碑上限（保留最新，180 天過期修剪）
+  maxWeeklyHistory: 52, // 每週任務歷史上限（一年）
   maxPayloadBytes: 384 * 1024, // profile 部分 JSON 上限（牌組部分另有 deckSync 上限）
 };
 
@@ -107,6 +124,8 @@ export function emptyProfile() {
     season: emptySeasonSync(),
     achievementsSeen: [],
     storyProgress: emptyStoryProgress(),
+    friends: emptyFriendsSync(),
+    weeklyPass: emptyWeeklyPassSync(),
     updatedAt: 0,
   };
 }
@@ -163,6 +182,12 @@ function sanitizeMatchRecord(raw) {
     turns: Number.isFinite(raw.turns) && raw.turns > 0 ? Math.min(999, Math.floor(raw.turns)) : null,
     aiDifficulty: AI_DIFFICULTIES.includes(raw.aiDifficulty) ? raw.aiDifficulty : null,
     endReason: cleanString(raw.endReason, 32) || 'game-end',
+    // 批次17 好友對戰戰績：線上對手暱稱/好友 ID（舊紀錄沒有 → null，
+    // 好友戰績只算有記錄到的場次，不硬猜）。好友 ID 為公開識別碼，
+    // 無帳號驗證、可能被冒名（見 friends.js 限制說明）。
+    opponentNickname: cleanString(raw.opponentNickname, 24),
+    opponentFriendId: FRIEND_ID_RE.test(String(raw.opponentFriendId || ''))
+      ? String(raw.opponentFriendId) : null,
   };
 }
 
@@ -416,6 +441,150 @@ export function mergeStoryProgress(local, remote, { now = Date.now() } = {}) {
   );
 }
 
+// ---- 好友列表同步（批次17）----
+// friends = { list: [{ id, nickname, note, addedAt, updatedAt }],
+//             tombstones: [{ id, deletedAt }] }
+// id 為好友碼的 6 碼 ID（字元集與 client friends.js 一致）；好友碼本身
+// 可由暱稱+ID 重組，不需同步整串碼。
+const FRIEND_ID_RE = /^[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{6}$/;
+const FRIEND_TOMBSTONE_RETENTION_MS = 180 * 24 * 60 * 60 * 1000;
+
+export function emptyFriendsSync() {
+  return { list: [], tombstones: [] };
+}
+
+function cleanFriendText(value, maxLength) {
+  if (typeof value !== 'string') return '';
+  return value.replace(/[\u0000-\u001f\u007f<>&"']/g, '').replace(/\s+/g, ' ')
+    .trim().slice(0, maxLength);
+}
+
+export function sanitizeFriendsSync(raw, { now = Date.now() } = {}) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return emptyFriendsSync();
+  const tombById = new Map();
+  for (const t of Array.isArray(raw.tombstones) ? raw.tombstones : []) {
+    if (!t || !FRIEND_ID_RE.test(String(t.id || ''))) continue;
+    const deletedAt = cleanTimestamp(t.deletedAt, now);
+    if (!deletedAt || deletedAt < now - FRIEND_TOMBSTONE_RETENTION_MS) continue;
+    const prev = tombById.get(t.id);
+    if (!prev || deletedAt > prev.deletedAt) tombById.set(t.id, { id: t.id, deletedAt });
+  }
+  const byId = new Map();
+  for (const f of Array.isArray(raw.list) ? raw.list : []) {
+    if (!f || !FRIEND_ID_RE.test(String(f.id || ''))) continue;
+    const entry = {
+      id: f.id,
+      nickname: cleanFriendText(f.nickname, 16) || '玩家',
+      note: cleanFriendText(f.note, 40),
+      addedAt: cleanTimestamp(f.addedAt, now),
+      updatedAt: cleanTimestamp(f.updatedAt, now),
+    };
+    const prev = byId.get(entry.id);
+    if (!prev || entry.updatedAt > prev.updatedAt) byId.set(entry.id, entry);
+  }
+  // 墓碑判定：deletedAt >= 好友 updatedAt → 已刪除，不進 list；
+  // 好友較新（刪除後重新加）→ 存活，且舊墓碑一併丟棄避免反覆拉扯。
+  const list = [];
+  for (const entry of byId.values()) {
+    const tomb = tombById.get(entry.id);
+    if (tomb && tomb.deletedAt >= entry.updatedAt) continue;
+    if (tomb) tombById.delete(entry.id);
+    list.push(entry);
+  }
+  list.sort((a, b) => (a.addedAt - b.addedAt) || a.id.localeCompare(b.id));
+  const tombstones = [...tombById.values()]
+    .sort((a, b) => b.deletedAt - a.deletedAt)
+    .slice(0, PROFILE_SYNC_LIMITS.maxFriendTombstones);
+  return { list: list.slice(0, PROFILE_SYNC_LIMITS.maxFriends), tombstones };
+}
+
+/** 合併兩份好友列表：聯集、較新勝、墓碑傳播刪除。輸入先 sanitize。 */
+export function mergeFriendsSync(local, remote, { now = Date.now() } = {}) {
+  const a = sanitizeFriendsSync(local, { now });
+  const b = sanitizeFriendsSync(remote, { now });
+  const merged = sanitizeFriendsSync({
+    list: [...a.list, ...b.list],
+    tombstones: [...a.tombstones, ...b.tombstones],
+  }, { now });
+  const localIds = new Set(a.list.map((f) => f.id));
+  const mergedIds = new Set(merged.list.map((f) => f.id));
+  return {
+    friends: merged,
+    added: merged.list.filter((f) => !localIds.has(f.id)).length,
+    removed: a.list.filter((f) => !mergedIds.has(f.id)).length,
+  };
+}
+
+// ---- 每週任務/獎勵軌同步（批次17）----
+// weeklyPass = { currentWeekKey, history: [{ weekKey, points,
+//   completedTaskIds, settledAt }], equipped: { frameId, title, badge,
+//   updatedAt } | null, updatedAt }，形狀同 client/js/weeklyPass.js。
+// 本週進度由戰績/每日紀錄推導、不進同步；只同步歷史快照與裝備。
+const WEEK_KEY_RE = /^\d{4}-\d{2}-\d{2}$/;
+const WEEKLY_FRAME_IDS = ['bronze', 'silver', 'gold', 'rainbow', 'crown'];
+const WEEKLY_TASK_ID_RE = /^[a-z0-9][a-z0-9-]{0,31}$/;
+
+function isWeekKeySync(v) {
+  if (typeof v !== 'string' || !WEEK_KEY_RE.test(v)) return false;
+  const d = new Date(`${v}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.getUTCDay() === 1; // 週一
+}
+
+export function emptyWeeklyPassSync() {
+  return { currentWeekKey: null, history: [], equipped: null, updatedAt: 0 };
+}
+
+export function sanitizeWeeklyPassSync(raw, { now = Date.now() } = {}) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return emptyWeeklyPassSync();
+  const byWeek = new Map();
+  for (const h of Array.isArray(raw.history) ? raw.history : []) {
+    if (!h || !isWeekKeySync(h.weekKey)) continue;
+    const entry = {
+      weekKey: h.weekKey,
+      points: Number.isFinite(h.points) ? Math.min(100, Math.max(0, Math.floor(h.points))) : 0,
+      completedTaskIds: [...new Set((Array.isArray(h.completedTaskIds) ? h.completedTaskIds : [])
+        .filter((id) => typeof id === 'string' && WEEKLY_TASK_ID_RE.test(id)))].slice(0, 16),
+      settledAt: cleanTimestamp(h.settledAt, now),
+    };
+    const prev = byWeek.get(entry.weekKey);
+    if (!prev || entry.points > prev.points) byWeek.set(entry.weekKey, entry);
+  }
+  const history = [...byWeek.values()]
+    .sort((a, b) => b.weekKey.localeCompare(a.weekKey))
+    .slice(0, PROFILE_SYNC_LIMITS.maxWeeklyHistory);
+  let equipped = null;
+  if (raw.equipped && typeof raw.equipped === 'object'
+    && WEEKLY_FRAME_IDS.includes(raw.equipped.frameId)) {
+    equipped = {
+      frameId: raw.equipped.frameId,
+      title: cleanString(raw.equipped.title, 24) || '',
+      badge: cleanString(raw.equipped.badge, 8) || '',
+      updatedAt: cleanTimestamp(raw.equipped.updatedAt, now),
+    };
+  }
+  return {
+    currentWeekKey: isWeekKeySync(raw.currentWeekKey) ? raw.currentWeekKey : null,
+    history,
+    equipped,
+    updatedAt: cleanTimestamp(raw.updatedAt, now),
+  };
+}
+
+/** 合併兩份每週狀態：歷史聯集取高分、裝備較新勝、週鍵取較新。 */
+export function mergeWeeklyPassSync(local, remote, { now = Date.now() } = {}) {
+  const a = sanitizeWeeklyPassSync(local, { now });
+  const b = sanitizeWeeklyPassSync(remote, { now });
+  const equippedFrom = (b.equipped?.updatedAt || 0) > (a.equipped?.updatedAt || 0) ? b : a;
+  const weeklyPass = sanitizeWeeklyPassSync({
+    currentWeekKey: [a.currentWeekKey, b.currentWeekKey].filter(Boolean).sort().at(-1) || null,
+    history: [...a.history, ...b.history],
+    equipped: equippedFrom.equipped,
+    updatedAt: Math.max(a.updatedAt, b.updatedAt),
+  }, { now });
+  return { weeklyPass, historyAdded: weeklyPass.history
+    .filter((h) => !a.history.some((x) => x.weekKey === h.weekKey)).length };
+}
+
 function sortMatchRecords(records) {
   return records.sort((a, b) =>
     (Date.parse(b.finishedAt) - Date.parse(a.finishedAt))
@@ -468,6 +637,9 @@ export function sanitizeProfile(raw, { now = Date.now() } = {}) {
     achievementsSeen: sanitizeAchievementsSeen(raw.achievementsSeen),
     // 舊 profile 無 storyProgress 欄位 → 空進度（相容，不洗掉雲端進度）。
     storyProgress: sanitizeStoryProgress(raw.storyProgress, { now }),
+    // 舊 profile 無 friends/weeklyPass（批次17 前）→ 空（相容，不洗掉雲端）。
+    friends: sanitizeFriendsSync(raw.friends, { now }),
+    weeklyPass: sanitizeWeeklyPassSync(raw.weeklyPass, { now }),
     updatedAt: cleanTimestamp(raw.updatedAt, now),
   };
 }
@@ -540,6 +712,8 @@ export function mergeProfiles(local, remote, { now = Date.now() } = {}) {
   const storyProgress = mergeStoryProgress(a.storyProgress, b.storyProgress, { now });
   const storyClearedAdded = Object.keys(storyProgress.cleared)
     .filter((id) => !(id in a.storyProgress.cleared)).length;
+  const friendsMerge = mergeFriendsSync(a.friends, b.friends, { now });
+  const weeklyMerge = mergeWeeklyPassSync(a.weeklyPass, b.weeklyPass, { now });
 
   const profile = {
     version: 1,
@@ -552,6 +726,8 @@ export function mergeProfiles(local, remote, { now = Date.now() } = {}) {
     season,
     achievementsSeen,
     storyProgress,
+    friends: friendsMerge.friends,
+    weeklyPass: weeklyMerge.weeklyPass,
     updatedAt: Math.max(a.updatedAt, b.updatedAt, now),
   };
   return {
@@ -572,6 +748,11 @@ export function mergeProfiles(local, remote, { now = Date.now() } = {}) {
       achievementsSeenTotal: achievementsSeen.length,
       storyClearedAdded,
       storyClearedTotal: Object.keys(storyProgress.cleared).length,
+      friendsAdded: friendsMerge.added,
+      friendsRemoved: friendsMerge.removed,
+      friendsTotal: friendsMerge.friends.list.length,
+      weeklyHistoryAdded: weeklyMerge.historyAdded,
+      weeklyHistoryTotal: weeklyMerge.weeklyPass.history.length,
     },
   };
 }

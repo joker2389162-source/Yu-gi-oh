@@ -9,6 +9,7 @@
 import {
   sanitizeNickname, validateNickname, sanitizeProfile, mergeProfiles,
   sanitizeFavoriteCards, favoriteCardIds,
+  sanitizeFriendsSync, sanitizeWeeklyPassSync,
 } from '../../shared/engine/profileSync.js';
 import { loadRankSync, replaceRank } from '../../shared/engine/rank.js';
 import { loadMatchRecords, replaceMatchRecords } from './matchRecords.js';
@@ -16,6 +17,48 @@ import { loadDailyRecords, replaceDailyRecords } from './dailyChallenge.js';
 import { loadSeasonState, replaceSeasonState, seasonSyncPayload, seasonStateFromSync } from './season.js';
 import { loadSeenAchievements, replaceSeenAchievements } from './achievements.js';
 import { loadStoryProgress, replaceStoryProgress } from './story.js';
+
+// 好友/每週狀態的同步讀寫直接操作 localStorage 鍵＋shared sanitize，
+// 不 import friends.js/weeklyPass.js——profile.js 在首屏模組圖裡，
+// 好友面板（含 netClient）維持批次16 的懶載入，不進首屏。
+// 鍵名與 friends.js（bs_friends_v1/bs_friend_tombstones_v1）、
+// weeklyPass.js（bs_weekly_pass_v1）一致；好友碼在 friends.js 讀取時
+// 由暱稱+ID 重組，這裡寫回不需存 code。
+const FRIENDS_KEY = 'bs_friends_v1';
+const FRIEND_TOMBSTONES_KEY = 'bs_friend_tombstones_v1';
+const WEEKLY_PASS_KEY = 'bs_weekly_pass_v1';
+
+function readJsonKey(storage, key, fallback) {
+  try {
+    const parsed = JSON.parse(storage?.getItem(key) || 'null');
+    return parsed ?? fallback;
+  } catch {
+    return fallback;
+  }
+}
+function writeJsonKey(storage, key, value) {
+  try { storage?.setItem(key, JSON.stringify(value)); } catch { /* 配額滿不擋同步流程 */ }
+}
+function exportFriendsSyncPayload(storage) {
+  return sanitizeFriendsSync({
+    list: readJsonKey(storage, FRIENDS_KEY, []),
+    tombstones: readJsonKey(storage, FRIEND_TOMBSTONES_KEY, []),
+  });
+}
+function replaceFriendsFromSync(friendsSync, storage) {
+  const clean = sanitizeFriendsSync(friendsSync);
+  writeJsonKey(storage, FRIENDS_KEY, clean.list);
+  writeJsonKey(storage, FRIEND_TOMBSTONES_KEY, clean.tombstones);
+  return clean;
+}
+function exportWeeklySyncPayload(storage) {
+  return sanitizeWeeklyPassSync(readJsonKey(storage, WEEKLY_PASS_KEY, null));
+}
+function replaceWeeklyFromSync(weeklySync, storage) {
+  const clean = sanitizeWeeklyPassSync(weeklySync);
+  writeJsonKey(storage, WEEKLY_PASS_KEY, clean);
+  return clean;
+}
 
 export const NICKNAME_KEY = 'bs_nickname_v1';
 export const FAVORITE_CARDS_KEY = 'bs_favorite_cards_v1';
@@ -118,7 +161,7 @@ export function replaceFavoriteCards(favoriteCards, storage = defaultStorage()) 
   return cleaned;
 }
 
-/** 組裝上傳用 profile：暱稱＋戰績＋每日挑戰＋段位分＋卡片收藏＋故事進度。 */
+/** 組裝上傳用 profile：暱稱＋戰績＋每日挑戰＋段位分＋卡片收藏＋故事進度＋好友列表＋每週歷史。 */
 export function exportProfilePayload(storage = defaultStorage()) {
   const { name, updatedAt } = loadNickname(storage);
   return sanitizeProfile({
@@ -132,6 +175,8 @@ export function exportProfilePayload(storage = defaultStorage()) {
     season: seasonSyncPayload(loadSeasonState(storage)),
     achievementsSeen: [...loadSeenAchievements(storage)],
     storyProgress: loadStoryProgress(storage), // 批次16：通關聯集/最佳紀錄取優
+    friends: exportFriendsSyncPayload(storage), // 批次17：好友聯集/刪除墓碑（不含自己身分 ID）
+    weeklyPass: exportWeeklySyncPayload(storage), // 批次17：每週歷史/裝備
     updatedAt: Date.now(),
   });
 }
@@ -151,6 +196,8 @@ export function mergeRemoteProfile(remote, storage = defaultStorage()) {
   replaceSeasonState(seasonStateFromSync(profile.season), storage); // 賽季峰值取高、已確認結算不重跳
   replaceSeenAchievements(profile.achievementsSeen, storage); // 成就已看過聯集
   replaceStoryProgress(profile.storyProgress, storage); // 故事通關聯集/最佳紀錄取優（未知關卡 id 在寫回時丟棄）
+  replaceFriendsFromSync(profile.friends, storage); // 好友聯集/墓碑刪除寫回（自己的身分 ID 不受影響）
+  replaceWeeklyFromSync(profile.weeklyPass, storage); // 每週歷史聯集/裝備較新勝
   // 暱稱連同它的更新時間一起寫回，之後再上傳不會把舊暱稱當新暱稱壓回去。
   writeNickname(profile.nickname, profile.nicknameUpdatedAt, storage);
   return stats;

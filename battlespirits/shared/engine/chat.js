@@ -5,19 +5,65 @@
 export const CHAT_MAX_LENGTH = 200;
 export const CHAT_RATE_LIMIT = { maxMessages: 5, windowMs: 10_000 }; // 每 10 秒最多 5 則
 
+// 對局表情包（批次17 擴充）：玩家對局中一鍵送出，server 只認白名單 id，
+// 轉發 label+icon 給同房對手與觀戰者。舊 id 保留不變（相容舊 client）。
 export const EMOTES = [
-  { id: 'good-play', label: '好牌！' },
-  { id: 'thanks', label: '謝謝' },
-  { id: 'gg', label: '打得好（GG）' },
-  { id: 'sorry', label: '抱歉' },
-  { id: 'thinking', label: '讓我想一下…' },
-  { id: 'surrender', label: '我要認輸了' },
-  { id: 'hello', label: '你好！' },
-  { id: 'rematch', label: '再來一場？' },
+  { id: 'good-play', label: '好牌！', icon: '👏' },
+  { id: 'thanks', label: '謝謝', icon: '🙏' },
+  { id: 'gg', label: '打得好（GG）', icon: '🏆' },
+  { id: 'sorry', label: '抱歉', icon: '😅' },
+  { id: 'thinking', label: '讓我想一下…', icon: '🤔' },
+  { id: 'surrender', label: '我要認輸了', icon: '🏳️' },
+  { id: 'hello', label: '你好！', icon: '👋' },
+  { id: 'rematch', label: '再來一場？', icon: '🔁' },
+  { id: 'wow', label: '哇！', icon: '😲' },
+  { id: 'thumbs-up', label: '讚！', icon: '👍' },
+  { id: 'oops', label: '失誤了…', icon: '💦' },
+  { id: 'lets-go', label: '來吧！', icon: '⚔️' },
 ];
 
 export function emoteLabel(id) {
   return EMOTES.find((e) => e.id === id)?.label || null;
+}
+
+export function emoteIcon(id) {
+  return EMOTES.find((e) => e.id === id)?.icon || null;
+}
+
+// 觀戰表情（批次17）：觀戰者只能送這組預設表情＋短彈幕，不能自由聊天，
+// 避免觀戰席變成第二個聊天室干擾玩家；server 廣播給同房玩家與觀戰者。
+export const SPECTATOR_EMOTES = [
+  { id: 'spec-cheer', label: '加油！', icon: '📣' },
+  { id: 'spec-fire', label: '精彩！', icon: '🔥' },
+  { id: 'spec-clap', label: '拍手', icon: '👏' },
+  { id: 'spec-wow', label: '哇！', icon: '😲' },
+  { id: 'spec-gg', label: 'GG', icon: '🏆' },
+  { id: 'spec-heart', label: '愛心', icon: '❤️' },
+];
+
+export function spectatorEmoteLabel(id) {
+  return SPECTATOR_EMOTES.find((e) => e.id === id)?.label || null;
+}
+
+export function spectatorEmoteIcon(id) {
+  return SPECTATOR_EMOTES.find((e) => e.id === id)?.icon || null;
+}
+
+// 觀戰彈幕（批次17）：短句漂浮顯示，限長比聊天嚴（60 字）、限頻比聊天嚴
+// （10 秒最多 3 則，彈幕與觀戰表情共用同一條頻率視窗，防洗版）。
+// 彈幕不保存、重連不重播；玩家端可關閉彈幕顯示（client 本機設定）。
+export const DANMAKU_MAX_LENGTH = 60;
+export const DANMAKU_RATE_LIMIT = { maxMessages: 3, windowMs: 10_000 };
+
+/** 驗證彈幕文字：去控制字元/換行、壓空白、限長。回傳 { ok, text } 或錯誤。 */
+export function sanitizeDanmakuText(raw) {
+  if (typeof raw !== 'string') return { ok: false, error: '彈幕格式錯誤' };
+  const text = raw.replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!text) return { ok: false, error: '彈幕不能是空的' };
+  if ([...text].length > DANMAKU_MAX_LENGTH) {
+    return { ok: false, error: `彈幕太長（上限 ${DANMAKU_MAX_LENGTH} 字）` };
+  }
+  return { ok: true, text };
 }
 
 /** 驗證聊天文字：回傳 { ok, text } 或 { ok:false, error }。 */
@@ -32,12 +78,21 @@ export function sanitizeChatText(raw) {
 }
 
 /** 滑動視窗頻率限制：times 為既有時間戳陣列（會被就地修剪）。 */
-export function chatRateAllowed(times, now = Date.now()) {
-  const cutoff = now - CHAT_RATE_LIMIT.windowMs;
+export function rateAllowed(times, now = Date.now(), limit = CHAT_RATE_LIMIT) {
+  const cutoff = now - limit.windowMs;
   while (times.length && times[0] <= cutoff) times.shift();
-  if (times.length >= CHAT_RATE_LIMIT.maxMessages) return false;
+  if (times.length >= limit.maxMessages) return false;
   times.push(now);
   return true;
+}
+
+export function chatRateAllowed(times, now = Date.now()) {
+  return rateAllowed(times, now, CHAT_RATE_LIMIT);
+}
+
+/** 觀戰彈幕/表情限頻（比聊天嚴，見 DANMAKU_RATE_LIMIT）。 */
+export function danmakuRateAllowed(times, now = Date.now()) {
+  return rateAllowed(times, now, DANMAKU_RATE_LIMIT);
 }
 
 /** client 顯示判定：靜音對手時不顯示其訊息/表情；自己的永遠顯示。 */

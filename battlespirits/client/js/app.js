@@ -266,6 +266,23 @@ async function main() {
         friendsBtn.setAttribute('aria-expanded', 'false');
       }
     });
+    // 每週任務跨週結算（批次17）：idle 背景把已結束週次結算進歷史，
+    // 不用先開戰績頁；本週進度在戰績頁即時推導顯示。
+    onIdle(async () => {
+      try {
+        const [{ rolloverWeeklyPass }, { loadMatchRecords }, { loadDailyRecords }, { loadStoryProgress }] = await Promise.all([
+          import('./weeklyPass.js'),
+          import('./matchRecords.js'),
+          import('./dailyChallenge.js'),
+          import('./story.js'),
+        ]);
+        rolloverWeeklyPass({
+          records: loadMatchRecords(),
+          dailyRecords: loadDailyRecords(),
+          storyProgress: loadStoryProgress(),
+        });
+      } catch { /* 結算失敗下次開頁/開戰績頁再補，不影響首屏 */ }
+    });
     onIdle(() => {
       try {
         const friends = JSON.parse(localStorage.getItem('bs_friends_v1') || '[]');

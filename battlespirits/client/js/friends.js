@@ -6,7 +6,13 @@
 //   在線狀態/挑戰信令都以 ID 為鍵，不因改名失效。
 // - 校驗碼擋打錯字；解析可從整段分享文字或 ?friend= 連結裡撈出好友碼。
 // - 好友列表存 localStorage（bs_friends_v1，上限 100），可刪、可改備註；
-//   純本機資料，不上傳伺服器（換裝置要用同步碼/重新加好友）。
+//   批次17 起隨同步碼 profile 雲端備份（聯集合併、刪除墓碑傳播，見
+//   shared/engine/profileSync.js friends 欄位）。注意：同步的是好友
+//   列表，不含自己的好友身分 ID——換裝置還原列表後自己的好友碼是新
+//   裝置產生的那組，要把新碼傳給朋友重新加（在線/挑戰以新 ID 為準）。
+// - 好友對戰戰績（批次17）：線上對局結束時戰績紀錄附對手好友 ID/暱稱
+//   （playUI 寫入 matchRecords），面板依 ID（優先）或暱稱（無 ID 的
+//   紀錄）彙總每位好友的勝敗；舊紀錄沒有對手欄位，不計入。
 // - 挑戰：選牌組→用既有 create_room 建私人房→產生 ?room=XXXX&friend=自己好友碼
 //   的邀請連結複製/分享；好友在線時另走伺服器信令即時通知（friend_challenge），
 //   對方點「接受挑戰」開邀請連結選牌組加入（不自動加入，避免用錯牌組）。
@@ -21,9 +27,13 @@
 // 純函式（好友碼/列表 CRUD/連結）與 DOM 分離，storage 可注入，方便 Node 測試。
 import { NetClient, buildRoomInviteUrl, normalizeRoomCode } from './netClient.js';
 import { savedOrDefaultServerUrl } from './serverUrl.js';
+import { sanitizeFriendsSync } from '../../shared/engine/profileSync.js';
+import { loadMatchRecords } from './matchRecords.js';
+import { equippedWeeklyReward } from './weeklyPass.js';
 
 export const FRIEND_IDENTITY_KEY = 'bs_friend_identity_v1';
 export const FRIENDS_KEY = 'bs_friends_v1';
+export const FRIEND_TOMBSTONES_KEY = 'bs_friend_tombstones_v1'; // 雲端同步刪除墓碑
 export const MAX_FRIENDS = 100;
 export const FRIEND_CODE_PREFIX = 'BSF1';
 // 去掉易混淆字元（0/O、1/I/L）的隨機 ID 字元集。
@@ -189,6 +199,25 @@ function saveFriends(friends, storage) {
   }
 }
 
+/** 讀好友刪除墓碑 [{ id, deletedAt }]（雲端同步傳播刪除用，批次17）。 */
+export function loadFriendTombstones(storage = defaultStorage()) {
+  try {
+    const parsed = JSON.parse(storage?.getItem(FRIEND_TOMBSTONES_KEY) || '[]');
+    return sanitizeFriendsSync({ list: [], tombstones: parsed }).tombstones;
+  } catch {
+    return [];
+  }
+}
+
+function saveFriendTombstones(tombstones, storage) {
+  try {
+    storage?.setItem(FRIEND_TOMBSTONES_KEY, JSON.stringify(tombstones));
+    return true;
+  } catch {
+    return false; // 墓碑存不下只影響跨裝置刪除傳播
+  }
+}
+
 /**
  * 加好友：輸入好友碼（或含碼的分享文字/連結）＋選填備註。
  * 已存在同 ID 時更新暱稱/碼/備註並回 duplicate:true，不重複新增。
@@ -215,16 +244,88 @@ export function addFriend(input, { note = '', ownId = '', storage = defaultStora
   };
   friends.push(friend);
   saveFriends(friends, storage);
+  // 刪除後重新加：清掉舊墓碑，同步時不會被自己的刪除紀錄又刪掉。
+  const tombstones = loadFriendTombstones(storage).filter((t) => t.id !== parsed.id);
+  saveFriendTombstones(tombstones, storage);
   return { ok: true, duplicate: false, friend, friends };
 }
 
-/** 刪好友。回傳是否真的刪到。 */
-export function removeFriend(id, storage = defaultStorage()) {
+/** 刪好友並寫墓碑（同步時傳播刪除到其他裝置）。回傳是否真的刪到。 */
+export function removeFriend(id, storage = defaultStorage(), now = Date.now()) {
   const friends = loadFriends(storage);
   const next = friends.filter((f) => f.id !== id);
   if (next.length === friends.length) return false;
   saveFriends(next, storage);
+  const tombstones = loadFriendTombstones(storage).filter((t) => t.id !== id);
+  tombstones.push({ id, deletedAt: now });
+  saveFriendTombstones(tombstones.slice(-200), storage);
   return true;
+}
+
+/** 同步用好友 payload（profileSync friends 形狀）：列表＋刪除墓碑。 */
+export function exportFriendsSyncPayload(storage = defaultStorage()) {
+  return sanitizeFriendsSync({
+    list: loadFriends(storage).map((f) => ({
+      id: f.id, nickname: f.nickname, note: f.note,
+      addedAt: f.addedAt, updatedAt: f.updatedAt,
+    })),
+    tombstones: loadFriendTombstones(storage),
+  });
+}
+
+/**
+ * 把雲端合併後的好友列表寫回本機（同步碼下載/上傳回傳走這裡）：
+ * 好友碼由暱稱+ID 重組；墓碑一併保存，之後上傳不會把已刪好友復活。
+ * 回傳寫回的好友陣列（含 code）。
+ */
+export function replaceFriendsFromSync(friendsSync, storage = defaultStorage()) {
+  const clean = sanitizeFriendsSync(friendsSync);
+  const friends = clean.list.map((f) => ({ ...f, code: buildFriendCode(f.nickname, f.id) }));
+  saveFriends(friends, storage);
+  saveFriendTombstones(clean.tombstones, storage);
+  return friends;
+}
+
+/**
+ * 好友對戰戰績彙總（純函式）：records 為戰績陣列，friends 為好友列表。
+ * 對手以 opponentFriendId 對好友 ID（優先）；紀錄沒有 ID 時退回
+ * opponentNickname 與好友暱稱完全相同才計（暱稱可重複/可改名，屬
+ * 輔助判定，UI 文案有說明）。只算有勝負視角的紀錄。
+ * 回傳 Map<friendId, { games, wins, losses, winRate, lastPlayedAt }>。
+ */
+export function computeFriendBattleStats(records, friends) {
+  const stats = new Map((Array.isArray(friends) ? friends : []).map((f) => [f.id, {
+    games: 0, wins: 0, losses: 0, winRate: null, lastPlayedAt: null,
+  }]));
+  const byNickname = new Map();
+  for (const f of Array.isArray(friends) ? friends : []) {
+    if (f.nickname && !byNickname.has(f.nickname)) byNickname.set(f.nickname, f.id);
+  }
+  for (const r of Array.isArray(records) ? records : []) {
+    if (!r || (r.result !== 'win' && r.result !== 'loss')) continue;
+    const friendId = (r.opponentFriendId && stats.has(r.opponentFriendId))
+      ? r.opponentFriendId
+      : (!r.opponentFriendId && r.opponentNickname
+        ? byNickname.get(r.opponentNickname) : null);
+    if (!friendId) continue;
+    const s = stats.get(friendId);
+    s.games++;
+    if (r.result === 'win') s.wins++;
+    else s.losses++;
+    if (r.finishedAt && (!s.lastPlayedAt || r.finishedAt > s.lastPlayedAt)) {
+      s.lastPlayedAt = r.finishedAt;
+    }
+  }
+  for (const s of stats.values()) {
+    s.winRate = s.games ? s.wins / s.games : null;
+  }
+  return stats;
+}
+
+/** 好友戰績一行字（面板顯示用）。 */
+export function friendBattleStatsText(stats) {
+  if (!stats || !stats.games) return '⚔️ 尚無對戰紀錄';
+  return `⚔️ 對戰 ${stats.wins} 勝 ${stats.losses} 敗（勝率 ${Math.round(stats.winRate * 100)}%・共 ${stats.games} 場）`;
 }
 
 /** 改備註（空字串＝清除備註）。回傳更新後的好友或 null。 */
@@ -447,6 +548,8 @@ export function initFriendsPanel(root, { getNickname = () => '', getDecks = () =
     const prevDeckSel = root.querySelector('#friend-challenge-deck')?.value;
     const own = ownIdentity();
     const friends = loadFriends(storage);
+    const battleStats = computeFriendBattleStats(loadMatchRecords(storage), friends);
+    const equipped = equippedWeeklyReward(storage); // 每週獎勵軌裝備的頭像框/稱號
     const online = friendPresenceOnline();
     const decks = getDecks() || [];
     const prefill = parseFriendCode(typeof location !== 'undefined' ? location.href : '');
@@ -454,7 +557,7 @@ export function initFriendsPanel(root, { getNickname = () => '', getDecks = () =
       <div class="friends-panel">
         <div class="friends-head">👥 好友</div>
         <div class="friends-own">
-          <div>我的好友碼（暱稱「${escHtml(own.nickname)}」）</div>
+          <div>${equipped ? `<span class="avatar-frame ${escHtml(equipped.frameClass)}" title="每週獎勵軌：${escHtml(equipped.title)}">${escHtml(equipped.badge)}</span> ` : ''}我的好友碼（暱稱「${escHtml(own.nickname)}」${equipped ? `・稱號「${escHtml(equipped.title)}」` : ''}）</div>
           <code class="friends-own-code">${escHtml(own.code)}</code>
           <div class="friends-row">
             <button type="button" id="friend-copy-code">📋 複製好友碼</button>
@@ -489,6 +592,7 @@ export function initFriendsPanel(root, { getNickname = () => '', getDecks = () =
               <span class="friend-presence ${online.has(f.id) ? 'online' : 'offline'}"
                 title="${online.has(f.id) ? '在線（同一台伺服器）' : '離線或未開頁面'}">${online.has(f.id) ? '🟢' : '⚪'}</span>
               <span class="friend-name">${escHtml(friendDisplayName(f))}</span>
+              <span class="friend-record">${escHtml(friendBattleStatsText(battleStats.get(f.id)))}</span>
               <span class="friend-code-small">${escHtml(f.code)}</span>
               <span class="friends-row">
                 <button type="button" data-friend-challenge="${escHtml(f.id)}" ${decks.length ? '' : 'disabled'}>⚔️ 挑戰</button>
@@ -497,7 +601,7 @@ export function initFriendsPanel(root, { getNickname = () => '', getDecks = () =
               </span>
             </li>`).join('') : '<li class="hint-small">還沒有好友，把你的好友碼傳給朋友，或在上方輸入朋友的好友碼。</li>'}
         </ul>
-        <p class="hint-small">🟢 在線＝對方正開著本頁並連上同一台伺服器，挑戰會即時跳通知；離線時把挑戰連結用任何通訊軟體傳過去也能加入。好友列表只存在這台裝置的瀏覽器。</p>
+        <p class="hint-small">🟢 在線＝對方正開著本頁並連上同一台伺服器，挑戰會即時跳通知；離線時把挑戰連結用任何通訊軟體傳過去也能加入。好友列表會隨同步碼雲端備份（在卡組編輯/戰績頁上傳同步，刪除也會同步到其他裝置）；但自己的好友碼不隨同步還原，換裝置後要把新碼傳給朋友重新加。對戰戰績依對手好友 ID 記錄（舊版對局沒有記錄對手，不計入）。</p>
       </div>`;
     if (prevAddCode) root.querySelector('#friend-add-code').value = prevAddCode;
     if (prevAddNote) root.querySelector('#friend-add-note').value = prevAddNote;

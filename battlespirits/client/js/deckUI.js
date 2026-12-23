@@ -11,6 +11,11 @@ import { loadMatchRecords, computeMatchStats } from './matchRecords.js';
 import { colorLabel, loadAccessibility } from './accessibility.js';
 import { runDeckSimulation, simSummaryText, DECK_SIM_GAMES } from './deckSim.js';
 import { encodeDeckQr, qrSvgString, decodeDeckQrText, classifyQrText, sortedCardPoolIds, isQrScanSupported, scanQrWithCamera } from './qrShare.js';
+import {
+  moveDeckEntry, moveDeckEntryById, computeCostCurve,
+  parseCustomBanlist, formatCustomBanlist, loadCustomBanlist, saveCustomBanlist,
+  checkDeckLegality,
+} from './deckEditorPlus.js';
 const escHtml = (v) => String(v ?? '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
 
 export function initDeckTab({ db, deckStore, startersData, setEditingDeckId, getEditingDeckId, cardsUIRef }) {
@@ -151,15 +156,19 @@ export function initDeckTab({ db, deckStore, startersData, setEditingDeckId, get
 
   // 牌組分析面板：費用曲線/顏色/系統/折抵來源/即時提示。
   // renderEditor 每次加減卡都會重畫，分析跟著即時更新。
+  // 自訂禁用清單草稿（renderEditor 重畫時保留未儲存輸入）。
+  let customBanlistDraft = null;
+
   function analysisHtml(deck) {
     const a = analyzeDeck(deck, db);
     if (!a.total) return '';
-    const buckets = ['0', '1', '2', '3', '4', '5', '6', '7', '8+'];
-    const max = Math.max(1, ...buckets.map((b) => a.curve[b]));
-    const bars = buckets.map((b) => `
-      <div class="curve-col">
-        <div class="curve-count">${a.curve[b] || ''}</div>
-        <div class="curve-bar" style="height:${Math.round((a.curve[b] / max) * 100)}%"></div>
+    // 費用曲線即時預覽（批次17）：加減卡/排序後 renderEditor 重畫即更新；
+    // 曲線數值由 deckEditorPlus.computeCostCurve 計算（可單元測試）。
+    const curve = computeCostCurve(deck, (id) => (db.hasCard(id) ? db.getCard(id) : null));
+    const bars = curve.buckets.map((b) => `
+      <div class="curve-col" title="${b} 費：${curve.counts[b]} 張">
+        <div class="curve-count">${curve.counts[b] || ''}</div>
+        <div class="curve-bar" style="height:${Math.round((curve.counts[b] / curve.max) * 100)}%"></div>
         <div class="curve-label">${b}費</div>
       </div>`).join('');
     const colorLine = Object.entries(a.colors).sort((x, y) => y[1] - x[1])
@@ -172,14 +181,71 @@ export function initDeckTab({ db, deckStore, startersData, setEditingDeckId, get
       .join('；') || '無折抵需求';
     const tipIcon = { bad: '🔴', warn: '🟡', info: '🔵', ok: '🟢' };
     return `<div class="deck-analysis" aria-live="polite">
-      <div class="analysis-title">📈 牌組分析（即時更新・平均費用 ${a.avgCost.toFixed(1)}・低費≤3 共 ${a.lowCost} 張・高費≥6 共 ${a.highCost} 張）</div>
-      <div class="curve-chart">${bars}</div>
+      <div class="analysis-title">📈 牌組分析（即時更新・平均費用 ${curve.avgCost.toFixed(1)}・低費≤3 共 ${curve.lowCost} 張・高費≥6 共 ${curve.highCost} 張${curve.unknown ? `・${curve.unknown} 張卡尚未載入未計入曲線` : ''}）</div>
+      <div class="curve-chart" role="img" aria-label="費用曲線：${curve.buckets.map((b) => `${b}費 ${curve.counts[b]} 張`).join('、')}">${bars}</div>
       <div class="analysis-line">顏色：${colorLine}</div>
       <div class="analysis-line">種類：${typeLine}</div>
       <div class="analysis-line">系統：${familyLine}</div>
       <div class="analysis-line">折抵：${allevLine}</div>
       ${a.tips.map((t) => `<div class="analysis-tip tip-${t.level}">${tipIcon[t.level] || ''} ${escHtml(t.message)}</div>`).join('')}
     </div>`;
+  }
+
+  // 禁用/合法性檢查（批次17）：賽制合法性依本專案賽制資料（輪替＋
+  // banlist.json，該表未經官方公告原文核對，不是官方即時禁限表）；
+  // 自訂清單是玩家 house rule，兩者分開列示、不冒充官方。
+  function legalityHtml(deck) {
+    const custom = loadCustomBanlist();
+    const check = checkDeckLegality(deck, {
+      getCard: (id) => (db.hasCard(id) ? db.getCard(id) : null),
+      isCardLegal: (id, format) => db.isCardLegal(id, format),
+      maxCopiesFor: (id, format) => db.maxCopiesFor(id, format),
+      customBanlist: custom,
+    });
+    const nameOf = (id) => {
+      const c = db.hasCard(id) ? db.getCard(id) : null;
+      return c ? `${c.nameZh || c.name}（${id}）` : id;
+    };
+    const list = (items) => items.map((v) => `<div class="err">・${escHtml(nameOf(v.cardId))}：${escHtml(v.reason)}</div>`).join('');
+    const draft = customBanlistDraft ?? formatCustomBanlist(custom);
+    return `<div class="deck-legality">
+      <div class="analysis-title">🚫 禁用／合法性檢查</div>
+      ${check.unknownIds.length ? `<div class="warn">⏳ ${check.unknownIds.length} 種卡尚未載入（完整卡池背景載入中），暫不判定合法性。</div>` : ''}
+      ${check.formatViolations.length
+        ? `<div>賽制合法性（依本專案賽制資料，非官方即時禁限表）：${list(check.formatViolations)}</div>`
+        : '<div>✅ 賽制合法性：依本專案賽制資料（輪替範圍＋專案禁限表）無違規。注意專案禁限表未經官方公告原文核對，正式比賽請以官方最新公告為準。</div>'}
+      ${check.copyViolations.length ? `<div>同名張數上限：${list(check.copyViolations)}</div>` : '<div>✅ 同名張數未超過上限。</div>'}
+      ${custom.length
+        ? (check.customViolations.length
+          ? `<div>自訂禁用清單（house rule）：${list(check.customViolations)}</div>`
+          : '<div>✅ 自訂禁用清單（house rule）無違規。</div>')
+        : '<div class="hint-small">尚未設定自訂禁用清單（朋友間約定的 house rule 用，非官方清單）。</div>'}
+      <label class="custom-banlist-label">自訂禁用／限制清單（一行一張：「卡號 上限」，0＝禁用、1/2＝限制張數；# 為註解）
+        <textarea id="custom-banlist-input" rows="4" placeholder="BS01-001 0&#10;BS02-010 1">${escHtml(draft)}</textarea>
+      </label>
+      <div class="friends-row">
+        <button type="button" id="custom-banlist-save">儲存自訂清單並檢查</button>
+        <span class="hint-small" id="custom-banlist-status"></span>
+      </div>
+    </div>`;
+  }
+
+  function wireLegality(deck) {
+    const input = root.querySelector('#custom-banlist-input');
+    if (!input) return;
+    input.addEventListener('input', () => { customBanlistDraft = input.value; });
+    root.querySelector('#custom-banlist-save').onclick = () => {
+      const { entries, errors } = parseCustomBanlist(input.value);
+      saveCustomBanlist(entries);
+      customBanlistDraft = null;
+      renderEditor();
+      const status = root.querySelector('#custom-banlist-status');
+      if (status) {
+        status.textContent = errors.length
+          ? `已儲存 ${entries.length} 筆；${errors.length} 行格式錯誤已略過（第 ${errors.map((e) => e.line).join('、')} 行）。`
+          : `已儲存 ${entries.length} 筆自訂清單。`;
+      }
+    };
   }
 
   // 牌組推薦（批次10）：依收藏牌組＋戰績勝率評分預組，給弱點與換牌方向。
@@ -309,6 +375,7 @@ export function initDeckTab({ db, deckStore, startersData, setEditingDeckId, get
         ${result.warnings.map((w) => `<div class="warn">・${w}</div>`).join('')}
       </div>
       ${analysisHtml(deck)}
+      ${legalityHtml(deck)}
       <div class="contract-slot">
         <strong>開局公開的契約卡（本身算在主卡組40張裡，只是洗牌前先抽出、開局改成「抽3張+公開這1張」）：</strong>
         ${deck.contractCardId
@@ -331,6 +398,7 @@ export function initDeckTab({ db, deckStore, startersData, setEditingDeckId, get
       <div id="deck-card-list" class="deck-card-list"></div>
     `;
 
+    wireLegality(deck);
     root.querySelector('#deck-clear-contract')?.addEventListener('click', () => {
       deckStore.update(deck.id, { contractCardId: null });
       renderEditor();
@@ -394,21 +462,52 @@ export function initDeckTab({ db, deckStore, startersData, setEditingDeckId, get
     };
 
     const listBox = root.querySelector('#deck-card-list');
-    for (const entry of deck.main) {
+    // 拖放排序（批次17）：桌面 HTML5 drag 放到目標列即移動；觸控裝置
+    // drag 不可靠，用每列 ↑/↓ 按鈕（同時是鍵盤可達的 fallback）。
+    // 順序存在 deck.main 陣列順序，隨牌組同步/匯出一起保存。
+    const reorder = (main) => {
+      deckStore.update(deck.id, { main });
+      renderEditor();
+    };
+    deck.main.forEach((entry, mainIndex) => {
       let card;
       try {
         card = db.getCard(entry.id);
       } catch {
-        continue;
+        return;
       }
       const row = document.createElement('div');
       row.className = 'deck-card-row';
+      row.draggable = true;
+      row.dataset.mainIndex = String(mainIndex);
+      row.dataset.cardId = entry.id;
       row.innerHTML = `
+        <span class="dc-drag" title="拖曳排序（觸控請用 ↑ ↓ 按鈕）" aria-hidden="true">⠿</span>
         <span class="dc-thumb" title="點卡圖放大看效果">${cardArtHtml(card, { small: true, priority: 'low' })}</span>
         <span class="dc-name">${escHtml(card.nameZh || card.name)}</span>
         <span class="dc-meta">費${card.cost}${card.bp != null ? ` BP${card.bp}` : ''}</span>
         <span class="dc-qty">×${entry.qty}</span>
       `;
+      row.addEventListener('dragstart', (ev) => {
+        ev.dataTransfer?.setData('text/plain', String(mainIndex));
+        if (ev.dataTransfer) ev.dataTransfer.effectAllowed = 'move';
+        row.classList.add('deck-card-row--dragging');
+      });
+      row.addEventListener('dragend', () => row.classList.remove('deck-card-row--dragging'));
+      row.addEventListener('dragover', (ev) => {
+        ev.preventDefault();
+        if (ev.dataTransfer) ev.dataTransfer.dropEffect = 'move';
+        row.classList.add('deck-card-row--drop-target');
+      });
+      row.addEventListener('dragleave', () => row.classList.remove('deck-card-row--drop-target'));
+      row.addEventListener('drop', (ev) => {
+        ev.preventDefault();
+        row.classList.remove('deck-card-row--drop-target');
+        const from = Number(ev.dataTransfer?.getData('text/plain'));
+        if (Number.isInteger(from) && from !== mainIndex) {
+          reorder(moveDeckEntry(deck.main, from, mainIndex));
+        }
+      });
       // 卡圖小圖/卡名：點一下或長按放大看效果（加減按鈕不受影響）
       const thumb = row.querySelector('.dc-thumb');
       const nameEl = row.querySelector('.dc-name');
@@ -432,11 +531,31 @@ export function initDeckTab({ db, deckStore, startersData, setEditingDeckId, get
         renderList();
         cardsUIRef.render();
       };
+      const up = document.createElement('button');
+      up.textContent = '↑';
+      up.title = '上移';
+      up.setAttribute('aria-label', `${card.nameZh || card.name} 上移`);
+      up.disabled = mainIndex === 0;
+      up.onclick = () => reorder(moveDeckEntryById(deck.main, entry.id, -1));
+      const down = document.createElement('button');
+      down.textContent = '↓';
+      down.title = '下移';
+      down.setAttribute('aria-label', `${card.nameZh || card.name} 下移`);
+      down.disabled = mainIndex === deck.main.length - 1;
+      down.onclick = () => reorder(moveDeckEntryById(deck.main, entry.id, 1));
+      row.appendChild(up);
+      row.appendChild(down);
       row.appendChild(minus);
       row.appendChild(plus);
       listBox.appendChild(row);
-    }
+    });
     if (deck.main.length === 0) listBox.innerHTML = '<p class="hint">卡組是空的，到「卡片資料庫」分頁把卡片加進來。</p>';
+    else {
+      const hint = document.createElement('p');
+      hint.className = 'hint-small';
+      hint.textContent = '排序：拖曳卡列到目標位置，或用 ↑ ↓ 按鈕移動（觸控適用）；順序會隨牌組一起保存/同步。';
+      listBox.prepend(hint);
+    }
   }
 
   root.querySelector('#new-deck-btn').onclick = () => {
@@ -643,7 +762,7 @@ export function initDeckTab({ db, deckStore, startersData, setEditingDeckId, get
       if (syncRemember.checked) localStorage.setItem('bs_deck_sync_code', code);
       localStorage.setItem('bs_deck_sync_last', JSON.stringify({ at: Date.now(), action, total }));
       const cloudEmpty = result.collection.decks.length === 0;
-      const profileText = `戰績共 ${profileStats.recordsTotal} 場、每日挑戰 ${profileStats.dailyTotal} 天`;
+      const profileText = `戰績共 ${profileStats.recordsTotal} 場、每日挑戰 ${profileStats.dailyTotal} 天、好友 ${profileStats.friendsTotal ?? 0} 人`;
       let text = action === 'upload'
         ? `✅ 上傳完成：本機共 ${total} 副（雲端新增 ${stats.added}、更新 ${stats.updated}、刪除 ${stats.deleted}）；${profileText}已一併備份。`
         : cloudEmpty && profileStats.recordsTotal === 0

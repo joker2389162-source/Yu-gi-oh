@@ -239,6 +239,8 @@ const findCard = (pred) => db.allCards().find((c) => !c.id.startsWith('DEMO') &&
   // 批次15：條件型無效（合體/戰鬥中）未滿足時正確不生效，選常駐型（trigger null）
   const negCard = findCard((c) => parseCardEffects(c).some((cl) =>
     cl.trigger === null
+    // 批次18：召喚するとき等條件型無效需事件成立才生效，常駐型排除條件句
+    && !/(?:するとき|したとき|している間|いる間|ある間)、/.test(cl.body)
     && cl.actions.some((a) => a.type === 'effectNegation' && a.scope === 'opponentAll')));
   assert.ok(negCard, '需要效果無效卡');
   const g3 = new Game([starters[0], starters[1]], db); g3.start();

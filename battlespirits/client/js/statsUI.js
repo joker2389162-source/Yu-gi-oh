@@ -37,6 +37,10 @@ import { colorLabel, loadAccessibility } from './accessibility.js';
 import { recordsToCsv, monthlyReport, monthlyReportSvg, downloadTextFile, recordsCsvFilename, monthlyReportFilename } from './statsExport.js';
 import { analyzeReplay, replayAnalysisHtml } from './replayAnalysis.js';
 import { loadStoryProgress, storyClearedCount } from './story.js';
+import {
+  computeWeeklyProgress, rolloverWeeklyPass, weeklyPassSectionHtml,
+  equipWeeklyReward, weeklyBestPoints,
+} from './weeklyPass.js';
 
 const escHtml = (v) => String(v ?? '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
 
@@ -377,6 +381,35 @@ export function initStatsTab({ db = null } = {}) {
     if (lastAchievements) markAchievementsSeen(lastAchievements);
   }
 
+  // 每週任務與獎勵軌（批次17）：開啟戰績頁先跨週結算（冪等），
+  // 本週進度由戰績/每日/故事紀錄即時推導，獎勵框可裝備/卸下。
+  let lastWeekly = null; // { progress, state }
+  function weeklySectionHtml(records) {
+    const input = {
+      records,
+      dailyRecords: loadDailyRecords(),
+      storyProgress: loadStoryProgress(),
+    };
+    const { state } = rolloverWeeklyPass(input);
+    const progress = computeWeeklyProgress(input);
+    lastWeekly = { progress, state };
+    return weeklyPassSectionHtml(progress, state);
+  }
+
+  function wireWeeklySection() {
+    root.querySelectorAll('[data-weekly-equip]').forEach((btn) => {
+      btn.onclick = () => {
+        if (!lastWeekly) return;
+        const frameId = btn.dataset.weeklyEquip || null;
+        const result = equipWeeklyReward(frameId, {
+          bestPoints: weeklyBestPoints(lastWeekly.state, lastWeekly.progress.points),
+        });
+        if (!result.ok) alert(result.error);
+        render();
+      };
+    });
+  }
+
   // 重播分享代碼匯入（批次8）：貼上 BSREPLAY1. 代碼還原別人的對局重播。
   let replayImportStatus = '';
   function replayShareSectionHtml() {
@@ -601,6 +634,7 @@ export function initStatsTab({ db = null } = {}) {
           <h3>📊 戰績</h3>
           ${rankSectionHtml()}
           ${dailySectionHtml()}
+          ${weeklySectionHtml(records)}
           ${achievementsSectionHtml(records)}
           ${replayShareSectionHtml()}
           ${accountSectionHtml()}
@@ -612,6 +646,7 @@ export function initStatsTab({ db = null } = {}) {
       wireAccountSection();
       wireReplayShareSection();
       wireSeasonSection();
+      wireWeeklySection();
       wireAchievementsSection();
       wireExportSection(records);
       return;
@@ -624,6 +659,7 @@ export function initStatsTab({ db = null } = {}) {
         <h3>📊 戰績</h3>
         ${rankSectionHtml()}
         ${dailySectionHtml()}
+        ${weeklySectionHtml(records)}
         ${achievementsSectionHtml(records)}
         ${replayShareSectionHtml()}
         ${accountSectionHtml()}
@@ -711,6 +747,7 @@ export function initStatsTab({ db = null } = {}) {
     wireAccountSection();
     wireReplayShareSection();
     wireSeasonSection();
+    wireWeeklySection();
     wireAchievementsSection();
     wireExportSection(records);
     if (openReplay) renderViewer();

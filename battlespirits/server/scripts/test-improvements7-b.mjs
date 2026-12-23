@@ -263,7 +263,7 @@ const record = (id, finishedAt, extra = {}) => ({
   for (const entry of ['./js/profile.js', './js/tutorialChapter2.js', '../shared/engine/profileSync.js']) {
     assert.ok(sw.includes(entry), `SW 預快取 ${entry}`);
   }
-  assert.match(read('client/js/pwa.js'), /v(?:9-improvements7|10-improvements8|11-improvements9|12-improvements10|13-improvements11|14-improvements12|15-improvements13|16-improvements14|17-improvements15|18-improvements16)/, '版本號 v9 以上');
+  assert.match(read('client/js/pwa.js'), /v(?:9-improvements7|10-improvements8|11-improvements9|12-improvements10|13-improvements11|14-improvements12|15-improvements13|16-improvements14|17-improvements15|18-improvements16|19-improvements17)/, '版本號 v9 以上');
   ok('UI/SW 靜態稽核（入口/警告文案/v9 預快取/版本號）');
 }
 

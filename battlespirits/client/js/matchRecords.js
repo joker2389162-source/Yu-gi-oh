@@ -101,6 +101,12 @@ export function buildMatchRecord(input = {}) {
     // AI 難度只在對電腦時有意義（教學固定簡單）；雙人／線上存 null。
     aiDifficulty: mode === 'pve' || mode === 'tutorial' || mode === 'coop' || mode === 'story' ? aiDifficulty : null,
     endReason: typeof input.endReason === 'string' && input.endReason ? input.endReason : 'game-end',
+    // 批次17 好友對戰戰績：線上對手暱稱/好友 ID（playUI 從伺服器
+    // nicknames/friendIds 帶入；舊紀錄/單機沒有 → null，不硬猜）。
+    opponentNickname: mode === 'online' ? cleanName(input.opponentNickname)?.slice(0, 24) || null : null,
+    opponentFriendId: mode === 'online'
+      && /^[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{6}$/.test(String(input.opponentFriendId || ''))
+      ? String(input.opponentFriendId) : null,
   };
 }
 

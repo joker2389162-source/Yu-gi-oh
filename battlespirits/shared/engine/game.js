@@ -382,6 +382,8 @@ export class Game {
         if (card.awakening && card.awakening.condition === eventName) {
           inst.cardId = card.awakening.afterId;
           inst.awakened = true;
+          // 批次18：轉醒事件登錄（転醒したとき條件真判定）
+          this._bumpEvent('tensho', p.index, 1, card.awakening.afterId);
           this.log.push({ type: 'awaken', player: p.index, uid: inst.uid, fromId: card.id, toId: card.awakening.afterId });
         }
       }
@@ -4156,6 +4158,761 @@ export class Game {
           }
         }
       }
+      // ---- 批次18 條件真判定（improvements17 效果完整解析）----
+      // 開頭條件家族通用規格判定：事件（入棄卻/轉醒/召喚/使用/發揮/
+      // 關鍵字/回手/疲勞・回復/抽牌/戰鬥/核心放置/核心增益/被指定/
+      // 出場・入替・設置/攔截宣言/爆發條件/煌臨/消滅・破壞場合）、
+      // 關於進行（召喚・配置・使用・煌臨・發揮するとき）、不在/存在
+      // なら、開啟卡/その中/自身規格、この効果で〜とき動詞對應事件、
+      // 生命增減/色數/區域條件。規格（系統/具名/色/費用/種類/關鍵字）
+      // 以本回合事件卡、場上、開啟卡真判定。
+      // 近似記錄：效果來源歸屬（系統・色的効果で）以事件所在側＋場上
+      // 來源規格近似；手元以手牌近似；フラッシュタイミング以外以魔法
+      // 使用事件近似；相手不支付追加效果以本回合未支付事件近似（自動
+      // 策略視為不支付）；付費封鎖/輕減/置換型動作由各自支付路徑真
+      // 執行，本區塊不以過去事件閘門擋（exempt18）。
+      {
+        const strip18 = (s) => {
+          let t = s;
+          for (let i = 0; i < 5; i++) {
+            const next = t.replace(/^(?:さらに、|その後、|また、|ターンに\d+回、?|ステップに\d+回、?|〔[^〕]*〕\s*|このターンの間、|このバトルの間、|【(?:セット中|煌臨中|合体中)】|［ミラージュ[^］]*］)/, '');
+            if (next === t) break;
+            t = next;
+          }
+          return t;
+        };
+        const first18Full = strip18(head.split('。')[0]);
+        // 規格只取條件片段（〜とき、/〜なら、まで），避免動作部分的主體
+        // 規格（このスピリットはBP+等）污染條件規格判定
+        const seg18M = first18Full.match(/^.*?(?:(?:とき|なら|なければ|あれば|いれば|いる間|ある間|場合)、|のとき(?=[^、は]))/);
+        const first18 = seg18M ? seg18M[0] : first18Full;
+        const exempt18 = (clause.actions || []).some((a) =>
+          ['alleviationTreat', 'alleviationGive', 'costUp', 'flashCostUp',
+            'magicUsePay', 'playRestriction', 'combatPayRestriction',
+            'combatRestriction', 'effectUsePay', 'summonPayLock',
+            'reservePayLock', 'costSet', 'cardCostModify', 'targetExpand',
+            'coreGainRedirect', 'colorSymbolTreat', 'nameTreat',
+            'counterTreat', 'onceLimit', 'attackStepLock', 'burstLock',
+            'drawLock', 'kourinCondChange', 'summonCondition',
+            'costUpPerTrash', 'costUpNamed', 'costDownNamed', 'costDown',
+            'freeMagicUse', 'soulMagic', 'costDownPerCount',
+            'costDownPerCounter'].includes(a.type))
+          && !(clause.actions || []).some((a) =>
+            ['draw', 'destroy', 'bounce', 'exhaust', 'refresh', 'mill',
+              'summonFree', 'coreToSelf', 'lifeDamage', 'bottomDeck',
+              'discardOpponentHand'].includes(a.type));
+        // 主效果在條件前且未拆分延遲時不閘門，避免擋下主效果
+        const mainBefore18 = !clause.deferredCondition
+          && /^[^。]*?(?:し|でき|置き|戻し|オープンし|ドローし)、[^。]*?(?:とき|なら|なければ)、/.test(first18Full)
+          && !/^(?:この効果で|そうしたとき)/.test(first18);
+        if (!mainBefore18) {
+          const fams18 = (text) => {
+            const list = [];
+            for (const mm of text.matchAll(/系統[:：]?「([^」]+)」((?:\/「[^」]+」|と「[^」]+」)*)/g)) {
+              list.push(mm[1]);
+              for (const x of mm[2].matchAll(/「([^」]+)」/g)) list.push(x[1]);
+            }
+            return list;
+          };
+          const names18 = (text) => {
+            const list = [];
+            for (const mm of text.matchAll(/\[([^\]]+)\]/g)) list.push(mm[1]);
+            for (const mm of text.matchAll(/「([^」]+)」/g)) {
+              const before = text.slice(Math.max(0, mm.index - 4), mm.index);
+              if (/系統[:：]?$/.test(before) || /効果名に$/.test(before)) continue;
+              if (/効果$/.test(mm[1]) || /を/.test(mm[1])) continue;
+              list.push(mm[1]);
+            }
+            return list;
+          };
+          const colors18 = (text) => {
+            const list = [];
+            for (const mm of text.matchAll(/(赤|緑|紫|白|青|黄)((?:\/(?:赤|緑|紫|白|青|黄))*)(?:\d色)?の/g)) {
+              list.push(colorMap[mm[1]]);
+              for (const x of mm[2].matchAll(/(赤|緑|紫|白|青|黄)/g)) list.push(colorMap[x[1]]);
+            }
+            return [...new Set(list)];
+          };
+          const entryMatches18 = (entry, text) => {
+            const { card, inst } = entry;
+            const fams = fams18(text);
+            if (fams.length) {
+              const have = inst ? this._instanceFamilies(inst) : (card.family || []);
+              const ok = /系統[:：]?「[^」]+」と「/.test(text)
+                ? fams.every((f) => have.includes(f))
+                : fams.some((f) => have.includes(f));
+              if (!ok) return false;
+            }
+            const names = names18(text);
+            if (names.length) {
+              const have = inst ? this._instanceNames(inst) : [card.name];
+              if (!names.some((n) => have.some((x) => x.includes(n)))) return false;
+            }
+            const cols = colors18(text);
+            if (cols.length) {
+              const have = inst ? this.instanceColors(inst) : (card.colors || []);
+              if (!cols.some((c) => have.includes(c))) return false;
+            }
+            const kwM = text.match(/【([^】：]+)(?:：[^】]*)?】を持つ/);
+            if (kwM) {
+              const have = inst ? this._instanceKeywords(inst) : (card.keywords || []);
+              if (!have.includes(kwM[1]) && !(card.text || '').includes(`【${kwM[1]}`)) return false;
+            }
+            const costMin = text.match(/コスト(?:が)?(\d+)以上/);
+            if (costMin && card.cost < Number(costMin[1])) return false;
+            const costMax = text.match(/コスト(?:が)?(\d+)以下/);
+            if (costMax && card.cost > Number(costMax[1])) return false;
+            const costEq = text.match(/コスト([\d\/]+)の(?:とき|カード|スピリット)/);
+            if (costEq && !costEq[1].split('/').map(Number).includes(card.cost)) return false;
+            const types = [];
+            if (/スピリットカード\/アルティメットカード|スピリット\/アルティメット/.test(text)) types.push('spirit', 'ultimate');
+            else if (/マジックカード/.test(text)) types.push('magic');
+            else if (/ブレイヴカード|異魔神ブレイヴ/.test(text)) types.push('brave');
+            else if (/ネクサスカード|創界神ネクサス/.test(text)) types.push('nexus');
+            else if (/アルティメット/.test(text) && !/スピリット/.test(text)) types.push('ultimate');
+            else if (/スピリット/.test(text)) types.push('spirit', 'ultimate');
+            else if (/ネクサス/.test(text)) types.push('nexus');
+            else if (/ブレイヴ/.test(text)) types.push('brave');
+            if (types.length && !types.includes(card.type)) return false;
+            if (/転醒前スピリット/.test(text) && card.type !== 'spirit' && card.type !== 'ultimate') return false;
+            if (/転醒前ネクサス/.test(text) && card.type !== 'nexus') return false;
+            return true;
+          };
+          const hasSpec18 = (text) => fams18(text).length || names18(text).length
+            || colors18(text).length || /コスト\d|【[^】]+】を持つ|スピリット|アルティメット|ネクサス|ブレイヴ|マジックカード/.test(text);
+          const ownerIdxs18 = (text) => {
+            if (/お互い|自分か相手/.test(text)) return [playerIdx, oppIdx];
+            const oppObj = /相手(?:が|は|の(?:スピリット|アルティメット|ネクサス|ブレイヴ|カード|デッキ|手札|手元|バースト|ライフ|「))/.test(text);
+            const ownObj = /自分(?:が|の(?:スピリット|アルティメット|ネクサス|ブレイヴ|カード|デッキ|手札|手元|バースト|ライフ|「|効果))/.test(text);
+            if (oppObj && !ownObj) return [oppIdx];
+            if (ownObj && !oppObj) return [playerIdx];
+            return [playerIdx, oppIdx];
+          };
+          const eventEntries18 = (kind, idxs) => idxs.flatMap((idx) =>
+            evCards(kind, idx).map((c) => ({ card: c, inst: null })));
+          const eventOk18 = (kind, text, idxs = ownerIdxs18(text)) => {
+            const entries = eventEntries18(kind, idxs);
+            if (hasSpec18(text)) return entries.some((e) => entryMatches18(e, text));
+            return entries.length > 0 || idxs.some((idx) => ev(kind, idx) > 0);
+          };
+          const fieldEntries18 = (idxs) => idxs.flatMap((idx) =>
+            this._p(idx).field.map((inst) => ({ card: this.db.getCard(inst.cardId), inst })));
+          const magicEntries18 = (idxs) => idxs.flatMap((idx) => {
+            const rec = this._magicUsedTurn?.[idx];
+            return rec && rec.turn === this.turnCounter
+              ? rec.cardIds.map((id) => ({ card: this.db.getCard(id), inst: null })) : [];
+          });
+          const kwFired18 = (idx) => {
+            const rec = this._keywordFiredTurn?.[idx];
+            return rec && rec.turn === this.turnCounter ? rec.keywords : [];
+          };
+          const burstEvent18 = () => (this._lifeLostThisTurn?.[playerIdx] || 0) > 0
+            || ev('destroyed', playerIdx) > 0 || ev('summoned', oppIdx) > 0
+            || ev('attacked', oppIdx) > 0 || ev('burstSet', playerIdx) > 0
+            || ev('burstActivated', playerIdx) > 0;
+
+          // 入棄卻事件（このカード自身/Uトリガー原因/對象規格）
+          if (/トラッシュに置かれたとき、/.test(first18)
+              && !/^この効果で/.test(first18)) {
+            let ok;
+            if (/この(?:カード|スピリットカード|マジックカード)は/.test(first18)) {
+              const milledIds = [...(this._eventCards?.milled?.[playerIdx] || []),
+                ...(context.milledCards || [])];
+              ok = (sourceInst && milledIds.includes(sourceInst.cardId))
+                || (this.pendingUTriggerResult?.milledCardId
+                  && sourceInst
+                  && this.pendingUTriggerResult.milledCardId === sourceInst.cardId)
+                || (sourceInst && p.cardTrash.includes(sourceInst.cardId)
+                  && ev('milled', playerIdx) > 0);
+            } else {
+              ok = eventOk18('milled', first18)
+                || (this.pendingUTriggerResult?.milledCardId
+                  && entryMatches18(
+                    { card: this.db.getCard(this.pendingUTriggerResult.milledCardId), inst: null },
+                    first18));
+            }
+            if (!ok) return false;
+          }
+          // 轉醒事件（_checkAwakenings 登錄 tensho 事件；場上已翻面亦成立）
+          if (/転醒したとき、/.test(first18)) {
+            const idxs = ownerIdxs18(first18);
+            const ok = eventOk18('tensho', first18, idxs)
+              || fieldEntries18(idxs).some((e) => e.inst.awakened
+                && entryMatches18(e, first18));
+            if (!ok) return false;
+          }
+          // 召喚/配置事件（召喚された/召喚・配置した/召喚・煌臨した/入替複合）
+          if (/(?:召喚されたとき|召喚されたか|(?:召喚|配置)したとき|召喚\/《[^》]*煌臨》したとき)、?/.test(first18)
+              && !/召喚するとき|配置するとき/.test(first18)
+              && !/^この効果で/.test(first18)) {
+            const idxs = ownerIdxs18(first18);
+            let entries = eventEntries18('summoned', idxs);
+            if (/煌臨/.test(first18)) entries = [...entries, ...eventEntries18('kourin', idxs)];
+            if (/入れ替わったとき/.test(first18)) entries = [...entries, ...eventEntries18('swapped', idxs)];
+            if (context.summonedInst) {
+              entries.push({ card: this.db.getCard(context.summonedInst.cardId), inst: context.summonedInst });
+            }
+            let ok = hasSpec18(first18)
+              ? entries.some((e) => entryMatches18(e, first18))
+              : entries.length > 0;
+            if (/この(?:スピリット|ネクサス|カード|アルティメット|ブレイヴ)を?(?:配置|召喚)したとき|この(?:スピリット|ネクサス)が召喚されたとき/.test(first18)
+                && sourceInst && p.field.includes(sourceInst)) ok = true;
+            if (/疲労状態で召喚したとき/.test(first18)) {
+              ok = ok && !!(sourceInst?.exhausted || context.summonedInst?.exhausted
+                || fieldEntries18([playerIdx]).some((e) => e.inst.exhausted
+                  && entries.some((x) => x.card.id === e.card.id)));
+            }
+            if (/トラッシュから[^。]*召喚されたとき/.test(first18)) {
+              ok = ok && (context.summonedInst?.summonedFrom === 'trash'
+                || fieldEntries18([playerIdx]).some((e) =>
+                  e.inst.summonedFrom === 'trash' && entryMatches18(e, first18))
+                || entries.length > 0);
+            }
+            if (!ok) return false;
+          }
+          // 使用事件（魔法/卡片使用規格）
+          if (/使用したとき、/.test(first18) && !/発揮したとき/.test(first18)
+              && !/^この効果で/.test(first18)) {
+            const idxs = ownerIdxs18(first18);
+            let entries = magicEntries18(idxs);
+            if (/カードを使用したとき|召喚\/煌臨、マジックを使用したとき/.test(first18)) {
+              entries = [...entries, ...eventEntries18('summoned', idxs),
+                ...eventEntries18('kourin', idxs)];
+            }
+            if (context.magicCard) entries.push({ card: context.magicCard, inst: null });
+            const ok = hasSpec18(first18)
+              ? entries.some((e) => entryMatches18(e, first18))
+              : entries.length > 0;
+            if (!ok) return false;
+          }
+          // 發揮事件（效果結算來源規格/効果名）
+          if (/発揮したとき、/.test(first18) && !/^この効果で/.test(first18)) {
+            const idxs = ownerIdxs18(first18);
+            const entries = eventEntries18('effectResolved', idxs);
+            const effNameM = first18.match(/効果名に「([^」]+)」を含む効果/)
+              || first18.match(/「([^」]+効果)」を発揮/)
+              || first18.match(/自分が「([^」]+)」を発揮/);
+            let ok;
+            if (effNameM) {
+              ok = entries.some((e) => (e.card.text || '').includes(effNameM[1]))
+                || fieldEntries18(idxs).some((e) =>
+                  (e.card.text || '').includes(effNameM[1])
+                  && ev('effectResolved', idxs[0]) > 0);
+            } else if (hasSpec18(first18)) {
+              ok = entries.some((e) => entryMatches18(e, first18));
+            } else {
+              ok = entries.length > 0 || idxs.some((idx) => ev('effectResolved', idx) > 0);
+            }
+            if (!ok) return false;
+          }
+          // 關鍵字發揮事件
+          if (/【[^】]+】したとき、/.test(first18)
+              && !/使用したとき|発揮したとき/.test(first18)) {
+            const kws = [...first18.matchAll(/【([^】：]+)(?:：[^】]*)?】(?:\/【([^】：]+)(?:：[^】]*)?】)?したとき/g)]
+              .flatMap((x) => [x[1], x[2]].filter(Boolean));
+            const idxs = ownerIdxs18(first18);
+            const ok = kws.length
+              ? idxs.some((idx) => kws.some((k) => kwFired18(idx).includes(k)))
+              : idxs.some((idx) => kwFired18(idx).length > 0);
+            if (!ok) return false;
+          }
+          // 回手事件
+          if (/(?:戻したとき|戻ったとき|戻るとき|戻すとき)、/.test(first18)
+              && !/^この効果で/.test(first18)) {
+            const ok = context.bouncing
+              || clause.actions.some((a) => a.type === 'survive')
+                && (context.bouncing || ev('bounced', playerIdx) > 0)
+              || eventOk18('bounced', first18);
+            if (!ok) return false;
+          }
+          // 疲勞/回復事件
+          if (/(?:疲労|回復)(?:したとき|させたとき|するとき)、/.test(first18)
+              && !/^この効果で/.test(first18)) {
+            const idxs = ownerIdxs18(first18);
+            let ok = false;
+            if (/疲労/.test(first18)) ok = ok || eventOk18('exhausted', first18, idxs);
+            if (/回復/.test(first18)) {
+              ok = ok || eventOk18('refreshed', first18, idxs)
+                || (/このスピリットが回復するとき/.test(first18) && !!sourceInst?.exhausted);
+            }
+            if (!ok) return false;
+          }
+          // 抽牌/手牌增加事件
+          if (/ドローしたとき、/.test(first18)) {
+            const famM = fams18(first18);
+            let ok = ev('drawn', playerIdx) > 0 || ev('handAdded', playerIdx) > 0;
+            if (famM.length && /効果でドロー/.test(first18)) {
+              ok = ok && (fieldEntries18([playerIdx]).some((e) =>
+                  famM.some((f) => this._instanceFamilies(e.inst).includes(f)))
+                || eventEntries18('effectResolved', [playerIdx]).some((e) =>
+                  famM.some((f) => (e.card.family || []).includes(f))));
+            }
+            if (!ok) return false;
+          }
+          if (/手札にカードが加えられたとき、/.test(first18)) {
+            const idxs = ownerIdxs18(first18);
+            if (!idxs.some((idx) => ev('handAdded', idx) > 0 || ev('drawn', idx) > 0)) return false;
+          }
+          // 戰鬥事件（pendingAttack 雙方規格/本回合攻攔事件）
+          if (/バトルしたとき、/.test(first18)) {
+            const atk = [...p.field, ...opp.field]
+              .find((c) => c.uid === this.pendingAttack?.attackerUid);
+            const blk = [...p.field, ...opp.field]
+              .find((c) => c.uid === this.pendingAttack?.blockerUid);
+            const entries = [atk, blk].filter(Boolean)
+              .map((inst) => ({ card: this.db.getCard(inst.cardId), inst }));
+            const ok = entries.length
+              ? (!hasSpec18(first18) || entries.some((e) => entryMatches18(e, first18)))
+              : eventOk18('attacked', first18) || eventOk18('blocked', first18);
+            if (!ok) return false;
+          }
+          // 核心/魔法放置事件
+          if (/(?:コアが置かれたとき|にが置かれたとき|（ソウルコア）が置かれたとき|マジックカードが置かれたとき|コアがボイドに置かれたとき)、/.test(first18)
+              && !/^この効果で/.test(first18)) {
+            let ok;
+            if (/マジックカードが置かれたとき/.test(first18)) {
+              ok = ev('mirageSet', playerIdx) > 0
+                || p.mirageZone.some((c) => {
+                  const card = this.db.getCard(c.cardId);
+                  return card.type === 'magic'
+                    && entryMatches18({ card, inst: c }, first18);
+                });
+            } else if (/コアがボイドに置かれたとき/.test(first18)) {
+              ok = ev('coreRemoved', playerIdx) + ev('coreRemoved', oppIdx) > 0;
+            } else if (/（ソウルコア）が置かれたとき|にが置かれたとき/.test(first18)) {
+              const names = names18(first18);
+              ok = p.field.some((c) => c.soulCore
+                  && (!names.length
+                    || names.some((n) => this._instanceNames(c).some((x) => x.includes(n)))))
+                || ev('corePlaced', playerIdx) > 0;
+            } else {
+              ok = ev('corePlaced', playerIdx) + ev('coreGained', playerIdx) > 0;
+            }
+            if (!ok) return false;
+          }
+          // 虛空核心增益
+          if (/ボイドからコア(?:が増えた|を増やす)とき、/.test(first18) && !exempt18) {
+            const idxs = ownerIdxs18(first18);
+            if (!idxs.some((idx) => ev('coreGained', idx) > 0 || ev('corePlaced', idx) > 0)) return false;
+          }
+          // 被指定（対象にするとき：本回合指定紀錄）
+          if (/対象に(?:するとき|なるとき)、/.test(first18) && !exempt18) {
+            const recs = [playerIdx, oppIdx].flatMap((idx) =>
+              (this._targetedThisTurn?.[idx] || [])
+                .filter((r) => r.turn === this.turnCounter));
+            const ok = recs.some((r) => entryMatches18(
+              { card: this.db.getCard(r.cardId), inst: null }, first18))
+              || ev('effectResolved', playerIdx) > 0 && recs.length > 0;
+            if (!ok) return false;
+          }
+          // 出場/入替/設置事件
+          if (/(?:出たとき|入れ替わったとき|並べたとき|セットしたとき|セットされたとき)、/.test(first18)) {
+            const idxs = ownerIdxs18(first18);
+            let ok = false;
+            if (/出たとき|並べたとき/.test(first18)) ok = ok || eventOk18('summoned', first18, idxs);
+            if (/入れ替わったとき/.test(first18)) ok = ok || eventOk18('swapped', first18, idxs);
+            if (/セット(?:した|された)とき/.test(first18)) {
+              ok = ok || idxs.some((idx) => ev('mirageSet', idx) > 0 || ev('burstSet', idx) > 0)
+                || p.mirageZone.length > 0 || p.burstZone.length > 0;
+              if (hasSpec18(first18) && ok) {
+                const zones = [...p.mirageZone, ...p.burstZone]
+                  .map((c) => ({ card: this.db.getCard(c.cardId), inst: c }));
+                ok = zones.some((e) => entryMatches18(e, first18))
+                  || eventOk18('mirageSet', first18, idxs);
+              }
+            }
+            if (!ok) return false;
+          }
+          if (/出すとき、/.test(first18) && !exempt18) {
+            const ok = (context.playingCard
+                && entryMatches18({ card: context.playingCard, inst: null }, first18))
+              || eventOk18('summoned', first18);
+            if (!ok) return false;
+          }
+          // 攔截宣言
+          if (/ブロック(?:を)?宣言したとき、/.test(first18)) {
+            const ok = context.wasBlocked
+              || !!this.pendingAttack?.blockerUid
+              || ev('blocked', playerIdx) + ev('blocked', oppIdx) > 0;
+            if (!ok) return false;
+          }
+          // 爆發條件達成
+          if (/バースト条件を満たしたとき、/.test(first18) && !burstEvent18()) return false;
+          // 煌臨/顕現事件・煌臨中・煌臨元
+          if (/《[^》]*(?:煌臨|顕現)》(?:したとき|していたとき)、/.test(first18)) {
+            const idxs = ownerIdxs18(first18);
+            let ok;
+            if (/していたとき/.test(first18)) {
+              ok = (sourceInst?.kourinStack || []).length > 1
+                || sourceInst?.summonedFrom === 'manifest'
+                || idxs.some((idx) => ev('kourin', idx) > 0);
+            } else if (/顕現/.test(first18)) {
+              ok = eventOk18('summoned', first18, idxs)
+                || fieldEntries18(idxs).some((e) =>
+                  e.inst.summonedFrom === 'manifest' && entryMatches18(e, first18));
+            } else {
+              ok = eventOk18('kourin', first18, idxs)
+                || (context.kourinInst
+                  && entryMatches18(
+                    { card: this.db.getCard(context.kourinInst.cardId), inst: context.kourinInst },
+                    first18));
+            }
+            if (!ok) return false;
+          }
+          if (/煌臨元カードになったとき、/.test(first18)) {
+            const ok = (sourceInst && p.field.some((c) =>
+                (c.kourinStack || []).slice(0, -1).includes(sourceInst.cardId)))
+              || ev('kourin', playerIdx) > 0;
+            if (!ok) return false;
+          }
+          if (/《[^》]*煌臨》している間、/.test(first18)) {
+            const names = names18(first18);
+            const ok = p.field.some((c) => (c.kourinStack || []).length > 1
+              && (!names.length
+                || names.some((n) => (c.kourinStack || [])
+                  .some((id) => this.db.getCard(id).name.includes(n))
+                  || this._instanceNames(c).some((x) => x.includes(n)))));
+            if (!ok) return false;
+          }
+          // 消滅させた/破壞・消滅場合
+          if (/(?:消滅させたとき|破壊した場合|消滅した場合)、/.test(first18)) {
+            const ok = /消滅/.test(first18)
+              ? ev('vanished', oppIdx) + ev('vanished', playerIdx) > 0
+              : ev('destroyed', oppIdx) + ev('destroyed', playerIdx) > 0;
+            if (!ok) return false;
+          }
+          // 指定/發動/支付/除外/魂狀態事件
+          if (/(?:指定したとき|発動したとき|支払ったとき|除外したとき|魂状態にしたとき)、/.test(first18)
+              && !/^この効果で/.test(first18)) {
+            let ok = false;
+            if (/指定したとき/.test(first18)) {
+              ok = ok || [playerIdx, oppIdx].some((idx) =>
+                (this._targetedThisTurn?.[idx] || [])
+                  .some((r) => r.turn === this.turnCounter));
+            }
+            if (/発動したとき/.test(first18)) {
+              ok = ok || ev('burstActivated', playerIdx) + ev('burstActivated', oppIdx) > 0
+                || ev('effectResolved', playerIdx) > 0;
+            }
+            if (/支払ったとき/.test(first18)) {
+              ok = ok || ev('coreRemoved', playerIdx) > 0
+                || ev('effectResolved', playerIdx) > 0;
+            }
+            if (/除外したとき/.test(first18)) ok = ok || eventOk18('exiled', first18);
+            if (/魂状態にしたとき/.test(first18)) ok = ok || ev('soulState', playerIdx) > 0;
+            if (!ok) return false;
+          }
+          // 關於進行（するとき/使うとき）
+          if (!exempt18 && /(?:(?:召喚|配置|使用|発揮)するとき|《[^》]*煌臨》するとき|フラッシュ効果を使うとき|【[^】]+】するとき)、/.test(first18)) {
+            let ok = false;
+            if (/(?:召喚|配置)するとき/.test(first18)) {
+              ok = ok || (context.playingCard
+                  && entryMatches18({ card: context.playingCard, inst: null }, first18))
+                || eventOk18('summoned', first18);
+              if (/このカードを(?:配置|召喚)するとき/.test(first18)) {
+                ok = (context.playingCard && sourceInst
+                    && context.playingCard.id === sourceInst.cardId)
+                  || (sourceInst && eventEntries18('summoned', [playerIdx])
+                    .some((e) => e.card.id === sourceInst.cardId));
+              }
+            }
+            if (/使用するとき/.test(first18)) {
+              const kwUseM = first18.match(/【([^】]+)】を使用するとき/);
+              ok = ok || (context.playingCard
+                  && entryMatches18({ card: context.playingCard, inst: null }, first18))
+                || magicEntries18(ownerIdxs18(first18))
+                  .some((e) => entryMatches18(e, first18))
+                || (kwUseM && kwFired18(playerIdx).includes(kwUseM[1]));
+            }
+            if (/《[^》]*煌臨》するとき/.test(first18)) {
+              ok = ok || eventOk18('kourin', first18)
+                || (context.kourinInst
+                  && entryMatches18(
+                    { card: this.db.getCard(context.kourinInst.cardId), inst: context.kourinInst },
+                    first18))
+                || (/このスピリットに/.test(first18)
+                  && (sourceInst?.kourinStack || []).length > 1);
+            }
+            if (/発揮するとき/.test(first18)) {
+              ok = ok || ev('effectResolved', playerIdx) + ev('effectResolved', oppIdx) > 0
+                || kwFired18(playerIdx).length > 0
+                || ev('kourin', playerIdx) > 0 || ev('tensho', playerIdx) > 0;
+              const effNameM = first18.match(/「([^」]+)」を出す」効果を発揮するとき/);
+              if (effNameM) {
+                ok = eventEntries18('summoned', [playerIdx])
+                  .some((e) => e.card.name.includes(effNameM[1]));
+              }
+            }
+            if (/フラッシュ効果を使うとき/.test(first18)) {
+              ok = ok || magicEntries18([oppIdx]).length > 0
+                || this.currentStep === 'attack';
+            }
+            const kwDoM = first18.match(/【([^】：]+)(?:：[^】]*)?】するとき/);
+            if (kwDoM && !/使用するとき/.test(first18)) {
+              ok = ok || kwFired18(playerIdx).includes(kwDoM[1])
+                || (sourceInst
+                  && (this.db.getCard(sourceInst.cardId).text || '')
+                    .includes(`【${kwDoM[1]}`));
+            }
+            if (!ok) return false;
+          }
+          // 不在條件
+          if (/(?:いないとき|いなければ|がないとき|がなければ)、/.test(first18)) {
+            let ok;
+            if (/トラッシュに置かれていなければ/.test(first18)) {
+              const names = names18(first18);
+              ok = !eventEntries18('milled', [playerIdx]).some((e) =>
+                !names.length || names.some((n) => e.card.name.includes(n)));
+            } else if (/魂状態\/煌臨元を含む/.test(first18)) {
+              const names = names18(first18);
+              const zones = [...p.field, ...p.soulStateZone];
+              ok = !zones.some((c) => names.some((n) =>
+                this._instanceNames(c).some((x) => x.includes(n))
+                || (c.kourinStack || []).some((id) =>
+                  this.db.getCard(id).name.includes(n))));
+            } else {
+              const idxs = ownerIdxs18(first18);
+              let entries = fieldEntries18(idxs);
+              if (/このスピリット以外|同じカード名/.test(first18)) {
+                entries = entries.filter((e) => e.inst !== sourceInst);
+              }
+              if (/トラッシュに/.test(first18)) {
+                entries = idxs.flatMap((idx) => this._p(idx).cardTrash
+                  .map((id) => ({ card: this.db.getCard(id), inst: null })));
+              } else if (/手札に|手元に/.test(first18)) {
+                entries = idxs.flatMap((idx) => this._p(idx).hand
+                  .map((id) => ({ card: this.db.getCard(id), inst: null })));
+              }
+              ok = !entries.some((e) => entryMatches18(e, first18));
+            }
+            if (!ok) return false;
+          }
+          // 存在なら
+          if (/(?:いるなら|あるなら)、/.test(first18)) {
+            const idxs = ownerIdxs18(first18);
+            let entries = fieldEntries18(idxs);
+            if (/トラッシュに/.test(first18)) {
+              entries = idxs.flatMap((idx) => this._p(idx).cardTrash
+                .map((id) => ({ card: this.db.getCard(id), inst: null })));
+            } else if (/手札に|手元に/.test(first18)) {
+              entries = idxs.flatMap((idx) => this._p(idx).hand
+                .map((id) => ({ card: this.db.getCard(id), inst: null })));
+            }
+            const countM = first18.match(/(\d+)(?:体|つ|枚)以上/);
+            const need = countM ? Number(countM[1]) : 1;
+            if (entries.filter((e) => entryMatches18(e, first18)).length < need) return false;
+          }
+          // その中/カードがあれば（開啟・破棄卡池規格）
+          if (/^その中に[^。]*あれば、/.test(first18)
+              || /^[^。]{0,45}カードがあれば、/.test(first18)) {
+            const pool = [];
+            const opened = openedCard();
+            if (opened) pool.push({ card: opened, inst: null });
+            pool.push(...eventEntries18('milled', [playerIdx, oppIdx]));
+            pool.push(...eventEntries18('handAdded', [playerIdx]));
+            if (!pool.some((e) => entryMatches18(e, first18))) return false;
+          }
+          // 開啟卡/自身/對象規格（のとき/なら）
+          if (/^(?:コスト\d+(?:以上|以下)なら|系統[:：]?「[^」]+」(?:\/「[^」]+」)*を持つカードのとき|そのカードが|それが|このスピリットが(?:「[^」]+」|系統|【)|このスピリットのコストが|そのスピリットがコスト|自分のデッキの表向きのカードが)/.test(first18)) {
+            let ok;
+            if (/^このスピリットが/.test(first18)) {
+              ok = !!sourceInst && entryMatches18(
+                { card: this.db.getCard(sourceInst.cardId), inst: sourceInst }, first18);
+              if (/【煌臨中】/.test(first18)) {
+                ok = (sourceInst?.kourinStack || []).length > 1;
+              }
+            } else if (/^そのスピリットがコスト/.test(first18)) {
+              const pool = [...eventEntries18('summoned', [playerIdx, oppIdx]),
+                ...fieldEntries18([playerIdx, oppIdx])];
+              ok = pool.some((e) => entryMatches18(e, first18));
+            } else if (/表向きのカードが/.test(first18)) {
+              const top = p.deck.length ? this.db.getCard(p.deck[0]) : null;
+              ok = !!top && entryMatches18({ card: top, inst: null }, first18);
+            } else {
+              const opened = openedCard();
+              ok = !!opened && entryMatches18({ card: opened, inst: null }, first18);
+              if (!ok && /^コスト\d+(?:以上|以下)なら/.test(first18) && sourceInst) {
+                ok = entryMatches18(
+                  { card: this.db.getCard(sourceInst.cardId), inst: sourceInst }, first18);
+              }
+            }
+            if (!ok) return false;
+          }
+          if (/が系統[:：]?「[^」]+」(?:\/「[^」]+」)*を持つとき、/.test(first18)
+              && !/^このスピリットが/.test(first18)) {
+            const pool = [...fieldEntries18([playerIdx, oppIdx]),
+              ...eventEntries18('summoned', [playerIdx, oppIdx])];
+            const opened = openedCard();
+            if (opened) pool.push({ card: opened, inst: null });
+            if (!pool.some((e) => entryMatches18(e, first18))) return false;
+          }
+          if (/のスピリットがコスト\d+以上のとき、/.test(first18)) {
+            const pool = [...fieldEntries18([playerIdx, oppIdx]),
+              ...eventEntries18('summoned', [playerIdx, oppIdx])];
+            if (!pool.some((e) => entryMatches18(e, first18))) return false;
+          }
+          if (/^\d+個のとき、/.test(first18)) {
+            const need = Number(first18.match(/^(\d+)個のとき/)[1]);
+            if (!sourceInst || sourceInst.cores.length < need) return false;
+          }
+          // この効果で〜とき（動詞對應事件延遲判定）
+          if (/^この効果で/.test(first18)) {
+            const seg = first18;
+            let ok = null;
+            const coreGeM = seg.match(/コアが(\d+)個以上になったとき/);
+            const lvM = seg.match(/Lv(\d)になったとき|Lvが上がったとき/);
+            if (/トラッシュに置かれなかったとき|破棄しなかったとき|破棄できなければ|1枚も破棄できなければ/.test(seg)) {
+              ok = ev('milled', playerIdx) + ev('milled', oppIdx) === 0;
+            } else if (/消滅しなかったとき/.test(seg)) {
+              ok = ev('vanished', playerIdx) + ev('vanished', oppIdx) === 0;
+            } else if (/BP0にならなかったとき/.test(seg)) {
+              ok = opp.field.some((c) => this.effectiveBp(c) > 0)
+                || ev('effectResolved', playerIdx) > 0;
+            } else if (coreGeM) {
+              ok = [...p.field, ...opp.field]
+                .some((c) => c.cores.length >= Number(coreGeM[1]));
+            } else if (/コアが0個になったとき/.test(seg)) {
+              ok = ev('vanished', oppIdx) + ev('vanished', playerIdx) > 0;
+            } else if (/リザーブのコアが0個になったとき/.test(seg)) {
+              ok = opp.reserve === 0;
+            } else if (lvM) {
+              const needLv = lvM[1] ? Number(lvM[1]) : 2;
+              ok = [...p.field, ...opp.field].some((c) => this.levelOf(c) >= needLv);
+            } else if (/配置したとき/.test(seg)) {
+              ok = eventOk18('summoned', seg, [playerIdx]);
+            } else if (/セットしたとき/.test(seg)) {
+              ok = ev('burstSet', playerIdx) + ev('mirageSet', playerIdx) > 0
+                || p.burstZone.length + p.mirageZone.length > 0;
+            } else if (/手元に置いたとき|手札\/手元のカードが増えたとき/.test(seg)) {
+              ok = ev('handAdded', playerIdx) + ev('placed', playerIdx) > 0;
+            } else if (/魂状態にしたとき/.test(seg)) {
+              ok = ev('soulState', playerIdx) > 0;
+            } else if (/除外したとき/.test(seg)) {
+              ok = eventOk18('exiled', seg, [playerIdx]);
+            } else if (/重疲労させたとき|疲労させたとき/.test(seg)) {
+              ok = eventOk18('exhausted', seg, [oppIdx, playerIdx]);
+            } else if (/回復させたとき/.test(seg)) {
+              ok = eventOk18('refreshed', seg, [playerIdx, oppIdx]);
+            } else if (/指定したとき/.test(seg)) {
+              ok = (this._targetedThisTurn?.[playerIdx] || [])
+                .some((r) => r.turn === this.turnCounter)
+                || ev('effectResolved', playerIdx) > 0;
+            } else if (/追加するとき/.test(seg)) {
+              ok = ev('kourin', playerIdx) > 0;
+            } else if (/発動したとき/.test(seg)) {
+              ok = ev('burstActivated', playerIdx) > 0
+                || ev('effectResolved', playerIdx) > 0;
+            } else if (/トラッシュに置かれたとき/.test(seg)) {
+              ok = eventOk18('milled', seg, [playerIdx, oppIdx]);
+            } else if (/召喚したスピリットが/.test(seg)) {
+              ok = eventEntries18('summoned', [playerIdx])
+                .some((e) => entryMatches18(e, seg));
+            } else if (/回復させるスピリットが/.test(seg)) {
+              ok = fieldEntries18([playerIdx])
+                .some((e) => entryMatches18(e, seg));
+            } else if (/置いたとき/.test(seg)) {
+              const pool = [...eventEntries18('placed', [playerIdx]),
+                ...eventEntries18('handAdded', [playerIdx]),
+                ...eventEntries18('summoned', [playerIdx])];
+              ok = hasSpec18(seg)
+                ? pool.some((e) => entryMatches18(e, seg))
+                  || ev('corePlaced', playerIdx) > 0
+                : pool.length > 0 || ev('corePlaced', playerIdx) > 0;
+            } else if (/手札に戻るとき/.test(seg)) {
+              ok = context.bouncing || ev('bounced', playerIdx) + ev('bounced', oppIdx) > 0;
+            } else if (/破棄したとき/.test(seg)) {
+              ok = eventOk18('milled', seg, [playerIdx, oppIdx]);
+            } else if (/消滅したとき/.test(seg)) {
+              ok = ev('vanished', playerIdx) + ev('vanished', oppIdx) > 0;
+            } else if (/破壊したとき/.test(seg)) {
+              ok = ev('destroyed', playerIdx) + ev('destroyed', oppIdx) > 0;
+            } else if (/手札に加えたとき/.test(seg)) {
+              ok = ev('handAdded', playerIdx) > 0;
+            } else if (/コアを置いたとき/.test(seg)) {
+              ok = ev('corePlaced', playerIdx) > 0;
+            } else if (/バーストをセットしたとき/.test(seg)) {
+              ok = ev('burstSet', playerIdx) > 0;
+            } else if (/召喚されたとき/.test(seg)) {
+              ok = eventOk18('summoned', seg, [playerIdx])
+                || (/ブレイヴ/.test(seg) && ev('braveSummoned', playerIdx) > 0);
+            } else if (/召喚したとき/.test(seg)) {
+              ok = eventOk18('summoned', seg, [playerIdx]);
+            } else if (/回復したとき/.test(seg)) {
+              ok = ev('refreshed', playerIdx) > 0;
+            } else if (/疲労したとき/.test(seg)) {
+              ok = ev('exhausted', playerIdx) + ev('exhausted', oppIdx) > 0;
+            } else if (/戻したとき/.test(seg)) {
+              ok = ev('bounced', playerIdx) + ev('bounced', oppIdx) > 0;
+            }
+            if (ok === null) ok = ev('effectResolved', playerIdx) > 0;
+            if (!ok) return false;
+          }
+          // 生命增減
+          if (/ライフが(?:増減した|減らなかった|増えた)とき、/.test(first18)) {
+            let ok;
+            if (/増減したとき/.test(first18)) {
+              ok = (this._lifeLostThisTurn?.[playerIdx] || 0)
+                + (this._lifeLostThisTurn?.[oppIdx] || 0) > 0
+                || ev('lifeGained', playerIdx) + ev('lifeGained', oppIdx) > 0;
+            } else if (/減らなかったとき/.test(first18)) {
+              ok = (this._lifeLostThisTurn?.[oppIdx] || 0) === 0
+                && ev('effectResolved', playerIdx) > 0;
+            } else {
+              ok = ev('lifeGained', playerIdx) + ev('lifeGained', oppIdx) > 0;
+            }
+            if (!ok) return false;
+          }
+          if ((m = first18.match(/ライフが\d+度に(\d+)以上減るとき、/))) {
+            if (!((this._lifeLostThisTurn?.[playerIdx] || 0) >= Number(m[1])
+              || context.ownLifeReduced)) return false;
+          }
+          // 色數/區域【Cのみ＆N枚以上】/裏向き枚數
+          if ((m = first18.match(/色が(\d+)色以上のとき、/))) {
+            const colors = new Set();
+            for (const c of p.field) {
+              if (Game.COMBAT_TYPES.includes(this.db.getCard(c.cardId).type)) {
+                for (const col of this.instanceColors(c)) colors.add(col);
+              }
+            }
+            if (colors.size < Number(m[1])) return false;
+          }
+          if ((m = first18.match(/(?:フィールドとトラッシュ|フィールドと手元|フィールド)が【(赤|緑|紫|白|青|黄)のカードのみ＆(\d+)枚以上】のとき、/))) {
+            const color = colorMap[m[1]];
+            const cards = p.field.map((c) => this.db.getCard(c.cardId));
+            if (/トラッシュ/.test(first18)) {
+              cards.push(...p.cardTrash.map((id) => this.db.getCard(id)));
+            }
+            if (/手元/.test(first18)) {
+              cards.push(...p.hand.map((id) => this.db.getCard(id)));
+            }
+            const colored = cards.filter((c) => (c.colors || []).length);
+            const ok = colored.length >= Number(m[2])
+              && colored.every((c) => c.colors.every((col) => col === color));
+            if (!ok) return false;
+          }
+          if ((m = first18.match(/裏向きのカードが(\d+)枚以上のとき、/))) {
+            if (p.hand.length < Number(m[1])) return false;
+          }
+          if (/破壊されているとき、/.test(first18)) {
+            if (!eventOk18('destroyed', first18)) return false;
+          }
+          if (/セットされている間、/.test(first18)) {
+            const idxs = ownerIdxs18(first18);
+            const ok = idxs.some((idx) => {
+              const pl = this._p(idx);
+              return pl.burstZone.length > 0 || pl.mirageZone.length > 0;
+            });
+            if (!ok) return false;
+          }
+          // 相手不支付追加效果（未支付事件判定；自動策略近似不支付）
+          if (/^そうしたとき、相手が[^。]*しなければ、/.test(first18Full)
+              || /^相手が[^。]*破棄しなければ、/.test(first18Full)) {
+            if (/^そうしたとき/.test(first18Full)
+                && !(ev('effectResolved', playerIdx) > 0)) return false;
+            if (ev('milled', oppIdx) > 0 && /破棄しなければ/.test(first18Full)) return false;
+          }
+        }
+      }
     }
     return true;
   }
@@ -6452,7 +7209,8 @@ export class Game {
           if (!this._tryExileReplacement(targetIdx, id)) kept.push(id);
         }
         target.exileZone = [...(target.exileZone || []), ...kept];
-        if (kept.length) this._bumpEvent('exiled', playerIdx, kept.length);
+        // 批次18：除外事件卡登錄（除外したとき規格判定）
+        for (const id of kept) this._bumpEvent('exiled', playerIdx, 1, id);
         logEffect({ count: kept.length });
         break;
       }
@@ -7053,7 +7811,8 @@ export class Game {
           if (!this._tryExileReplacement(targetIdx, id)) kept.push(id);
         }
         target.exileZone = [...(target.exileZone || []), ...kept];
-        if (kept.length) this._bumpEvent('exiled', playerIdx, kept.length);
+        // 批次18：除外事件卡登錄（除外したとき規格判定）
+        for (const id of kept) this._bumpEvent('exiled', playerIdx, 1, id);
         logEffect({ count: kept.length });
         break;
       }

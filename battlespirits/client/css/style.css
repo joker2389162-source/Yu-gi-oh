@@ -1579,3 +1579,71 @@ html[data-colorblind="on"] .color-badges { display: inline-flex; }
 .friend-challenge-box input { width: 100%; box-sizing: border-box; margin: 8px 0; min-height: 40px; }
 .friend-challenge-toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: 16px; z-index: 300; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: center; max-width: min(94vw, 560px); padding: 12px 14px; border-radius: 12px; border: 1px solid var(--accent-2); background: var(--panel); color: var(--text); }
 .friend-challenge-accept { font-weight: 800; color: var(--accent-2); }
+
+/* 批次17：好友雲端同步/對戰戰績、每週任務獎勵軌、牌組拖放排序/自訂禁用、觀戰彈幕/表情包 */
+.friend-record { color: var(--accent-2); font-size: 12px; font-weight: 700; white-space: nowrap; }
+.avatar-frame {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 34px; height: 34px; border-radius: 50%; font-size: 17px;
+  border: 3px solid var(--border); background: var(--panel-2); vertical-align: middle;
+}
+.avatar-frame--bronze { border-color: #cd7f32; }
+.avatar-frame--silver { border-color: #c0c8d4; }
+.avatar-frame--gold { border-color: #f5c542; outline: 2px solid rgba(245,197,66,.45); }
+.avatar-frame--rainbow { border-color: transparent; background: linear-gradient(var(--panel-2), var(--panel-2)) padding-box, linear-gradient(45deg,#e5484d,#f5c542,#46a758,#3e8ef7,#9e6bd8) border-box; }
+.avatar-frame--crown { border-color: #ffd700; outline: 3px double rgba(255,215,0,.8); }
+.weekly-pass { border: 1px solid var(--accent-2); border-radius: 10px; background: var(--panel); padding: 10px 14px; margin-bottom: 14px; }
+.weekly-pass h4 { margin: 2px 0 8px; }
+.weekly-progress { display: block; height: 8px; border-radius: 999px; background: var(--panel-2); overflow: hidden; }
+.weekly-progress > span { display: block; height: 100%; background: linear-gradient(90deg, var(--accent), var(--accent-2)); transition: width .3s ease; }
+.weekly-progress--main { height: 14px; margin: 8px 0; }
+.weekly-tasks { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 8px; margin: 8px 0; }
+.weekly-task { display: flex; gap: 10px; padding: 10px; border: 1px solid var(--border); border-radius: 10px; opacity: .8; }
+.weekly-task--done { opacity: 1; border-color: var(--accent-2); background: rgba(255,184,77,.08); }
+.weekly-task-icon { font-size: 24px; line-height: 1.2; }
+.weekly-task-body { display: flex; flex-direction: column; gap: 3px; min-width: 0; flex: 1 1 auto; font-size: 0.8125rem; }
+.weekly-task-body small { color: var(--text-dim); }
+.weekly-rewards { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0; }
+.weekly-reward { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 10px; min-width: 104px; border: 1px solid var(--border); border-radius: 10px; opacity: .72; text-align: center; }
+.weekly-reward--unlocked { opacity: 1; border-color: var(--accent-2); }
+.weekly-reward small { color: var(--text-dim); }
+.weekly-reward button { min-height: 36px; padding: 4px 14px; }
+.weekly-history { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.weekly-history-item { padding: 3px 10px; border-radius: 999px; border: 1px solid var(--border); color: var(--text-dim); font-size: 0.75rem; }
+/* 牌組列：拖曳把手＋↑↓（觸控 fallback）＋加減，共 9 欄 */
+.deck-card-row { grid-template-columns: auto auto 1fr auto auto auto auto auto auto; }
+.dc-drag { cursor: grab; color: var(--text-dim); padding: 4px 2px; touch-action: none; }
+.deck-card-row--dragging { opacity: .45; }
+.deck-card-row--drop-target { outline: 2px dashed var(--accent-2); outline-offset: -2px; }
+.deck-legality { border: 1px dashed var(--border); border-radius: 10px; padding: 10px 12px; margin: 10px 0; display: grid; gap: 6px; }
+.custom-banlist-label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+.custom-banlist-label textarea { width: 100%; box-sizing: border-box; padding: 8px; border-radius: 8px; border: 1px solid var(--border); background: var(--panel-2); color: var(--text); font-family: monospace; font-size: 13px; }
+/* 觀戰彈幕漂浮層：覆蓋戰場上方、不擋操作（pointer-events:none） */
+.danmaku-layer { position: fixed; left: 0; right: 0; top: 64px; height: 168px; z-index: 40; pointer-events: none; overflow: hidden; }
+.danmaku-item {
+  position: absolute; left: 100%; white-space: nowrap; font-weight: 700; font-size: 15px;
+  color: #fff; text-shadow: 0 1px 3px rgba(0,0,0,.85), 0 0 6px rgba(0,0,0,.6);
+  animation-name: danmaku-fly; animation-timing-function: linear; animation-fill-mode: forwards;
+  will-change: transform;
+}
+.danmaku-item--emote { font-size: 17px; }
+.danmaku-lane-0 { top: 0; }
+.danmaku-lane-1 { top: 42px; }
+.danmaku-lane-2 { top: 84px; }
+.danmaku-lane-3 { top: 126px; }
+@keyframes danmaku-fly {
+  from { transform: translateX(0); }
+  to { transform: translateX(calc(-100vw - 100%)); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .danmaku-item { animation-duration: 0.01s !important; }
+}
+@media (max-width: 759.98px) {
+  .danmaku-layer { top: 52px; height: 144px; }
+  .danmaku-item { font-size: 13px; }
+  .danmaku-lane-1 { top: 36px; }
+  .danmaku-lane-2 { top: 72px; }
+  .danmaku-lane-3 { top: 108px; }
+  .weekly-reward { min-width: 88px; flex: 1 1 88px; }
+  .friend-record { white-space: normal; }
+}
