@@ -2,6 +2,11 @@
 // 策略：
 // - install 預快取 app shell（HTML/CSS/JS 模組/引擎）＋精簡標準賽卡包與小資料檔，
 //   離線可開、可組牌、可打 AI（標準/示範預組）。
+// - 批次40 預快取瘦身：戰績/每日謎題/推播/分享圖/排行榜等選配入口
+//   模組移出 install 預快取，改由 fetch handler runtime cache 在第一
+//   次線上使用時存入，之後離線照常可用。首屏＋對戰＋組牌＋教學的
+//   靜態相依圖（含 playUI 相依的 friends/tournament/coop 等）維持
+//   預快取，離線首次開局不缺模組。
 // - 完整卡池 cards.json（26MB）與翻譯覆寫不進 SW 快取，仍由 dataLoader 的
 //   Cache API（bs-data-v1）stale-while-revalidate 管理，兩者不衝突；
 //   SW 對這兩個檔直接放行不攔截。
@@ -14,7 +19,7 @@
 // - 更新：改版時 bump SHELL_CACHE 版本；不在對局中自動套用（pwa.js），對局中等使用者點「更新」
 //   （client/js/pwa.js 顯示提示）才 skipWaiting，避免對局中被換版。
 //   activate 時清掉舊版 bs-shell-* 快取，不動 bs-data-v1。
-const SHELL_CACHE = 'bs-shell-v41';
+const SHELL_CACHE = 'bs-shell-v42';
 const PRECACHE = [
   './',
   './index.html',
@@ -33,21 +38,12 @@ const PRECACHE = [
   './js/cardsUI.js',
   './js/dataLoader.js',
   './js/deckStore.js',
-  './js/friends.js',
   './js/deckSyncClient.js',
   './js/dailyChallenge.js',
   './js/collection.js',
-  './js/coop.js',
-  './js/qrShare.js',
-  './js/statsExport.js',
   './js/story.js',
   './js/deckTemplates.js',
-  './js/replayAnalysis.js',
   './js/dailyNotify.js',
-  './js/pushNotify.js',
-  './js/tournament.js',
-  './js/deckShareImage.js',
-  './js/deckRecommend.js',
   './js/deckSim.js',
   './js/deckUI.js',
   './js/matchRecords.js',
@@ -59,30 +55,29 @@ const PRECACHE = [
   './js/season.js',
   './js/serverUrl.js',
   './js/sound.js',
-  './js/statsUI.js',
-  './js/weeklyPass.js',
-  './js/deckEditorPlus.js',
-  './js/emote.js',
   './js/tutorial.js',
   './js/tutorialChapter2.js',
   './js/tutorialChapter3.js',
   './js/onboarding.js',
-  './js/weeklyEvent.js',
   './js/matchRecommend.js',
   './js/matchTimer.js',
-  './js/deckHealthShare.js',
   './js/passPlay.js',
   './js/deckHistory.js',
-  './js/leaderboard.js',
   './js/guidedTutorial.js',
-  './js/collectionShare.js',
-  './js/profileCardShare.js',
-  './js/deckFix.js',
-  './js/dailyPuzzle.js',
   './js/diagnostics.js',
   './js/rulesAudit.js',
   './js/poolStatus.js',
   './js/starterCatalog.js',
+  './js/friends.js',
+  './js/qrShare.js',
+  './js/tournament.js',
+  './js/deckRecommend.js',
+  './js/weeklyPass.js',
+  './js/deckEditorPlus.js',
+  './js/weeklyEvent.js',
+  './js/coop.js',
+  './js/emote.js',
+  './js/deckFix.js',
   '../shared/engine/ai.js',
   '../shared/engine/cardDatabase.js',
   '../shared/engine/chat.js',

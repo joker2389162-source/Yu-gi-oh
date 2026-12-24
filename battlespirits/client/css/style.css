@@ -2088,3 +2088,30 @@ main, .tab-panel, .toolbar, .adv-filter, .offline-art-pack, .bs-card-grid { widt
 .pay-source-actions button{min-height:44px;padding:0 16px;border-radius:10px}
 .fc-standby{background:#8a6d1f;color:#fff;border-radius:6px;padding:1px 6px;font-size:11px}
 .rps-btn,.coin-btn,.first-choice-btn{min-height:44px;padding:0 14px;margin:4px;border-radius:10px}
+
+/* ---- 批次40 玩家體驗總檢 ---- */
+/* 快速開始列（對戰頁置頂，一鍵教學/快速對電腦） */
+.quick-start{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:10px 0 14px;padding:12px;border:1px solid var(--accent-2);border-radius:12px;background:linear-gradient(160deg,rgba(255,184,77,.14),var(--panel))}
+.quick-start button{min-height:52px;padding:10px 18px;font-size:16px;font-weight:800;border:none;border-radius:10px;background:var(--accent-2);color:#2a1400;cursor:pointer}
+.quick-start #quick-tutorial-btn{background:var(--accent);color:#0b1220}
+.quick-start .hint-small{flex:1 1 100%}
+/* 重抽/先後攻對話框按鈕熱區（舊版無專屬 CSS，手機上按鈕偏小） */
+.mulligan-box button{min-height:48px;padding:10px 18px;margin:4px;font-size:16px;font-weight:800;border:none;border-radius:10px;background:var(--accent);color:#0b1220;cursor:pointer}
+.mulligan-box button[data-redraw="0"]{background:var(--panel-2);color:var(--text);border:1px solid var(--border)}
+/* 手機設定頁：開始按鈕黏底，選預組捲動時隨時可開局 */
+@media (max-width:760px){
+  .begin-battle-btn{position:sticky;bottom:8px;z-index:5}
+  .quick-start button{flex:1 1 100%}
+}
+/* 直式短螢幕（如 360x640）：場地高只剩約132px，場上卡寬再依高度封頂，
+   避免卡高超過半場被裁/與手牌重疊（四版面幾何稽核） */
+@media (orientation:portrait){
+  .battlefield--portrait .field-card{width:clamp(40px,min(17vw,calc((100dvh - 508px)*0.35)),84px)}
+}
+@media (orientation:portrait) and (min-width:901px){
+  .battlefield--portrait .field-card{width:clamp(84px,12vw,128px)}
+}
+/* 橫式手機：手牌卡縮一點，少遮我方場地中央（27dvh→23dvh） */
+@media (orientation:landscape) and (max-height:450px){
+  .battlefield .bf-fan .hand-card{width:clamp(72px,23dvh,168px)}
+}

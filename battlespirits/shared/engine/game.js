@@ -1633,6 +1633,9 @@ export class Game {
     const card = this.db.getCard(inst.cardId);
     const min = this._minCoresRequired(card);
     if (inst.cores.length < min) {
+      // 批次40：已待機中消滅——回手/回牌庫/除外待機的目的地不變（官方
+      // 例外），破壞/魂待機亦不重複計消滅；只有未待機才進消滅待機。
+      if (inst.standby) return;
       // 批次16：コア0個で最高Lvとして破壊される
       if (inst.cores.length === 0
           && this._scanFieldActions('destroyCoreZero', { checkCondition: false })
@@ -1641,12 +1644,15 @@ export class Game {
         return;
       }
       // 批次38 待機狀態：消滅先留場待機，誘發結算完才離場（核心屆時回儲備）
-      inst.standby = { destination: 'vanish', reason: 'below-min-level' };
+      // 批次40：直前Lv——以消滅前最後觀測到的 Lv 結算待機（10-2-2-3）。
+      this._enterStandby(inst, 'vanish', 'below-min-level',
+        { preLv: inst._observedLv || 1 });
       this._vanishedThisTurn = this._vanishedThisTurn || {};
       this._vanishedThisTurn[playerIdx] = (this._vanishedThisTurn[playerIdx] || 0) + 1;
       this._bumpEvent('vanished', playerIdx, 1, inst.cardId);
       this.log.push({ type: 'vanish', player: playerIdx, cardId: inst.cardId, uid, reason: 'below-min-level' });
-      this._fireEffects(playerIdx, inst, ['vanished'], { vanishReason: 'below-min-level' });
+      this._fireEffects(playerIdx, inst, ['vanished', 'destroyedOrVanished', 'leaveField'],
+        { vanishReason: 'below-min-level', destroyed: true });
       if (!this._inCombat) this._sweepStandby();
     }
   }
@@ -1670,6 +1676,7 @@ export class Game {
     }
     const target = p.field.find((c) => c.uid === targetUid);
     if (!target) throw new Error('找不到場上目標卡片');
+    if (target.standby) throw new Error('待機狀態的卡不能移動核心'); // 批次40
     if (this._coreMoveBlocked(playerIdx, target)) throw new Error('效果限制：不能移動核心');
     // 批次15：核心上限/自身放置封鎖
     if (target.cores.length + amount > this._coreCapFor(target)) {
@@ -1698,6 +1705,7 @@ export class Game {
     const p = this._p(playerIdx);
     const source = p.field.find((c) => c.uid === sourceUid);
     if (!source) throw new Error('找不到場上來源卡片');
+    if (source.standby) throw new Error('待機狀態的卡不能移動核心'); // 批次40
     if (this._coreMoveBlocked(playerIdx, source)) throw new Error('效果限制：不能移動核心');
     if (source.cores.length < amount) throw new Error('這張卡身上的能量不足');
     // 預設先移一般核心、魂核心留在卡上；指定魂核心或整張核心全移走時魂核心回儲備。
@@ -1723,6 +1731,7 @@ export class Game {
     const source = p.field.find((c) => c.uid === sourceUid);
     const target = p.field.find((c) => c.uid === targetUid);
     if (!source || !target) throw new Error('找不到場上來源或目標卡片');
+    if (source.standby || target.standby) throw new Error('待機狀態的卡不能移動核心'); // 批次40
     if (source === target) throw new Error('來源跟目標不能是同一張卡');
     if (this._coreMoveBlocked(playerIdx, source)) throw new Error('效果限制：不能移動核心');
     if (target.cores.length + amount > this._coreCapFor(target)) {
@@ -1768,6 +1777,7 @@ export class Game {
     }
     const target = p.field.find((c) => c.uid === targetUid);
     if (!target) throw new Error('找不到場上目標卡片');
+    if (target.standby || holder?.standby) throw new Error('待機狀態的卡不能移動核心');
     if (target === holder) throw new Error('魂核心已在這張卡上');
     if (target.cores.length < 1) throw new Error('目標卡上沒有核心可交換');
     if (this._coreMoveBlocked(playerIdx, holder || target)) throw new Error('效果限制：不能移動核心');
@@ -1797,10 +1807,14 @@ export class Game {
       }
       // 批次37：《真界放》魂核心單獨即 Lv2 BP。
       if (instance.soulCore && this.hasShinKaihou(card)) baseLv = Math.max(baseLv, 2);
+      // 批次40：待機中以進入待機時的 Lv（消滅為直前Lv）算 BP 階，
+      // 核心已移走也不掉階（待機中受的常時效果/BP 修正保留）。
+      if (instance.standby?.preLv) baseLv = instance.standby.preLv;
       const effLv = baseLv + this._lvBonus(instance, baseLv);
       for (const level of card.bpLevels) {
         if (level.bp !== null && level.lv <= effLv
             && (coreCount >= this._lvCostFor(instance, level.lv, level.cores)
+              || (instance.standby?.preLv && level.lv <= instance.standby.preLv)
               || (instance.soulCore && this.hasShinKaihou(card) && level.lv <= 2))) bp = level.bp;
         else if (level.bp !== null && level.lv <= effLv && effLv > baseLv) bp = Math.max(bp, level.bp);
       }
@@ -1897,6 +1911,10 @@ export class Game {
   }
 
   levelOf(instance) {
+    // 批次40：待機中以進入待機時的 Lv 結算（消滅＝直前Lv，10-2-2-3；
+    // 破壞/回手等核心未變，preLv 即當下 Lv）。常時效果條款的 Lv 啟用、
+    // 計數與輕減因此在待機中維持進入待機前的狀態。
+    if (instance.standby?.preLv) return instance.standby.preLv;
     if (instance.minLvTreat) return 1; // 批次10b：最低Lvとして扱う
     const card = this.db.getCard(instance.cardId);
     if (!Array.isArray(card.bpLevels) || !card.bpLevels.length) return 1;
@@ -1926,7 +1944,15 @@ export class Game {
         }
       }
     }
-    return Math.min(maxLv, lv + this._lvBonus(instance, lv));
+    const resultLv = Math.min(maxLv, lv + this._lvBonus(instance, lv));
+    // 批次40：記住消滅前最後的 Lv（核心達最低門檻時才更新），供
+    // _vanishIfBelowMinLevel 以直前Lv 進待機。假實例（費用試算等，
+    // 核心不足）不更新，避免污染。
+    if ((instance.cores?.length || 0) >= this._minCoresRequired(card)) {
+      // 不可枚舉：不污染序列化/clone 純度（AI lookahead 不改原 game 的斷言）
+      Object.defineProperty(instance, '_observedLv', { value: resultLv, writable: true, configurable: true, enumerable: false });
+    }
+    return resultLv;
   }
 
   _clauseLvActive(clause, instance) {
@@ -1949,9 +1975,11 @@ export class Game {
             // 以印刷核心數算基礎 Lv，避免 levelOf→_lvBonus→掃描遞迴
             if (clause.lv) {
               const c16 = this.db.getCard(inst.cardId);
-              let blv = 1;
-              for (const l of c16.bpLevels || []) {
-                if ((inst.cores?.length || 0) >= l.cores) blv = Math.max(blv, l.lv);
+              let blv = inst.standby?.preLv || 1; // 批次40 待機直前Lv
+              if (!inst.standby?.preLv) {
+                for (const l of c16.bpLevels || []) {
+                  if ((inst.cores?.length || 0) >= l.cores) blv = Math.max(blv, l.lv);
+                }
               }
               if (blv < clause.lv.min || blv > clause.lv.max) continue;
             }
@@ -2207,7 +2235,7 @@ export class Game {
       if (!zones.some((c) => this._instanceNames(c).some((n) => n.includes(m[1])))) return false;
     }
     if (/フィールドを離れるとき/.test(body)
-        && !(context.destroyed || clause.trigger === 'destroyed')) return false;
+        && !(context.destroyed || ['destroyed', 'vanished', 'destroyedOrVanished', 'leaveField'].includes(clause.trigger))) return false;
     if (/スピリット状態のとき/.test(body) && sourceInst?.bravedWith?.length) return false;
     if (/合体しているとき|合体している間/.test(body) && !(sourceInst?.bravedWith?.length)) return false;
     if (/セットしているとき|セットしている間/.test(body)
@@ -2520,9 +2548,9 @@ export class Game {
       if (/効果で召喚していたとき/.test(firstSentence) && !sourceInst?.summonedByEffect) return false;
       if (/相手の効果で破壊されたとき/.test(firstSentence)
           && context.destroyReason !== 'effect'
-          && !(clause.trigger === 'destroyed' && context.destroyReason === 'effect')) return false;
+          && !(['destroyed', 'destroyedOrVanished', 'leaveField'].includes(clause.trigger) && context.destroyReason === 'effect')) return false;
       if (/相手によって(?:自分の)?フィールドを離れるとき/.test(firstSentence)
-          && !context.destroyedInst && clause.trigger !== 'destroyed') return false;
+          && !context.destroyedInst && !['destroyed', 'vanished', 'destroyedOrVanished', 'leaveField'].includes(clause.trigger)) return false;
     }
     if (/このカードがトラッシュにある間/.test(body) && sourceInst
         && !p.cardTrash.includes(sourceInst.cardId)
@@ -6190,6 +6218,13 @@ export class Game {
     }
     const sideIdx = action.side === 'opponent' ? oppIdx : playerIdx;
     let pool = this._p(sideIdx).field.filter((c) => this._matchesSpec(c, action));
+    // 批次40：待機中的卡不再新受非待機效果指定（10-2-2-4）；破壞/回手/
+    // 回牌庫可指定待機卡（待機轉換，10-2-2-6），其餘（疲勞/回復/BP/
+    // 核心移除/封鎖等）排除待機卡。計數與輕減仍含待機卡（場上掃描
+    // 與 _fieldSymbolCount 不在此過濾）。
+    if (!['destroy', 'bounce', 'bottomDeck', 'topDeck'].includes(action.type)) {
+      pool = pool.filter((c) => !c.standby);
+    }
     if (action.nexusOnly) {
       pool = pool.filter((c) => this.db.getCard(c.cardId).type === 'nexus');
     } else if (['destroy', 'bounce', 'bottomDeck', 'topDeck'].includes(action.type)) {
@@ -6725,6 +6760,16 @@ export class Game {
   _fireEffects(playerIdx, sourceInst, triggerNames, context = {}) {
     if (!sourceInst || this.winner !== null) return;
     if (this.effectQueue.length > 50) return; // 連鎖深度保護
+    // 批次40 待機常時效果細節（綜合規則10-2-2-4）：待機中「進入待機前
+    // 已發揮的常時效果」保留（場上掃描本來就含待機卡，計數/輕減/費用
+    // 修正照算），但自身只能新發揮待機相關誘發（破壞時/消滅時/離場時）；
+    // 攻擊時/步驟時等其他誘發在待機中不再新觸發。排入佇列時標記待機
+    // 世代，待機轉換時取消舊待機的未結算誘發（10-2-2-6）。
+    if (sourceInst.standby) {
+      const standbyTriggers = ['destroyed', 'vanished', 'destroyedOrVanished', 'leaveField'];
+      if (!triggerNames.some((t) => standbyTriggers.includes(t))) return;
+      context = { ...context, _standbyGen: sourceInst.standby.gen };
+    }
     if (this._effectsNegated(playerIdx, sourceInst, triggerNames)) return;
     for (const { clause } of this._allClauses(sourceInst)) {
       if (!triggerNames.includes(clause.trigger)
@@ -7001,6 +7046,13 @@ export class Game {
     }
     const sideIdx = action.side === 'opponent' ? oppIdx : playerIdx;
     let pool = this._p(sideIdx).field.filter((c) => this._matchesSpec(c, action));
+    // 批次40：待機中的卡不再新受非待機效果指定（10-2-2-4）；破壞/回手/
+    // 回牌庫可指定待機卡（待機轉換，10-2-2-6），其餘（疲勞/回復/BP/
+    // 核心移除/封鎖等）排除待機卡。計數與輕減仍含待機卡（場上掃描
+    // 與 _fieldSymbolCount 不在此過濾）。
+    if (!['destroy', 'bounce', 'bottomDeck', 'topDeck'].includes(action.type)) {
+      pool = pool.filter((c) => !c.standby);
+    }
     if (action.type === 'coreToOwnSpirit' || action.type === 'coreFromTrash' || action.type === 'coreFromReserve') {
       pool = pool.filter((c) => [...Game.COMBAT_TYPES, 'nexus'].includes(this.db.getCard(c.cardId).type));
       if (action.name) {
@@ -7131,6 +7183,7 @@ export class Game {
   // 依序暫停不死鎖（pending 一次只有一個，resolve 後續跑佇列）。
   static OPTIONAL_TRIGGERS = ['manifest', 'summonOrKourin', 'kourinOrAttack',
     'summon', 'kourin', 'attackOrBlock', 'attack', 'block', 'destroyed',
+    'vanished', 'destroyedOrVanished', 'leaveField', // 批次40 消滅/離場時可選確認同破壞時
     'attackStepStartOwn', 'attackStepStartOpp', 'endStepOwn', 'endStepOpp',
     'endStepBoth', 'startStepOwn', 'startStepOpp', 'startStepBoth',
     'coreStepOwn', 'refreshStepOwn', 'refreshStepOpp', 'drawStepOwn'];
@@ -8127,10 +8180,6 @@ export class Game {
         }
         const idx = owner.field.findIndex((c) => c.uid === target.uid);
         if (idx === -1) return;
-        owner.field.splice(idx, 1);
-        this._placeReturnedCores(ownerIdx, target.cores.length, 'reserve');
-        this._returnSoulCore(owner, target);
-        this._releaseBraves(ownerIdx, target);
         // 批次16：分身回手/回牌庫時破棄；回手封鎖改進棄卻；
         // 系統精靈回手改放棄卻（bounceToTrash）
         const bounceToTrash = target.isClone
@@ -8139,12 +8188,17 @@ export class Game {
               && hIdx === ownerIdx
               && (!pa.family || this._instanceFamilies(target).includes(pa.family)))
           || (action.type === 'bounce' && this._handReturnLocked(ownerIdx, target.cardId));
-        if (bounceToTrash) owner.cardTrash.push(target.cardId);
-        else if (action.type === 'bounce') owner.hand.push(target.cardId);
-        else if (action.type === 'topDeck') owner.deck.unshift(target.cardId);
-        else owner.deck.push(target.cardId);
+        // 批次40：回手/回牌庫先進待機（官方待機統一），誘發結算完才移動；
+        // 待機中計數/輕減/常時效果保留，核心屆時回儲備。已待機者轉換。
+        const dest40 = bounceToTrash ? 'trash'
+          : action.type === 'bounce' ? 'hand'
+          : action.type === 'topDeck' ? 'deckTop' : 'deckBottom';
+        this._enterStandby(target, dest40, action.type);
         this._bumpEvent('bounced', ownerIdx, 1, target.cardId);
         logEffect({ target: target.cardId });
+        this._fireEffects(ownerIdx, target, ['leaveField'],
+          { destroyed: true, leaveKind: action.type });
+        if (!this._inCombat) this._sweepStandby();
         break;
       }
       case 'combatLock':
@@ -9328,14 +9382,14 @@ export class Game {
         for (const t of [...targets]) {
           const idx = p.field.indexOf(t);
           if (idx === -1) continue;
-          p.field.splice(idx, 1);
-          p.reserve += t.cores.length;
-          this._returnSoulCore(p, t);
-          this._releaseBraves(playerIdx, t);
-          p.hand.push(t.cardId);
+          // 批次40：回手先進待機，誘發結算完才回手（核心屆時回儲備）
+          this._enterStandby(t, 'hand', 'returnToHand');
           this._bumpEvent('bounced', playerIdx, 1, t.cardId);
           logEffect({ target: t.cardId });
+          this._fireEffects(playerIdx, t, ['leaveField'],
+            { destroyed: true, leaveKind: 'returnToHand' });
         }
+        if (!this._inCombat) this._sweepStandby();
         break;
       }
       case 'magicReturn': {
@@ -10613,14 +10667,14 @@ export class Game {
           .slice(0, action.count || 1);
         for (const t of pool) {
           if (this._hasProtection(t, sourceInst, playerIdx)) continue;
-          opp.field.splice(opp.field.indexOf(t), 1);
-          opp.exileZone = [...(opp.exileZone || []), t.cardId];
-          this._placeReturnedCores(oppIdx, t.cores.length, 'reserve');
-          this._returnSoulCore(opp, t);
-          this._releaseBraves(oppIdx, t);
+          // 批次40：除外先進待機，誘發結算完才除外（核心屆時回儲備）
+          this._enterStandby(t, 'exile', 'exileTarget');
           this._bumpEvent('exiled', playerIdx, 1, t.cardId);
           logEffect({ target: t.cardId });
+          this._fireEffects(oppIdx, t, ['leaveField'],
+            { destroyed: true, leaveKind: 'exile' });
         }
+        if (!this._inCombat) this._sweepStandby();
         break;
       }
       case 'exileSelfNextTurn': {
@@ -10867,6 +10921,7 @@ export class Game {
     const host = p.field.find((c) => c.uid === hostUid);
     if (braveIdx === -1) throw new Error('找不到場上的 Brave');
     if (!host) throw new Error('找不到合體對象');
+    if (host.standby || p.field[braveIdx].standby) throw new Error('待機狀態的卡不能合體'); // 批次40
     const braveInst = p.field[braveIdx];
     if (braveInst.isClone || host.isClone) {
       throw new Error('效果限制：分身スピリットは合体できない');
@@ -12056,7 +12111,7 @@ export class Game {
       draw: (a) => a.type === 'drawLock',
       coreMove: (a) => a.type === 'coreMoveLock' || a.type === 'corePlaceLock',
       kourin: (a) => a.type === 'kourinLock',
-      burst: (a) => a.type === 'burstLock' || a.type === 'burstSetLock',
+      burst: (a) => a.type === 'burstLock', // 批次40：burstSetLock 是設置封鎖，不擋發動
       destroy: (a) => a.type === 'surviveLock',
     }[kind];
     const mustFor = {
@@ -12091,6 +12146,22 @@ export class Game {
       if (!hint || hint.ownerIdx !== playerIdx || !hint.uids.includes(uid) || !this._burstHintFresh()) {
         if (hint && !this._burstHintFresh()) this._expireBurstHint('stale');
         throw new Error('爆發條件尚未達成或宣言時機已過，不能發動');
+      }
+      // 批次40：爆發封鎖以該卡規格判定（與 triggerableBursts 一致）：
+      // 種類/指定費用限定或條件未成立的 burstLock 不擋其他爆發，避免
+      // 「提示可發動、按了卻被優先順位擋下」的死窗口。
+      const burstCard40 = this.db.getCard(
+        this._p(playerIdx).burstZone.find((b) => b.uid === uid)?.cardId);
+      const locked40 = burstCard40 && this._p(this.opponentIndex(playerIdx)).field
+        .some((holder) => this._allClauses(holder).some(({ clause }) =>
+          this._clauseLvActive(clause, holder)
+          && this._conditionMet(clause, this.opponentIndex(playerIdx), holder)
+          && clause.actions.some((a) => a.type === 'burstLock'
+            && (!a.cardType || burstCard40.type === a.cardType)
+            && (!a.specifiedCost || (this._burstLockCostTurn?.turn === this.turnCounter
+              && this._burstLockCostTurn.cost === burstCard40.cost)))));
+      if (locked40) {
+        throw new Error('效果限制：爆發不能發動（できない優先）');
       }
     }
     const p = this._p(playerIdx);
@@ -12761,11 +12832,44 @@ export class Game {
     return false;
   }
 
+  // 批次40：待機狀態統一入口（綜合規則10-2-2）。destination:
+  // trash/vanish/hand/deckTop/deckBottom/exile/soul/soulPending。
+  // - 進入待機時快照 preLv（消滅由呼叫端傳直前Lv），待機中 levelOf/
+  //   effectiveBp/常時效果 Lv 啟用都以 preLv 結算；卡留在 field，
+  //   故計數（體數）與符號輕減、費用增減等常時效果在待機中照算
+  //   （10-2-2-2/10-2-2-4，官方例：待機中仍可輕減、仍計入體數）。
+  // - 待機轉換（10-2-2-6）：結算中受另一離場效果改待機種類，舊待機
+  //   未結算的誘發取消、新待機誘發照常觸發；但回手/回牌庫/除外待機
+  //   中消滅不改目的地（呼叫端 _vanishIfBelowMinLevel 已擋）。
+  // - 合體中宿主待機：Brave 維持合體（顏色/符號/BP/合體中效果保留），
+  //   正式離場 sweep 時才分離（官方：分離效果を受けなければ合体したまま）。
+  _enterStandby(inst, destination, reason, opts = {}) {
+    const prev = inst.standby;
+    if (prev && prev.destination === destination) return prev;
+    if (prev) {
+      // 取消舊待機世代未結算的誘發（正在結算的佇列頭不動，避免迭代中抽換）
+      this.effectQueue = this.effectQueue.filter((job, i) =>
+        !(job.sourceInst === inst && job.context?._standbyGen === prev.gen
+          && !(i === 0 && job.actionIndex > 0)));
+      this.log.push({ type: 'standby-transition', cardId: inst.cardId, uid: inst.uid,
+        from: prev.destination, to: destination });
+    }
+    const preLv = opts.preLv ?? prev?.preLv ?? this.levelOf(inst);
+    this._standbyGenSeq = (this._standbyGenSeq || 0) + 1;
+    inst.standby = { destination, reason, preLv, gen: this._standbyGenSeq,
+      bravesToRelease: opts.bravesToRelease ?? prev?.bravesToRelease ?? null };
+    return inst.standby;
+  }
+
   _destroy(playerIdx, uid, reason = 'battle', opts = {}) {
     const p = this._p(playerIdx);
     const idx = p.field.findIndex((c) => c.uid === uid);
     if (idx === -1) return;
-    if (p.field[idx].standby) return; // 批次38 已待機中，不重複破壞
+    // 批次40 待機轉換：已是破壞/消滅/魂待機（目的地棄牌區/魂）不重複
+    // 破壞；回手/回牌庫/除外/消滅待機中再受破壞效果，轉為破壞待機
+    // （舊待機誘發取消、破壞時誘發新觸發，10-2-2-6）。
+    const prevDest = p.field[idx].standby?.destination;
+    if (prevDest && ['trash', 'soul', 'soulPending'].includes(prevDest)) return;
     const inst0 = p.field[idx];
     // 批次5：留場/破壞時回手優先於破壞結算
     if (this._trySurvive(playerIdx, inst0, reason)) return;
@@ -12774,9 +12878,10 @@ export class Game {
       && clause.actions.some((a) => a.type === 'returnToHand' && a.onDestroy
         && (!a.battleOnly || reason === 'battle'))); // 批次11
     if (returnClause) {
-      inst0.standby = { destination: 'hand', reason };
+      this._enterStandby(inst0, 'hand', reason);
       this.log.push({ type: 'return-to-hand-instead', player: playerIdx, cardId: inst0.cardId, uid });
-      this._fireEffects(playerIdx, inst0, ['destroyed'], { destroyReason: reason });
+      this._fireEffects(playerIdx, inst0, ['destroyed', 'destroyedOrVanished', 'leaveField'],
+        { destroyReason: reason, destroyed: true });
       if (!this._inCombat) this._sweepStandby();
       return;
     }
@@ -12785,8 +12890,9 @@ export class Game {
     this._bumpEvent('destroyed', playerIdx, 1, inst0.cardId);
     const inst = p.field[idx]; // 批次38 待機狀態：先留場，誘發結算完才離場
     const card = this.db.getCard(inst.cardId);
-    const bravesToRelease = inst.bravedWith?.length ? [...inst.bravedWith] : null;
-    if (bravesToRelease) inst.bravedWith = [];
+    // 批次40：合體 Brave 待機中維持合體，sweep 離場時才分離（舊版進
+    // 待機即清空 bravedWith，待機中顏色/符號/BP/合體中效果全消失）。
+    const bravesToRelease = null;
 
     // 契約卡：因對手效果離場時，可以不進棄卻區，改為在場地上變成「魂狀態」
     // 保留下來（官方規則其實是「可以選擇」，但目前沒有UI介面讓玩家選擇要不要
@@ -12799,27 +12905,28 @@ export class Game {
     if (card.contractCard && byOpponent) {
       // 批次39：契約魂狀態可選——人類玩家先選擇（官方：選べる），AI 自動保留。
       if (this.humanPlayers.includes(playerIdx) && !opts.soulChoiceResolved) {
-        inst.standby = { destination: 'soulPending', reason, bravesToRelease };
+        this._enterStandby(inst, 'soulPending', reason, { bravesToRelease });
         this.pendingSoulChoice = { playerIdx, uid, cardId: inst.cardId };
         this.log.push({ type: 'contract-soul-choice', player: playerIdx, cardId: inst.cardId, uid });
       } else {
-        inst.standby = { destination: 'soul', reason, bravesToRelease };
+        this._enterStandby(inst, 'soul', reason, { bravesToRelease });
         this._bumpEvent('soulState', playerIdx, 1, inst.cardId);
         this.log.push({ type: 'contract-soul-state', player: playerIdx, cardId: inst.cardId, uid });
       }
     } else if ((card.keywords || []).includes('encore') && p.reserve >= 1) {
       // Encore：可支付1核心讓卡片回手牌而非棄卻區（自動嘗試，核心不足則進棄卻區）
       this.spendReserve(p, 1, { to: 'trash', soulCountedInReserve: false });
-      inst.standby = { destination: 'hand', reason, bravesToRelease };
+      this._enterStandby(inst, 'hand', reason, { bravesToRelease });
       this.log.push({ type: 'encore-return', player: playerIdx, cardId: inst.cardId });
     } else {
-      inst.standby = { destination: 'trash', reason, bravesToRelease };
+      this._enterStandby(inst, 'trash', reason, { bravesToRelease });
       this.log.push({ type: 'destroy', player: playerIdx, cardId: inst.cardId, uid });
     }
     const wasBlocked = !!this.pendingAttack && (
       this.pendingAttack.blockerUid === uid ||
       (this.pendingAttack.attackerUid === uid && !!this.pendingAttack.blockerUid));
-    this._fireEffects(playerIdx, inst, ['destroyed'], { wasBlocked, destroyReason: reason });
+    this._fireEffects(playerIdx, inst, ['destroyed', 'destroyedOrVanished', 'leaveField'],
+      { wasBlocked, destroyReason: reason, destroyed: true });
     // 批次5：自己其他卡的「〜が破壊されたとき」事件條款
     this._fireEventClauses(playerIdx, /破壊されたとき/, { destroyedInst: inst, destroyedCard: card, destroyReason: reason });
     this._fireEventClauses(this.opponentIndex(playerIdx), /相手のスピリットを破壊したとき|スピリットを破壊したとき/, { destroyedInst: inst, destroyedCard: card });
@@ -13096,7 +13203,10 @@ export class Game {
         if (!inst.standby) continue;
         const dest = inst.standby.destination || 'trash';
         if (dest === 'soulPending') continue; // 批次39 等契約魂選擇
-        const braves = inst.standby.bravesToRelease;
+        // 批次40：Brave 待機中維持合體，正式離場才分離（bravesToRelease
+        // 為舊路徑相容；一般情況直接釋放仍合體中的 bravedWith）。
+        const braves = inst.standby.bravesToRelease
+          || (inst.bravedWith?.length ? [...inst.bravedWith] : null);
         p.field.splice(p.field.indexOf(inst), 1);
         delete inst.standby;
         this._returnSoulCore(p, inst);
@@ -13116,8 +13226,15 @@ export class Game {
           p.hand.push(inst.cardId);
         } else if (dest === 'vanish') {
           p.reserve += inst.cores.length;
-          this._releaseBraves(idx, inst);
+          if (braves) { inst.bravedWith = braves; this._releaseBraves(idx, inst); }
           p.cardTrash.push(inst.cardId);
+        } else if (dest === 'deckTop' || dest === 'deckBottom' || dest === 'exile') {
+          // 批次40：回牌庫/除外待機結算完才移動，核心回儲備（10-2-2-5 類推）
+          p.reserve += inst.cores.length;
+          if (braves) { inst.bravedWith = braves; this._releaseBraves(idx, inst); }
+          if (dest === 'deckTop') p.deck.unshift(inst.cardId);
+          else if (dest === 'deckBottom') p.deck.push(inst.cardId);
+          else p.exileZone = [...(p.exileZone || []), inst.cardId];
         } else {
           this._placeReturnedCores(idx, inst.cores.length, 'destroyed');
           if (braves) { inst.bravedWith = braves; this._releaseBraves(idx, inst); }

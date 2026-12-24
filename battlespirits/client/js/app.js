@@ -357,6 +357,14 @@ async function main() {
         });
       } catch { /* 結算失敗下次開頁/開戰績頁再補，不影響首屏 */ }
     });
+    // 批次40：首屏閒置時預熱對戰模組圖（playUI＋引擎約 530KB gzip），
+    // 使用者點「⚔️ 對戰」時不用再等下載解析；只暖快取不 init，不擋
+    // 首屏。省流量/慢速網路不預熱（點了才抓，維持原行為）。
+    onIdle(() => {
+      const conn = navigator.connection;
+      if (conn && (conn.saveData || /(^|-)2g$/.test(conn.effectiveType || ''))) return;
+      import('./playUI.js').catch(() => { /* 預熱失敗點分頁時再抓 */ });
+    });
     onIdle(() => {
       try {
         const friends = JSON.parse(localStorage.getItem('bs_friends_v1') || '[]');

@@ -22,8 +22,8 @@ const starters = load('starters.json').starters;
 let n = 0;
 const ok = (name) => { n++; console.log('ok -', name); };
 
-assert.equal(APP_VERSION, 'v41-improvements39');
-ok('版本號 v41-improvements39');
+assert.equal(APP_VERSION, 'v42-improvements40');
+ok('版本號 v42-improvements40');
 
 function newGame(seed = 37) {
   const [a, b] = starters.filter((s) => s.group === 'standard').slice(0, 2);

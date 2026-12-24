@@ -137,6 +137,29 @@ function storedAiDifficulty() {
 function storeAiDifficulty(v) {
   try { localStorage.setItem(AI_DIFFICULTY_KEY, v); } catch { /* 隱私模式等情況忽略 */ }
 }
+// 批次40 玩家體驗：記住上次單機對電腦的雙方牌組（選單值），下次進
+// 對戰頁直接沿用，不用在 68 副預組裡重選；沒記錄時對手預設與自己
+// 不同的標準預組（舊版雙方都預設第一副＝鏡像對局，新手看不出差別）。
+const LAST_PVE_DECKS_KEY = 'bs_last_pve_decks_v1';
+function loadLastPveDecks() {
+  try {
+    const v = JSON.parse(localStorage.getItem(LAST_PVE_DECKS_KEY) || 'null');
+    return v && typeof v.my === 'string' && typeof v.ai === 'string' ? v : null;
+  } catch { return null; }
+}
+function storeLastPveDecks(my, ai) {
+  try { localStorage.setItem(LAST_PVE_DECKS_KEY, JSON.stringify({ my, ai })); } catch { /* 忽略 */ }
+}
+// 首局（沒選過難度、沒打過任何一場）預設簡單 AI，避免新手第一局
+// 就被普通 AI 打爆；選過難度或打過一場後沿用既有偏好/預設普通。
+function defaultAiDifficulty() {
+  try {
+    if (!localStorage.getItem(AI_DIFFICULTY_KEY) && loadMatchRecords().length === 0) {
+      return 'easy';
+    }
+  } catch { /* 隱私模式走原預設 */ }
+  return storedAiDifficulty();
+}
 
 export function initPlayTab({ db, deckStore, startersData }) {
   dbRef = db;
@@ -440,6 +463,14 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
     root.innerHTML = `
       <div class="play-setup">
         <h3>開始對戰</h3>
+        <!-- 批次40：快速開始列置頂。舊版進對戰頁先看到每日挑戰/每週/
+             錦標賽/故事 30 關，模式表單與開始按鈕在整頁最下方，新手
+             要捲很久才找得到開局；快速列一鍵教學或沿用上次預組打電腦。 -->
+        <div class="quick-start" aria-label="快速開始">
+          <button id="quick-tutorial-btn" type="button">🎮 第一次玩：教學對局</button>
+          <button id="quick-pve-btn" type="button">⚔️ 快速對電腦${loadLastPveDecks() ? '（沿用上次預組）' : ''}</button>
+          <span class="hint-small">想自己選預組/難度，往下捲到「🤖 單機對電腦」表單即可。</span>
+        </div>
         <div class="daily-challenge">
           <div class="daily-head">📅 每日挑戰 <span class="daily-date">${dailyTodayKey}</span>
             <span class="daily-streak">${dailySum.streak > 0 ? `🔥 連勝 ${dailySum.streak} 天` : '連勝 0 天'}${dailySum.bestStreak > 1 ? `（最佳 ${dailySum.bestStreak} 天）` : ''}</span>
@@ -476,6 +507,19 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
         <div id="mode-body"></div>
       </div>
     `;
+    root.querySelector('#quick-tutorial-btn').onclick = () => startTutorialMatch();
+    root.querySelector('#quick-pve-btn').onclick = () => {
+      const last = loadLastPveDecks();
+      const std = startersData.starters.filter((x) => x.group === 'standard');
+      const myDeck = (last && resolveDeck(last.my)) || std[0] || startersData.starters[0];
+      const aiDeck = (last && startersData.starters.find((x) => x.id === last.ai))
+        || std.find((x) => x.id !== myDeck?.id) || startersData.starters[1];
+      if (!myDeck || !aiDeck) return alert('預組尚未載入，請稍候再試。');
+      const block = deckBlockMessage(myDeck) || deckBlockMessage(aiDeck);
+      if (block) return alert(block);
+      startLocalMatch({ mode: 'pve', deckA: myDeck, deckB: aiDeck, aiIndex: 1,
+        aiDifficulty: defaultAiDifficulty(), tutorial: true });
+    };
     root.querySelector('#tutorial-match-btn').onclick = () => startTutorialMatch();
     root.querySelector('#guided-tutorial-btn').onclick = () => startGuidedTutorial();
     root.querySelector('#tutorial-ch2-btn').onclick = () => startTutorialChapter2();
@@ -720,7 +764,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
     }
 
     function renderPve() {
-      let aiDifficulty = storedAiDifficulty();
+      let aiDifficulty = defaultAiDifficulty(); // 批次40 首局簡單 AI
       body.innerHTML = `
         <p class="hint">選擇你要出戰的卡組（必須合法），電腦對手使用預組之一（官方預組還原、自製主題或示範教學）。選永恆賽預組會自動以永恆賽驗證。可用下方篩選依賽制/顏色/主題/來源縮小預組清單（自組卡組不受篩選影響）。</p>
         ${starterFilterBarHtml()}
@@ -757,6 +801,18 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
       });
       const myDeckSel = body.querySelector('#pve-my-deck');
       const aiDeckSel = body.querySelector('#pve-ai-deck');
+      // 批次40：沿用上次雙方牌組；沒記錄時對手換一副不同的標準預組。
+      {
+        const last = loadLastPveDecks();
+        if (last) {
+          if ([...myDeckSel.options].some((o) => o.value === last.my)) myDeckSel.value = last.my;
+          if ([...aiDeckSel.options].some((o) => o.value === last.ai)) aiDeckSel.value = last.ai;
+        } else {
+          const std = startersData.starters.filter((x) => x.group === 'standard');
+          const alt = std.find((x) => `starter:${x.id}` !== myDeckSel.value);
+          if (alt) aiDeckSel.value = alt.id;
+        }
+      }
       const statusEl = body.querySelector('#pve-deck-status');
       function vsHtml(deck, label) {
         // 批次35：核心卡圖＋主題/難度/來源/玩法一句話（自組卡組無 meta 時不顯示）。
@@ -852,6 +908,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
         const aiDeck = startersData.starters.find((s) => s.id === aiDeckSel.value);
         const block = deckBlockMessage(myDeck) || deckBlockMessage(aiDeck);
         if (block) return alert(block);
+        storeLastPveDecks(myDeckSel.value, aiDeckSel.value); // 批次40 記住選擇
         startLocalMatch({ mode: 'pve', deckA: myDeck, deckB: aiDeck, aiIndex: 1, aiDifficulty, tutorial: body.querySelector('#pve-tutorial').checked });
       };
     }

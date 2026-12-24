@@ -130,9 +130,9 @@ const toMain = (g) => { while (g.currentStep !== 'main') g.nextStep(); };
   for (const needle of ["'skip-burst'", "'play-from-zone'", 'flashWindow', 'pendingBurstHint']) {
     assert.ok(server.includes(needle), `server 含 ${needle}`);
   }
-  assert.equal(APP_VERSION, 'v41-improvements39');
+  assert.equal(APP_VERSION, 'v42-improvements40');
   const sw = readFileSync(join(__dirname, '../../client/sw.js'), 'utf-8');
-  assert.ok(/bs-shell-v41/.test(sw) && sw.includes('rulesAudit.js'), 'SW v30＋預快取 rulesAudit');
+  assert.ok(/bs-shell-v42/.test(sw) && sw.includes('rulesAudit.js'), 'SW v30＋預快取 rulesAudit');
   ok('UI/伺服器接線＋版本 v30');
 }
 

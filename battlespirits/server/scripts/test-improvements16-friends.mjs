@@ -169,8 +169,11 @@ function fakeStorage() {
   for (const heavy of ['js/playUI.js', 'js/deckUI.js', 'js/statsUI.js', '../shared/engine/game.js', '../shared/engine/effects.js', '../shared/engine/ai.js']) {
     assert.ok(!preloads.includes(heavy), `首屏不應 modulepreload ${heavy}`);
   }
-  for (const mod of ['story.js', 'deckTemplates.js', 'replayAnalysis.js']) {
-    assert.ok(html.includes(`js/${mod}`), `index.html preload ${mod}（批次15 約定）`);
+  // 批次40：story 在首屏相依鏈內保留 preload；deckTemplates/
+  // replayAnalysis 只被延後分頁使用，首屏不 preload（省約55KB）。
+  assert.ok(html.includes('js/story.js'), 'index.html preload story.js');
+  for (const mod of ['deckTemplates.js', 'replayAnalysis.js']) {
+    assert.ok(!preloads.includes(`js/${mod}`), `首屏不應 modulepreload ${mod}（批次40）`);
   }
   const dataPreloads = [...html.matchAll(/rel="preload" as="fetch" crossorigin href="([^"]+)"/g)].map((m) => m[1]);
   assert.deepEqual(dataPreloads.sort(), [

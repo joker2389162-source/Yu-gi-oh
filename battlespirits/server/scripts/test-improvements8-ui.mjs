@@ -307,7 +307,8 @@ const fakeDb = {
   assert.match(APP_VERSION, /^v\d+-improvements\d+$/);
   const sw = read('client/sw.js');
   assert.match(sw, /bs-shell-v\d+/);
-  for (const entry of ['./js/deckShareImage.js', './js/cardArtPreload.js', '../shared/engine/rank.js']) {
+  // 批次40 SW預快取瘦身：deckShareImage 改 runtime cache，不再預快取
+  for (const entry of ['./js/cardArtPreload.js', '../shared/engine/rank.js']) {
     assert.ok(sw.includes(`'${entry}'`), `SW 預快取缺 ${entry}`);
   }
   const pkg = JSON.parse(read('server/package.json'));

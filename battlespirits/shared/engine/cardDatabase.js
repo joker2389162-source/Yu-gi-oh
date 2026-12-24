@@ -2,7 +2,7 @@
 // 刻意不直接 import JSON（Node ESM 的 JSON import 語法在不同版本差異大，
 // 瀏覽器端則要用 fetch），改用依賴注入方式讓 server/client 各自載入資料後傳入。
 
-export function createCardDatabase({ cardsData, setsData, banlistData, symbolsData, textZhOverridesData, nameZhOverridesData, costSymbolsOverridesData, complete: initiallyComplete = false }) {
+export function createCardDatabase({ cardsData, setsData, banlistData, symbolsData, textZhOverridesData, nameZhOverridesData, costSymbolsOverridesData, blockIconOverridesData, complete: initiallyComplete = false }) {
   const cardsById = new Map();
   // 中文翻譯覆寫（shared/data/text-zh-overrides.json，tools/build-translation.mjs 產生）：
   // cards.json 的 textZh 仍含專有名詞假名，覆寫在載入時蓋過 textZh；
@@ -35,6 +35,29 @@ export function createCardDatabase({ cardsData, setsData, banlistData, symbolsDa
       if (Array.isArray(c.missingFields)) c.missingFields = c.missingFields.filter((f) => f !== 'costSymbols');
     }
   }
+  // 區塊圖示覆寫（shared/data/block-icon-overrides.json，批次40，
+  // tools/scrape-block-icons.mjs 全量核對官方詳細頁）：icons 為補到的圖示，
+  // empty 為官方確認無圖示（舊印刷版），failures 為官方查無頁面維持未知。
+  // 確認無圖示＝標準賽不可用，不再走系列日期 fallback 誤判。
+  let blockIconOverrides = blockIconOverridesData?.icons || null;
+  let blockIconConfirmedEmpty = new Set((blockIconOverridesData?.empty || []).map((e) => e.id || e));
+  function applyBlockIconOverride(c) {
+    if (blockIconOverrides && Object.prototype.hasOwnProperty.call(blockIconOverrides, c.id)) {
+      c.blockIcon = blockIconOverrides[c.id];
+    }
+  }
+  function applyBlockIconOverrides(data) {
+    blockIconOverrides = data?.icons || null;
+    blockIconConfirmedEmpty = new Set((data?.empty || []).map((e) => e.id || e));
+    let changed = 0;
+    for (const c of allCardsList) {
+      const before = c.blockIcon;
+      applyBlockIconOverride(c);
+      if (c.blockIcon !== before) changed += 1;
+    }
+    return changed;
+  }
+
   // client 首次載入先用精簡標準賽包（cards-standard.json，見 tools/build-client-data.mjs），
   // 完整卡池背景載入後用 addCards 合併進同一個 db，UI 不用重建。
   const allCardsList = [];
@@ -62,11 +85,13 @@ export function createCardDatabase({ cardsData, setsData, banlistData, symbolsDa
       applyTextZhOverride(existing);
       applyNameZhOverride(existing);
       applyCostSymbolsOverride(existing);
+      applyBlockIconOverride(existing);
       return existing;
     }
     applyTextZhOverride(c);
     applyNameZhOverride(c);
     applyCostSymbolsOverride(c);
+    applyBlockIconOverride(c);
     cardsById.set(c.id, c);
     allCardsList.push(c);
     return c;
@@ -183,8 +208,10 @@ export function createCardDatabase({ cardsData, setsData, banlistData, symbolsDa
         // 官方真正的標準賽判定依據：卡片印刷面的「區塊圖示」是英文字母才能用，
         // 且要落在該字母對應的官方公告輪替期間內（《官方規則手冊[STANDARD]》
         // 第7頁）。區塊圖示是數字或沒有區塊圖示＝僅永恆賽可用，不是標準賽。
-        const letter = String(card.blockIcon).replace(/[<>\s]/g, '');
-        if (!/^[A-Za-z]+$/.test(letter)) return false;
+        // 複合圖示（如 <A><13>）：取英字區塊判定（批次36/40），數字區塊不影響。
+        const groups = [...String(card.blockIcon).matchAll(/<([^<>]+)>/g)].map((m) => m[1].trim());
+        const letter = groups.find((g) => /^[A-Za-z]+$/.test(g));
+        if (!letter) return false;
         const window = setsData.standardRotation.blockWindows?.[letter];
         if (!window) return false;
         const now = new Date();
@@ -192,8 +219,9 @@ export function createCardDatabase({ cardsData, setsData, banlistData, symbolsDa
         return true;
       }
 
-      // 沒有 blockIcon 資料的卡（目前僅示範卡池）：退回舊有的「依系列發售
-      // 日期」簡化判斷，等示範卡池補上 blockIcon 後這個分支可以整個移除。
+      // 批次40：官方全量核對確認無圖示的舊印刷卡，標準賽不可用。
+      if (blockIconConfirmedEmpty.has(cardId)) return false;
+      // 其餘無 blockIcon 資料者（示範卡、官方查無頁面7張）：退回系列日期判斷。
       const releaseDate = new Date(set.releaseDate);
       if (releaseDate < standardCutoff) return false;
       return true;
@@ -213,5 +241,5 @@ export function createCardDatabase({ cardsData, setsData, banlistData, symbolsDa
     return 3;
   }
 
-  return { getCard, allCards, getSet, isCardLegal, maxCopiesFor, banEntry, addCards, hasCard, isComplete, applyTextZhOverrides, applyNameZhOverrides, applyCostSymbolsOverrides };
+  return { getCard, allCards, getSet, isCardLegal, maxCopiesFor, banEntry, addCards, hasCard, isComplete, applyTextZhOverrides, applyNameZhOverrides, applyCostSymbolsOverrides, applyBlockIconOverrides };
 }

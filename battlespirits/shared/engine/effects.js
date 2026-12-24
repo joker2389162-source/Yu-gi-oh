@@ -20,7 +20,13 @@ const TRIGGER_RULES = [
   [/アタック\/ブロック時|バトル時/, 'attackOrBlock'],
   [/アタック時|アタック中|合体アタック時/, 'attack'],
   [/ブロック時|ブロック中/, 'block'],
-  [/破壊時|消滅\/破壊時|消滅時/, 'destroyed'],
+  // 批次40：消滅時/破壊時分開（官方待機狀態：消滅只觸發『消滅時』與
+  // 『消滅/破壊時』，破壊只觸發『破壊時』與『消滅/破壊時』；舊版全併
+  // 'destroyed' 且引擎消滅時 fire 'vanished'，消滅時條款永遠不結算）。
+  [/消滅\/破壊時|破壊\/消滅時/, 'destroyedOrVanished'],
+  [/消滅時/, 'vanished'],
+  [/破壊時/, 'destroyed'],
+  [/フィールドを離れるとき/, 'leaveField'], // 批次40 離場時（破壞/消滅/回手/除外皆觸發）
   [/自分のアタックステップ開始時/, 'attackStepStartOwn'],
   [/相手のアタックステップ開始時/, 'attackStepStartOpp'],
   [/自分のアタックステップ/, 'attackStepOwn'],
@@ -173,6 +179,8 @@ function inferTrigger(rawBody) {
   if (/^この(?:スピリット|アルティメット|ネクサス|ブレイヴ|カード)(?:が|を)(?:召喚|配置)(?:された|した)とき/.test(body)) return 'summon';
   if (/^この(?:スピリット|アルティメット)が召喚\/煌臨したとき/.test(body)) return 'summonOrKourin';
   if (/^この(?:スピリット|アルティメット|ネクサス)が(?:相手の効果で)?破壊されたとき/.test(body)) return 'destroyed';
+  if (/^この(?:スピリット|アルティメット|ネクサス)が消滅(?:した|するとき|したとき)/.test(body)) return 'vanished';
+  if (/^この(?:スピリット|アルティメット|ネクサス)がフィールドを離れるとき/.test(body)) return 'leaveField';
   if (/^(?:この(?:スピリット|アルティメット)|自分)が《[^》]*煌臨》したとき/.test(body)) return 'kourin';
   if (/^相手のスピリット(?:\/アルティメット)?がアタック(?:\/ブロック)?したとき/.test(body)) return 'attackStepOpp';
   return null;

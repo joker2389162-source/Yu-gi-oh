@@ -3,13 +3,15 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Battle Spirits 線上對戰（地基版 / 開發中）</title>
+  <title>Battle Spirits 線上卡牌遊戲</title>
   <link rel="stylesheet" href="css/style.css" />
   <!-- 首屏加速（批次8＋16）：modulepreload 只留首屏（卡片資料庫分頁）
        真正需要的模組攤平匯入瀑布；對戰/組牌/戰績/教學/錦標賽等改
        app.js 動態 import 延後載入（點分頁才抓），首屏不再下載
        playUI＋引擎 game/effects/ai 等約 1.4MB JS。
-       story/deckTemplates/replayAnalysis 為既有 preload 約定保留。 -->
+       批次40：deckTemplates/replayAnalysis 只被組牌/戰績分頁（延後載入）
+       使用，首屏 preload 只會多抓約 55KB（含其相依 replay/deckAnalysis），
+       移除；story 為首屏相依鏈內（profile→story）保留。 -->
   <link rel="modulepreload" href="js/dataLoader.js" />
   <link rel="modulepreload" href="js/deckStore.js" />
   <link rel="modulepreload" href="js/cardsUI.js" />
@@ -22,8 +24,6 @@
   <link rel="modulepreload" href="js/season.js" />
   <link rel="modulepreload" href="js/achievements.js" />
   <link rel="modulepreload" href="js/story.js" />
-  <link rel="modulepreload" href="js/deckTemplates.js" />
-  <link rel="modulepreload" href="js/replayAnalysis.js" />
   <link rel="modulepreload" href="../shared/engine/cardDatabase.js" />
   <!-- 首屏資料（批次16）：與 HTML/JS 平行預抓，不等模組圖解析完
        dataLoader 才開始抓；crossorigin 需與 fetch() 的 CORS 模式一致，
@@ -49,7 +49,7 @@
       <span class="logo">戰</span>
       <div>
         <h1>Battle Spirits 線上卡牌遊戲</h1>
-        <p class="sub">地基版：規則引擎／卡組編輯／單機對戰／連線對戰　—　真實卡片效果腳本尚未實作，見 README 限制</p>
+        <p class="sub">查卡／組牌／單機打 AI／連線對戰　—　第一次玩點「⚔️ 對戰」快速開始，或先看「📖 新手教學」</p>
       </div>
     </div>
     <div class="a11y-controls" aria-label="無障礙設定">

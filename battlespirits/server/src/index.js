@@ -160,7 +160,13 @@ try {
 } catch {
   console.warn('cost-symbols-overrides.json 不存在，多色輕減維持單色路徑');
 }
-const db = createCardDatabase({ cardsData, setsData, banlistData, symbolsData, textZhOverridesData, nameZhOverridesData, costSymbolsOverridesData, complete: true });
+let blockIconOverridesData = null;
+try {
+  blockIconOverridesData = JSON.parse(readFileSync(join(dataDir, 'block-icon-overrides.json'), 'utf-8'));
+} catch {
+  console.warn('block-icon-overrides.json 不存在，區塊圖示維持原資料');
+}
+const db = createCardDatabase({ cardsData, setsData, banlistData, symbolsData, textZhOverridesData, nameZhOverridesData, costSymbolsOverridesData, blockIconOverridesData, complete: true });
 
 const PORT = Number(process.env.PORT) || Number(process.argv[2]) || 8080;
 

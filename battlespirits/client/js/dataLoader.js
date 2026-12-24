@@ -69,15 +69,16 @@ export async function loadDatabase({ onFullPoolLoaded, onTextZhOverridesLoaded }
   ]);
 
   if (!standardData) {
-    const [cardsData, supplementData, textZhOverridesData, nameZhOverridesData, costSymbolsOverridesData] = await Promise.all([
+    const [cardsData, supplementData, textZhOverridesData, nameZhOverridesData, costSymbolsOverridesData, blockIconOverridesData] = await Promise.all([
       fetchJsonCached('../shared/data/cards.json'),
       fetchJsonCached('../shared/data/cards-supplement.json').catch(() => null),
       fetchJsonCached('../shared/data/text-zh-overrides.json').catch(() => null),
       fetchJsonCached('../shared/data/name-zh-overrides.json').catch(() => null),
       fetchJsonCached('../shared/data/cost-symbols-overrides.json').catch(() => null),
+      fetchJsonCached('../shared/data/block-icon-overrides.json').catch(() => null),
     ]);
     if (supplementData?.cards) cardsData.cards.push(...supplementData.cards);
-    const db = createCardDatabase({ cardsData, setsData, banlistData, symbolsData, textZhOverridesData, nameZhOverridesData, costSymbolsOverridesData, complete: true });
+    const db = createCardDatabase({ cardsData, setsData, banlistData, symbolsData, textZhOverridesData, nameZhOverridesData, costSymbolsOverridesData, blockIconOverridesData, complete: true });
     return { db, startersData, setsData };
   }
 
@@ -102,6 +103,10 @@ export async function loadDatabase({ onFullPoolLoaded, onTextZhOverridesLoaded }
   fetchJsonCached('../shared/data/cost-symbols-overrides.json', { priority: 'low' })
     .then((costSymbolsOverridesData) => { db.applyCostSymbolsOverrides(costSymbolsOverridesData); })
     .catch((err) => console.warn('輕減覆寫背景載入失敗，多色輕減維持單色路徑', err));
+  // 區塊圖示核對覆寫（批次40）：背景載入，確認無圖示者標準賽判定正確化。
+  fetchJsonCached('../shared/data/block-icon-overrides.json', { priority: 'low' })
+    .then((blockIconOverridesData) => { db.applyBlockIconOverrides(blockIconOverridesData); })
+    .catch((err) => console.warn('區塊圖示覆寫背景載入失敗，維持原判定', err));
   Promise.all([
     fetchJsonCached('../shared/data/cards.json', { priority: 'low' }),
     // 缺卡補充包（批次32 新彈/CB23/BS61 等）與完整卡池一起背景合併；
