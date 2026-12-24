@@ -12,10 +12,10 @@ import {
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const read = (f) => readFileSync(join(__dirname, '../..', f), 'utf-8');
 let n = 0; const ok = (name) => { n++; console.log('ok -', name); };
-assert.equal(APP_VERSION, 'v53-improvements51');
-assert.match(read('client/sw.js'), /bs-shell-v53/);
+assert.equal(APP_VERSION, 'v54-improvements52');
+assert.match(read('client/sw.js'), /bs-shell-v54/);
 assert.ok(read('client/sw.js').includes('journeyUx.js'), 'SW 預快取 journeyUx');
-ok('版本號 v53-improvements51＋SW v50');
+ok('版本號 v54-improvements52＋SW v50');
 
 // 1 摩擦清單：首頁到結算每步都有修法
 {

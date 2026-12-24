@@ -31,6 +31,7 @@ import { recordSeasonRating } from './season.js';
 import { actionPrompt, handCardStatus, nextStepLabel, shouldAutoAdvance, isOpeningPending, AUTO_STEP_MESSAGES, STEP_PLAIN_LABELS, combatSummary, nextMission, TUTORIAL_MISSIONS, opponentThinking, aiNeedsDrive, boardViewFlags, coreMovePreview, soulCoreStatusLabel, effectChoiceKind, SEARCH_DESTINATION_LABELS } from './boardUx.js';
 import { fanTransform, fanOverlap, lifeCrystals, shouldShowRotateOverlay, isPortraitViewport, logLine, opponentSummary, groupLogByTurn, isKeyLogEntry } from './battlefield.js';
 import { recordError, loadErrorLog, formatErrorLog } from './entryGuard.js'; // 批次47 入口稽核＋錯誤緩衝
+import { queueWaitState, fieldBadgeText } from './batch52Ux.js'; // 批次52 配對等待
 import { openingModeFor, pendingStates, progressSignature, isStuck, renderSafely, stuckContext, attackPhaseGuide, costPreview } from './softLock.js'; // 批次45 防卡死＋46 線上/攻擊導引/費用預覽
 import { loadRank, applyRankResult, rankTierFor, rankResultText, RANK_WIN_POINTS, RANK_LOSS_POINTS } from '../../shared/engine/rank.js';
 import { preloadDeckArt, preloadStateArt } from './cardArtPreload.js';
@@ -77,7 +78,7 @@ const EFFECT_ACTION_LABELS = {
   lifeBlockTarget: '生命封鎖指定', costUpNamed: '費用修正指定', designateTarget: '指定對象',
   search: '搜尋選卡', exileTrash: '除外棄牌區卡片', discardOpponentHand: '棄手牌', braveDestroy: '破壞合體卡',
   mill: '牌庫送棄牌區', draw: '抽牌', heal: '回復生命', lifeDamage: '生命傷害',
-  coreGain: '獲得核心', coreMove: '移動核心', stand: '回復', rest: '疲勞', clash: '強制攔截（CLASH）',
+  coreGain: '獲得核心', coreMove: '移動核心', stand: '回復', rest: '疲勞', clash: '強制攔截（CLASH：有可攔截精靈時必須攔截）',
 };
 // 批次30：候選區域標示（棄牌區/對手棄牌區/除外區/手牌…），ownerIdx
 // 與 viewer 不同時標「對手」。
@@ -1247,10 +1248,11 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
           <span class="rank-chip" title="段位分隨同步碼備份；隨機配對勝 +${RANK_WIN_POINTS}、敗 -${RANK_LOSS_POINTS}，房號房與再戰不計分">${(() => { const r = loadRank(); const t = rankTierFor(r.rating); return `${t.icon} ${t.label} ${r.rating} 分（排位 ${r.wins} 勝 ${r.losses} 敗）`; })()}</span>
         </div>
         <p class="hint-small">隨機對戰是排位場：優先配同段位/接近段位分的對手，等越久配對範圍越寬（30 秒後不限）。勝 +${RANK_WIN_POINTS} 分、敗 -${RANK_LOSS_POINTS} 分（下限 0），中途離開或投降算敗場；房號房、再戰一場不計分。段位分會隨同步碼雲端備份（戰績分頁上傳/還原），換裝置輸入同步碼即可接續。</p>
-        <div id="queue-waiting" class="queue-waiting" hidden>
+        <div id="queue-waiting" class="queue-waiting" hidden role="status" aria-live="polite">
           <span class="queue-spinner" aria-hidden="true"></span>
           <span id="queue-waiting-text">配對等待中…</span>
           <button id="queue-cancel" type="button">取消配對</button>
+          <button id="queue-to-ai" type="button" hidden>先去打 AI 練習</button>
         </div>
         ${pendingInviteCode ? `<div class="deck-status ok" id="invite-banner">🔗 朋友邀請你加入房間 <strong>${escHtml(pendingInviteCode)}</strong>：選好上方牌組後按「加入邀請房間」即可開局。
           <button id="invite-join" type="button">加入邀請房間 ${escHtml(pendingInviteCode)}</button>
@@ -1484,7 +1486,10 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
               panel: body.querySelector('#queue-waiting'),
               text: body.querySelector('#queue-waiting-text'),
               cancelBtn: body.querySelector('#queue-cancel'),
+              aiBtn: body.querySelector('#queue-to-ai'),
+              queueBtn: body.querySelector('#online-queue'),
               onCancelled: () => renderOnline(),
+              onToAi: () => { renderSetup(); document.getElementById('quick-pve-btn')?.click(); },
             },
           });
         } catch (e) {
@@ -3342,25 +3347,47 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
     net.on('queue_joined', (m) => {
       const startedAt = Date.now();
       if (queueUi?.panel) queueUi.panel.hidden = false;
+      if (queueUi?.queueBtn) queueUi.queueBtn.disabled = true; // 等待中不可重複排
       const tick = () => {
         const sec = Math.floor((Date.now() - startedAt) / 1000);
-        const hint = sec >= 60 ? '。等超過 60 秒了：可以先取消，去打 AI 練習，或建立房號房邀朋友'
-          : sec >= 30 ? '（配對範圍已放寬到不限段位）'
-            : sec >= 15 ? '（配對範圍放寬中）' : '（優先配接近段位分的對手）';
-        if (queueUi?.text) queueUi.text.textContent = `🎲 排位配對等待中（${FORMATS[m.format]?.label || m.format}・${m.tier || ''} ${m.rating ?? ''} 分，佇列第 ${m.position} 位）已等 ${sec} 秒${hint}`;
-        statusEl.textContent = `配對等待中…已等 ${sec} 秒${hint}`;
+        const st = queueWaitState(sec, {
+          formatLabel: FORMATS[m.format]?.label || m.format,
+          tier: m.tier || '', rating: m.rating ?? '', position: m.position,
+        });
+        if (queueUi?.text) queueUi.text.textContent = st.text;
+        if (queueUi?.aiBtn) queueUi.aiBtn.hidden = !st.longWait;
+        statusEl.textContent = st.statusText;
       };
       tick();
       queueTimer = setInterval(tick, 1000);
+      const leaveQueue = (after) => {
+        stopQueueUi();
+        if (queueUi?.queueBtn) queueUi.queueBtn.disabled = false;
+        net.intentionalClose = true;
+        net.queueLeave();
+        net.ws?.close();
+        after?.();
+      };
       if (queueUi?.cancelBtn) {
-        queueUi.cancelBtn.onclick = () => {
-          stopQueueUi();
-          net.intentionalClose = true;
-          net.queueLeave();
-          net.ws?.close();
+        queueUi.cancelBtn.onclick = () => leaveQueue(() => {
           statusEl.textContent = '已取消配對。';
           queueUi.onCancelled?.();
-        };
+        });
+      }
+      if (queueUi?.aiBtn) {
+        queueUi.aiBtn.onclick = () => leaveQueue(() => queueUi.onToAi?.());
+      }
+    });
+    // 批次52：伺服器確認離佇列/連線中斷時清等待面板，不殘留假等待。
+    net.on('queue_left', () => {
+      stopQueueUi();
+      if (queueUi?.queueBtn) queueUi.queueBtn.disabled = false;
+    });
+    net.on('close', () => {
+      if (queueTimer) {
+        stopQueueUi();
+        if (queueUi?.queueBtn) queueUi.queueBtn.disabled = false;
+        if (!net.intentionalClose) statusEl.textContent = '配對連線中斷，已離開佇列，可重新配對。';
       }
     });
     net.on('match_found', (m) => {
@@ -3762,7 +3789,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
         ${cardArtHtml(card, { small: true, eager: true })}
         <div class="fc-name">${escHtml(card.nameZh || card.name)}</div>
         ${colorBadgesHtml(card.colors)}
-        <div class="fc-badges"><span class="fc-bp">BP ${c.bp}</span><span class="fc-cores" title="身上的核心">◆${(c.cores || []).length}</span>${c.standby ? '<span class="fc-standby" title="待機狀態：誘發效果結算完才離場">待機</span>' : ''}${c.soulCore ? '<span class="fc-soul-core" title="魂核心在這張卡上">🔴魂核心</span>' : ''}${/\[Lv2\]《真界放》/.test(safeCard(db,c.cardId).text || '') && (c.soulCore || (c.cores || []).length >= (safeCard(db,c.cardId).bpLevels?.find((l) => l.lv === 2)?.cores || 99)) ? '<span class="fc-shin-kaihou" title="真界放狀態（Lv2）">真界放</span>' : ''}</div>
+        <div class="fc-badges"><span class="fc-bp">${fieldBadgeText(card, c).main}</span><span class="fc-cores" title="身上的核心">${fieldBadgeText(card, c).cores}</span>${c.standby ? '<span class="fc-standby" title="待機狀態：誘發效果結算完才離場">待機</span>' : ''}${c.soulCore ? '<span class="fc-soul-core" title="魂核心在這張卡上">🔴魂核心</span>' : ''}${/\[Lv2\]《真界放》/.test(safeCard(db,c.cardId).text || '') && (c.soulCore || (c.cores || []).length >= (safeCard(db,c.cardId).bpLevels?.find((l) => l.lv === 2)?.cores || 99)) ? '<span class="fc-shin-kaihou" title="真界放狀態（Lv2）">真界放</span>' : ''}</div>
         ${owner === 'me' && ctx.canMoveCore && !sel ? (() => {
           const cores = (c.cores || []).length;
           const minus = coreMovePreview(card, cores, -1);
@@ -4168,6 +4195,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
           <button type="button" class="escape-rerender-btn">🔄 重新整理畫面</button>
           ${ctx.pendingLabel ? `<div class="bf-menu-hint hint-small">目前狀態：${escHtml(ctx.pendingLabel)}。${escHtml(ctx.pendingEscape || '')}</div>` : ''}
           <button type="button" id="rules-quick-btn">📜 規則速查（八步驟能做什麼）</button>
+          <div class="bf-menu-version hint-small">版本 ${APP_VERSION}</div>
           <button type="button" id="copy-diagnostics-btn">🐞 複製診斷資訊（回報問題）</button>
           ${lastBoardDiag?.hint ? `<div class="bf-menu-hint hint-small">${escHtml(lastBoardDiag.hint)}</div>` : ''}
         </div>` : ''}
@@ -4246,6 +4274,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
       } });
     });
     root.querySelectorAll('.mulligan-btn').forEach((b) => b.addEventListener('click', () => cb.onMulligan?.(b.dataset.redraw === '1')));
+    root.querySelectorAll('.rps-btn,.mulligan-btn,.coin-btn,.first-choice-btn').forEach((b) => b.addEventListener('pointerdown', () => b.classList.add('btn--pressed')));
     root.querySelectorAll('.rps-btn').forEach((b) => b.addEventListener('click', () => cb.onRps?.(b.dataset.rps)));
     root.querySelector('.coin-btn')?.addEventListener('click', () => cb.onCoinToss?.());
     root.querySelectorAll('.first-choice-btn').forEach((b) => b.addEventListener('click', () => cb.onChooseFirst?.(b.dataset.first)));
@@ -4320,6 +4349,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
       // 長按觸發後抑制接下來的 click，避免同時開操作面板。
       let pressTimer = null; let longPressed = false;
       el.addEventListener('pointerdown', () => {
+        el.classList.add('hand-card--pressed'); // 批次52 首次點擊即時回饋
         longPressed = false;
         pressTimer = setTimeout(() => { longPressed = true; openCardZoom(safeCard(db,el.dataset.cardId)); }, 450);
       });

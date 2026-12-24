@@ -19,6 +19,7 @@ import {
 } from './deckEditorPlus.js';
 import { suggestDeckFixes, applyDeckFixes, requiredDeckFixes } from './deckFix.js';
 import { playSound } from './sound.js';
+import { deckCopyLimitState } from './batch52Ux.js'; // 批次52 同名上限即時提示
 const escHtml = (v) => String(v ?? '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
 
 export function initDeckTab({ db, deckStore, startersData, setEditingDeckId, getEditingDeckId, cardsUIRef }) {
@@ -481,7 +482,7 @@ export function initDeckTab({ db, deckStore, startersData, setEditingDeckId, get
       </div>
       <p class="deck-desc">${FORMATS[deck.format]?.desc || ''}</p>
       ${missingCardIds(deck).length ? `<div class="deck-status waiting">⏳ 完整卡池背景載入中：這副牌組有 ${missingCardIds(deck).length} 種卡尚未載入，暫時顯示不出卡名、合法性也還不能判定；載入完成後會自動更新，不會缺卡開局。</div>` : ''}
-      <div class="deck-status ${result.valid ? 'ok' : 'bad'}">
+      <div class="deck-status ${result.valid ? 'ok' : 'bad'}" role="status" aria-live="polite">
         ${result.valid ? `✅ 合法卡組（主卡組${total}張）` : `❌ 不合法（主卡組${total}張）`}
         ${result.errors.map((e) => `<div class="err">・${e}</div>`).join('')}
         ${result.warnings.map((w) => `<div class="warn">・${w}</div>`).join('')}
@@ -651,6 +652,7 @@ export function initDeckTab({ db, deckStore, startersData, setEditingDeckId, get
         <span class="dc-name">${escHtml(card.nameZh || card.name)}</span>
         <span class="dc-meta">費${card.cost}${card.bp != null ? ` BP${card.bp}` : ''}</span>
         <span class="dc-qty">×${entry.qty}</span>
+        <span class="dc-limit"></span>
       `;
       row.addEventListener('dragstart', (ev) => {
         ev.dataTransfer?.setData('text/plain', String(mainIndex));
@@ -679,8 +681,21 @@ export function initDeckTab({ db, deckStore, startersData, setEditingDeckId, get
         el.addEventListener('click', () => openCardZoom(card));
         attachLongPress(el, () => openCardZoom(card));
       }
+      // 批次52：同名上限即時判定（以卡名計、含禁限/不限張數卡），
+      // 達上限先停用＋並標示，不等按下去才被合法性檢查報錯。
+      const sameNameQty = deck.main.reduce((sum, e) => {
+        try { return db.getCard(e.id).name === card.name ? sum + e.qty : sum; } catch { return sum; }
+      }, 0);
+      const exempt = card.deckLimitExempt === true
+        || (typeof card.text === 'string' && card.text.includes('デッキに何枚でも'));
+      let maxCopies = exempt ? Infinity : 3;
+      if (!exempt) { try { maxCopies = db.maxCopiesFor(entry.id, deck.format); } catch { /* 預設3 */ } }
+      const limitState = deckCopyLimitState({ sameNameQty, maxCopies });
+      const limitEl = row.querySelector('.dc-limit');
+      if (limitEl) { limitEl.textContent = limitState.text; limitEl.classList.toggle('dc-limit--full', limitState.atLimit); }
       const minus = document.createElement('button');
       minus.textContent = '－';
+      minus.setAttribute('aria-label', `${card.nameZh || card.name} 減少一張`);
       minus.onclick = () => {
         deckStore.addCard(deck.id, entry.id, -1);
         renderEditor();
@@ -689,6 +704,9 @@ export function initDeckTab({ db, deckStore, startersData, setEditingDeckId, get
       };
       const plus = document.createElement('button');
       plus.textContent = '＋';
+      plus.setAttribute('aria-label', `${card.nameZh || card.name} 增加一張`);
+      plus.disabled = !limitState.canAdd;
+      if (limitState.atLimit) plus.title = limitState.text;
       plus.onclick = () => {
         deckStore.addCard(deck.id, entry.id, 1);
         renderEditor();

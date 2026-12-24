@@ -15,6 +15,7 @@ import { buildDiagnosticReport, recoveryHint } from './diagnostics.js'; // 批�
 import { recordError, loadErrorLog, formatErrorLog } from './entryGuard.js'; // 批次47
 import { initAccessibility } from './accessibility.js';
 import { loadNickname } from './profileCore.js'; // 批次41 首屏輕量
+import { homeQuickLabel } from './batch52Ux.js'; // 批次52 入口文案
 
 // 音效控制（頂欄靜音/音量）與首次互動解鎖 AudioContext，
 // 在資料載入前就綁好，使用者第一下點擊就能解鎖。
@@ -273,18 +274,26 @@ tabButtons.forEach((btn) => {
 // 批次51：首頁快速入口——切到對戰分頁、載入 playUI 後直接點既有
 // 快速開始按鈕（沿用 guardStart 防靜默失敗與完整開局流程，不另開路徑）。
 async function homeQuickStart(buttonId, btn) {
-  if (btn) { btn.disabled = true; btn.textContent = '⏳ 開局中…'; }
+  // 批次52：教學/快速對電腦文案各自正確；對局中明示不誤觸；
+  // 成功開局後還原按鈕，回首頁不會永遠停在「開局中…」。
+  if (btn) { btn.disabled = true; btn.textContent = homeQuickLabel(buttonId, 'loading'); }
   try {
     switchTab('play');
     showTabLoading('play');
     await ensurePlayUI();
-    if (playUIRef && !playUIRef.hasMatch()) playUIRef.renderSetup();
+    if (playUIRef?.hasMatch()) {
+      if (btn) { btn.disabled = false; btn.textContent = homeQuickLabel(buttonId, 'in-match'); }
+      return;
+    }
+    if (playUIRef) playUIRef.renderSetup();
     const target = document.getElementById(buttonId);
-    if (target) target.click();
-    else if (btn) { btn.disabled = false; btn.textContent = '⚔️ 快速對電腦（載入中，請再點一次）'; }
+    if (target) {
+      target.click();
+      if (btn) { btn.disabled = false; btn.textContent = homeQuickLabel(buttonId); }
+    } else if (btn) { btn.disabled = false; btn.textContent = homeQuickLabel(buttonId, 'retry'); }
   } catch (err) {
     console.error(err);
-    if (btn) { btn.disabled = false; btn.textContent = '⚔️ 快速對電腦（載入失敗，請再點一次）'; }
+    if (btn) { btn.disabled = false; btn.textContent = homeQuickLabel(buttonId, 'failed'); }
   }
 }
 document.getElementById('home-quick-pve-btn')?.addEventListener('click', (e) => homeQuickStart('quick-pve-btn', e.currentTarget));

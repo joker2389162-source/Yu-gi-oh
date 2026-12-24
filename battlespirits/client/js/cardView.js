@@ -8,7 +8,7 @@ export const KEYWORD_LABELS = {
   flash: 'Flash（瞬間）',
   doubleAttack: 'Double Attack（雙倍傷害）',
   encore: 'Encore（回手牌）',
-  clash: '強制攔截 CLASH（對手必須攔截）',
+  clash: '強制攔截 CLASH（對手有可攔截精靈時必須攔截；沒有則照常扣生命）',
   unblockable: '不可攔截', indestructible: '不被破壞',
   cannotAttack: '不能攻擊', cannotBlock: '不能攔截',
 };
