@@ -2,7 +2,7 @@
 // 刻意不直接 import JSON（Node ESM 的 JSON import 語法在不同版本差異大，
 // 瀏覽器端則要用 fetch），改用依賴注入方式讓 server/client 各自載入資料後傳入。
 
-export function createCardDatabase({ cardsData, setsData, banlistData, symbolsData, textZhOverridesData, nameZhOverridesData, complete: initiallyComplete = false }) {
+export function createCardDatabase({ cardsData, setsData, banlistData, symbolsData, textZhOverridesData, nameZhOverridesData, costSymbolsOverridesData, complete: initiallyComplete = false }) {
   const cardsById = new Map();
   // 中文翻譯覆寫（shared/data/text-zh-overrides.json，tools/build-translation.mjs 產生）：
   // cards.json 的 textZh 仍含專有名詞假名，覆寫在載入時蓋過 textZh；
@@ -23,6 +23,16 @@ export function createCardDatabase({ cardsData, setsData, banlistData, symbolsDa
   function applyNameZhOverride(c) {
     if (nameZhOverrides && Object.prototype.hasOwnProperty.call(nameZhOverrides, c.id)) {
       c.nameZh = nameZhOverrides[c.id];
+    }
+  }
+  // 輕減符號拆分覆寫（shared/data/cost-symbols-overrides.json，批次34，
+  // tools/scrape-cost-symbols.mjs 產生）：cards.json 本體 costSymbols 為空，
+  // 多色/特殊符號卡的逐符號拆分由此合併，引擎逐符號媒合輕減。
+  let costSymbolsOverrides = costSymbolsOverridesData?.symbols || null;
+  function applyCostSymbolsOverride(c) {
+    if (costSymbolsOverrides && Object.prototype.hasOwnProperty.call(costSymbolsOverrides, c.id)) {
+      c.costSymbols = costSymbolsOverrides[c.id];
+      if (Array.isArray(c.missingFields)) c.missingFields = c.missingFields.filter((f) => f !== 'costSymbols');
     }
   }
   // client 首次載入先用精簡標準賽包（cards-standard.json，見 tools/build-client-data.mjs），
@@ -51,10 +61,12 @@ export function createCardDatabase({ cardsData, setsData, banlistData, symbolsDa
       // 完整資料的 textZh 是未修正版，合併後重新套翻譯覆寫蓋回去。
       applyTextZhOverride(existing);
       applyNameZhOverride(existing);
+      applyCostSymbolsOverride(existing);
       return existing;
     }
     applyTextZhOverride(c);
     applyNameZhOverride(c);
+    applyCostSymbolsOverride(c);
     cardsById.set(c.id, c);
     allCardsList.push(c);
     return c;
@@ -83,6 +95,21 @@ export function createCardDatabase({ cardsData, setsData, banlistData, symbolsDa
       const before = c.nameZh;
       applyNameZhOverride(c);
       if (c.nameZh !== before) changed += 1;
+    }
+    return changed;
+  }
+
+  // client 背景載入輕減覆寫後呼叫：更新已載入卡片的 costSymbols。回傳變更張數。
+  function applyCostSymbolsOverrides(data) {
+    costSymbolsOverrides = data?.symbols || null;
+    if (!costSymbolsOverrides) return 0;
+    let changed = 0;
+    for (const c of allCardsList) {
+      if (Object.prototype.hasOwnProperty.call(costSymbolsOverrides, c.id)
+        && c.costSymbols !== costSymbolsOverrides[c.id]) {
+        applyCostSymbolsOverride(c);
+        changed += 1;
+      }
     }
     return changed;
   }
@@ -184,5 +211,5 @@ export function createCardDatabase({ cardsData, setsData, banlistData, symbolsDa
     return 3;
   }
 
-  return { getCard, allCards, getSet, isCardLegal, maxCopiesFor, banEntry, addCards, hasCard, isComplete, applyTextZhOverrides, applyNameZhOverrides };
+  return { getCard, allCards, getSet, isCardLegal, maxCopiesFor, banEntry, addCards, hasCard, isComplete, applyTextZhOverrides, applyNameZhOverrides, applyCostSymbolsOverrides };
 }

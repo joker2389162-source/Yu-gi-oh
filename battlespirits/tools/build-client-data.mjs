@@ -24,7 +24,7 @@ const cardsData = JSON.parse(readFileSync(join(dataDir, 'cards.json'), 'utf-8'))
 const startersData = JSON.parse(readFileSync(join(dataDir, 'starters.json'), 'utf-8'));
 
 // 標準賽新系列（與效果覆蓋率量測同一組）+ 示範卡 + 預組實際用到的卡
-export const STANDARD_SETS = ['26RBS01', '26RBS02', '26RCB01', '26RSD07', '26RDB01', '26RSD08', '26RSD09', '26RSD10', '26RBS03', '26RSD11'];
+export const STANDARD_SETS = ['26RBS01', '26RBS02', '26RCB01', '26RSD07', '26RDB01', '26RSD08', '26RSD09', '26RSD10', '26RBS03', '26RSD11', '26RCB02', '26RSD12'];
 
 export function slimCard(c) {
   const o = { ...c };

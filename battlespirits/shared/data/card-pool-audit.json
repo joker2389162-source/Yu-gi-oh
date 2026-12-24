@@ -1,5 +1,5 @@
 {
-  "_readme": "批次33卡圖全查＋卡池完整性更新（2026-12-24）。卡圖全查15,484張真實卡（cards.json 14,813＋補充671，批次33當時）：15,479正常（99.97%），確定缺圖僅EX027-EX031五張（自製卡面），補充卡671全有圖。37張散卡根因是官方詳細頁card_no2參數傳錯：13張正式編號已在卡池，24張（26 variant）已補入cards-supplement.json，卡池增至15,550張。補充卡697張costSymbols全補齊。",
+  "_readme": "批次34更新（2026-12-24）：卡池15,649張（cards.json 14,813真實＋40示範＋補充796）。26RCB02（81）/26RSD12（18）官方卡表已公開（12/26發售）補入。舊卡池costSymbols多色拆分補990/998（未解8：BS43-RVX02/04/05、EX027-031）。卡圖全查結論維持批次33（缺圖EX027-031五張）；新彈99張卡圖未逐張驗證。",
   "artChecked": 15484,
   "artOk": 15479,
   "artMissing": [
@@ -16,6 +16,24 @@
     "addedCards": 24,
     "addedVariants": 26
   },
-  "poolTotal": 15550,
-  "supplementTotal": 697
+  "poolTotal": 15649,
+  "supplementTotal": 796,
+  "newSets34": {
+    "26RCB02": 81,
+    "26RSD12": 18
+  },
+  "costSymbols34": {
+    "target": 998,
+    "filled": 990,
+    "unresolved": [
+      "BS43-RVX02",
+      "BS43-RVX04",
+      "BS43-RVX05",
+      "EX027",
+      "EX028",
+      "EX029",
+      "EX030",
+      "EX031"
+    ]
+  }
 }

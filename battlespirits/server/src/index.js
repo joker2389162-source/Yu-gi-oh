@@ -154,7 +154,13 @@ try {
 } catch {
   console.warn('name-zh-overrides.json 不存在，暫用日文卡名');
 }
-const db = createCardDatabase({ cardsData, setsData, banlistData, symbolsData, textZhOverridesData, nameZhOverridesData, complete: true });
+let costSymbolsOverridesData = null;
+try {
+  costSymbolsOverridesData = JSON.parse(readFileSync(join(dataDir, 'cost-symbols-overrides.json'), 'utf-8'));
+} catch {
+  console.warn('cost-symbols-overrides.json 不存在，多色輕減維持單色路徑');
+}
+const db = createCardDatabase({ cardsData, setsData, banlistData, symbolsData, textZhOverridesData, nameZhOverridesData, costSymbolsOverridesData, complete: true });
 
 const PORT = Number(process.env.PORT) || Number(process.argv[2]) || 8080;
 

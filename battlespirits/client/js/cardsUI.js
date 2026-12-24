@@ -1,4 +1,5 @@
 import { renderCardCard, observeLazyCardArt, isDemoCard } from './cardView.js';
+import { computePoolStatus, poolStatusHtml } from './poolStatus.js';
 export { isDemoCard };
 // 示範卡預設不顯示：選了示範系列或勾選顯示示範卡才出現，避免使用者先看到無官方卡圖的佔位卡。
 export function demoCardVisible(card, { showDemo = false, setFilter = 'all' } = {}) {
@@ -170,6 +171,7 @@ export function initCardsTab({ db, setsData, startersData, getEditingDeckId, dec
     <p class="hint" id="card-count-hint">點卡快速加入目前編輯的卡組，長按（或右鍵）放大看效果，點卡片右上角 ☆ 收藏愛用卡（隨同步碼備份）。要加入卡組請先到「卡組編輯」分頁建立/選擇一副卡組。</p>
     <div id="card-grid" class="bs-card-grid"></div>
     <div id="card-load-more-wrap" style="text-align:center;margin:16px 0;"></div>
+    <div id="pool-status" class="collection-book"></div>
     <div id="collection-book" class="collection-book"></div>
   `;
 
@@ -196,6 +198,7 @@ export function initCardsTab({ db, setsData, startersData, getEditingDeckId, dec
   const rarityEl = root.querySelector('#card-rarity-filter');
   const ownedEl = root.querySelector('#card-owned-filter');
   const collectionEl = root.querySelector('#collection-book');
+  const poolStatusEl = root.querySelector('#pool-status');
 
   // 卡池已成長到上萬張，一次把符合條件的卡全部畫成DOM節點＋外部卡圖請求會非常卡，
   // 所以改成每次只畫一批（PAGE_SIZE），捲到底再用「顯示更多」按鈕載入下一批。
@@ -379,6 +382,11 @@ export function initCardsTab({ db, setsData, startersData, getEditingDeckId, dec
         : '<p class="hint">沒有符合條件的卡片。</p>';
     }
     disconnectLazyArt = observeLazyCardArt(grid);
+    if (poolStatusEl) {
+      poolStatusEl.innerHTML = poolStatusHtml(computePoolStatus(db.allCards(), {
+        complete: typeof db.isComplete !== 'function' || db.isComplete(),
+      }));
+    }
     renderCollectionBook(ownedIds);
 
     loadMoreWrap.innerHTML = '';

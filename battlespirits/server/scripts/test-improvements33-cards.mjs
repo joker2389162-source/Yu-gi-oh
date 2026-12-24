@@ -15,8 +15,8 @@ let n = 0;
 const ok = (v, m) => { assert.ok(v, m); n++; };
 const eq = (a, b, m) => { assert.equal(a, b, m); n++; };
 
-eq(APP_VERSION, 'v35-improvements33', '版本號 v35');
-ok(readFileSync(new URL('../../client/sw.js', import.meta.url), 'utf8').includes('bs-shell-v35'), 'SW v35');
+eq(APP_VERSION, 'v36-improvements34', '版本號 v35');
+ok(readFileSync(new URL('../../client/sw.js', import.meta.url), 'utf8').includes('bs-shell-v36'), 'SW v35');
 
 // 卡圖全查結論
 const audit = load('card-pool-audit.json');
@@ -26,7 +26,7 @@ eq([...MISSING_OFFICIAL_ART].sort().join(','), audit.artMissing.join(','), '缺�
 
 // 補充包：697張、costSymbols全補、散卡26入池
 const supplement = load('cards-supplement.json').cards;
-eq(supplement.length, 697, '補充包697張');
+eq(supplement.length, 796, '補充包796張（批次34新彈+99）');
 ok(supplement.every((c) => c.costSymbols && typeof c.costSymbols === 'object'), 'costSymbols全有');
 ok(supplement.every((c) => !c.missingFields?.includes('costSymbols')), '無costSymbols缺欄標記');
 const multi = supplement.filter((c) => Object.keys(c.costSymbols).length > 1);
@@ -40,7 +40,7 @@ const scatteredIds = ['BS01-014A','BS01-014B','BSC37-RVX01','BSC44-RVX03','BSC47
 for (const id of scatteredIds) ok(supplement.some((c) => c.id === id), `散卡 ${id} 入池`);
 
 const pool = load('cards.json').cards;
-eq(pool.length + supplement.length, 15550, '卡池15,550張');
+eq(pool.length + supplement.length, 15649, '卡池15,649張（批次34）');
 const db = createCardDatabase({
   cardsData: { cards: [...pool, ...supplement] },
   setsData: load('sets.json'), banlistData: load('banlist.json'), symbolsData: load('symbols.json'),

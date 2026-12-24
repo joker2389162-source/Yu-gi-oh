@@ -69,14 +69,15 @@ export async function loadDatabase({ onFullPoolLoaded, onTextZhOverridesLoaded }
   ]);
 
   if (!standardData) {
-    const [cardsData, supplementData, textZhOverridesData, nameZhOverridesData] = await Promise.all([
+    const [cardsData, supplementData, textZhOverridesData, nameZhOverridesData, costSymbolsOverridesData] = await Promise.all([
       fetchJsonCached('../shared/data/cards.json'),
       fetchJsonCached('../shared/data/cards-supplement.json').catch(() => null),
       fetchJsonCached('../shared/data/text-zh-overrides.json').catch(() => null),
       fetchJsonCached('../shared/data/name-zh-overrides.json').catch(() => null),
+      fetchJsonCached('../shared/data/cost-symbols-overrides.json').catch(() => null),
     ]);
     if (supplementData?.cards) cardsData.cards.push(...supplementData.cards);
-    const db = createCardDatabase({ cardsData, setsData, banlistData, symbolsData, textZhOverridesData, nameZhOverridesData, complete: true });
+    const db = createCardDatabase({ cardsData, setsData, banlistData, symbolsData, textZhOverridesData, nameZhOverridesData, costSymbolsOverridesData, complete: true });
     return { db, startersData, setsData };
   }
 
@@ -96,6 +97,11 @@ export async function loadDatabase({ onFullPoolLoaded, onTextZhOverridesLoaded }
       }
     })
     .catch((err) => console.warn('卡名中文覆寫背景載入失敗，暫用日文卡名', err));
+  // 輕減符號拆分覆寫（批次34，多色/特殊符號卡）：小檔背景載入套用，
+  // 之後 addCards 的完整卡池也會在 registerCard 時套用。
+  fetchJsonCached('../shared/data/cost-symbols-overrides.json', { priority: 'low' })
+    .then((costSymbolsOverridesData) => { db.applyCostSymbolsOverrides(costSymbolsOverridesData); })
+    .catch((err) => console.warn('輕減覆寫背景載入失敗，多色輕減維持單色路徑', err));
   Promise.all([
     fetchJsonCached('../shared/data/cards.json', { priority: 'low' }),
     // 缺卡補充包（批次32 新彈/CB23/BS61 等）與完整卡池一起背景合併；
