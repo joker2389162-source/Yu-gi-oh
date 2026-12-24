@@ -2379,3 +2379,8 @@ body.in-battle .home-quick { display: none; }
 .hand-cost-lines div{overflow-wrap:anywhere}
 #pass-flash-rest-btn{min-height:44px;margin-left:6px}
 .first-game-guide{display:block;margin-top:4px;font-weight:600}
+
+/* 批次56：Flash 合併略過取消、活動/好友引導 */
+.flash-skip-cancel { margin-top: 6px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.flash-skip-cancel button { min-height: 44px; }
+.daily-event-guide, .friend-room-guide { overflow-wrap: anywhere; }

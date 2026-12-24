@@ -35,6 +35,7 @@ import { queueWaitState, fieldBadgeText } from './batch52Ux.js'; // 批次52 配
 import { shouldDeferRender, gameOverSummary, aiDifficultyGuide } from './batch53Ux.js'; // 批次53 首次點擊/結算/難度說明
 import { measuredCoreLayout, storyStageGuide, payBreakdown, attackerLabel, flashTargetGuide } from './batch54Ux.js'; // 批次54 實際卡寬量測/故事導覽
 import { handCostLines, flashSkipKey, shouldSkipRestFlash, FLASH_SKIP_REST_LABEL, firstGameGuide } from './batch55Ux.js'; // 批次55 付費全路徑/Flash合併/首局引導
+import { flashSkipCancelState, kourinDetailLines, dailyEventGuide, friendRoomGuide } from './batch56Ux.js'; // 批次56 Flash取消/煌臨明細/活動好友引導
 import { openingModeFor, pendingStates, progressSignature, isStuck, renderSafely, stuckContext, attackPhaseGuide, costPreview } from './softLock.js'; // 批次45 防卡死＋46 線上/攻擊導引/費用預覽
 import { loadRank, applyRankResult, rankTierFor, rankResultText, RANK_WIN_POINTS, RANK_LOSS_POINTS } from '../../shared/engine/rank.js';
 import { preloadDeckArt, preloadStateArt } from './cardArtPreload.js';
@@ -623,6 +624,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
             <span class="daily-status daily-status--${dailySum.todayStatus}">${dailyStatusText}</span>
             <button id="daily-start-btn" type="button">${dailySum.today ? '🔁 再練一場（不計連勝）' : '⚔️ 開始今日挑戰'}</button>
           </div>
+          <p class="hint-small daily-event-guide">${escHtml(dailyEventGuide({ todayStatus: dailySum.todayStatus, streak: dailySum.streak, weeklyCleared: weeklyEventSummary(loadWeeklyEventRecords(), weeklyEventPlan(undefined, startersData.starters).weekKey).cleared, weeklyDaysLeft: weeklyEventPlan(undefined, startersData.starters).daysLeft }))}</p>
           <div class="daily-row daily-notify-row">
             <label><input type="checkbox" id="daily-notify-on" ${loadNotifySettings().enabled ? 'checked' : ''}> 🔔 每日提醒通知</label>
             <input type="time" id="daily-notify-time" value="${loadNotifySettings().time}" aria-label="提醒時間">
@@ -1281,6 +1283,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
           <button id="online-spectate" type="button">👀 觀戰此房號</button>
         </div>
 <p class="hint-small">房間密碼：建立時填了密碼，別人加入或觀戰都要輸入同一組密碼（公開房會在大廳標 🔒，點加入/觀戰會跳出輸入框；用房號觀戰密碼房時，請先把密碼填在上方密碼欄）。建立房間後會出現「複製邀請連結」按鈕，把連結傳給朋友，點開就能帶入房號加入（對局中 ☰ 選單也能複製）。</p>
+        <p class="hint-small friend-room-guide">${escHtml(friendRoomGuide({ hasInviteCode: !!pendingInviteCode }))}</p>
         <p class="hint-small">觀戰是唯讀的：雙方手牌隱藏、只能看場面與公開資訊，不能操作或傳聊天訊息，但可以送彈幕/觀戰表情給全房（可以看玩家聊天，玩家看得到觀戰人數）。不需要選牌組，輸入房號或在大廳點「觀戰」即可。</p>
         <div class="lobby-panel">
           <div class="lobby-title">🏠 大廳 <span id="lobby-summary" class="hint-small">連線到伺服器後顯示…</span></div>
@@ -3911,7 +3914,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
         <div class="hand-sheet-head"><strong>${escHtml(card.nameZh || card.name)}</strong>
           <span>${escHtml(costPreview({ cost: card.cost, costTotal, reserve: me.reserve, minCores: playCostParts(card, me).minCores }).text)}${card.bp != null ? ` ・ BP ${card.bp}` : ''} ${colorBadgesHtml(card.colors)}</span>
           <button type="button" id="hand-sheet-close" aria-label="關閉">✕</button></div>
-        <div class="hand-cost-lines">${handCostLines(card, playCostParts(card, me), me.reserve).map((l) => `<div>◆ ${escHtml(l)}</div>`).join('')}</div>
+        <div class="hand-cost-lines">${[...handCostLines(card, playCostParts(card, me), me.reserve), ...kourinDetailLines(card, { reserve: me.reserve })].map((l) => `<div>◆ ${escHtml(l)}</div>`).join('')}</div>
         ${status.playable ? '' : `<div class="hc-reason">${escHtml(status.reason)}</div>`}
         <div class="hand-sheet-actions">${handActionsHtml(card, selHand.index, status)}</div>
       </div>`;
@@ -4104,6 +4107,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
             ${ctx.isFlashPriority
               ? `輪到你，可以點手牌用 Flash 魔法，或直接繼續。${ctx.flashAutoPass ? '（Flash 自動略過已開：手上沒有可用的 Flash 時會自動繼續）' : ''}<button id="pass-flash-btn">不用 Flash（${state.pendingAttack.flashPhase === 'preBlock' ? '攔截前' : '攔截後'}），繼續 ▶</button>${state.pendingAttack.flashPhase === 'preBlock' ? `<button id="pass-flash-rest-btn" type="button">${FLASH_SKIP_REST_LABEL}</button>` : ''}`
               : '等待對手決定是否使用 Flash，你先不用操作...'}
+            ${(() => { const cs = flashSkipCancelState({ skipKey: flashSkipRestKey, turnNumber: state.turnNumber, attackerUid: state.pendingAttack?.attackerUid, winner: state.winner, pendingAttack: !!state.pendingAttack }); return cs.active ? `<div class="flash-skip-cancel">${escHtml(cs.text)}<button id="cancel-flash-skip-btn" type="button">${escHtml(cs.label)}</button></div>` : ''; })()}
           </div>
         ` : ''}
 
@@ -4512,6 +4516,11 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
       const btn = e.currentTarget; if (btn.disabled) return; btn.disabled = true;
       flashSkipRestKey = flashSkipKey({ turnNumber: lastBoardState?.turnNumber, attackerUid: lastBoardState?.pendingAttack?.attackerUid });
       flashAutoSig = null; cb.onPassFlash();
+    });
+    root.querySelector('#cancel-flash-skip-btn')?.addEventListener('click', () => {
+      flashSkipRestKey = null; flashAutoSig = null;
+      coreFeedback = '↩️ 已取消 Flash 合併略過，後續 Flash 恢復詢問';
+      renderBoard();
     });
     root.querySelector('#pass-flash-btn')?.addEventListener('click', (e) => {
       const btn = e.currentTarget;
