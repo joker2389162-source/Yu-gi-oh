@@ -2384,3 +2384,25 @@ body.in-battle .home-quick { display: none; }
 .flash-skip-cancel { margin-top: 6px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .flash-skip-cancel button { min-height: 44px; }
 .daily-event-guide, .friend-room-guide, .tournament-guide, .spectate-guide, .deck-share-guide, .stats-guide { overflow-wrap: anywhere; }
+
+
+/* 批次58：大廳即時/收藏引導/規則搜尋 */
+.lobby-live-guide, .collection-guide { overflow-wrap:anywhere; }
+.rules-quick-search-label { display:block; margin:8px 0 4px; font-size:14px; }
+.rules-quick-search { width:100%; max-width:100%; box-sizing:border-box; min-height:44px; font-size:16px; padding:8px 10px; }
+.rules-quick-summary { overflow-wrap:anywhere; }
+
+/* 批次58 實測摩擦：面板不蓋精靈/手牌不裁/橫幅縮小/跳過鈕避棄牌 */
+.battlefield .bf-fan .hand-card { transform: rotate(var(--fan-rot, 0deg)) translateY(calc(3% + var(--fan-y, 0px))); }
+.battlefield .bf-fan .hand-card:hover { transform: rotate(0deg) translateY(-10%) scale(1.08); }
+.battlefield .bf-fan .hand-card--selected { transform: rotate(0deg) translateY(-38%) scale(1.16); }
+.battlefield .hand-sheet { left:12px; right:auto; transform:none; bottom:26dvh; width:min(380px,40vw); max-height:58dvh; overflow-y:auto; background:rgba(16,19,25,.94); }
+.battlefield--portrait .hand-sheet { left:50%; right:auto; transform:translateX(-50%); width:calc(100% - 16px); }
+.battlefield .bf-topstack { width:min(520px,48vw); max-height:28dvh; }
+.battlefield--portrait .bf-topstack { width:calc(100% - 16px); max-height:26dvh; }
+.battlefield .flash-box, .battlefield .combat-box { max-width:min(520px,62vw); background:rgba(20,16,8,.84); }
+.battlefield .bf-prompt { font-size:13px; padding:4px 10px; }
+.ai-skip-btn { right:12px; bottom:150px; }
+.home-quick-difficulty { display:inline-flex; align-items:center; gap:6px; font-size:14px; }
+.home-quick-difficulty select { min-height:44px; font-size:16px; }
+@media (orientation: portrait) { .home-quick-difficulty { flex:1 1 100%; } .home-quick-difficulty select { flex:1; } }

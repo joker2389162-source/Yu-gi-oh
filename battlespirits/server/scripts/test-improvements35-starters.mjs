@@ -23,7 +23,7 @@ const starters = load('starters.json').starters;
 let n = 0;
 const ok = (name) => { n++; console.log('ok -', name); };
 
-assert.equal(APP_VERSION, 'v59-improvements57');
+assert.equal(APP_VERSION, 'v60-improvements58');
 ok('版本號 v37');
 
 // 1. 總數與來源分布：20 -> 68（官方24、自製38含既有14、示範6）
@@ -118,7 +118,7 @@ ok('版本號 v37');
   }
   const sw = read('client/sw.js');
   assert.ok(sw.includes("'./js/starterCatalog.js'"), 'SW 預快取 starterCatalog');
-  assert.match(sw, /bs-shell-v59/);
+  assert.match(sw, /bs-shell-v60/);
   const css = read('client/css/style.css');
   assert.ok(css.includes('.starter-filter'), 'CSS 篩選列');
   ok('UI/SW/CSS 接線');

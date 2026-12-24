@@ -45,6 +45,7 @@ import {
 import { loadWeeklyEventRecords } from './weeklyEvent.js'; // 批次20：活動成就指標來源
 import { loadFriends } from './friends.js'; // 批次21：本機排行榜好友名單
 import { statsGuide } from './batch57Ux.js'; // 批次57 戰績總覽引導
+import { achievementGuideArgs } from './batch58Ux.js'; // 批次58 成就接線補完
 import {
   buildLocalLeaderboard, // 批次21：本機排行榜排序
   loadOrCreateLeaderboardPlayerId, buildLeaderboardSubmitPayload, buildRecentRankedSummary,
@@ -518,8 +519,8 @@ export function initStatsTab({ db = null } = {}) {
 
   // 成就徽章（批次10）：依戰績/每日挑戰/收藏牌組/收藏卡/段位即時推導。
   let lastAchievements = null;
-  function achievementsSectionHtml(records) {
-    const result = computeAchievements({
+  function computeAchievementResult(records) {
+    return computeAchievements({
       records,
       dailyRecords: loadDailyRecords(),
       deckCount: deckStore.all().length,
@@ -535,6 +536,9 @@ export function initStatsTab({ db = null } = {}) {
       // 限時活動成就（批次20）：活動每週戰績推導通關週數/單週最佳勝場。
       weeklyEventRecords: loadWeeklyEventRecords(),
     });
+  }
+  function achievementsSectionHtml(records, precomputed = null) {
+    const result = precomputed || computeAchievementResult(records);
     lastAchievements = result.achievements;
     const newly = new Set(newlyUnlockedIds(result.achievements, loadSeenAchievements()));
     const cards = result.achievements.map((a) => `<div class="achievement-card${a.unlocked ? ' achievement-card--unlocked' : ''}" title="${escHtml(a.desc)}">
@@ -834,15 +838,16 @@ export function initStatsTab({ db = null } = {}) {
     if (openReplay && !loadReplay(openReplay.id)) openReplay = null; // 已被淘汰/清除
     if (!records.length) {
       openReplay = null;
+      const achEmpty = computeAchievementResult(records);
       root.innerHTML = `
         <div class="stats-wrap">
           <h3>📊 戰績</h3>
-          <p class="hint-small stats-guide">${escHtml(statsGuide())}</p>
+          <p class="hint-small stats-guide">${escHtml(statsGuide({ ...achievementGuideArgs(achEmpty) }))}</p>
           ${rankSectionHtml()}
           ${leaderboardSectionHtml(records)}
           ${dailySectionHtml()}
           ${weeklySectionHtml(records)}
-          ${achievementsSectionHtml(records)}
+          ${achievementsSectionHtml(records, achEmpty)}
           ${replayShareSectionHtml()}
           ${accountSectionHtml()}
           ${exportSectionHtml(records)}
@@ -861,16 +866,17 @@ export function initStatsTab({ db = null } = {}) {
     }
 
     const s = computeMatchStats(records);
+    const achResult = computeAchievementResult(records);
     const replayIds = replayIdSet();
     root.innerHTML = `
       <div class="stats-wrap">
         <h3>📊 戰績</h3>
-        <p class="hint-small stats-guide">${escHtml(statsGuide({ total: s.total, wins: s.wins, winRate: s.winRate }))}</p>
+        <p class="hint-small stats-guide">${escHtml(statsGuide({ total: s.total, wins: s.wins, winRate: s.winRate, ...achievementGuideArgs(achResult) }))}</p>
         ${rankSectionHtml()}
           ${leaderboardSectionHtml(records)}
         ${dailySectionHtml()}
         ${weeklySectionHtml(records)}
-        ${achievementsSectionHtml(records)}
+        ${achievementsSectionHtml(records, achResult)}
         ${replayShareSectionHtml()}
         ${accountSectionHtml()}
         <div class="stats-summary">

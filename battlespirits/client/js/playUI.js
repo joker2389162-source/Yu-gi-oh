@@ -37,6 +37,7 @@ import { measuredCoreLayout, storyStageGuide, payBreakdown, attackerLabel, flash
 import { handCostLines, flashSkipKey, shouldSkipRestFlash, FLASH_SKIP_REST_LABEL, firstGameGuide } from './batch55Ux.js'; // 批次55 付費全路徑/Flash合併/首局引導
 import { flashSkipCancelState, kourinDetailLines, dailyEventGuide, friendRoomGuide } from './batch56Ux.js'; // 批次56 Flash取消/煌臨明細/活動好友引導
 import { tournamentGuide, spectateGuide } from './batch57Ux.js'; // 批次57 錦標賽/觀戰引導
+import { lobbyLiveGuide, filterRulesAudit, rulesSearchSummary } from './batch58Ux.js'; // 批次58 大廳即時/規則搜尋
 import { openingModeFor, pendingStates, progressSignature, isStuck, renderSafely, stuckContext, attackPhaseGuide, costPreview } from './softLock.js'; // 批次45 防卡死＋46 線上/攻擊導引/費用預覽
 import { loadRank, applyRankResult, rankTierFor, rankResultText, RANK_WIN_POINTS, RANK_LOSS_POINTS } from '../../shared/engine/rank.js';
 import { preloadDeckArt, preloadStateArt } from './cardArtPreload.js';
@@ -240,6 +241,7 @@ export function initPlayTab({ db, deckStore, startersData }) {
   // 批次47：核心控制列收合——預設只顯示 ◆n 晶片，點開才展開
   // −/＋/搬→/魂按鈕，不再整排蓋住卡面；引導教學中自動展開。
   const coreExpandedUids = new Set();
+  let coreExpandedTurnKey = null; // 批次58 展開狀態不延續下一回合
   // 批次51：核心操作回饋（操作後一句確認）＋Flash 自動略過防重複觸發簽章。
   let coreFeedback = null;
   let flashAutoSig = null;
@@ -1287,7 +1289,8 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
         </div>
 <p class="hint-small">房間密碼：建立時填了密碼，別人加入或觀戰都要輸入同一組密碼（公開房會在大廳標 🔒，點加入/觀戰會跳出輸入框；用房號觀戰密碼房時，請先把密碼填在上方密碼欄）。建立房間後會出現「複製邀請連結」按鈕，把連結傳給朋友，點開就能帶入房號加入（對局中 ☰ 選單也能複製）。</p>
         <p class="hint-small friend-room-guide">${escHtml(friendRoomGuide({ hasInviteCode: !!pendingInviteCode }))}</p>
-        <p class="hint-small spectate-guide" id="spectate-guide">${escHtml(spectateGuide())}</p>
+        <p class="hint-small lobby-live-guide" id="lobby-live-guide" role="status" aria-live="polite">${escHtml(lobbyLiveGuide())}</p>
+        <p class="hint-small spectate-guide" id="spectate-guide" aria-live="polite">${escHtml(spectateGuide())}</p>
         <p class="hint-small">觀戰是唯讀的：雙方手牌隱藏、只能看場面與公開資訊，不能操作或傳聊天訊息，但可以送彈幕/觀戰表情給全房（可以看玩家聊天，玩家看得到觀戰人數）。不需要選牌組，輸入房號或在大廳點「觀戰」即可。</p>
         <div class="lobby-panel">
           <div class="lobby-title">🏠 大廳 <span id="lobby-summary" class="hint-small">連線到伺服器後顯示…</span></div>
@@ -1409,12 +1412,16 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
       });
       async function connectLobby() {
         closeLobby();
+        const lg0 = body.querySelector('#lobby-live-guide');
+        if (lg0) lg0.textContent = lobbyLiveGuide({ state: 'connecting' });
         const url = body.querySelector('#ws-url').value;
         const net = new NetClient(url);
         lobbyNet = net;
         net.on('lobby_info', (info) => {
           if (!body.isConnected) return closeLobby();
           const q = info.queues || {};
+          const lg = body.querySelector('#lobby-live-guide');
+          if (lg) lg.textContent = lobbyLiveGuide({ state: 'live', online: info.online, activeGames: info.activeGames, spectators: info.spectators || 0, updatedAt: Date.now() });
           const sg = body.querySelector('#spectate-guide');
           if (sg) sg.textContent = spectateGuide({ spectatableCount: (info.spectatableRooms || []).length, publicCount: (info.publicRooms || []).length, hasPasswordRooms: [...(info.publicRooms || []), ...(info.spectatableRooms || [])].some((r) => r.hasPassword) });
           lobbySummary.textContent = `在線 ${info.online} 人｜配對等待：標準賽 ${q.standard || 0}、永恆賽 ${q.eternal || 0}、無制限 ${q.unlimited || 0}｜進行中對局 ${info.activeGames} 場｜觀戰中 ${info.spectators || 0} 人`;
@@ -1491,6 +1498,8 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
           net.lobbySubscribe(loadNickname().name);
         } catch {
           lobbySummary.textContent = '（尚未連上伺服器，確認位址後按隨機對戰/建立房間；大廳資訊會在連上後更新）';
+          const lg1 = body.querySelector('#lobby-live-guide');
+          if (lg1) lg1.textContent = lobbyLiveGuide({ state: 'disconnected' });
         }
       }
       connectLobby();
@@ -1946,6 +1955,9 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
 
   function renderBoard(opts = {}) {
     if (!match) return;
+    // 批次58：核心展開列回合/行動方切換自動收合，不蓋相鄰精靈到下一回合。
+    const turnKey = match.game ? `${match.game.turnCounter}:${match.game.activePlayerIndex}` : null;
+    if (turnKey !== coreExpandedTurnKey) { coreExpandedTurnKey = turnKey; coreExpandedUids.clear(); }
     if (shouldDeferRender({ pointerDownAt, force: !!opts.force })) { deferredRender = true; return false; }
     deferredRender = false;
     document.body.classList.add('in-battle');
@@ -3671,16 +3683,30 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
     overlay.setAttribute('aria-label', '規則速查');
     overlay.innerHTML = `<div class="rules-quick-panel">
       <h3>📜 規則速查：八步驟能做什麼</h3>
-      ${STEP_ACTION_AUDIT.map((st) => `<section class="rules-quick-step">
-        <h4>${escHtml(st.label)}</h4><p class="hint-small">${escHtml(st.auto)}</p>
-        <ul>${st.actions.map((a) => `<li><strong>${escHtml(a.name)}</strong>：${escHtml(a.ui)}</li>`).join('')}</ul>
-      </section>`).join('')}
+      <label class="rules-quick-search-label">搜尋規則 <input type="search" class="rules-quick-search" placeholder="如：魂核心、攔截、爆發、Flash" aria-label="搜尋規則速查" /></label>
+      <p class="hint-small rules-quick-summary" role="status" aria-live="polite"></p>
+      <div class="rules-quick-body"></div>
       <section class="rules-quick-step"><h4>盤面資訊在哪看</h4>
         <ul>${BOARD_INFO_AUDIT.map((b) => `<li><strong>${escHtml(b.info)}</strong>：${escHtml(b.where)}</li>`).join('')}</ul>
       </section>
       <button type="button" class="rules-quick-close">關閉</button></div>`;
+    const searchInput = overlay.querySelector('.rules-quick-search');
+    const summaryEl = overlay.querySelector('.rules-quick-summary');
+    const bodyEl = overlay.querySelector('.rules-quick-body');
+    const renderRules = () => {
+      const filtered = filterRulesAudit(STEP_ACTION_AUDIT, searchInput.value);
+      summaryEl.textContent = rulesSearchSummary(searchInput.value, filtered, STEP_ACTION_AUDIT);
+      bodyEl.innerHTML = filtered.length ? filtered.map((st) => `<section class="rules-quick-step">
+        <h4>${escHtml(st.label)}</h4><p class="hint-small">${escHtml(st.auto)}</p>
+        <ul>${st.actions.map((a) => `<li><strong>${escHtml(a.name)}</strong>：${escHtml(a.ui)}</li>`).join('')}</ul>
+      </section>`).join('') : '<p class="hint-small">沒有符合的步驟，清除搜尋可看全部八步驟。</p>';
+    };
+    searchInput.addEventListener('input', renderRules);
+    renderRules();
     overlay.addEventListener('click', (e) => { if (e.target === overlay || e.target.closest('.rules-quick-close')) overlay.remove(); });
+    overlay.addEventListener('keydown', (e) => { if (e.key === 'Escape') overlay.remove(); });
     document.body.appendChild(overlay);
+    searchInput.focus();
   }
 
   // 批次38：付費來源點選式面板（取代 prompt 輸入）。儲備不足時逐張
@@ -4377,25 +4403,35 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
     root.querySelectorAll('.bf-fan .hand-card[data-card-id]').forEach((el) => {
       // 批次46：長按（450ms）直接放大看效果，不必先點開面板再按看效果；
       // 長按觸發後抑制接下來的 click，避免同時開操作面板。
-      let pressTimer = null; let longPressed = false;
+      let pressTimer = null; let longPressed = false; let suppressClick = false; let downAt = 0;
+      const selectThisHand = () => {
+        const idx = Number(el.dataset.idx);
+        selectedHand = selectedHand && selectedHand.index === idx
+          ? null : { index: idx, cardId: el.dataset.cardId };
+        el.classList.toggle('hand-card--selected', !!selectedHand);
+        cb.onSelectHand?.();
+        renderBoard({ force: true });
+      };
       el.addEventListener('pointerdown', () => {
         el.classList.add('hand-card--pressed'); // 批次52 首次點擊即時回饋
-        longPressed = false;
+        longPressed = false; suppressClick = false; downAt = Date.now();
         pressTimer = setTimeout(() => { longPressed = true; openCardZoom(safeCard(db,el.dataset.cardId)); }, 450);
       });
       const cancelPress = () => { if (pressTimer) clearTimeout(pressTimer); pressTimer = null; };
-      el.addEventListener('pointerup', cancelPress);
+      // 批次58：短按在 pointerup 直接選取（render 換節點時 click 可能遺失，
+      // 偶發點手牌無反應）；後續 click 抑制避免重複切換。鍵盤 click 不受影響。
+      el.addEventListener('pointerup', () => {
+        cancelPress();
+        if (!longPressed && downAt && Date.now() - downAt < 450) { suppressClick = true; selectThisHand(); }
+        downAt = 0;
+      });
       el.addEventListener('pointerleave', cancelPress);
       el.addEventListener('pointercancel', cancelPress);
       el.addEventListener('contextmenu', (e) => { if (longPressed) e.preventDefault(); });
       el.addEventListener('click', () => {
         if (longPressed) { longPressed = false; return; }
-        const idx = Number(el.dataset.idx);
-        selectedHand = selectedHand && selectedHand.index === idx
-          ? null : { index: idx, cardId: el.dataset.cardId };
-        el.classList.toggle('hand-card--selected', !!selectedHand); // 即時回饋先畫
-        cb.onSelectHand?.(); // 引導教學「看手牌」事件（線上對局未提供此 cb）
-        renderBoard(); // 批次54：同步重繪開面板，不等 rAF（首次點擊浮起不開面板）
+        if (suppressClick) { suppressClick = false; return; }
+        selectThisHand();
       });
     });
     root.querySelector('#tutorial-hint-close')?.addEventListener('click', () => { setPref('bs_hints_on', false); cb.onCloseTutorialHint?.(); renderBoard(); });

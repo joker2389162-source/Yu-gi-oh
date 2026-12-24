@@ -39,7 +39,8 @@ export function deckShareGuide({ deckCount = 0, qrSupported = false, poolComplet
 // ---- 4 戰績/成就頁體驗 ----
 export function statsGuide({ total = 0, wins = 0, winRate = null, unlocked = 0, achievementTotal = 0, nextClosest = null } = {}) {
   if (!total) {
-    return '📊 還沒有戰績：打完一場快速對電腦就會開始記錄勝負、段位與成就；換裝置可用同步碼還原。';
+    const ach0 = achievementTotal ? `成就已解鎖 ${unlocked}/${achievementTotal}${nextClosest ? `，最接近「${nextClosest.title}」還差 ${nextClosest.remaining} ${nextClosest.unit}` : ''}；` : '';
+    return `📊 還沒有戰績：${ach0}打完一場快速對電腦就會開始記錄勝負、段位與成就；換裝置可用同步碼還原。`;
   }
   const rate = winRate != null ? `、勝率 ${Math.round(winRate * 100)}%` : '';
   const ach = achievementTotal ? `；成就已解鎖 ${unlocked}/${achievementTotal}` : '';

@@ -297,6 +297,20 @@ async function homeQuickStart(buttonId, btn) {
     if (btn) { btn.disabled = false; btn.textContent = homeQuickLabel(buttonId, 'failed'); }
   }
 }
+// 批次58：首頁快速對電腦難度選項（與對戰頁共用 bs_ai_difficulty 偏好；
+  // 從未選過且沒打過一場＝簡單，新手首局不被普通 AI 打爆）。
+  (() => {
+    const sel = document.getElementById('home-ai-difficulty');
+    if (!sel) return;
+    try {
+      const stored = localStorage.getItem('bs_ai_difficulty');
+      const hasRecords = (JSON.parse(localStorage.getItem('bs_match_records_v1') || '[]') || []).length > 0;
+      sel.value = ['easy', 'normal', 'hard'].includes(stored) ? stored : (hasRecords ? 'normal' : 'easy');
+    } catch { sel.value = 'easy'; }
+    sel.addEventListener('change', () => {
+      try { localStorage.setItem('bs_ai_difficulty', sel.value); } catch { /* 隱私模式略過 */ }
+    });
+  })();
 document.getElementById('home-quick-pve-btn')?.addEventListener('click', (e) => homeQuickStart('quick-pve-btn', e.currentTarget));
 document.getElementById('home-quick-tutorial-btn')?.addEventListener('click', (e) => homeQuickStart('quick-tutorial-btn', e.currentTarget));
 
