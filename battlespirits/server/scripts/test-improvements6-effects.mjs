@@ -14,7 +14,7 @@ import { aiRunMainStep, aiRunAttackStep, aiRunCoreStep } from '../../shared/engi
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const dataDir = join(__dirname, '../../shared/data');
 const load = (f) => JSON.parse(readFileSync(join(dataDir, f), 'utf-8'));
-const db = createCardDatabase({ cardsData: load('cards.json'), setsData: load('sets.json'), banlistData: load('banlist.json'), symbolsData: load('symbols.json') });
+const db = createCardDatabase({ cardsData: { cards: [...load('cards.json').cards, ...load('cards-supplement.json').cards] }, setsData: load('sets.json'), banlistData: load('banlist.json'), symbolsData: load('symbols.json') });
 const starters = load('starters.json').starters;
 let passed = 0;
 const ok = (name) => { passed++; console.log('ok -', name); };

@@ -131,9 +131,9 @@ export function artPreloadStats() {
 // 完整卡池背景載入完成前收集不到（missingCardIds 會列出），UI 應
 // 提示等載入完成再下載，否則只下載到 standard 部分。
 // 注意 SW 快取上限：現行 bs-card-art-v1 上限 200 張 FIFO，全部預組
-// 去重後 213 張（standard 86 + eternal 127，2026-12 資料），超過
+// 去重後 249 張（standard 104 + eternal 145，批次33新預組後），超過
 // 上限時最舊的會被修剪、離線包不完整——需主代理把 sw.js 的
-// CARD_ART_MAX_ENTRIES 提高到 400（離線包 213 + 對局補載餘裕），
+// CARD_ART_MAX_ENTRIES 提高到 400（離線包 249 + 對局補載餘裕），
 // 並把 deckHealthShare.js 加入 PRECACHE、Bump SHELL_CACHE。
 export const OFFLINE_ART_PACK_KEY = 'bs_offline_art_pack_v1';
 export const OFFLINE_ART_GROUPS = ['standard', 'eternal', 'demo'];

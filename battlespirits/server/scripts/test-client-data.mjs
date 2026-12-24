@@ -81,7 +81,7 @@ const ok = (name) => { passed++; console.log('ok -', name); };
   const pack = load('cards-standard.json');
   const packIds = new Set(pack.cards.map((c) => c.id));
   const eternal = startersData.starters.filter((s) => s.group === 'eternal');
-  assert.equal(eternal.length, 6, '應有 6 副永恆賽預組');
+  assert.equal(eternal.length, 7, '應有 7 副永恆賽預組（批次33新增BS77藍）');
   assert.ok(pack.cards.length <= 700, `精簡包不應因永恆預組變大（批次32 納入新標準彈後目前 ${pack.cards.length} 張）`);
   const db = createCardDatabase({ cardsData: pack, setsData, banlistData, symbolsData });
   assert.equal(db.isComplete(), false);
@@ -91,7 +91,7 @@ const ok = (name) => { passed++; console.log('ok -', name); };
     assert.ok(s.main.some((e) => !db.hasCard(e.id)), `${s.id} 在精簡包階段應有缺卡，UI 才能提示等待`);
   }
   // 完整卡池合併後永恆預組齊全且通過永恆賽驗證
-  db.addCards(cardsData.cards, { markComplete: true });
+  db.addCards([...cardsData.cards, ...load('cards-supplement.json').cards], { markComplete: true });
   assert.equal(db.isComplete(), true);
   for (const s of eternal) {
     for (const e of s.main) assert.ok(db.hasCard(e.id), `完整卡池應有永恆預組卡 ${e.id}`);

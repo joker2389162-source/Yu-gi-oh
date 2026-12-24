@@ -158,7 +158,7 @@ function fakeStorage() {
 {
   const startersData = JSON.parse(read('shared/data/starters.json'));
   const db = createCardDatabase({
-    cardsData: JSON.parse(read('shared/data/cards.json')),
+    cardsData: { cards: [...JSON.parse(read('shared/data/cards.json')).cards, ...JSON.parse(read('shared/data/cards-supplement.json')).cards] },
     setsData: JSON.parse(read('shared/data/sets.json')),
     banlistData: JSON.parse(read('shared/data/banlist.json')),
     symbolsData: JSON.parse(read('shared/data/symbols.json')),
@@ -212,9 +212,9 @@ function fakeStorage() {
 
 // 8. UI 接線與版本（靜態稽核）
 {
-  assert.equal(APP_VERSION, 'v34-improvements32');
+  assert.equal(APP_VERSION, 'v35-improvements33');
   const sw = read('client/sw.js');
-  assert.match(sw, /bs-shell-v34/);
+  assert.match(sw, /bs-shell-v35/);
   assert.match(sw, /deckSim\.js/);
   assert.match(sw, /tutorialChapter3\.js/);
   assert.match(read('client/js/deckUI.js'), /deck-sim-btn/);

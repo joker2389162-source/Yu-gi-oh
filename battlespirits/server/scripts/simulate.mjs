@@ -14,6 +14,13 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 const dataDir = join(__dirname, '../../shared/data');
 
 const cardsData = JSON.parse(readFileSync(join(dataDir, 'cards.json'), 'utf-8'));
+// 缺卡補充包（批次32起）：與 server/src/index.js、client/js/dataLoader.js 同款合併，
+// 否則批次33新增、依賴補充包卡片的預組在這裡會誤判為「未知卡片編號」。
+try {
+  const supplement = JSON.parse(readFileSync(join(dataDir, 'cards-supplement.json'), 'utf-8'));
+  const known = new Set(cardsData.cards.map((c) => c.id));
+  for (const c of supplement.cards || []) if (!known.has(c.id)) cardsData.cards.push(c);
+} catch { /* 無補充包則僅用 cards.json */ }
 const setsData = JSON.parse(readFileSync(join(dataDir, 'sets.json'), 'utf-8'));
 const banlistData = JSON.parse(readFileSync(join(dataDir, 'banlist.json'), 'utf-8'));
 const symbolsData = JSON.parse(readFileSync(join(dataDir, 'symbols.json'), 'utf-8'));

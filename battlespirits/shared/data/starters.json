@@ -1,5 +1,5 @@
 {
-  "_readme": "預組牌組。group=standard 為標準賽真實卡預組（26RBS01/26RBS02/26RCB01/26RSD07 六色單色各一副，40張；這四個系列沒有契約卡/爆發/Brave，故 contractCardId=null）。group=eternal 為永恆賽真實卡預組（全卡池組牌，六色各一副、40張、format=eternal：紅=雷霆契約神ゼウス/皇獣眷属含顕現、紫=血契約バット/血晶、綠=雷契約ランポ/碧雷、白=機契約プチスターク/銀零、黃=雲契約フェニル/金雲、藍=蒼契約シャック/蒼波；每副含契約卡2-3張（藍組平衡後x2，其餘x3；contractCardId 指定開局公開）與 Brave/爆發/煌臨/ミラージュ等進階機制，紅組另含顕現、黃藍含究極。永恆預組卡不在 cards-standard.json 精簡包內，client 需等完整卡池背景載入完成才能開局/匯入，UI 會提示等待）。group=demo 為示範卡教學預組。欄位格式 name/format/main/contractCardId 與自組牌組相同；契約卡是 main 裡的一張，開局可公開加入起始手牌，null 代表不使用此特性。",
+  "_readme": "預組牌組。group=standard 為標準賽真實卡預組（26RBS01/26RBS02/26RCB01/26RSD07 六色單色各一副，40張；這四個系列沒有契約卡/爆發/Brave，故 contractCardId=null）。group=eternal 為永恆賽真實卡預組（全卡池組牌，六色各一副、40張、format=eternal：紅=雷霆契約神ゼウス/皇獣眷属含顕現、紫=血契約バット/血晶、綠=雷契約ランポ/碧雷、白=機契約プチスターク/銀零、黃=雲契約フェニル/金雲、藍=蒼契約シャック/蒼波；每副含契約卡2-3張（藍組平衡後x2，其餘x3；contractCardId 指定開局公開）與 Brave/爆發/煌臨/ミラージュ等進階機制，紅組另含顕現、黃藍含究極。永恆預組卡不在 cards-standard.json 精簡包內，client 需等完整卡池背景載入完成才能開局/匯入，UI 會提示等待）。group=demo 為示範卡教學預組。欄位格式 name/format/main/contractCardId 與自組牌組相同；契約卡是 main 裡的一張，開局可公開加入起始手牌，null 代表不使用此特性。 批次33新增2副新彈預組：STD-26RBS03-PURPLE（標準、26RBS03紫單色，AI對既有標準六色各20場總勝率51.7%）與ETR-BS77-BLUE（永恆、BS77藍海契約/旗種，總勝率44.2%），皆40張、validateDeck合法；卡在cards-supplement.json，client需完整卡池載入後開局。",
   "starters": [
     {
       "id": "STD-RED",
@@ -1350,6 +1350,168 @@
         }
       ],
       "group": "demo"
+    },
+    {
+      "id": "STD-26RBS03-PURPLE",
+      "name": "標準預組：暗紫核奪（26RBS03・紫單色）",
+      "group": "standard",
+      "format": "standard",
+      "contractCardId": null,
+      "main": [
+        {
+          "id": "26RBS03-009",
+          "qty": 3
+        },
+        {
+          "id": "26RBS03-010",
+          "qty": 2
+        },
+        {
+          "id": "26RBS03-011",
+          "qty": 3
+        },
+        {
+          "id": "26RBS03-012",
+          "qty": 3
+        },
+        {
+          "id": "26RBS03-013",
+          "qty": 2
+        },
+        {
+          "id": "26RBS03-076",
+          "qty": 2
+        },
+        {
+          "id": "26RBS03-014",
+          "qty": 3
+        },
+        {
+          "id": "26RBS03-015",
+          "qty": 2
+        },
+        {
+          "id": "26RBS03-016",
+          "qty": 3
+        },
+        {
+          "id": "26RBS03-077",
+          "qty": 2
+        },
+        {
+          "id": "26RBS03-088",
+          "qty": 2
+        },
+        {
+          "id": "26RBS03-018",
+          "qty": 2
+        },
+        {
+          "id": "26RBS03-X04",
+          "qty": 2
+        },
+        {
+          "id": "26RBS03-019",
+          "qty": 2
+        },
+        {
+          "id": "26RBS03-020",
+          "qty": 2
+        },
+        {
+          "id": "26RBS03-021",
+          "qty": 2
+        },
+        {
+          "id": "26RBS03-X05",
+          "qty": 2
+        },
+        {
+          "id": "26RBS03-022",
+          "qty": 1
+        }
+      ]
+    },
+    {
+      "id": "ETR-BS77-BLUE",
+      "name": "永恆預組：海殻旗手里傑（BS77・藍・海契約／旗種）",
+      "group": "eternal",
+      "format": "eternal",
+      "contractCardId": "BS77-CX03",
+      "main": [
+        {
+          "id": "BS77-CX03",
+          "qty": 3
+        },
+        {
+          "id": "BS77-042",
+          "qty": 3
+        },
+        {
+          "id": "BS77-043",
+          "qty": 3
+        },
+        {
+          "id": "BS77-068",
+          "qty": 2
+        },
+        {
+          "id": "BS77-044",
+          "qty": 3
+        },
+        {
+          "id": "BS77-080",
+          "qty": 2
+        },
+        {
+          "id": "BS77-045",
+          "qty": 3
+        },
+        {
+          "id": "BS77-046",
+          "qty": 3
+        },
+        {
+          "id": "BS77-RV006",
+          "qty": 2
+        },
+        {
+          "id": "BS77-047",
+          "qty": 2
+        },
+        {
+          "id": "BS77-059",
+          "qty": 2
+        },
+        {
+          "id": "BS77-081",
+          "qty": 2
+        },
+        {
+          "id": "BS77-X12",
+          "qty": 3
+        },
+        {
+          "id": "BS77-048",
+          "qty": 2
+        },
+        {
+          "id": "BS77-X13",
+          "qty": 2
+        },
+        {
+          "id": "BS77-X14",
+          "qty": 1
+        },
+        {
+          "id": "BS77-049",
+          "qty": 1
+        },
+        {
+          "id": "BS77-AX03",
+          "qty": 1
+        }
+      ]
     }
   ]
 }

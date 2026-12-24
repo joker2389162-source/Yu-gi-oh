@@ -10974,13 +10974,39 @@ export class Game {
   // （costAlleviationCount，從列表頁圖示數量算出的真實資料），受限於自己
   // 場上目前有幾張同色的卡（近似「場上同色標誌數量」，用「場上該色卡片數」
   // 當代理值，實際規則的「標誌」是否恰好等於卡片顏色數尚未逐字確認）。
-  // 附註：「6色任一色」／「究極」專用／「神」專用這幾種特殊減輕標誌還沒有
-  // 對應資料可以分辨，暫不支援，之後補到資料再擴充。
+  // 批次33：補充卡 costSymbols 多色拆分已補齊（官方詳細頁輕減圖示），
+  // 有 costSymbols 時逐符號計算：六色各以場上同色卡數為限、◇(all) 以場上
+  // 卡總數為限、神(god) 以場上契約卡/Nexus 數近似、極(ultimate) 以場上
+  // 究極數近似。舊卡 costSymbols 為空，維持單色 costAlleviationColor 路徑。
   _costAlleviationAmount(playerIdx, card) {
     const p = this._p(playerIdx);
+    // 批次33：多色輕減逐符號媒合（無 costSymbols 回傳 null 走舊路徑）
+    const symbolMatched = () => {
+      const syms = card.costSymbols || {};
+      const keys = Object.keys(syms);
+      if (!keys.length) return null;
+      let matched = 0; let limit = 0;
+      for (const [k, n] of Object.entries(syms)) {
+        limit += n;
+        let avail;
+        if (k === 'all') avail = p.field.length;
+        else if (k === 'god') avail = p.field.filter((inst) => {
+          const c = this.db.getCard(inst.cardId);
+          return c.contractCard || c.type === 'nexus';
+        }).length;
+        else if (k === 'ultimate') avail = p.field.filter((inst) =>
+          this.db.getCard(inst.cardId).type === 'ultimate').length;
+        else avail = p.field.filter((inst) =>
+          this.instanceColors(inst).includes(k)).length;
+        matched += Math.min(n, avail);
+      }
+      return { matched, limit };
+    };
     // 批次16：軽減シンボルを増やすことができない
     if (this._scanFieldActions('alleviationLock').some(({ idx, action }) =>
       action.both || idx !== playerIdx)) {
+      const sm = symbolMatched();
+      if (sm) return sm.matched;
       const baseLimit0 = card.costAlleviationColor
         ? (card.costAlleviationCount || 1) : 0;
       if (!card.costAlleviationColor) return 0;
@@ -11011,9 +11037,10 @@ export class Game {
         }
       }
     }
-    if (!card.costAlleviationColor && !give) return 0;
+    const sm = symbolMatched();
+    if (!card.costAlleviationColor && !sm && !give) return 0;
     const alleviationColor = card.costAlleviationColor || giveColor;
-    let matchingFieldCount = p.field.filter((inst) =>
+    let matchingFieldCount = sm ? sm.matched : p.field.filter((inst) =>
       this.instanceColors(inst).includes(alleviationColor)).length;
     // 「軽減シンボルを満たす」條款：視為多 N 個符合的符號
     // 批次10：系統限定/場上關鍵字魔法枚數分/ミラージュ設置中條件
@@ -11055,8 +11082,8 @@ export class Game {
         matchingFieldCount += a.count || 1;
       }
     }
-    const baseLimit = card.costAlleviationColor
-      ? (card.costAlleviationCount || 1) : 0;
+    const baseLimit = sm ? sm.limit : (card.costAlleviationColor
+      ? (card.costAlleviationCount || 1) : 0);
     return Math.min(matchingFieldCount, baseLimit + give);
   }
 

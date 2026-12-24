@@ -329,13 +329,13 @@ function fakeDb(cards) {
       : `https://www.battlespirits.com/images/cardlist/${c.id}.webp`),
   })));
   const realPack = collectStarterArtPack(realStarters, realDb);
-  assert.equal(realPack.byGroup.standard.urls, 86, 'standard 預組卡圖 86 張');
+  assert.equal(realPack.byGroup.standard.urls, 104, 'standard 預組卡圖 104 張（批次33新預組）');
   assert.equal(realPack.byGroup.standard.missing, 0);
-  assert.equal(realPack.byGroup.eternal.missing, 127, 'eternal 127 種卡不在精簡包');
+  assert.equal(realPack.byGroup.eternal.missing, 145, 'eternal 145 種卡不在精簡包');
   assert.equal(realPack.byGroup.demo.missing, 38, 'demo 38 種卡無官方卡圖');
-  assert.equal(realPack.totalCards, 251);
+  assert.equal(realPack.totalCards, 287);
   console.log(`info - 全部預組去重 ${realPack.totalCards} 種卡；完整卡池下可下載 `
-    + `${realPack.byGroup.standard.urls + 127} 張（standard 86 + eternal 127），`
+    + `${realPack.byGroup.standard.urls + 145} 張（standard 104 + eternal 145），`
     + '超過 SW bs-card-art-v1 現行上限 200，需主代理提高 CARD_ART_MAX_ENTRIES');
   ok('離線包收集（去重/missing/真實預組數字）');
 }

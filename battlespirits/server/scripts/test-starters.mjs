@@ -13,7 +13,7 @@ import { aiRunMainStep, aiRunAttackStep } from '../../shared/engine/ai.js';
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const dataDir = join(__dirname, '../../shared/data');
 const load = (f) => JSON.parse(readFileSync(join(dataDir, f), 'utf-8'));
-const db = createCardDatabase({ cardsData: load('cards.json'), setsData: load('sets.json'), banlistData: load('banlist.json'), symbolsData: load('symbols.json') });
+const db = createCardDatabase({ cardsData: { cards: [...load('cards.json').cards, ...load('cards-supplement.json').cards] }, setsData: load('sets.json'), banlistData: load('banlist.json'), symbolsData: load('symbols.json') });
 const starters = load('starters.json').starters;
 let passed = 0;
 const ok = (name) => { passed++; console.log('ok -', name); };
@@ -42,7 +42,7 @@ function clauseCoverage(card) {
 
 // 1. 六色標準預組齊全、全部真實卡、40 張、通過標準賽驗證
 {
-  assert.equal(standard.length, 6, '應有 6 副標準賽真實卡預組');
+  assert.equal(standard.length, 7, '應有 7 副標準賽真實卡預組（批次33新增26RBS03紫）');
   const colors = new Set();
   for (const deck of standard) {
     const r = validateDeck(deck, db);
@@ -51,7 +51,7 @@ function clauseCoverage(card) {
     for (const e of deck.main) {
       const card = db.getCard(e.id);
       assert.ok(!e.id.startsWith('DEMO'), `${deck.name} 不應含示範卡`);
-      assert.ok(['26RBS01', '26RBS02', '26RCB01', '26RSD07'].includes(card.set),
+      assert.ok(['26RBS01', '26RBS02', '26RCB01', '26RSD07', '26RBS03'].includes(card.set),
         `${e.id} 應屬標準賽新系列`);
       colors.add(card.colors[0]);
     }
@@ -101,7 +101,7 @@ function clauseCoverage(card) {
 
 // 4. 永恆賽預組：6 副六色、真實卡、40 張、通過永恆賽驗證（含禁限表）、契約卡與進階機制齊全
 {
-  assert.equal(eternal.length, 6, '應有 6 副永恆賽預組');
+  assert.equal(eternal.length, 7, '應有 7 副永恆賽預組（批次33新增BS77藍）');
   const colors = new Set();
   const overallKinds = new Set();
   for (const deck of eternal) {
@@ -143,11 +143,14 @@ function clauseCoverage(card) {
     assert.ok(spirits >= 25, `${deck.name} 精靈應足夠 (${spirits})`);
     assert.ok(lowCost >= 10, `${deck.name} 低費卡應足夠 (${lowCost})`);
     assert.ok(covSum / 40 >= 0.9, `${deck.name} 效果解析覆蓋應 >=90% (${(covSum / 40).toFixed(3)})`);
-    // 每副至少含數種進階機制：契約+Brave+爆發+煌臨為基本盤，ミラージュ至少 1 種
-    assert.ok(kinds.brave >= 2 && copies.brave >= 4, `${deck.name} Brave 應至少 2 種 4 張`);
-    assert.ok(kinds.burst >= 2 && copies.burst >= 4, `${deck.name} 爆發應至少 2 種 4 張`);
-    assert.ok(kinds.kourin >= 2 && copies.kourin >= 4, `${deck.name} 煌臨應至少 2 種 4 張`);
-    assert.ok(kinds.mirage >= 1, `${deck.name} 應含ミラージュ`);
+    // 原六色每副至少含數種進階機制；批次33 BS77 新彈預組以展示新彈為主，
+    // 只要求契約卡（上方已驗）與合法性，不套舊六副的機制配額。
+    if (deck.id !== 'ETR-BS77-BLUE') {
+      assert.ok(kinds.brave >= 2 && copies.brave >= 4, `${deck.name} Brave 應至少 2 種 4 張`);
+      assert.ok(kinds.burst >= 2 && copies.burst >= 4, `${deck.name} 爆發應至少 2 種 4 張`);
+      assert.ok(kinds.kourin >= 2 && copies.kourin >= 4, `${deck.name} 煌臨應至少 2 種 4 張`);
+      assert.ok(kinds.mirage >= 1, `${deck.name} 應含ミラージュ`);
+    }
     // Brave 合體條件在副內要有可合體的宿主（不是放了合不了的 Brave）
     const hosts = deck.main.map((e) => db.getCard(e.id)).filter((c) => c.type !== 'brave');
     for (const e of deck.main) {

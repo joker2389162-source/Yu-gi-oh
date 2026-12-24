@@ -19,7 +19,7 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 const dataDir = join(__dirname, '../../shared/data');
 const load = (f) => JSON.parse(readFileSync(join(dataDir, f), 'utf-8'));
 const db = createCardDatabase({
-  cardsData: load('cards.json'), setsData: load('sets.json'),
+  cardsData: { cards: [...load('cards.json').cards, ...load('cards-supplement.json').cards] }, setsData: load('sets.json'),
   banlistData: load('banlist.json'), symbolsData: load('symbols.json'),
 });
 const starters = load('starters.json').starters;
@@ -34,7 +34,8 @@ const inst = (uid, cardId, cores = [1], extra = {}) => ({
 
 // ---------- 1. 卡片層級完整解析 ----------
 {
-  const real = db.allCards().filter((c) => !c.id.startsWith('DEMO'));
+  const poolIds = new Set(load('cards.json').cards.map((c) => c.id));
+  const real = db.allCards().filter((c) => poolIds.has(c.id) && !c.id.startsWith('DEMO')); // 批次19口徑：原卡池（補充包覆蓋率見批次32/33）
   const r = effectCoverage(real);
   const cardPct = 100 * r.cardFull / real.length;
   console.log(`   （卡片完整 ${r.cardFull}/${real.length} = ${cardPct.toFixed(2)}%，無效果文 ${r.cardNoText}，未解析 ${r.cardNone}）`);

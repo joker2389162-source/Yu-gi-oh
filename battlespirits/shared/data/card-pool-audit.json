@@ -1,7 +1,7 @@
 {
-  "_readme": "批次31 卡池完整性稽核摘要（2026-12-24）。卡圖：分層抽樣+擴大抽查 3,603/14,813 張（24.32%），3,598 張官方 .webp 正常（99.86%），確定缺圖 5 張 EX027-EX031（替代 URL 全測皆無，官方 soft-404 302→/404/）。示範卡 40 張本無官方卡圖，改自製卡面且預設隱藏。卡池缺漏：已知未併入 347 張（BS61 淨缺 84、CB23 69、PC01/02/03 18、官方頁面 BP 異常散卡 176）；32 個無卡系列中 28 個為再錄不缺、2 個代碼假陽性、真缺 CB23/PC03。2026 下半年官方新彈 7 個產品約 360 張淨新卡本機全缺（26RDB01/26RSD08/09/10/26RBS03/BS77/26RSD11），需以既有 tools/scrape-card-detail.mjs 流程抓取補齊，本批未捏造資料。完整報告見 workspace battle-spirits-card-art-audit.json 與 battle-spirits-card-pool-audit.md。",
-  "artChecked": 3603,
-  "artOk": 3598,
+  "_readme": "批次33卡圖全查＋卡池完整性更新（2026-12-24）。卡圖全查15,484張真實卡（cards.json 14,813＋補充671，批次33當時）：15,479正常（99.97%），確定缺圖僅EX027-EX031五張（自製卡面），補充卡671全有圖。37張散卡根因是官方詳細頁card_no2參數傳錯：13張正式編號已在卡池，24張（26 variant）已補入cards-supplement.json，卡池增至15,550張。補充卡697張costSymbols全補齊。",
+  "artChecked": 15484,
+  "artOk": 15479,
   "artMissing": [
     "EX027",
     "EX028",
@@ -9,21 +9,13 @@
     "EX030",
     "EX031"
   ],
-  "knownUnmerged": 347,
-  "missingSets": {
-    "BS61": 84,
-    "CB23": 69,
-    "PC01_PC02_PC03": 18,
-    "scatteredBpAnomaly": 176
+  "artErrors": 0,
+  "supplementArtOk": 671,
+  "scattered37": {
+    "alreadyInPool": 13,
+    "addedCards": 24,
+    "addedVariants": 26
   },
-  "newSetsMissingApprox": 360,
-  "newSets": [
-    "26RDB01",
-    "26RSD08",
-    "26RSD09",
-    "26RSD10",
-    "26RBS03",
-    "BS77",
-    "26RSD11"
-  ]
+  "poolTotal": 15550,
+  "supplementTotal": 697
 }

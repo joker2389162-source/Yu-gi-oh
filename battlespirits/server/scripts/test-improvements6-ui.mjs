@@ -25,7 +25,7 @@ const root = join(__dirname, '../..');
 const dataDir = join(root, 'shared/data');
 const load = (f) => JSON.parse(readFileSync(join(dataDir, f), 'utf-8'));
 const read = (f) => readFileSync(join(root, f), 'utf-8');
-const db = createCardDatabase({ cardsData: load('cards.json'), setsData: load('sets.json'), banlistData: load('banlist.json'), symbolsData: load('symbols.json') });
+const db = createCardDatabase({ cardsData: { cards: [...load('cards.json').cards, ...load('cards-supplement.json').cards] }, setsData: load('sets.json'), banlistData: load('banlist.json'), symbolsData: load('symbols.json') });
 const starters = load('starters.json').starters;
 let passed = 0;
 const ok = (name) => { passed++; console.log('ok -', name); };

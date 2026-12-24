@@ -14,7 +14,7 @@ import { aiRunMainStep, aiRunAttackStep } from '../../shared/engine/ai.js';
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const dataDir = join(__dirname, '../../shared/data');
 const load = (f) => JSON.parse(readFileSync(join(dataDir, f), 'utf-8'));
-const db = createCardDatabase({ cardsData: load('cards.json'), setsData: load('sets.json'), banlistData: load('banlist.json'), symbolsData: load('symbols.json') });
+const db = createCardDatabase({ cardsData: { cards: [...load('cards.json').cards, ...load('cards-supplement.json').cards] }, setsData: load('sets.json'), banlistData: load('banlist.json'), symbolsData: load('symbols.json') });
 const starters = load('starters.json').starters;
 let passed = 0;
 const ok = (name) => { passed++; console.log('ok -', name); };
@@ -227,10 +227,12 @@ const hasAction = (id, type, pred = () => true) =>
     assert.ok(spirits >= 25, `${deck.id} 精靈足夠 (${spirits})`);
     assert.ok(low >= 10, `${deck.id} 低費足夠 (${low})`);
     assert.ok(cov / 40 >= 0.9, `${deck.id} 覆蓋>=90% (${(cov / 40).toFixed(3)})`);
-    assert.ok(kinds.brave >= 2 && copies.brave >= 4, `${deck.id} Brave下限`);
-    assert.ok(kinds.burst >= 2 && copies.burst >= 4, `${deck.id} 爆發下限`);
-    assert.ok(kinds.kourin >= 2 && copies.kourin >= 4, `${deck.id} 煌臨下限`);
-    assert.ok(kinds.mirage >= 1, `${deck.id} ミラージュ下限`);
+    if (deck.id !== 'ETR-BS77-BLUE') { // 批次33新彈預組不套舊六副機制配額
+      assert.ok(kinds.brave >= 2 && copies.brave >= 4, `${deck.id} Brave下限`);
+      assert.ok(kinds.burst >= 2 && copies.burst >= 4, `${deck.id} 爆發下限`);
+      assert.ok(kinds.kourin >= 2 && copies.kourin >= 4, `${deck.id} 煌臨下限`);
+      assert.ok(kinds.mirage >= 1, `${deck.id} ミラージュ下限`);
+    }
     const exp = expect[deck.id];
     if (exp) {
       for (const e of deck.main) {

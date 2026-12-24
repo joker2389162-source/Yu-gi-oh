@@ -171,7 +171,7 @@ const find = (text, type) => acts(text).find((a) => a.type === type);
 // 9. 引擎真結算：coreRemove/bpSet/discardDownTo/trashProtection/costDownNamed
 {
   const db = createCardDatabase({
-    cardsData: readJson('shared/data/cards.json'),
+    cardsData: { cards: [...readJson('shared/data/cards.json').cards, ...readJson('shared/data/cards-supplement.json').cards] },
     setsData: readJson('shared/data/sets.json'),
     banlistData: readJson('shared/data/banlist.json'),
     symbolsData: readJson('shared/data/symbols.json'),
@@ -220,14 +220,14 @@ const find = (text, type) => acts(text).find((a) => a.type === type);
 // 10. 標準預組平衡換卡：合法性/40張/精靈與低費下限/換卡落實
 {
   const db = createCardDatabase({
-    cardsData: readJson('shared/data/cards.json'),
+    cardsData: { cards: [...readJson('shared/data/cards.json').cards, ...readJson('shared/data/cards-supplement.json').cards] },
     setsData: readJson('shared/data/sets.json'),
     banlistData: readJson('shared/data/banlist.json'),
     symbolsData: readJson('shared/data/symbols.json'),
   });
   const standard = readJson('shared/data/starters.json').starters
     .filter((s) => s.group === 'standard');
-  assert.equal(standard.length, 6);
+  assert.equal(standard.length, 7);
   // 批次16 再次平衡微調，具體換卡由 test-improvements16-effects/平衡數據覆蓋；
   // 此處只驗合法性與構成下限，不再寫死批次13 換卡清單。
   const expected = {};
