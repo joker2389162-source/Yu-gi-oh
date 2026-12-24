@@ -1853,8 +1853,11 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
         const playedType = g.players[viewer].hand[handIndex]
           ? db.getCard(g.players[viewer].hand[handIndex])?.type : null;
         const wasFlash = !!g.pendingAttack;
+        const paySources = promptPaySources(g.players[viewer],
+          db.getCard(g.players[viewer].hand[handIndex]));
+        if (paySources === false) return;
         try {
-          g.playCard(viewer, handIndex);
+          g.playCard(viewer, handIndex, { paySources });
         } catch (e) {
           return alert(e.message);
         }
@@ -2355,7 +2358,12 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
       quitWarning: net.ranked && !spectator && state.winner === null
         ? '這是排位場：中途離開會記錄為敗場並扣段位分。確定離開對局？'
         : null,
-      onPlay: (handIndex) => net.action('play', { handIndex }),
+      onPlay: (handIndex) => {
+        const me = state.players[viewer];
+        const paySources = promptPaySources(me, db.getCard(me.hand?.[handIndex]));
+        if (paySources === false) return;
+        net.action('play', { handIndex, paySources });
+      },
       onSetBurst: (handIndex) => net.action('set-burst', { handIndex }),
       onPlayFromZone: (zone, index) => net.action('play-from-zone', { zone, index }),
       onAttachCore: (uid) => net.action('attach-core', { targetUid: uid }),
@@ -3066,6 +3074,37 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
     document.body.appendChild(overlay);
   }
 
+  // 批次37：付費來源選擇 UI。儲備不足以支付費用＋最低 Lv 核心、但
+  // 場上超額核心足夠時，讓玩家指定場上來源（輸入「編號:顆數」逗號
+  // 分隔，留空＝自動用核心最多的卡）。回傳 null=自動、false=取消、
+  // 陣列=指定來源。引擎/伺服器會再驗證合法性。
+  function promptPaySources(me, card) {
+    if (!me || !card) return null;
+    const minCores = ['spirit', 'nexus', 'ultimate', 'brave'].includes(card.type)
+      ? (card.bpLevels?.[0]?.cores || 0) : 0;
+    const total = (card.cost || 0) + minCores;
+    if ((me.reserve || 0) >= total) return null;
+    const sources = (me.field || [])
+      .map((c, i) => ({ c, i, excess: Math.max(0, (c.cores || []).length - 1) }))
+      .filter((x) => x.excess > 0);
+    if (!sources.length) return null;
+    const list = sources.map((x, j) =>
+      `${j + 1}. ${db.getCard(x.c.cardId).nameZh || db.getCard(x.c.cardId).name}（可付 ${x.excess} 顆）`).join('\n');
+    const input = prompt(
+      `儲備核心不足，需用場上核心支付。\n${list}\n輸入來源編號:顆數（例 1:2,2:1），留空自動選擇，取消則不打出：`, '');
+    if (input === null) return false;
+    if (!input.trim()) return null;
+    const out = [];
+    for (const part of input.split(',')) {
+      const m = part.trim().match(/^(\d+)\s*[:：]\s*(\d+)$/);
+      if (!m) { alert('付費來源格式不正確'); return false; }
+      const src = sources[Number(m[1]) - 1];
+      if (!src) { alert('付費來源編號不正確'); return false; }
+      out.push({ uid: src.c.uid, count: Number(m[2]) });
+    }
+    return out;
+  }
+
   function boardHtml(state, ctx, roomCode) {
     lastBoardState = state; lastBoardViewer = ctx.viewer;
     // 批次26：記下診斷上下文，選單「複製診斷資訊」一鍵帶版本/模式/步驟。
@@ -3140,7 +3179,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
         ${cardArtHtml(card, { small: true })}
         <div class="fc-name">${escHtml(card.nameZh || card.name)}</div>
         ${colorBadgesHtml(card.colors)}
-        <div class="fc-badges"><span class="fc-bp">BP ${c.bp}</span><span class="fc-cores" title="身上的核心">◆${(c.cores || []).length}</span>${c.soulCore ? '<span class="fc-soul-core" title="魂核心在這張卡上">🔴魂核心</span>' : ''}</div>
+        <div class="fc-badges"><span class="fc-bp">BP ${c.bp}</span><span class="fc-cores" title="身上的核心">◆${(c.cores || []).length}</span>${c.soulCore ? '<span class="fc-soul-core" title="魂核心在這張卡上">🔴魂核心</span>' : ''}${/\[Lv2\]《真界放》/.test(db.getCard(c.cardId).text || '') && (c.soulCore || (c.cores || []).length >= (db.getCard(c.cardId).bpLevels?.find((l) => l.lv === 2)?.cores || 99)) ? '<span class="fc-shin-kaihou" title="真界放狀態（Lv2）">真界放</span>' : ''}</div>
         ${owner === 'me' && ctx.canMoveCore && !sel ? (() => {
           const cores = (c.cores || []).length;
           const minus = coreMovePreview(card, cores, -1);

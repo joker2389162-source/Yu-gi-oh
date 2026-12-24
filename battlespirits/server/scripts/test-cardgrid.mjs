@@ -50,7 +50,7 @@ const ok = (n) => { passed++; console.log('ok -', n); };
 {
   const css = read('client/css/style.css');
   const block = css.slice(css.indexOf('直式戰場'), css.indexOf('對戰動畫'));
-  for (const kw of ['@media (orientation: portrait) and (max-width: 900px)',
+  for (const kw of ['@media (orientation: portrait) {', // 批次37：移除 max-width 900px 限制，電腦直式窄窗也套用
     '.battlefield--portrait .bf-field', '.battlefield--portrait .bf-corner',
     '.battlefield--portrait .bf-hand', '.battlefield--portrait .bf-dialogs',
     '.battlefield--portrait .bf-mission', 'width: clamp(62px, 21vw, 96px)']) {

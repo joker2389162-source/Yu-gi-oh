@@ -295,10 +295,48 @@ export class Game {
   _runStepEntry() {
     const step = this.currentStep;
     const active = this.activePlayerIndex;
+    // 批次37：步驟觸發順序以官網為主——誘發效果（『〜ステップ開始時』等）
+    // 先於回合起因處理（Core 獲得/抽牌/復甦）結算；結束步驟則先讓
+    // 「このターン中」暫時效果失效，再觸發結束步驟效果。
+    if (step === 'end') this._expireTurnEffects();
+    this.log.push({ type: 'step', step, activePlayer: active, turn: this.turnNumber });
+    if (step === 'start') this._checkAwakenings('turn-start');
+    const stepTriggers = {
+      start: ['startStepOwn', 'startStepBoth'],
+      draw: ['drawStepOwn'],
+      attack: ['attackStepStartOwn'],
+      end: ['endStepOwn', 'endStepBoth'],
+      core: ['coreStepOwn'],
+      refresh: ['refreshStepOwn'],
+    }[step];
+    if (stepTriggers && this.winner === null) {
+      for (const inst of [...this._p(active).field]) {
+        this._fireEffects(active, inst, stepTriggers);
+      }
+    }
+    if (this.winner === null) {
+      const oppTriggers = {
+        start: ['startStepOpp', 'startStepBoth'],
+        end: ['endStepOpp', 'endStepBoth'],
+        refresh: ['refreshStepOpp'],
+      }[step];
+      if (oppTriggers) {
+        const oppIdx16 = this.opponentIndex(active);
+        for (const inst of [...this._p(oppIdx16).field]) {
+          this._fireEffects(oppIdx16, inst, oppTriggers);
+        }
+      }
+    }
+    if (step === 'start' && this.winner === null) {
+      const oppIdx = this.opponentIndex(active);
+      for (const inst of [...this._p(oppIdx).field]) {
+        this._fireEffects(oppIdx, inst, ['turnOpp']);
+      }
+    }
+    if (this.winner !== null) return;
+    // ---- 回合起因處理（誘發效果之後）----
     if (step === 'core') {
-      // Core步驟：從虛空放1個核心到儲備區（先攻第一回合在 nextStep 跳過本步驟）。
       this._p(active).reserve += 1;
-      // 批次9：コアステップで得られるコアを+N個する
       for (const inst of this._p(active).field) {
         for (const { clause } of this._allClauses(inst)) {
           if (!this._clauseLvActive(clause, inst)) continue;
@@ -321,8 +359,6 @@ export class Game {
       this._drawCard(active, drawCount);
     } else if (step === 'refresh') {
       const p = this._p(active);
-      // 批次5：棄核核心不回儲備（coreReturnLock，對手場上條款）
-      // 批次15：雙方型（side both）任一方場上都封鎖
       const coreLocked = [0, 1].some((idx) => this._p(idx).field.some((inst) =>
         this._allClauses(inst).some(({ clause }) =>
           clause.actions.some((a) => a.type === 'coreReturnLock'
@@ -333,10 +369,7 @@ export class Game {
         p.coreTrash = 0;
         if (p.soulCoreLocation === 'trash') this._setSoulCoreLocation(p, 'reserve');
       }
-      // 復甦步驟只復甦回合玩家自己的卡片；防守時疲勞的卡要等自己回合才復甦。
-      // 批次5：回復できない 限制（自身/自己全體/對手全體/雙方）
       for (const c of p.field) {
-        // 批次16：重疲労は次のリフレッシュで回復しない
         if (c.heavyExhaustedTurn != null && c.heavyExhaustedTurn < this.turnCounter) {
           c.heavyExhaustedTurn = null;
           c.attackedThisTurn = false;
@@ -352,7 +385,6 @@ export class Game {
       this._lifeLostThisTurn = {};
       this._attacksThisTurn = {};
       this._destroyedThisTurn = {};
-      // 批次9：本回合事件計數（この効果で〜したとき延遲條件判定）
       this._vanishedThisTurn = {};
       this._eventCounts = {};
       this._eventCards = {};
@@ -360,38 +392,6 @@ export class Game {
         this._endGame(this.opponentIndex(active), '開始步驟時牌組為0張（deck-out）');
       }
     }
-    this.log.push({ type: 'step', step, activePlayer: active, turn: this.turnNumber });
-    if (step === 'start') this._checkAwakenings('turn-start');
-    // 步驟觸發效果（開始／抽牌／攻擊步驟開始／結束）
-    const stepTriggers = {
-      start: ['startStepOwn', 'startStepBoth'],
-      draw: ['drawStepOwn'],
-      attack: ['attackStepStartOwn'],
-      end: ['endStepOwn', 'endStepBoth'],
-      core: ['coreStepOwn'],
-      refresh: ['refreshStepOwn'],
-    }[step];
-    if (stepTriggers && this.winner === null) {
-      for (const inst of [...this._p(active).field]) {
-        this._fireEffects(active, inst, stepTriggers);
-      }
-    }
-    // 批次16：對手步驟觸發（相手のスタート/エンド/リフレッシュステップ、
-    // お互いのスタート/エンドステップ的非回合方）
-    if (this.winner === null) {
-      const oppTriggers = {
-        start: ['startStepOpp', 'startStepBoth'],
-        end: ['endStepOpp', 'endStepBoth'],
-        refresh: ['refreshStepOpp'],
-      }[step];
-      if (oppTriggers) {
-        const oppIdx16 = this.opponentIndex(active);
-        for (const inst of [...this._p(oppIdx16).field]) {
-          this._fireEffects(oppIdx16, inst, oppTriggers);
-        }
-      }
-    }
-    // 批次16：置かれた次の自分のターン終了時に除外（exileSelfNextTurn）
     if (step === 'end' && this.winner === null) {
       for (let idx = 0; idx < 2; idx++) {
         const pl = this._p(idx);
@@ -407,11 +407,18 @@ export class Game {
         }
       }
     }
-    // 批次9：【X】は『相手のターン』にも発揮される（timingShift）
-    if (step === 'start' && this.winner === null) {
-      const oppIdx = this.opponentIndex(active);
-      for (const inst of [...this._p(oppIdx).field]) {
-        this._fireEffects(oppIdx, inst, ['turnOpp']);
+  }
+
+  // 批次37：結束步驟先失效「このターン中」暫時修正，再觸發結束效果。
+  _expireTurnEffects() {
+    for (const pl of this.players) {
+      for (const c of pl.field) {
+        if (c.bpModifiers) {
+          c.bpModifiers = c.bpModifiers.filter((mod) => mod.expiresTurn > this.turnCounter);
+        }
+        if (c.unblockableTurn != null && c.unblockableTurn <= this.turnCounter) {
+          c.unblockableTurn = null;
+        }
       }
     }
   }
@@ -1222,11 +1229,15 @@ export class Game {
       Game.COMBAT_TYPES.includes(this.db.getCard(c.cardId).type)
       && this.db.getCard(c.cardId).cost >= tensho.costMin)) return false;
     const cost = this.playCost(playerIdx, card);
-    if (this._reservePayLocked(playerIdx)) {
-      return this._fieldPayableCores(playerIdx) >= cost.finalCost
-        && this._p(playerIdx).reserve >= cost.minCores;
+    // 批次37：官方費用可用場上核心支付（綜合規則11-1-1-5），最低 Lv
+    // 放置核心亦可由場上超額核心轉移；總額以儲備＋場上超額計。
+    if (this._fieldPayLocked(playerIdx)) {
+      return this._p(playerIdx).reserve >= cost.total;
     }
-    return this._p(playerIdx).reserve >= cost.total;
+    if (this._reservePayLocked(playerIdx)) {
+      return this._fieldPayableCores(playerIdx) >= cost.total;
+    }
+    return this._p(playerIdx).reserve + this._fieldPayableCores(playerIdx) >= cost.total;
   }
 
   // 批次10b：相手はリザーブからコストを支払えない
@@ -1312,54 +1323,116 @@ export class Game {
   }
 
   // ---- 費用支付 ----
-  _payCost(playerIdx, amount) {
+  // 批次37：付費來源規劃。官方費用可由儲備或場上核心支付
+  // （綜合規則11-1-1-5/11-2-1-5/11-3-1-5），最低 Lv 放置核心亦可由
+  // 場上超額核心轉移。paySources=[{uid,count}] 指定場上來源（UI 選擇、
+  // 線上由伺服器以同一引擎驗證）；未指定時儲備優先、不足自動用場上
+  // 超額核心（保留各卡最低 Lv 核心，不使來源消滅）。
+  _planPayment(playerIdx, total, paySources = null) {
     const p = this._p(playerIdx);
-    if (amount > 0 && this._reservePayLocked(playerIdx)) {
-      if (this._fieldPayableCores(playerIdx) < amount) {
-        throw new Error('效果限制：不能從儲備支付費用，場上可支付核心不足');
+    const fieldTakes = new Map();
+    if (Array.isArray(paySources) && paySources.length) {
+      let fieldSum = 0;
+      for (const src of paySources) {
+        const count = Math.floor(src?.count);
+        if (!src?.uid || !Number.isInteger(count) || count <= 0) {
+          throw new Error('付費來源不合法');
+        }
+        const inst = p.field.find((c) => c.uid === src.uid);
+        if (!inst) throw new Error('付費來源不在自己場上');
+        const excess = Math.max(0, inst.cores.length
+          - this._minCoresRequired(this.db.getCard(inst.cardId), inst));
+        const already = fieldTakes.get(src.uid) || 0;
+        if (already + count > excess) throw new Error('付費來源核心不足（須保留最低 Lv 核心）');
+        fieldTakes.set(src.uid, already + count);
+        fieldSum += count;
       }
-      let remaining = amount;
+      if (fieldSum > total) throw new Error('付費來源超過應付總額');
+      const reserveTake = total - fieldSum;
+      if (reserveTake > p.reserve) throw new Error('儲備核心不足，無法支付費用');
+      if (this._fieldPayLocked(playerIdx) && fieldSum > 0) {
+        throw new Error('效果限制：費用必須全部從儲備支付');
+      }
+      if (this._reservePayLocked(playerIdx) && reserveTake > 0) {
+        throw new Error('效果限制：不能從儲備支付費用');
+      }
+      return { reserveTake, fieldTakes };
+    }
+    if (this._fieldPayLocked(playerIdx)) {
+      if (p.reserve < total) throw new Error('儲備核心不足，無法支付費用');
+      return { reserveTake: total, fieldTakes };
+    }
+    if (this._reservePayLocked(playerIdx)) {
+      let remaining = total;
       const sorted = [...p.field].sort((a, b) => b.cores.length - a.cores.length);
       for (const inst of sorted) {
         if (remaining <= 0) break;
         const excess = Math.max(0, inst.cores.length
-          - this._minCoresRequired(this.db.getCard(inst.cardId)));
+          - this._minCoresRequired(this.db.getCard(inst.cardId), inst));
         const take = Math.min(excess, remaining);
-        inst.cores.splice(0, take);
-        remaining -= take;
+        if (take > 0) { fieldTakes.set(inst.uid, take); remaining -= take; }
       }
-      p.coreTrash += amount;
-      this.log.push({ type: 'pay-cost-from-field', player: playerIdx, count: amount });
-      return;
+      if (remaining > 0) throw new Error('效果限制：不能從儲備支付費用，場上可支付核心不足');
+      return { reserveTake: 0, fieldTakes };
     }
-    if (p.reserve < amount) {
-      // 批次16：ネクサスのコアをリザーブとして扱う/場上核心支付
-      const reserveTreat = this._scanFieldActions('reserveTreat',
-        { checkCondition: false }).some(({ idx }) => idx === playerIdx);
-      if (reserveTreat && !this._fieldPayLocked(playerIdx)) {
-        let remaining = amount;
-        const fromReserve = Math.min(p.reserve, remaining);
-        this.spendReserve(p, fromReserve, { to: 'void' });
-        remaining -= fromReserve;
-        const pool = [...p.field].sort((a, b) => b.cores.length - a.cores.length);
-        for (const inst of pool) {
-          while (remaining > 0 && inst.cores.length
-              > this._minCoresRequired(this.db.getCard(inst.cardId))) {
-            inst.cores.pop();
-            remaining--;
-          }
-          if (!remaining) break;
+    const reserveTake = Math.min(p.reserve, total);
+    let remaining = total - reserveTake;
+    if (remaining > 0) {
+      const sorted = [...p.field].sort((a, b) => b.cores.length - a.cores.length);
+      for (const inst of sorted) {
+        if (remaining <= 0) break;
+        const excess = Math.max(0, inst.cores.length
+          - this._minCoresRequired(this.db.getCard(inst.cardId), inst));
+        const take = Math.min(excess, remaining);
+        if (take > 0) { fieldTakes.set(inst.uid, take); remaining -= take; }
+      }
+      if (remaining > 0) throw new Error('核心不足，無法支付費用（儲備＋場上超額核心合計不足）');
+    }
+    return { reserveTake, fieldTakes };
+  }
+
+  // 執行付款：costAmount 進棄核區；其餘（最低 Lv 放置）轉移到 minTarget。
+  _executePayment(playerIdx, plan, costAmount, minTarget = null) {
+    const p = this._p(playerIdx);
+    let costLeft = costAmount;
+    let reserveLeft = plan.reserveTake;
+    const fromReserveCost = Math.min(reserveLeft, costLeft);
+    if (fromReserveCost > 0) this.spendReserve(p, fromReserveCost, { to: 'trash' });
+    reserveLeft -= fromReserveCost; costLeft -= fromReserveCost;
+    const fieldLeft = new Map();
+    for (const [uid, count] of plan.fieldTakes) {
+      const inst = p.field.find((c) => c.uid === uid);
+      if (!inst) continue;
+      const toTrash = Math.min(count, costLeft);
+      if (toTrash > 0) {
+        inst.cores.splice(0, toTrash);
+        p.coreTrash += toTrash; costLeft -= toTrash;
+        this.log.push({ type: 'pay-cost-from-field', player: playerIdx, uid, count: toTrash });
+      }
+      const toMin = count - toTrash;
+      if (toMin > 0) {
+        if (minTarget) {
+          inst.cores.splice(0, toMin);
+          for (let i = 0; i < toMin; i++) minTarget.cores.push(1);
+        } else {
+          // 最低 Lv 放置稍後執行：先保留在來源卡上，記錄待轉移量。
+          fieldLeft.set(uid, toMin);
         }
-        if (remaining > 0) throw new Error('儲備核心不足，無法支付費用');
-        p.coreTrash += amount;
-        this.log.push({ type: 'pay-cost-reserve-treat', player: playerIdx, count: amount });
-        return;
       }
-      throw new Error('儲備核心不足，無法支付費用');
     }
-    // 批次27/29：一般核心優先支付；動用到魂核心時魂核心進付掉區（trash），
-    // 回復步驟隨其他核心一起回儲備（統一入口 spendReserve）。
-    this.spendReserve(p, amount, { to: 'trash' });
+    plan._reserveLeft = reserveLeft;
+    plan._fieldLeft = fieldLeft;
+    if (reserveLeft > 0 && minTarget) {
+      this.spendReserve(p, reserveLeft, { target: minTarget });
+      for (let i = 0; i < reserveLeft; i++) minTarget.cores.push(1);
+    }
+    if (costLeft > 0) throw new Error('核心不足，無法支付費用');
+  }
+
+  _payCost(playerIdx, amount, opts = {}) {
+    if (amount <= 0) return;
+    const plan = this._planPayment(playerIdx, amount, opts.paySources || null);
+    this._executePayment(playerIdx, plan, amount, null);
   }
 
   // 儲備中非魂核心的數量（魂核心在儲備時 reserve 含它1顆）。
@@ -1666,10 +1739,13 @@ export class Game {
           baseLv = Math.max(baseLv, level.lv);
         }
       }
+      // 批次37：《真界放》魂核心單獨即 Lv2 BP。
+      if (instance.soulCore && this.hasShinKaihou(card)) baseLv = Math.max(baseLv, 2);
       const effLv = baseLv + this._lvBonus(instance, baseLv);
       for (const level of card.bpLevels) {
         if (level.bp !== null && level.lv <= effLv
-            && coreCount >= this._lvCostFor(instance, level.lv, level.cores)) bp = level.bp;
+            && (coreCount >= this._lvCostFor(instance, level.lv, level.cores)
+              || (instance.soulCore && this.hasShinKaihou(card) && level.lv <= 2))) bp = level.bp;
         else if (level.bp !== null && level.lv <= effLv && effLv > baseLv) bp = Math.max(bp, level.bp);
       }
       // 批次15：戰鬥 BP Lv 視為（バトルでBPを比べるときLvNBPを使用する）
@@ -1752,6 +1828,18 @@ export class Game {
   // ---- 真實卡效果結算（解析器見 effects.js）----
   // 目標選擇採自動策略；條件只判定可判定的子集，其餘照常結算（見 effects.js 說明）。
 
+  // 批次37：《真界放》— 具 [Lv2]《真界放》條款的卡，魂核心單獨放置
+  // 即 Lv2（官方綜合規則3-2-5-5/3-3-3-4）；以一般核心達 Lv2 門檻亦
+  // 為真界放狀態。
+  hasShinKaihou(card) {
+    return /\[Lv2\]《真界放》/.test(card.text || '');
+  }
+
+  isShinKaihouState(instance) {
+    const card = this.db.getCard(instance.cardId);
+    return this.hasShinKaihou(card) && this.levelOf(instance) >= 2;
+  }
+
   levelOf(instance) {
     if (instance.minLvTreat) return 1; // 批次10b：最低Lvとして扱う
     const card = this.db.getCard(instance.cardId);
@@ -1763,6 +1851,8 @@ export class Game {
         lv = Math.max(lv, level.lv);
       }
     }
+    // 批次37：《真界放》魂核心在卡上即 Lv2（不需達一般核心門檻）。
+    if (instance.soulCore && this.hasShinKaihou(card)) lv = Math.max(lv, 2);
     const maxLv = Math.max(...card.bpLevels.map((l) => l.lv));
     // 批次15：全體 Lv 視為（相手のスピリットすべてをLv1にする）
     const ownerIdx = this.players.findIndex((pl) => pl.field.includes(instance));
@@ -11016,6 +11106,37 @@ export class Game {
   // 有 costSymbols 時逐符號計算：六色各以場上同色卡數為限、◇(all) 以場上
   // 卡總數為限、神(god) 以場上契約卡/Nexus 數近似、極(ultimate) 以場上
   // 究極數近似。舊卡 costSymbols 為空，維持單色 costAlleviationColor 路徑。
+  // 批次37：場上某色符號總數（雙符號卡計2、多色卡各色計其符號數；
+  // 符號數資料 symbolCount 為總數，多色卡以每色至少1、餘數歸第一色近似）。
+  _fieldSymbolCount(playerIdx, color) {
+    let total = 0;
+    for (const inst of this._p(playerIdx).field) {
+      const colors = this.instanceColors(inst);
+      if (!colors.includes(color)) continue;
+      const n = this.symbolCount(this.db.getCard(inst.cardId)) + (inst.symbolBonus || 0);
+      total += colors.length <= 1 ? n : (color === colors[0] ? Math.max(1, n - (colors.length - 1)) : 1);
+      for (const b of inst.bravedWith || []) {
+        const bc = this.db.getCard(b.cardId);
+        if ((bc.colors || []).includes(color)) total += this.symbolCount(bc);
+      }
+    }
+    return total;
+  }
+
+  // 批次37：《継召》— 棄牌區 EX 符號卡（標準賽新卡，blockIcon 英字且
+  // 具符號者）可除外來填補輕減符號。回傳可除外清單（cardId 陣列）。
+  _keishoTrashExCards(playerIdx) {
+    return this._p(playerIdx).cardTrash.filter((id) => {
+      const c = this.db.getCard(id);
+      return c && /^<[A-Z]>/.test(c.blockIcon || '') && this.symbolCount(c) > 0
+        && ['spirit', 'nexus', 'ultimate', 'brave'].includes(c.type);
+    });
+  }
+
+  _hasKeisho(card) {
+    return /《継召》/.test(card.text || '');
+  }
+
   _costAlleviationAmount(playerIdx, card) {
     const p = this._p(playerIdx);
     // 批次33：多色輕減逐符號媒合（無 costSymbols 回傳 null 走舊路徑）
@@ -11034,8 +11155,7 @@ export class Game {
         }).length;
         else if (k === 'ultimate') avail = p.field.filter((inst) =>
           this.db.getCard(inst.cardId).type === 'ultimate').length;
-        else avail = p.field.filter((inst) =>
-          this.instanceColors(inst).includes(k)).length;
+        else avail = this._fieldSymbolCount(playerIdx, k);
         matched += Math.min(n, avail);
       }
       return { matched, limit };
@@ -11048,8 +11168,7 @@ export class Game {
       const baseLimit0 = card.costAlleviationColor
         ? (card.costAlleviationCount || 1) : 0;
       if (!card.costAlleviationColor) return 0;
-      const matching0 = p.field.filter((inst) =>
-        this.instanceColors(inst).includes(card.costAlleviationColor)).length;
+      const matching0 = this._fieldSymbolCount(playerIdx, card.costAlleviationColor);
       return Math.min(matching0, baseLimit0);
     }
     // 批次9：軽減シンボル色を与える（系統/關鍵字/種類範圍內上限增加）
@@ -11078,8 +11197,8 @@ export class Game {
     const sm = symbolMatched();
     if (!card.costAlleviationColor && !sm && !give) return 0;
     const alleviationColor = card.costAlleviationColor || giveColor;
-    let matchingFieldCount = sm ? sm.matched : p.field.filter((inst) =>
-      this.instanceColors(inst).includes(alleviationColor)).length;
+    let matchingFieldCount = sm ? sm.matched
+      : this._fieldSymbolCount(playerIdx, alleviationColor);
     // 「軽減シンボルを満たす」條款：視為多 N 個符合的符號
     // 批次10：系統限定/場上關鍵字魔法枚數分/ミラージュ設置中條件
     for (const inst of [...p.field, ...p.mirageZone]) {
@@ -11122,7 +11241,21 @@ export class Game {
     }
     const baseLimit = sm ? sm.limit : (card.costAlleviationColor
       ? (card.costAlleviationCount || 1) : 0);
-    return Math.min(matchingFieldCount, baseLimit + give);
+    let matched = Math.min(matchingFieldCount, baseLimit + give);
+    // 批次37：《継召》場上符號不足的輕減額度，可除外棄牌區 EX 符號卡
+    // 填補（每張以其符號數計、顏色須符合輕減色；多色輕減以總額近似）。
+    if (this._hasKeisho(card) && matched < baseLimit + give) {
+      const need = baseLimit + give - matched;
+      let exSymbols = 0;
+      for (const id of this._keishoTrashExCards(playerIdx)) {
+        const c = this.db.getCard(id);
+        if (!sm && alleviationColor && !(c.colors || []).includes(alleviationColor)) continue;
+        exSymbols += this.symbolCount(c);
+        if (exSymbols >= need) break;
+      }
+      matched += Math.min(need, exSymbols);
+    }
+    return matched;
   }
 
   // ---- 主要步驟：從手牌打出卡片 ----
@@ -11155,6 +11288,34 @@ export class Game {
       // 其他條件型式（魂狀態/新生等）暫不強制，避免誤擋
     }
     return true;
+  }
+
+  // 批次37：《継召》實際打出時，把填補輕減所需的棄牌區 EX 符號卡除外。
+  // 場上符號已足夠時不除外（官方「できる」可選；本引擎以最省資源為準，
+  // 僅在需要時除外，張數以填滿額度為止）。
+  _exileKeishoCards(playerIdx, card, alleviation) {
+    if (!this._hasKeisho(card) || alleviation <= 0) return 0;
+    const p = this._p(playerIdx);
+    // 場上可填額度（不含継召）：以輕減色符號數近似
+    const color = card.costAlleviationColor || (card.colors || [])[0];
+    const fieldAvail = color ? this._fieldSymbolCount(playerIdx, color) : 0;
+    let need = alleviation - Math.min(alleviation, fieldAvail);
+    if (need <= 0) return 0;
+    let exiled = 0;
+    for (let i = 0; i < p.cardTrash.length && need > 0;) {
+      const id = p.cardTrash[i];
+      const c = this.db.getCard(id);
+      const isEx = c && /^<[A-Z]>/.test(c.blockIcon || '')
+        && ['spirit', 'nexus', 'ultimate', 'brave'].includes(c.type)
+        && (!color || (c.colors || []).includes(color));
+      if (!isEx) { i++; continue; }
+      p.cardTrash.splice(i, 1);
+      p.exileZone = [...(p.exileZone || []), id];
+      need -= this.symbolCount(c);
+      exiled++;
+      this.log.push({ type: 'keisho-exile', player: playerIdx, cardId: id });
+    }
+    return exiled;
   }
 
   playCard(playerIdx, handIndex, extra = {}) {
@@ -11221,13 +11382,17 @@ export class Game {
     // 資料的卡（目前僅示範卡池）這個最低需求視為0，維持向下相容。
     const { finalCost, minCores, alleviation } = this.playCost(playerIdx, card);
 
-    if (this._reservePayLocked(playerIdx)) {
-      if (this._fieldPayableCores(playerIdx) < finalCost || p.reserve < minCores) {
+    if (this._fieldPayLocked(playerIdx)) {
+      if (p.reserve < finalCost + minCores) {
+        throw new Error('效果限制：費用必須全部從儲備支付，儲備核心不足');
+      }
+    } else if (this._reservePayLocked(playerIdx)) {
+      if (this._fieldPayableCores(playerIdx) < finalCost + minCores) {
         throw new Error('效果限制：不能從儲備支付費用，場上可支付核心不足');
       }
-    } else if (p.reserve < finalCost + minCores) {
+    } else if (p.reserve + this._fieldPayableCores(playerIdx) < finalCost + minCores) {
       throw new Error(
-        `儲備核心不足：需要 ${finalCost} 點費用${minCores > 0 ? `，加上召喚時要放置的最低 ${minCores} 個能量` : ''}`
+        `核心不足：需要 ${finalCost} 點費用${minCores > 0 ? `，加上召喚時要放置的最低 ${minCores} 個能量` : ''}（儲備＋場上超額核心合計不足）`
       );
     }
 
@@ -11274,7 +11439,12 @@ export class Game {
         }
       }
     }
-    this._payCost(playerIdx, finalCost);
+    this._exileKeishoCards(playerIdx, card, alleviation);
+    // 批次37：費用＋最低 Lv 核心一併規劃付費來源（場上核心可用）。
+    const payPlan = this._planPayment(playerIdx, finalCost + minCores,
+      extra.paySources || null);
+    this._executePayment(playerIdx, payPlan, finalCost, null);
+    this._pendingMinPayPlan = payPlan;
     if (alleviation > 0) this.log.push({ type: 'cost-alleviated', player: playerIdx, cardId, amount: alleviation });
     zoneCards.splice(handIndex, 1);
 
@@ -11289,8 +11459,34 @@ export class Game {
       }
       const instance = { uid: nextUid(), cardId, cores: [], summonedTurn: this.turnNumber, exhausted: false, blockedThisTurn: false, attackedThisTurn: false, awakened: false, summonedFrom: extra.fromZone || 'hand', summonedStep: this.currentStep, paidFullCost: finalCost >= card.cost, kourinStack: [cardId] };
       if (minCores > 0) {
-        this.spendReserve(p, minCores, { target: instance });
-        for (let i = 0; i < minCores; i++) instance.cores.push(1);
+        // 批次37：最低 Lv 核心依付費規劃轉移（儲備或場上超額核心）。
+        // _executePayment 已先付費用部分，此處補放置部分：重算剩餘來源。
+        const plan = this._pendingMinPayPlan;
+        this._pendingMinPayPlan = null;
+        if (plan) {
+          let need = minCores;
+          for (const [uid, count] of plan._fieldLeft || []) {
+            if (need <= 0) break;
+            const inst = p.field.find((c) => c.uid === uid);
+            if (!inst) continue;
+            const take = Math.min(count, need, inst.cores.length);
+            inst.cores.splice(0, take);
+            for (let i = 0; i < take; i++) instance.cores.push(1);
+            need -= take;
+          }
+          if (need > 0) {
+            const fromReserve = Math.min(p.reserve, need);
+            if (fromReserve > 0) {
+              this.spendReserve(p, fromReserve, { target: instance });
+              for (let i = 0; i < fromReserve; i++) instance.cores.push(1);
+              need -= fromReserve;
+            }
+          }
+          if (need > 0) throw new Error('核心不足，無法放置最低 Lv 核心');
+        } else {
+          this.spendReserve(p, minCores, { target: instance });
+          for (let i = 0; i < minCores; i++) instance.cores.push(1);
+        }
       }
       // 批次5：疲勞狀態召喚（自身條款或場上全體條款）
       const exhaustedSummon = parseCardEffects(card).some((c) =>
@@ -12012,6 +12208,28 @@ export class Game {
       throw new Error('效果限制：所有精靈都必須攻擊');
     }
     if (this.pendingAttack) throw new Error('上一次攻擊尚未結算完畢');
+    // 批次37：指定攻擊伺服器/引擎驗證（防線上作弊）——攻擊者須具
+    // 指定攻擊條款（Lv 啟用）或效果賦予旗標，目標須為對手場上可戰鬥
+    // 卡；僅能指定疲勞對象的變體，目標須疲勞。
+    if (designatedUid) {
+      const opp = this._p(this.opponentIndex(playerIdx));
+      const target = opp.field.find((c) => c.uid === designatedUid);
+      if (!target) throw new Error('指定攻擊：目標不在對手場上');
+      const targetCard = this.db.getCard(target.cardId);
+      if (!Game.COMBAT_TYPES.includes(targetCard.type) && !target.animated) {
+        throw new Error('指定攻擊：目標不是可戰鬥的卡');
+      }
+      const clauses = this._allClauses(attacker)
+        .filter(({ clause }) => this._clauseLvActive(clause, attacker))
+        .flatMap(({ clause }) => clause.actions)
+        .filter((a) => a.type === 'designatedAttack');
+      if (!attacker.designatedAttack && !clauses.length) {
+        throw new Error('指定攻擊：這張卡沒有指定攻擊能力');
+      }
+      if (clauses.length && clauses.every((a) => a.exhaustedTarget) && !target.exhausted) {
+        throw new Error('指定攻擊：只能指定疲勞狀態的對象');
+      }
+    }
     this._payCombatCost(playerIdx, attacker, 'attack'); // 批次8 付費攻擊
     // 批次10：疲労せずにアタックできる（自身/具名/系統、最初攻擊限定）
     const noExhaustAttack = attacker.noExhaustAttackUsedTurn !== this.turnCounter

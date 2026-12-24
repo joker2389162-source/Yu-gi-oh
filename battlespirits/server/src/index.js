@@ -709,7 +709,8 @@ function assertCanAct(game, idx, name, payload = {}) {
 const ACTION_HANDLERS = {
   // 究極卡的犧牲對象透過同一個 'play' 動作的 payload.sacrificeUids 傳入
   // （究極卡跟精靈一樣走一般召喚程序，只是 playCard 內部多一道召喚條件檢查）。
-  play: (game, idx, payload) => game.playCard(idx, payload.handIndex, { sacrificeUids: payload.sacrificeUids || [], braveTargetUid: payload.braveTargetUid || null }),
+  // 批次37：paySources 由引擎 _planPayment 權威驗證（來源/顆數/上限）。
+  play: (game, idx, payload) => game.playCard(idx, payload.handIndex, { sacrificeUids: payload.sacrificeUids || [], braveTargetUid: payload.braveTargetUid || null, paySources: Array.isArray(payload.paySources) ? payload.paySources.slice(0, 20) : null }),
   'set-burst': (game, idx, payload) => game.setBurst(idx, payload.handIndex),
   // 批次27：amount/soul 由引擎驗證（整數、魂核心位置），伺服器權威判定防作弊。
   'attach-core': (game, idx, payload) => game.attachCore(idx, payload.targetUid, payload.amount ?? 1, { soul: !!payload.soul }),

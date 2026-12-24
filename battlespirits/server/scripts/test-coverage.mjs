@@ -57,7 +57,7 @@ const findCard = (pred) => db.allCards().find((c) => !c.id.startsWith('DEMO') &&
 
 // 3. 指定攻擊：打疲勞精靈、不能被其他卡攔截
 {
-  const attacker = findCard((c) => c.type === 'spirit' && (c.bp || 0) >= 6000 && !/アタックできない|疲労させる/.test(c.text || ''));
+  const attacker = findCard((c) => c.type === 'spirit' && (c.bp || 0) >= 6000 && /指定してアタックできる/.test(c.text || '') && !/アタックできない|疲労させる/.test(c.text || '')); // 批次37：指定攻擊須具能力
   const weak = findCard((c) => c.type === 'spirit' && (c.bp || 0) > 0 && c.bp <= 3000);
   const g = new Game([starters[0], starters[1]], db); g.start();
   g._p(0).field.push(inst('atk', attacker.id));

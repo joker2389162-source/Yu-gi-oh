@@ -975,7 +975,10 @@ function hardPickAttacker(game, playerIdx) {
     const card = game.db.getCard(attacker.cardId);
 
     // 指定攻擊：能免費換掉對手高威脅的疲勞精靈時優先
-    if (/指定してアタック/.test(card.text || '')) {
+    // 批次37：指定攻擊須條款 Lv 啟用（引擎會驗證），AI 先行檢查。
+    if (attacker.designatedAttack || game._allClauses(attacker).some(({ clause }) =>
+      game._clauseLvActive(clause, attacker)
+      && clause.actions.some((a) => a.type === 'designatedAttack' && !a.exhaustedTarget))) {
       const targets = opp.field
         .filter((c) => ['spirit', 'ultimate', 'brave'].includes(game.db.getCard(c.cardId).type)
           && game.effectiveBp(c) < bp

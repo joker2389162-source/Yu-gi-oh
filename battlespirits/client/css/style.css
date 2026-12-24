@@ -924,7 +924,7 @@ body.in-battle .pwa-install-card { display: none; }
 
 /* 直式戰場（使用者選「仍要直式玩」或旋轉提示未擋下時）：重排不重疊。
    根因：橫式絕對定位（四角 124px＋場地左右 132px＋手牌 27dvh）在直式全擠在一起。 */
-@media (orientation: portrait) and (max-width: 900px) {
+@media (orientation: portrait) { /* 批次37：電腦直式窄窗/大直式螢幕亦適用直式版面 */
   .battlefield--portrait .bf-topstack { width: calc(100% - 16px); top: 6px; left: 50%; }
   .battlefield--portrait:has(.bf-mission) .bf-topstack { left: 50%; width: calc(100% - 16px); }
   .battlefield--portrait .bf-prompt { font-size: 14px; padding: 6px 10px; border-radius: 12px; }
@@ -2065,3 +2065,14 @@ main, .tab-panel, .toolbar, .adv-filter, .offline-art-pack, .bs-card-grid { widt
 .starter-random-btn { min-height:44px; margin:4px 0 10px; padding:8px 14px; border-radius:10px; border:1px solid var(--border); background:var(--panel-2); color:var(--text); cursor:pointer; font-weight:700; }
 .vs-deck-meta { font-size:12px; color:var(--text-dim); margin-top:4px; }
 .vs-deck-desc { font-size:12px; line-height:1.5; margin-top:4px; text-align:left; }
+
+/* 批次37：真界放狀態徽章 */
+.fc-shin-kaihou { background: linear-gradient(180deg, #7b1fa2, #4a148c); color: #fff; border-radius: 999px; padding: 1px 7px; font-size: 11px; font-weight: 700; }
+
+
+/* 批次37 四版面實測：電腦直式（寬>900）卡片放大、場地留白 */
+@media (orientation: portrait) and (min-width: 901px) {
+  .battlefield--portrait .field-card { width: clamp(84px, 12vw, 128px); }
+  .battlefield--portrait .bf-fan .hand-card { width: clamp(96px, 13vw, 140px); }
+  .battlefield--portrait .bf-field { left: 24px; right: 24px; }
+}

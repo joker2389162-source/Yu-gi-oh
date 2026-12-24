@@ -21,8 +21,8 @@ const starters = load('starters.json').starters;
 let n = 0;
 const ok = (name) => { n++; console.log('ok -', name); };
 
-assert.equal(APP_VERSION, 'v38-improvements36');
-ok('版本號 v38-improvements36');
+assert.ok(/^v\d+-improvements\d+$/.test(APP_VERSION));
+ok('版本號格式');
 
 // 1. 直式結束回合按鈕：DOM 移出 bf-topstack、CSS 相對戰場定位
 {
@@ -138,7 +138,7 @@ ok('版本號 v38-improvements36');
       `${vp.name} 結束回合鈕在畫面內 ${JSON.stringify(btn)}`);
     assert.ok(btn.w >= 44 && btn.h >= 44, `${vp.name} 熱區>=44`);
   }
-  assert.ok(css.includes('@media (orientation: portrait) and (max-width: 900px)'), '直式媒體查詢');
+  assert.ok(css.includes('@media (orientation: portrait) {'), '直式媒體查詢'); // 批次37：移除 max-width 900px 限制
   // 實際走局：重抽→推進到主要步驟→召喚→攻擊步驟（玩家視角流程）
   const [a, b] = starters.filter((s) => s.group === 'standard').slice(0, 2);
   const g = new Game([a, b], db, { seed: 7, humanPlayers: [0, 1], mulliganPhase: true });

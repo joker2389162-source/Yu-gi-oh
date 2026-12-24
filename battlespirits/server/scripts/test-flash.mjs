@@ -81,7 +81,8 @@ const flashMagic = () => findCard((c) => c.type === 'magic' && /\[フラッシ�
 // 4. 指定攻擊跳過 Flash A
 {
   const g = new Game([starters[0], starters[1]], db, { humanPlayers: [0, 1] }); g.start();
-  g._p(0).field.push(inst('atk', spirit().id));
+  const desCard = findCard((c) => c.type === 'spirit' && /指定してアタックできる/.test(c.text || ''));
+  g._p(0).field.push(inst('atk', desCard.id, [1, 1, 1]));
   g._p(1).field.push(inst('tgt', spirit().id));
   g.stepIndex = 5;
   g.declareAttack(0, 'atk', 'tgt');
