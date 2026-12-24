@@ -34,6 +34,7 @@ import { recordError, loadErrorLog, formatErrorLog } from './entryGuard.js'; // 
 import { queueWaitState, fieldBadgeText } from './batch52Ux.js'; // 批次52 配對等待
 import { shouldDeferRender, gameOverSummary, aiDifficultyGuide } from './batch53Ux.js'; // 批次53 首次點擊/結算/難度說明
 import { measuredCoreLayout, storyStageGuide, payBreakdown, attackerLabel, flashTargetGuide } from './batch54Ux.js'; // 批次54 實際卡寬量測/故事導覽
+import { handCostLines, flashSkipKey, shouldSkipRestFlash, FLASH_SKIP_REST_LABEL, firstGameGuide } from './batch55Ux.js'; // 批次55 付費全路徑/Flash合併/首局引導
 import { openingModeFor, pendingStates, progressSignature, isStuck, renderSafely, stuckContext, attackPhaseGuide, costPreview } from './softLock.js'; // 批次45 防卡死＋46 線上/攻擊導引/費用預覽
 import { loadRank, applyRankResult, rankTierFor, rankResultText, RANK_WIN_POINTS, RANK_LOSS_POINTS } from '../../shared/engine/rank.js';
 import { preloadDeckArt, preloadStateArt } from './cardArtPreload.js';
@@ -240,6 +241,7 @@ export function initPlayTab({ db, deckStore, startersData }) {
   // 批次51：核心操作回饋（操作後一句確認）＋Flash 自動略過防重複觸發簽章。
   let coreFeedback = null;
   let flashAutoSig = null;
+  let flashSkipRestKey = null; // 批次55 本次攻擊都不用 Flash
   function setCoreFeedback(action, player, uid, { targetUid = null, delta = 0 } = {}) {
     try {
       const inst = (player?.field || []).find((c) => c.uid === uid);
@@ -962,6 +964,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
             ${AI_DIFFICULTIES.map((d) => `<button type="button" class="difficulty-btn${d === aiDifficulty ? ' active' : ''}" data-difficulty="${d}" aria-pressed="${d === aiDifficulty}">${AI_DIFFICULTY_LABELS[d]}</button>`).join('')}
           </div>
           <span class="hint-small" id="pve-difficulty-desc">${AI_DIFFICULTY_DESCRIPTIONS[aiDifficulty]}</span>
+          ${(() => { const g55 = firstGameGuide({ matchCount: loadMatchRecords().length, difficultyChosen: !!localStorage.getItem(AI_DIFFICULTY_KEY), difficulty: aiDifficulty }); return g55.show ? `<span class="hint-small first-game-guide" role="status">${escHtml(g55.text)}</span>` : ''; })()}
         </div>
         <div class="match-recommend" id="pve-recommend" aria-label="配對推薦"></div>
         <div id="pve-vs" class="vs-panel" aria-label="對戰雙方"></div>
@@ -2168,7 +2171,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
       enabled: flashAutoPassOn(), isFlashPriority: viewFlags.isFlashPriority,
       hasPlayableFlash: hasPlayableFlash(state.players[viewer]),
       winner: g.winner, pendingEffectChoice: !!g.pendingEffectChoice,
-    })) {
+    }) || shouldSkipRestFlash({ skipKey: flashSkipRestKey, turnNumber: g.turnNumber, attackerUid: g.pendingAttack?.attackerUid, isFlashPriority: viewFlags.isFlashPriority, winner: g.winner, pendingEffectChoice: !!g.pendingEffectChoice })) {
       const sig = `local:${g.turnNumber}:${g.pendingAttack?.attackerUid}:${g.pendingAttack?.flashPhase}:${viewer}`;
       if (sig !== flashAutoSig) {
         flashAutoSig = sig;
@@ -2865,7 +2868,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
       enabled: flashAutoPassOn(), isFlashPriority: viewFlags.isFlashPriority,
       hasPlayableFlash: hasPlayableFlash(state.players[viewer]),
       winner: state.winner, pendingEffectChoice: !!state.pendingEffectChoice, spectator,
-    })) {
+    }) || (!spectator && shouldSkipRestFlash({ skipKey: flashSkipRestKey, turnNumber: state.turnNumber, attackerUid: state.pendingAttack?.attackerUid, isFlashPriority: viewFlags.isFlashPriority, winner: state.winner, pendingEffectChoice: !!state.pendingEffectChoice }))) {
       const sig = `online:${state.turnNumber}:${state.pendingAttack?.attackerUid}:${state.pendingAttack?.flashPhase}:${viewer}`;
       if (sig !== flashAutoSig) {
         flashAutoSig = sig;
@@ -3908,6 +3911,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
         <div class="hand-sheet-head"><strong>${escHtml(card.nameZh || card.name)}</strong>
           <span>${escHtml(costPreview({ cost: card.cost, costTotal, reserve: me.reserve, minCores: playCostParts(card, me).minCores }).text)}${card.bp != null ? ` ・ BP ${card.bp}` : ''} ${colorBadgesHtml(card.colors)}</span>
           <button type="button" id="hand-sheet-close" aria-label="關閉">✕</button></div>
+        <div class="hand-cost-lines">${handCostLines(card, playCostParts(card, me), me.reserve).map((l) => `<div>◆ ${escHtml(l)}</div>`).join('')}</div>
         ${status.playable ? '' : `<div class="hc-reason">${escHtml(status.reason)}</div>`}
         <div class="hand-sheet-actions">${handActionsHtml(card, selHand.index, status)}</div>
       </div>`;
@@ -4098,7 +4102,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
           <div class="flash-box">
             ⚡ ${ctx.isFlashPriority ? '你的' : '對手的'} Flash 時機（${state.pendingAttack.flashPhase === 'preBlock' ? '攔截決定前' : '攔截決定後'}，雙方各有一次優先權）：
             ${ctx.isFlashPriority
-              ? `輪到你，可以點手牌用 Flash 魔法，或直接繼續。${ctx.flashAutoPass ? '（Flash 自動略過已開：手上沒有可用的 Flash 時會自動繼續）' : ''}<button id="pass-flash-btn">不用 Flash（${state.pendingAttack.flashPhase === 'preBlock' ? '攔截前' : '攔截後'}），繼續 ▶</button>`
+              ? `輪到你，可以點手牌用 Flash 魔法，或直接繼續。${ctx.flashAutoPass ? '（Flash 自動略過已開：手上沒有可用的 Flash 時會自動繼續）' : ''}<button id="pass-flash-btn">不用 Flash（${state.pendingAttack.flashPhase === 'preBlock' ? '攔截前' : '攔截後'}），繼續 ▶</button>${state.pendingAttack.flashPhase === 'preBlock' ? `<button id="pass-flash-rest-btn" type="button">${FLASH_SKIP_REST_LABEL}</button>` : ''}`
               : '等待對手決定是否使用 Flash，你先不用操作...'}
           </div>
         ` : ''}
@@ -4504,6 +4508,11 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
     root.querySelector('#skip-burst-btn')?.addEventListener('click', cb.onSkipBurst);
     root.querySelector('#soul-accept-btn')?.addEventListener('click', () => cb.onResolveSoulChoice?.(true));
     root.querySelector('#soul-decline-btn')?.addEventListener('click', () => cb.onResolveSoulChoice?.(false));
+    root.querySelector('#pass-flash-rest-btn')?.addEventListener('click', (e) => {
+      const btn = e.currentTarget; if (btn.disabled) return; btn.disabled = true;
+      flashSkipRestKey = flashSkipKey({ turnNumber: lastBoardState?.turnNumber, attackerUid: lastBoardState?.pendingAttack?.attackerUid });
+      flashAutoSig = null; cb.onPassFlash();
+    });
     root.querySelector('#pass-flash-btn')?.addEventListener('click', (e) => {
       const btn = e.currentTarget;
       if (btn.disabled) return;

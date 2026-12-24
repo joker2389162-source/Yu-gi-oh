@@ -11,7 +11,7 @@
 //   頂欄按鈕可隨時重開說明卡。
 // - 引導卡可關閉並記住（localStorage），之後不再自動彈；頂欄按鈕保留
 //   作為低調入口（使用者主動點才再顯示/觸發），不每次打擾。
-export const APP_VERSION = 'v56-improvements54';
+export const APP_VERSION = 'v57-improvements55';
 
 // 批次44：版本比對純函式。實測曾等 6 分鐘仍舊版：SW script 被 HTTP
 // 快取、檢查間隔 30 分鐘太久。改 updateViaCache:'none'＋5 分鐘檢查

@@ -2373,3 +2373,9 @@ body.in-battle .home-quick { display: none; }
   .battlefield--portrait .bf-dialogs{max-height:30dvh}
   .battlefield--portrait .game-over{max-height:62dvh}
 }
+
+/* 批次55：付費明細行/Flash合併按鈕/首局引導 */
+.hand-cost-lines{font-size:12px;line-height:1.5;opacity:.92;margin:4px 0}
+.hand-cost-lines div{overflow-wrap:anywhere}
+#pass-flash-rest-btn{min-height:44px;margin-left:6px}
+.first-game-guide{display:block;margin-top:4px;font-weight:600}

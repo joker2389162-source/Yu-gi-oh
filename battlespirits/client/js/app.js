@@ -5,6 +5,7 @@
 // 不必等整個遊戲引擎下載解析完才看得到卡片搜尋。
 // 例外：?room= 邀請連結進站會在資料載完後主動載 playUI 進對戰分頁；
 // 推播同步/圖鑑徽章/好友在線登記在 idle 時背景載入，不擋首屏。
+import { loadingGuide } from './batch55Ux.js'; // 批次55 載入體驗
 import { loadDatabase } from './dataLoader.js';
 import { deckStore } from './deckStore.js';
 import { initCardsTab } from './cardsUI.js';
@@ -328,7 +329,7 @@ async function main() {
     if (db.isComplete()) {
       statusEl.remove();
     } else {
-      statusEl.textContent = '標準賽卡包已載入，可先搜尋/組牌/對戰；完整卡池背景載入中（永恆賽預組需等完整卡池）…';
+      statusEl.textContent = loadingGuide({ phase: 'standard' });
     }
 
     cardsUIRef = initCardsTab({
