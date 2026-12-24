@@ -581,13 +581,30 @@ function assertCanAct(game, idx, name, payload = {}) {
     return;
   }
   const active = game.activePlayerIndex;
-  // 效果選目標等待中：只有選擇者能送出選擇，其他動作一律擋下
+  // 效果選擇等待中（批次29：target/search/chooseEffect 走 choose/skip，
+  // optional 可選發動確認走 resolve-optional）：只有選擇者能送出對應
+  // 選擇，其他動作一律擋下；kind 與 action 不符也擋（防繞過確認）。
+  // 觀戰者在 action 入口已擋（ws.spectatingRoomCode），到不了這裡。
   if (game.pendingEffectChoice) {
-    if (!['choose-effect', 'skip-effect'].includes(name)) throw new Error('請先選擇效果目標');
-    if (game.pendingEffectChoice.playerIdx !== idx) throw new Error('不是你選擇效果目標的時機');
+    if (!['choose-effect', 'skip-effect', 'resolve-optional'].includes(name)) {
+      throw new Error('請先完成效果選擇');
+    }
+    if (game.pendingEffectChoice.playerIdx !== idx) throw new Error('不是你選擇效果的時機');
+    const kind = game.pendingEffectChoice.kind || 'target';
+    if (kind === 'optional' && name !== 'resolve-optional') {
+      throw new Error('請選擇是否發動效果');
+    }
+    if (kind !== 'optional' && name === 'resolve-optional') {
+      throw new Error('目前不是可選發動確認');
+    }
+    if (name === 'resolve-optional' && typeof payload.accept !== 'boolean') {
+      throw new Error('resolve-optional 需要 accept 布林值');
+    }
     return;
   }
-  if (['choose-effect', 'skip-effect'].includes(name)) throw new Error('目前沒有等待選擇的效果');
+  if (['choose-effect', 'skip-effect', 'resolve-optional'].includes(name)) {
+    throw new Error('目前沒有等待選擇的效果');
+  }
   // 批次28：爆發窗口未處理時，只允許發動/放棄爆發（限擁有者）與投降，
   // 其他動作擋下，避免對手推進步驟清掉發動機會。
   if (game.pendingBurstHint) {
@@ -690,6 +707,10 @@ const ACTION_HANDLERS = {
   surrender: (game, idx) => game.surrender(idx),
   'choose-effect': (game, idx, payload) => game.chooseEffectTarget(idx, payload.targetKey),
   'skip-effect': (game, idx) => game.skipEffectChoice(idx),
+  // 批次29：optional 可選發動確認；accept 已由 assertCanAct 驗證為布林，
+  // 呼叫者身分（pendingEffectChoice.playerIdx）亦在 assertCanAct 權威驗證，
+  // 執行後由 action 入口 broadcastState 廣播（比照 choose-effect）。
+  'resolve-optional': (game, idx, payload) => game.resolveOptionalChoice(idx, payload.accept),
 };
 
 async function handleDeckSync(ws, msg) {

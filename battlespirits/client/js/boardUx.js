@@ -25,6 +25,29 @@ export function shouldShowRotateHint({ width, height, dismissed = false } = {}) 
   return height > width && width <= 820;
 }
 
+// 批次29：效果選擇種類（引擎契約 pendingEffectChoice.kind）。
+// 舊狀態/舊引擎沒有 kind 時一律視為既有 'target'，面板與提示不變。
+export const EFFECT_CHOICE_KINDS = ['target', 'search', 'optional', 'chooseEffect'];
+export function effectChoiceKind(pending) {
+  return EFFECT_CHOICE_KINDS.includes(pending?.kind) ? pending.kind : 'target';
+}
+
+// Flash-only 魔法：只有 [フラッシュ] 標記、沒有 [メイン] 標記的魔法卡。
+// 官方規則（批次29 查證，結論：主要步驟可用，UI 不停用）：
+// 官方ルールマニュアル［エターナル］「メインステップには、マジックカードの
+// 効果のうち、『メイン』か『フラッシュ』いずれかの効果を発揮させることが
+// できます」https://www.battlespirits.com/rule/official-rule-manual-eternal/page06.html
+// 官方スタンダード総合ルール 9-1-7-1-2：[フラッシュ] 宣言型効果はメイン
+// ステップで発揮の宣言をしたときにも発揮できる。
+// https://www.battlespirits.com/pdf/comprehensive-rules-standard.pdf
+export function isFlashOnlyMagic(card) {
+  if (card?.type !== 'magic') return false;
+  const text = card.text || '';
+  const hasFlash = /\[フラッシュ\]/.test(text) || /フラッシュ/.test(text);
+  const hasMain = /\[メイン\]/.test(text);
+  return hasFlash && !hasMain;
+}
+
 export function playVerb(card) {
   if (!card) return '打出';
   if (card.type === 'magic') return '使用魔法';
@@ -34,6 +57,9 @@ export function playVerb(card) {
 }
 
 // 手牌狀態：playable / 原因。ctx: { isMyTurnMain, isFlashPriority, reserve, costTotal }
+// 批次29 官方查證：Flash-only 魔法在自己主要步驟也可使用（依據見
+// isFlashOnlyMagic 註解），所以 isMyTurnMain 時不因只有 Flash 效果而停用；
+// Flash 時機則只能用帶 Flash 效果的魔法（Main 效果不可在 Flash 時機用）。
 export function handCardStatus(card, { isMyTurnMain, isFlashPriority, reserve, costTotal }) {
   const flashMagic = card?.type === 'magic' && /フラッシュ/.test(card.text || '');
   if (!isMyTurnMain && !(isFlashPriority && flashMagic)) {
@@ -69,8 +95,16 @@ export function actionPrompt(ctx) {
   if (ctx.winner !== null && ctx.winner !== undefined) {
     return ctx.winner === ctx.viewer ? '🏆 你贏了！' : '對局結束，對手獲勝';
   }
-  if (ctx.pendingEffectChoiceMine) return '👉 點一個目標，完成效果';
-  if (ctx.pendingEffectChoice) return '⏳ 等對手選效果目標…';
+  if (ctx.pendingEffectChoiceMine) {
+    // 批次29：依 kind 給對應指示（search 選卡/optional 確認/chooseEffect 選項）。
+    switch (effectChoiceKind(ctx.pendingEffectChoice)) {
+      case 'search': return '👉 從開啟的卡片中點選要拿的卡，完成效果';
+      case 'optional': return '👉 要發動這個效果嗎？按「發動」或「不發動」';
+      case 'chooseEffect': return '👉 點一個選項，完成效果';
+      default: return '👉 點一個目標，完成效果';
+    }
+  }
+  if (ctx.pendingEffectChoice) return '⏳ 等對手完成效果選擇…';
   if (ctx.pendingBurstMine) return '💥 爆發可以發動：按「發動爆發」或「先不用」';
   if (ctx.isBlockDecision) {
     return ctx.blockerCount > 0

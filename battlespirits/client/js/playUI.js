@@ -28,7 +28,7 @@ import {
 import { ensureOwnFriendIdentity } from './friends.js';
 import { colorBadgesHtml, battleKeyAction, boardAriaSummary, handCardAriaLabel, fieldCardAriaLabel } from './accessibility.js';
 import { recordSeasonRating } from './season.js';
-import { actionPrompt, handCardStatus, nextStepLabel, shouldAutoAdvance, AUTO_STEP_MESSAGES, STEP_PLAIN_LABELS, combatSummary, nextMission, TUTORIAL_MISSIONS, opponentThinking, boardViewFlags, coreMovePreview, soulCoreStatusLabel } from './boardUx.js';
+import { actionPrompt, handCardStatus, nextStepLabel, shouldAutoAdvance, AUTO_STEP_MESSAGES, STEP_PLAIN_LABELS, combatSummary, nextMission, TUTORIAL_MISSIONS, opponentThinking, boardViewFlags, coreMovePreview, soulCoreStatusLabel, effectChoiceKind } from './boardUx.js';
 import { fanTransform, fanOverlap, lifeCrystals, shouldShowRotateOverlay, isPortraitViewport, logLine } from './battlefield.js';
 import { loadRank, applyRankResult, rankTierFor, rankResultText, RANK_WIN_POINTS, RANK_LOSS_POINTS } from '../../shared/engine/rank.js';
 import { preloadDeckArt, preloadStateArt } from './cardArtPreload.js';
@@ -1388,6 +1388,22 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
     aiAutoResolveBurst(lm.game, lm.aiIndex, aiDiffArg(lm));
   }
 
+  // 批次29：效果選擇（選目標/搜尋選卡/可選確認/選效果）完成後，續跑被
+  // 暫停的流程：AI Flash 窗口、或 AI 回合繼續。選擇尚未完成（還要再選）
+  // 時 pendingEffectChoice 仍在，直接返回等玩家下一次選擇，不驅動 AI。
+  function continueAfterEffectChoice() {
+    const lm = match;
+    if (!lm || lm.mode !== 'pve') return;
+    const g = lm.game;
+    if (g.pendingEffectChoice) return;
+    if (g.pendingAttack) {
+      driveAiFlash();
+      if (g.activePlayerIndex === lm.aiIndex && !g.pendingAttack) runAiUntilBlocked();
+    } else if (g.activePlayerIndex === lm.aiIndex && !g.pendingAttack) {
+      runAiUntilBlocked();
+    }
+  }
+
   // 重播 frame：AI 一次跑完整回合若只在 render 時記錄，重播會整回合跳一格；
   // 所以 AI 每推進一個步驟就記一格（記錄器會跳過無變化 frame）。
   function captureLocalReplayFrame(lm) {
@@ -1402,7 +1418,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
     while (guard++ < 50) {
       if (g.winner !== null) { captureLocalReplayFrame(lm); return; }
       if (lm.mode !== 'pve' || g.activePlayerIndex !== lm.aiIndex) return;
-      if (g.pendingEffectChoice) return; // 等待人類玩家選效果目標
+      if (g.pendingEffectChoice) return; // 批次29：等待人類玩家完成效果選擇（target/search/optional/chooseEffect 皆不驅動 AI）
       // 人類玩家的爆發條件在 AI 回合達成（例如對手召喚精靈）：先停下來讓
       // 玩家決定發動/不發動，處理完由 onActivateBurst/onSkipBurst 續跑 AI。
       if (g.pendingBurstHint && g.pendingBurstHint.ownerIdx === 0) return;
@@ -1989,6 +2005,8 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
         if (lm.mode === 'pve' && !g.pendingEffectChoice && g.activePlayerIndex === lm.aiIndex && !g.pendingAttack) runAiUntilBlocked();
         renderBoard();
       },
+      // 批次29：target/search/chooseEffect 都走 chooseEffectTarget(key)；
+      // search 可少選與 target 可選效果走 skipEffectChoice（「就這樣」）。
       onChooseEffect: (targetKey) => {
         const ownerIdx = g.pendingEffectChoice?.playerIdx;
         try {
@@ -1996,15 +2014,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
         } catch (e) {
           return alert(e.message);
         }
-        // 選完目標後續跑被暫停的流程：AI 防守攔截、或 AI 回合繼續
-        if (lm.mode === 'pve' && !g.pendingEffectChoice) {
-          if (g.pendingAttack) {
-            driveAiFlash();
-            if (g.activePlayerIndex === lm.aiIndex && !g.pendingAttack) runAiUntilBlocked();
-          } else if (g.activePlayerIndex === lm.aiIndex && !g.pendingAttack) {
-            runAiUntilBlocked();
-          }
-        }
+        continueAfterEffectChoice();
         renderBoard();
       },
       onSkipEffect: () => {
@@ -2014,14 +2024,22 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
         } catch (e) {
           return alert(e.message);
         }
-        if (lm.mode === 'pve' && !g.pendingEffectChoice) {
-          if (g.pendingAttack) {
-            driveAiFlash();
-            if (g.activePlayerIndex === lm.aiIndex && !g.pendingAttack) runAiUntilBlocked();
-          } else if (g.activePlayerIndex === lm.aiIndex && !g.pendingAttack) {
-            runAiUntilBlocked();
+        continueAfterEffectChoice();
+        renderBoard();
+      },
+      // 批次29：optional 可選發動確認（本機直接呼叫引擎；hotseat 時
+      // ownerIdx 即交接後的決策者，pass-and-play 交接沿用 pendingEffectChoice）。
+      onResolveOptional: (accept) => {
+        const ownerIdx = g.pendingEffectChoice?.playerIdx;
+        try {
+          if (typeof g.resolveOptionalChoice !== 'function') {
+            throw new Error('引擎尚未支援可選效果確認（resolveOptionalChoice）');
           }
+          g.resolveOptionalChoice(ownerIdx, !!accept);
+        } catch (e) {
+          return alert(e.message);
         }
+        continueAfterEffectChoice();
         renderBoard();
       },
       onSkipBurst: () => {
@@ -2273,6 +2291,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
       onManifest: (handIndex) => net.action('manifest', { handIndex }),
       onChooseEffect: (targetKey) => net.action('choose-effect', { targetKey }),
       onSkipEffect: () => net.action('skip-effect'),
+      onResolveOptional: (accept) => net.action('resolve-optional', { accept: !!accept }),
       onSkipBurst: () => net.action('skip-burst'),
       onStartKourin: (handIndex) => {
         selectionMode = { type: 'kourin', handIndex };
@@ -3136,6 +3155,69 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
       </div>`;
     }
 
+    // 批次29：效果選擇面板依 pendingEffectChoice.kind 分支渲染。
+    // 非選擇者（含觀戰者、waiting 遮蔽）只顯示等待文字，絕不渲染
+    // candidates——search 開啟的卡面是選擇者的私有資訊，不可外洩。
+    const effectChoiceHtml = (() => {
+      const pending = state.pendingEffectChoice;
+      if (!pending) return '';
+      const sourceName = (db.getCard(pending.sourceCardId)?.nameZh
+        || db.getCard(pending.sourceCardId)?.name) || '';
+      const mine = !ctx.spectator && !pending.waiting && pending.playerIdx === ctx.viewer;
+      if (!mine) {
+        return `<div class="effect-choice-box" role="status">
+            <p>✨ 對手正在處理「${escHtml(sourceName)}」的效果選擇...</p>
+          </div>`;
+      }
+      const kind = effectChoiceKind(pending);
+      const candidates = Array.isArray(pending.candidates) ? pending.candidates : [];
+      const remaining = pending.remaining ?? 1;
+      const actionLabel = EFFECT_ACTION_LABELS[pending.actionType] || '選擇目標';
+      if (kind === 'optional') {
+        return `<div class="effect-choice-box effect-choice-box--optional" role="dialog" aria-label="可選效果確認">
+            <p>✨ 發動『${escHtml(sourceName)}』的效果嗎？</p>
+            <button type="button" id="optional-accept-btn" class="effect-optional-btn effect-optional-btn--accept">發動</button>
+            <button type="button" id="optional-decline-btn" class="effect-optional-btn">不發動</button>
+          </div>`;
+      }
+      if (kind === 'search') {
+        const cards = candidates.map((c) => {
+          const card = c.cardId ? db.getCard(c.cardId) : null;
+          const name = (card?.nameZh || card?.name) || c.cardId || c.key;
+          return `<button type="button" class="effect-choice-btn effect-search-card" data-key="${escHtml(c.key)}" aria-label="選「${escHtml(name)}」">
+              ${card ? cardArtHtml(card, { small: true }) : ''}
+              <span class="effect-search-name">${escHtml(name)}</span>
+            </button>`;
+        }).join('');
+        return `<div class="effect-choice-box effect-choice-box--search" role="dialog" aria-label="牌庫搜尋選卡">
+            <p>✨ 「${escHtml(sourceName)}」效果（${escHtml(actionLabel)}）：點選要拿的卡（還需選 ${remaining} 個）</p>
+            <div class="effect-search-grid">${cards}</div>
+            ${pending.optional ? '<button type="button" id="skip-effect-btn">就這樣（不再選）</button>' : ''}
+          </div>`;
+      }
+      if (kind === 'chooseEffect') {
+        const options = candidates.length ? candidates
+          : (Array.isArray(pending.options) ? pending.options : []);
+        const buttons = options.map((c) => {
+          const label = c.label
+            || (c.cardId ? (db.getCard(c.cardId)?.nameZh || db.getCard(c.cardId)?.name) : null)
+            || c.key;
+          return `<button type="button" class="effect-choice-btn effect-option-btn" data-key="${escHtml(c.key)}">${escHtml(label)}</button>`;
+        }).join('');
+        return `<div class="effect-choice-box effect-choice-box--choose" role="dialog" aria-label="選擇效果">
+            <p>✨ 「${escHtml(sourceName)}」效果：點一個選項（還需選 ${remaining} 個）</p>
+            ${buttons}
+            ${pending.optional ? '<button type="button" id="skip-effect-btn">不發動這個效果</button>' : ''}
+          </div>`;
+      }
+      // kind === 'target'（既有行為；無 kind 的舊狀態也走這裡）
+      return `<div class="effect-choice-box" role="dialog" aria-label="效果目標選擇">
+            <p>✨ 「${escHtml(sourceName)}」效果（${escHtml(actionLabel)}）：點一個目標（還需選 ${remaining} 個）</p>
+            ${candidates.map((c) => `<button type="button" class="effect-choice-btn" data-key="${escHtml(c.key)}">${c.ownerIdx != null ? (c.ownerIdx === ctx.viewer ? '自己・' : '對手・') : ''}${escHtml((db.getCard(c.cardId)?.nameZh || db.getCard(c.cardId)?.name) || c.cardId || c.key)}${c.bp != null ? `（BP ${c.bp}）` : ''}${c.cores != null ? ` ◆${c.cores}` : ''}${c.exhausted ? ' 疲勞中' : ''}${c.zone === 'trash' ? '（棄牌區）' : c.zone === 'hand' ? '（手牌）' : c.zone === 'soul' ? '（魂狀態）' : c.zone === 'deckTop' ? '（牌庫上方）' : '（場上）'}</button>`).join('')}
+            ${pending.optional ? '<button type="button" id="skip-effect-btn">不發動這個效果</button>' : ''}
+          </div>`;
+    })();
+
     const logRows = (state.recentLog || []).slice().reverse()
       .map((e) => `<div class="bf-log-row">${escHtml(logLine(e, (id) => db.getCard(id)?.nameZh || db.getCard(id)?.name))}</div>`).join('');
 
@@ -3237,15 +3319,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
           </div>
         ` : ''}
 
-        ${state.pendingEffectChoice ? `
-          <div class="effect-choice-box">
-            ${state.pendingEffectChoice.waiting || state.pendingEffectChoice.playerIdx !== ctx.viewer
-              ? `<p>✨ 對手正在選擇「${escHtml((db.getCard(state.pendingEffectChoice.sourceCardId)?.nameZh || db.getCard(state.pendingEffectChoice.sourceCardId)?.name) || '')}」的效果目標...</p>`
-              : `<p>✨ 「${escHtml((db.getCard(state.pendingEffectChoice.sourceCardId)?.nameZh || db.getCard(state.pendingEffectChoice.sourceCardId)?.name) || '')}」效果（${escHtml(EFFECT_ACTION_LABELS[state.pendingEffectChoice.actionType] || '選擇目標')}）：點一個目標（還需選 ${state.pendingEffectChoice.remaining} 個）</p>
-                 ${state.pendingEffectChoice.candidates.map((c) => `<button class="effect-choice-btn" data-key="${c.key}">${c.ownerIdx != null ? (c.ownerIdx === ctx.viewer ? '自己・' : '對手・') : ''}${escHtml((db.getCard(c.cardId)?.nameZh || db.getCard(c.cardId)?.name) || c.cardId)}${c.bp != null ? `（BP ${c.bp}）` : ''}${c.cores != null ? ` ◆${c.cores}` : ''}${c.exhausted ? ' 疲勞中' : ''}${c.zone === 'trash' ? '（棄牌區）' : c.zone === 'hand' ? '（手牌）' : c.zone === 'soul' ? '（魂狀態）' : c.zone === 'deckTop' ? '（牌庫上方）' : '（場上）'}</button>`).join('')}
-                 ${state.pendingEffectChoice.optional ? '<button id="skip-effect-btn">不發動這個效果</button>' : ''}`}
-          </div>
-        ` : ''}
+        ${effectChoiceHtml}
 
         ${showBurstPanel ? `
           <div class="burst-box">
@@ -3524,6 +3598,9 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
       btn.addEventListener('click', () => cb.onChooseEffect(btn.dataset.key));
     });
     root.querySelector('#skip-effect-btn')?.addEventListener('click', cb.onSkipEffect);
+    // 批次29：optional 發動/不發動（search/chooseEffect/target 共用上方按鈕）。
+    root.querySelector('#optional-accept-btn')?.addEventListener('click', () => cb.onResolveOptional?.(true));
+    root.querySelector('#optional-decline-btn')?.addEventListener('click', () => cb.onResolveOptional?.(false));
 
     // 批次19 鍵盤操作：卡片 Enter/Space 等同點擊；全域快捷鍵見
     // accessibility.battleKeyAction。root.onkeydown 用覆寫避免每次

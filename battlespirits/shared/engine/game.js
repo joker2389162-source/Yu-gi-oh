@@ -1,5 +1,5 @@
 import { RULES, TURN_STEPS } from './rules.js';
-import { parseCardEffects, burstEventFor, parseCombineCondition, parseKourinCondition, conditionMatches } from './effects.js';
+import { parseCardEffects, parseActions, burstEventFor, parseCombineCondition, parseKourinCondition, conditionMatches } from './effects.js';
 
 // ============================================================================
 // 對戰引擎（Game）。設計原則：
@@ -636,7 +636,7 @@ export class Game {
       p.life -= remaining; remaining = 0;
     } else {
       const fromReserve = Math.min(p.reserve, remaining);
-      p.reserve -= fromReserve; remaining -= fromReserve;
+      this.spendReserve(p, fromReserve, { to: 'void' }); remaining -= fromReserve;
       if (remaining > 0) {
         // 場上核心支付：先扣攔截/攻擊者以外、核心最多的卡（保留最低1個）
         const pool = [...p.field].sort((a, b) => b.cores.length - a.cores.length);
@@ -1221,6 +1221,58 @@ export class Game {
         - this._minCoresRequired(this.db.getCard(inst.cardId))), 0);
   }
 
+  // ---- 批次29：儲備核心統一支出入口 ----
+  // 所有「從儲備扣核心」的路徑（召喚/配置/魔法費用、最低 Lv 放置、
+  // 煌臨移動、效果支付、棄核等）都應走這裡，避免各處直接 p.reserve -= n
+  // 造成魂核心位置（soulCoreLocation/soulCoreInReserve）與實際去向脫節。
+  // 規則：一般核心優先；opts.soul 指定、或一般核心不足時才動用魂核心。
+  // 動用魂核心時依去向同步位置：
+  //   opts.target（場上卡 instance）→ 魂核心放到該卡（target.soulCore=true，
+  //     位置=target.uid；呼叫端仍負責把核心數 push 到 target.cores）
+  //   opts.to === 'life' → 位置 'life'；'exile'/'void' → 位置 'exile'
+  //   其他（'trash' 付掉區，預設）→ 位置 'trash'，回復步驟隨核心回儲備
+  // opts.to === 'trash' 時同時 coreTrash += 實際支出數；其他去向不動 coreTrash
+  // （呼叫端自行處理核心落點數量）。支出數以儲備現有量為上限（不足時只扣
+  // 現有量，需要全額的呼叫端應先自行檢查，與既有各路徑行為一致）。
+  // opts.soulCountedInReserve=false：魂核心位置雖記為 reserve、但其數量
+  // 尚未計入 p.reserve 的過渡狀態（如 Encore 核心回儲備前），此時儲備
+  // 全數視為一般核心，避免誤判動用魂核心。
+  // 回傳 { spent, usedSoul }。
+  spendReserve(player, n, opts = {}) {
+    const p = typeof player === 'number' ? this._p(player) : player;
+    const want = Math.max(0, Math.floor(n) || 0);
+    const spent = Math.min(want, Math.max(0, p.reserve));
+    if (spent <= 0) return { spent: 0, usedSoul: false };
+    const soulInReserve = p.soulCoreLocation === 'reserve'
+      || (p.soulCoreLocation === undefined && p.soulCoreInReserve !== false);
+    const normal = opts.soulCountedInReserve === false
+      ? p.reserve
+      : Math.max(0, p.reserve - (soulInReserve ? 1 : 0));
+    const usedSoul = soulInReserve && (!!opts.soul || spent > normal);
+    p.reserve -= spent;
+    if (opts.to === 'trash') p.coreTrash += spent;
+    if (usedSoul) {
+      if (opts.target) {
+        opts.target.soulCore = true;
+        this._setSoulCoreLocation(p, opts.target.uid);
+      } else if (opts.to === 'life') {
+        this._setSoulCoreLocation(p, 'life');
+      } else if (opts.to === 'exile' || opts.to === 'void') {
+        this._setSoulCoreLocation(p, 'exile');
+      } else if (opts.to === 'transfer') {
+        // 核心轉給對手儲備（如神託轉向）：魂核心本身不歸對手，記為付掉區，
+        // 回復步驟回自己儲備（近似；避免魂核心永久消失或變成對手的）。
+        this._setSoulCoreLocation(p, 'trash');
+      } else {
+        this._setSoulCoreLocation(p, 'trash');
+      }
+    } else if (p.soulCoreLocation !== undefined) {
+      // 同步相容旗標，修復舊路徑可能留下的 soulCoreInReserve 脫節。
+      p.soulCoreInReserve = p.soulCoreLocation === 'reserve';
+    }
+    return { spent, usedSoul };
+  }
+
   // ---- 費用支付 ----
   _payCost(playerIdx, amount) {
     const p = this._p(playerIdx);
@@ -1249,7 +1301,7 @@ export class Game {
       if (reserveTreat && !this._fieldPayLocked(playerIdx)) {
         let remaining = amount;
         const fromReserve = Math.min(p.reserve, remaining);
-        p.reserve -= fromReserve;
+        this.spendReserve(p, fromReserve, { to: 'void' });
         remaining -= fromReserve;
         const pool = [...p.field].sort((a, b) => b.cores.length - a.cores.length);
         for (const inst of pool) {
@@ -1267,11 +1319,9 @@ export class Game {
       }
       throw new Error('儲備核心不足，無法支付費用');
     }
-    // 批次27：一般核心優先支付；動用到魂核心時魂核心進付掉區（trash），
-    // 回復步驟隨其他核心一起回儲備。
-    if (amount > this._normalReserveCores(p)) this._setSoulCoreLocation(p, 'trash');
-    p.reserve -= amount;
-    p.coreTrash += amount;
+    // 批次27/29：一般核心優先支付；動用到魂核心時魂核心進付掉區（trash），
+    // 回復步驟隨其他核心一起回儲備（統一入口 spendReserve）。
+    this.spendReserve(p, amount, { to: 'trash' });
   }
 
   // 儲備中非魂核心的數量（魂核心在儲備時 reserve 含它1顆）。
@@ -1462,15 +1512,11 @@ export class Game {
       clause.actions.some((a) => a.type === 'corePlaceLock'))) {
       throw new Error('效果限制：這張卡不能放置核心');
     }
-    // 一般核心優先；指定魂核心、或一般核心不夠時，魂核心隨之放上卡。
-    const usesSoul = p.soulCoreLocation === 'reserve'
-      && (opts.soul || amount > this._normalReserveCores(p));
-    p.reserve -= amount;
+    // 一般核心優先；指定魂核心、或一般核心不夠時，魂核心隨之放上卡
+    // （批次29 統一入口；target 已有魂核心時位置不變）。
+    const { usedSoul: usesSoul } = this.spendReserve(p, amount,
+      { target: target.soulCore ? null : target, soul: !!opts.soul });
     for (let i = 0; i < amount; i++) target.cores.push(1);
-    if (usesSoul && !target.soulCore) {
-      target.soulCore = true;
-      this._setSoulCoreLocation(p, target.uid);
-    }
     this._exhaustOnCoreMove(playerIdx, target);
     this.log.push({ type: 'attach-core', player: playerIdx, target: targetUid, amount, soul: !!usesSoul });
   }
@@ -6543,6 +6589,11 @@ export class Game {
         if (this._effectBudget-- <= 0) { this.effectQueue.length = 0; break; }
         const job = this.effectQueue[0];
         if (!this._deferredConditionOk(job)) { this.effectQueue.shift(); continue; }
+        // 批次29：可選發動確認/chooseEffect 選項（在效果使用付費與 actions
+        // 之前暫停；不發動時不付費、整條 clause 跳過並續跑佇列）。
+        const clausePause = this._maybePauseForClause(job);
+        if (clausePause === 'pending') return;
+        if (clausePause === 'skip') { this.effectQueue.shift(); continue; }
         // 批次16：效果使用付費（ライフ/リザーブ核心を置かなければ発揮できない）
         if (!job.effectUsePaid) {
           job.effectUsePaid = true;
@@ -6563,8 +6614,7 @@ export class Game {
             if (action.reserveCores) {
               if (jp.reserve < action.reserveCores) blocked = true;
               else {
-                jp.reserve -= action.reserveCores;
-                jp.coreTrash += action.reserveCores;
+                this.spendReserve(jp, action.reserveCores, { to: 'trash' });
               }
             }
           }
@@ -6598,6 +6648,11 @@ export class Game {
         if (this._effectBudget-- <= 0) { this.effectQueue.length = 0; break; }
         const job = this.effectQueue[0];
         if (!this._deferredConditionOk(job)) { this.effectQueue.shift(); continue; }
+        // 批次29：可選發動確認/chooseEffect 選項（在效果使用付費與 actions
+        // 之前暫停；不發動時不付費、整條 clause 跳過並續跑佇列）。
+        const clausePause = this._maybePauseForClause(job);
+        if (clausePause === 'pending') return;
+        if (clausePause === 'skip') { this.effectQueue.shift(); continue; }
         // 批次16：效果使用付費（ライフ/リザーブ核心を置かなければ発揮できない）
         if (!job.effectUsePaid) {
           job.effectUsePaid = true;
@@ -6618,8 +6673,7 @@ export class Game {
             if (action.reserveCores) {
               if (jp.reserve < action.reserveCores) blocked = true;
               else {
-                jp.reserve -= action.reserveCores;
-                jp.coreTrash += action.reserveCores;
+                this.spendReserve(jp, action.reserveCores, { to: 'trash' });
               }
             }
           }
@@ -6705,12 +6759,54 @@ export class Game {
 
   static CHOICE_ACTIONS = ['destroy', 'exhaust', 'refresh', 'bounce', 'bottomDeck', 'topDeck', 'bpModify', 'coreRemove', 'unblockable', 'trashToHand', 'summonFree', 'summonPaid', 'discardOwnHand', 'coreToOwnSpirit', 'deployFree', 'coreFromTrash', 'coreFromReserve', 'bpSet', 'forcedAttack', 'effectLoss', 'symbolSet', 'combatLock', 'lifeBlockTarget', 'costUpNamed', 'designateTarget'];
 
+  // 批次29：pendingEffectChoice.kind 分類（UI 契約）：
+  //   'target'       既有效果選目標（chooseEffectTarget 逐張選、skip 略過）
+  //   'search'       search 開啟牌庫後選牌入手（同上；未選卡依條款回底/破棄）
+  //   'optional'     可選發動確認（resolveOptionalChoice(playerIdx, accept)，
+  //                  或 chooseEffectTarget('accept'/'decline')、skip=不發動）
+  //   'chooseEffect' 「次の効果の内どれか1つ」選項（chooseEffectTarget(key)）
+  // getState 對選擇者暴露 kind/playerIdx/sourceCardId/actionType/candidates
+  // （含 key/cardId/label）/remaining/optional；對手/觀戰者只看得到
+  // waiting:true 與 kind 等公開資訊，看不到候選卡面（search 牌庫內容保密）。
+
+  _cardLabel(cardId) {
+    if (!cardId) return '';
+    const card = this.db.getCard(cardId);
+    return card?.nameZh || card?.name || cardId;
+  }
+
+  _actionLabel(action) {
+    const labels = {
+      destroy: '破壞', exhaust: '疲勞', refresh: '回復', bounce: '回手牌',
+      bottomDeck: '回牌庫底', topDeck: '回牌庫頂', draw: '抽牌',
+      search: '搜尋加入手牌', lifeDamage: '生命傷害', mill: '破棄牌庫',
+      discardOpponentHand: '對手棄手牌', discardOwnHand: '棄手牌',
+      coreToReserve: '核心放儲備', coreToSelf: '核心放自身',
+      coreToLife: '核心放生命', coreRemove: '移除核心',
+      coreFromTrash: '棄核核心放置', coreFromReserve: '儲備核心放置',
+      coreToOwnSpirit: '核心放自己精靈', summonFree: '免費召喚',
+      summonPaid: '付費召喚', deployFree: '免費配置', trashToHand: '棄卻回手牌',
+      bpModify: 'BP增減', bpSet: 'BP設定', unblockable: '不可攔截',
+      clash: '強制攔截', counterAdd: '計數增加', symbolAdd: '符號追加',
+      chooseEffect: '選擇效果', forcedAttack: '強制攻擊',
+      effectLoss: '效果失效', combatLock: '攻擊/攔截封鎖',
+    };
+    return labels[action?.type] || action?.type || '效果';
+  }
+
+  _clauseLabel(clause) {
+    const labels = [...new Set((clause?.actions || [])
+      .map((a) => this._actionLabel(a)))];
+    return labels.join('＋') || '效果';
+  }
+
   _maybePauseForChoice(playerIdx, sourceInst, clause, action) {
     if (!this.humanPlayers.includes(playerIdx)) return false;
     if (!Game.CHOICE_ACTIONS.includes(action.type)) return false;
     if (action.type === 'costUpNamed' && !action.targeted) return false;
     if (action.side === 'self' || action.all) return false;
-    const candidates = this._choiceCandidates(playerIdx, sourceInst, action);
+    const candidates = this._choiceCandidates(playerIdx, sourceInst, action)
+      .map((c) => ({ ...c, label: c.label || this._cardLabel(c.cardId) }));
     if (!candidates.length) return false;
     // 批次28：count 對這些 action 是數值（移除核心數/符號數等）不是目標數，
     // 只認 targets，否則會要玩家選錯數量的目標。
@@ -6719,10 +6815,12 @@ export class Game {
     const optional = clause.optional || /まで/.test(clause.body);
     if (!optional && candidates.length <= count) return false; // 沒得選，自動全套用
     this.pendingEffectChoice = {
+      kind: 'target',
       playerIdx,
       sourceCardId: sourceInst?.cardId,
       trigger: clause.trigger,
       actionType: action.type,
+      label: this._actionLabel(action),
       action,
       clause,
       sourceInst,
@@ -6734,16 +6832,423 @@ export class Game {
     return true;
   }
 
+  // ---- 批次29：可選發動確認（できる/してよい）----
+  // 覆蓋範圍：clause.optional===true（或內文含 してよい/てもよい）且為
+  // 觸發型條款（kind==='effect'、trigger 在下表）時，人類玩家在條款結算前
+  // 先確認發不發；AI 維持自動發動。排除：
+  //   - magicMain/magicFlash/burst：玩家已主動打出/發動，不重複確認
+  //   - 持續型 trigger（attackStepOwn/turnOwn/mainStepOwn 等）與 trigger=null
+  //     的靜態/條件條款：不是一次性觸發結算，問了也無法「不發動」其持續效果
+  //   - 全為靜態標記/許可型 action 的條款（保護、指定攻擊許可等）
+  // 與目標選擇的關係：先確認發動、接受後才進目標/search/chooseEffect 選擇，
+  // 依序暫停不死鎖（pending 一次只有一個，resolve 後續跑佇列）。
+  static OPTIONAL_TRIGGERS = ['manifest', 'summonOrKourin', 'kourinOrAttack',
+    'summon', 'kourin', 'attackOrBlock', 'attack', 'block', 'destroyed',
+    'attackStepStartOwn', 'attackStepStartOpp', 'endStepOwn', 'endStepOpp',
+    'endStepBoth', 'startStepOwn', 'startStepOpp', 'startStepBoth',
+    'coreStepOwn', 'refreshStepOwn', 'refreshStepOpp', 'drawStepOwn'];
+
+  static STATIC_ONLY_ACTIONS = ['protection', 'exAlleviation', 'ocMarker',
+    'changeMarker', 'teamMarker', 'soulMarker', 'setMarker', 'onceLimit',
+    'flipMarker', 'designatedAttack', 'combatRestriction', 'useRestriction',
+    'exhaustedBlock', 'alleviationTreat', 'colorSymbolTreat', 'lvTreat',
+    'burstLock', 'attackStepLock', 'survive'];
+
+  _optionalConfirmApplicable(job) {
+    const { playerIdx, clause } = job;
+    if (!this.humanPlayers.includes(playerIdx)) return false;
+    if (job.actionIndex > 0 || job.optionalResolved) return false;
+    if (job.context?.skipOptionalConfirm) return false;
+    if (!clause || clause.kind !== 'effect') return false;
+    if (!Game.OPTIONAL_TRIGGERS.includes(clause.trigger)) return false;
+    if (!clause.optional && !/してよい|てもよい/.test(clause.body || '')) return false;
+    if (!clause.actions?.length) return false;
+    if (clause.actions.every((a) => Game.STATIC_ONLY_ACTIONS.includes(a.type))) return false;
+    return true;
+  }
+
+  _maybePauseForOptional(job) {
+    if (!this._optionalConfirmApplicable(job)) return false;
+    const { playerIdx, sourceInst, clause } = job;
+    this.pendingEffectChoice = {
+      kind: 'optional',
+      playerIdx,
+      sourceCardId: sourceInst?.cardId,
+      trigger: clause.trigger,
+      actionType: clause.actions[0]?.type || 'optional',
+      label: this._clauseLabel(clause),
+      clause,
+      sourceInst,
+      job,
+      candidates: [
+        { key: 'accept', cardId: sourceInst?.cardId || null, label: '發動' },
+        { key: 'decline', cardId: sourceInst?.cardId || null, label: '不發動' },
+      ],
+      remaining: 1,
+      optional: true,
+      chosenKeys: [],
+    };
+    return true;
+  }
+
+  // server action 'resolve-optional' 入口。accept 續跑該 clause actions
+  // （之後可能再暫停選目標/search/chooseEffect）；decline 跳過整條 clause
+  // 並續跑佇列（含 afterEffectQueue 回呼，如戰鬥結算）。
+  resolveOptionalChoice(playerIdx, accept) {
+    const pending = this.pendingEffectChoice;
+    if (!pending || pending.kind !== 'optional') {
+      throw new Error('目前沒有等待確認的可選效果');
+    }
+    if (pending.playerIdx !== playerIdx) throw new Error('不是你確認效果發動的時機');
+    const job = pending.job || this.effectQueue[0];
+    this.pendingEffectChoice = null;
+    if (accept) {
+      if (job) job.optionalResolved = true;
+      this.log.push({ type: 'effect-accepted', player: playerIdx, cardId: pending.sourceCardId, action: pending.actionType });
+    } else {
+      const idx = job ? this.effectQueue.indexOf(job) : -1;
+      if (idx !== -1) this.effectQueue.splice(idx, 1);
+      this.log.push({ type: 'effect-declined', player: playerIdx, cardId: pending.sourceCardId, action: pending.actionType });
+    }
+    this._processEffects();
+    return null;
+  }
+
+  // ---- 批次29：chooseEffect 選項（次の効果の内どれか1つを発揮する）----
+  // 解析後全卡池只有 2 條款帶 chooseEffect，兩種型態都支援：
+  //   (a) 後續 ■ 子條款型（CB17-065）：選項是同卡後續 raw 以 ■ 開頭的條款
+  //   (b) 同條款內文型（BSC28-CP02）：「…発揮する。」後每句是一個選項，
+  //       句首「N体以上：」為系統體數門檻，依場上該系統體數過濾可選項
+  // AI 維持既有自動行為（第一選項，見 case 'chooseEffect' 與解析器截斷）。
+  _chooseEffectOptions(playerIdx, sourceInst, clause) {
+    if (!sourceInst) return { options: [], extracted: 0 };
+    const clauses = parseCardEffects(this.db.getCard(sourceInst.cardId));
+    let idx = clauses.findIndex((c) => c.body === clause.body
+      && c.trigger === clause.trigger);
+    if (idx === -1) idx = clauses.findIndex((c) => c.body === clause.body);
+    const options = [];
+    if (idx !== -1) {
+      for (let j = idx + 1; j < clauses.length; j++) {
+        if (!/^■/.test((clauses[j].raw || '').trim())) break;
+        if (!clauses[j].actions.length) continue;
+        options.push({
+          key: `option:${options.length}`,
+          cardId: sourceInst.cardId,
+          label: this._clauseLabel(clauses[j]),
+          clause: { ...clauses[j], trigger: clause.trigger, optional: false },
+        });
+      }
+    }
+    if (options.length < 2) {
+      const m = (clause.body || '').match(/次の効果の内どれか\d+つを発揮する。(.*)$/s);
+      if (m) {
+        const fam = (clause.body.match(/系統[:：]?「([^」]+)」/) || [])[1];
+        const famCount = fam
+          ? this._p(playerIdx).field
+            .filter((c) => this._instanceFamilies(c).includes(fam)).length
+          : null;
+        const sentences = m[1].split('。').map((s) => s.trim()).filter(Boolean);
+        const inline = [];
+        for (const sentence of sentences) {
+          const cond = sentence.match(/^(\d+)体以上[:：](.*)$/);
+          const text = cond ? cond[2] : sentence;
+          const actions = parseActions({ body: text })
+            .filter((a) => a.type !== 'chooseEffect');
+          if (!actions.length) continue;
+          const minCount = cond ? Number(cond[1]) : null;
+          inline.push({
+            key: `option:${inline.length}`,
+            cardId: sourceInst.cardId,
+            label: `${minCount != null ? `${minCount}體以上：` : ''}${actions.map((a) => this._actionLabel(a)).join('＋')}`,
+            clause: { ...clause, body: sentence, actions, optional: false },
+            eligible: minCount == null || famCount == null || famCount >= minCount,
+          });
+        }
+        if (inline.length >= 2) {
+          return {
+            options: inline.filter((o) => o.eligible),
+            extracted: inline.length,
+          };
+        }
+      }
+    }
+    return { options, extracted: options.length };
+  }
+
+  // 回傳 'pending'（暫停等選）/'skip'（有選項但皆未達門檻，整條不結算）/false。
+  _maybePauseForChooseEffect(job) {
+    const { playerIdx, sourceInst, clause } = job;
+    if (!this.humanPlayers.includes(playerIdx)) return false;
+    if (job.actionIndex > 0 || job.chooseResolved) return false;
+    if (!clause?.actions?.some((a) => a.type === 'chooseEffect')) return false;
+    // 只攔截解析器的兩種型態：chooseEffect 為唯一 action，或
+    // [第一選項 action, chooseEffect] 截斷型（避免吃掉選項前的前置動作）。
+    const types = clause.actions.map((a) => a.type);
+    const isSole = types.length === 1;
+    const isTruncated = types.length === 2 && types[1] === 'chooseEffect';
+    if (!isSole && !isTruncated) return false;
+    const { options, extracted } = this._chooseEffectOptions(playerIdx, sourceInst, clause);
+    if (extracted >= 2 && options.length === 0) {
+      this.log.push({ type: 'effect-skipped', player: playerIdx, cardId: sourceInst?.cardId, action: 'chooseEffect', reason: 'no-eligible-option' });
+      return 'skip';
+    }
+    if (options.length < 2) return false; // 選項不足，維持既有自動結算
+    this.pendingEffectChoice = {
+      kind: 'chooseEffect',
+      playerIdx,
+      sourceCardId: sourceInst?.cardId,
+      trigger: clause.trigger,
+      actionType: 'chooseEffect',
+      label: '選擇效果',
+      clause,
+      sourceInst,
+      job,
+      candidates: options,
+      remaining: 1,
+      optional: !!clause.optional,
+      chosenKeys: [],
+    };
+    return 'pending';
+  }
+
+  // 條款結算前暫停檢查（optional 確認 → chooseEffect 選項），供
+  // _processEffects 在 effectUsePay 與 actions 之前呼叫。
+  _maybePauseForClause(job) {
+    if (job.actionIndex > 0) return false;
+    if (this._maybePauseForOptional(job)) return 'pending';
+    return this._maybePauseForChooseEffect(job);
+  }
+
+  // ---- 批次29：search 選牌 ----
+  // 既有 search 語意：從牌庫挑符合規格（family/color/cost/bp）的卡 1 張
+  // 加入手牌，找不到抽 1。action.count 多半是開啟張數而非拿取張數
+  // （parseTargetSpec 取內文第一個 N枚），拿取張數由內文
+  // 「N枚(まで)を手札に加える」判定，預設 1。
+  // 人類玩家：有開啟句（デッキ上からN枚オープン）時候選限開啟卡，
+  // 未選卡依內文回牌庫底/破棄（無記載則留牌庫頂，維持既有行為）；
+  // 無開啟句時候選為全牌庫符合卡（真搜尋）。AI 維持既有自動挑法
+  // （全牌庫費用最高），不暫停。
+  _searchPlan(clause, action) {
+    const body = clause.body || '';
+    const openM = body.match(/デッキ(?:を|の)?上から(\d+)枚(?:まで)?を?オープン/);
+    let openCount = null;
+    if (openM) {
+      // enhance/textReplace 把加成寫進 action.openCount（以 1 為基準），
+      // 換算成開啟張數的增量疊到內文開啟數上。
+      const bonus = Math.max(0, (action.openCount || 1) - 1);
+      openCount = Number(openM[1]) + bonus;
+    } else if (action.openCount) {
+      openCount = action.openCount;
+    }
+    const pickM = body.match(/(\d+)枚(まで)?(?:を|ずつを)?手札に加える/);
+    const pickOptional = !!(pickM && pickM[2])
+      || /好きなだけ[^。]*手札に加える/.test(body);
+    const all = !!action.all && /すべて[^。]*手札に加える/.test(body);
+    const leftover = /残ったカードは破棄|残りは[^。]*破棄/.test(body) ? 'trash'
+      : /残りは[^。]*デッキの下|残ったカードは[^。]*デッキの下|オープンしたカードは[^。]*デッキの下/.test(body) ? 'bottom'
+        : null;
+    return {
+      openCount,
+      pickCount: pickM ? Number(pickM[1]) : 1,
+      pickOptional,
+      all,
+      leftover,
+    };
+  }
+
+  _searchCandidates(playerIdx, action, plan, chosenCount = 0) {
+    const p = this._p(playerIdx);
+    const poolSize = plan.openCount != null
+      ? Math.max(0, Math.min(plan.openCount - chosenCount, p.deck.length))
+      : p.deck.length;
+    return p.deck.slice(0, poolSize)
+      .map((cardId, i) => ({
+        key: `search:${i}`, cardId, zone: 'deck', index: i,
+        label: this._cardLabel(cardId),
+      }))
+      .filter(({ cardId }) => {
+        const card = this.db.getCard(cardId);
+        if (action.name && !card.name.includes(action.name)) return false;
+        if (action.nameContains && !card.name.includes(action.nameContains)) return false;
+        return this._matchesSpec({ cardId, cores: [] }, action);
+      });
+  }
+
+  _applySearchPick(playerIdx, sourceInst, clause, candidate, plan, chosenCount) {
+    const p = this._p(playerIdx);
+    const poolSize = plan.openCount != null
+      ? Math.max(0, Math.min(plan.openCount - chosenCount, p.deck.length))
+      : p.deck.length;
+    let idx = candidate.index;
+    if (idx >= poolSize || p.deck[idx] !== candidate.cardId) {
+      idx = p.deck.slice(0, poolSize).indexOf(candidate.cardId);
+    }
+    if (idx === -1) return false;
+    p.deck.splice(idx, 1);
+    p.hand.push(candidate.cardId);
+    this._bumpEvent('handAdded', playerIdx, 1, candidate.cardId);
+    this._bumpEvent('placed', playerIdx, 1, candidate.cardId);
+    this._lastOpenedCard = this._lastOpenedCard || {};
+    this._lastOpenedCard[playerIdx] = { cardId: candidate.cardId, turn: this.turnCounter };
+    this.log.push({
+      type: 'effect', player: playerIdx, cardId: sourceInst?.cardId,
+      trigger: clause.trigger, action: 'search', target: candidate.cardId,
+    });
+    return true;
+  }
+
+  _finishSearchLeftover(playerIdx, sourceInst, clause, plan, chosenCount) {
+    if (plan.openCount == null || !plan.leftover) return;
+    const p = this._p(playerIdx);
+    const count = Math.max(0, Math.min(plan.openCount - chosenCount, p.deck.length));
+    if (!count) return;
+    const cards = p.deck.splice(0, count);
+    if (plan.leftover === 'trash') p.cardTrash.push(...cards);
+    else p.deck.push(...cards);
+    this.log.push({
+      type: 'search-leftover', player: playerIdx, cardId: sourceInst?.cardId,
+      trigger: clause.trigger, action: 'search', count, leftover: plan.leftover,
+    });
+  }
+
+  _resolveSearch(playerIdx, sourceInst, clause, action) {
+    const p = this._p(playerIdx);
+    const logEffect = (extra = {}) => this.log.push({
+      type: 'effect', player: playerIdx, cardId: sourceInst?.cardId,
+      trigger: clause.trigger, action: 'search', ...extra,
+    });
+    // 批次16：手札增益封鎖時搜尋不入手
+    if (this._handGainLocked(playerIdx)) {
+      logEffect({ count: 0, blockedByProtection: true });
+      return undefined;
+    }
+    if (!this.humanPlayers.includes(playerIdx)) {
+      // AI 維持既有自動挑法：全牌庫符合規格費用最高（簡單 AI 有時隨機），
+      // 找不到抽 1，未選卡不動。
+      const candidates = p.deck
+        .map((id, i) => ({ id, i, card: this.db.getCard(id) }))
+        .filter(({ card }) => this._matchesSpec({ cardId: card.id, cores: [] }, action))
+        .sort((a, b) => b.card.cost - a.card.cost);
+      const pick = this.aiDifficulties?.[playerIdx] === 'easy' && candidates.length > 1 && this.rng() < 0.6
+        ? candidates[Math.floor(this.rng() * candidates.length)]
+        : candidates[0];
+      if (pick) {
+        p.deck.splice(pick.i, 1);
+        p.hand.push(pick.id);
+        this._bumpEvent('handAdded', playerIdx, 1, pick.id);
+        this._bumpEvent('placed', playerIdx, 1, pick.id);
+        this._lastOpenedCard = this._lastOpenedCard || {};
+        this._lastOpenedCard[playerIdx] = { cardId: pick.id, turn: this.turnCounter };
+        logEffect({ target: pick.id });
+      } else {
+        this._drawCard(playerIdx, 1);
+        logEffect({ count: 1 });
+      }
+      return undefined;
+    }
+    const plan = this._searchPlan(clause, action);
+    const candidates = this._searchCandidates(playerIdx, action, plan, 0);
+    if (plan.all) {
+      let chosen = 0;
+      for (const cand of [...candidates]) {
+        if (this._applySearchPick(playerIdx, sourceInst, clause, cand, plan, chosen)) chosen++;
+      }
+      this._finishSearchLeftover(playerIdx, sourceInst, clause, plan, chosen);
+      if (!chosen) logEffect({ count: 0 });
+      return undefined;
+    }
+    const remaining = Math.min(plan.pickCount, candidates.length);
+    if (!candidates.length) {
+      if (plan.openCount != null) {
+        // 開啟後無符合卡：不入手（不套用全牌庫搜尋的抽1補償），未選卡照條款處理。
+        this._finishSearchLeftover(playerIdx, sourceInst, clause, plan, 0);
+        logEffect({ count: 0 });
+      } else {
+        this._drawCard(playerIdx, 1);
+        logEffect({ count: 1 });
+      }
+      return undefined;
+    }
+    if (candidates.length <= remaining && !plan.pickOptional) {
+      // 沒得選（必選且候選不超過拿取數）：自動全拿，不暫停。
+      let chosen = 0;
+      for (const cand of candidates.slice(0, remaining)) {
+        if (this._applySearchPick(playerIdx, sourceInst, clause, cand, plan, chosen)) chosen++;
+      }
+      this._finishSearchLeftover(playerIdx, sourceInst, clause, plan, chosen);
+      return undefined;
+    }
+    this.pendingEffectChoice = {
+      kind: 'search',
+      playerIdx,
+      sourceCardId: sourceInst?.cardId,
+      trigger: clause.trigger,
+      actionType: 'search',
+      label: this._actionLabel(action),
+      action,
+      clause,
+      sourceInst,
+      candidates,
+      remaining,
+      optional: plan.pickOptional,
+      chosenKeys: [],
+      search: { plan, chosenCount: 0 },
+    };
+    return 'pending';
+  }
+
   chooseEffectTarget(playerIdx, targetKey) {
     const pending = this.pendingEffectChoice;
     if (!pending) throw new Error('目前沒有等待選擇的效果');
     if (pending.playerIdx !== playerIdx) throw new Error('不是你選擇效果目標的時機');
+    const kind = pending.kind || 'target';
+    if (kind === 'optional') {
+      if (targetKey !== 'accept' && targetKey !== 'decline') {
+        throw new Error('不合法的效果目標');
+      }
+      return this.resolveOptionalChoice(playerIdx, targetKey === 'accept');
+    }
     const candidate = pending.candidates.find((c) => c.key === targetKey);
     if (!candidate) throw new Error('不合法的效果目標');
+    if (kind === 'chooseEffect') {
+      const job = pending.job || this.effectQueue[0];
+      this.pendingEffectChoice = null;
+      if (job) {
+        job.clause = candidate.clause;
+        job.actionIndex = 0;
+        job.chooseResolved = true;
+        job.optionalResolved = true;
+      }
+      this.log.push({ type: 'effect-chosen', player: playerIdx, cardId: pending.sourceCardId, action: 'chooseEffect', label: candidate.label });
+      this._processEffects();
+      return null;
+    }
+    if (kind === 'search') {
+      const { plan } = pending.search;
+      const chosenBefore = pending.search.chosenCount;
+      if (!this._applySearchPick(playerIdx, pending.sourceInst, pending.clause,
+        candidate, plan, chosenBefore)) {
+        throw new Error('不合法的效果目標');
+      }
+      pending.chosenKeys.push(targetKey);
+      pending.search.chosenCount++;
+      pending.remaining--;
+      pending.candidates = this._searchCandidates(playerIdx, pending.action,
+        plan, pending.search.chosenCount);
+      if (pending.remaining > 0 && pending.candidates.length) return pending;
+      this._finishSearchLeftover(playerIdx, pending.sourceInst, pending.clause,
+        plan, pending.search.chosenCount);
+      this.pendingEffectChoice = null;
+      const job = this.effectQueue[0];
+      if (job) job.actionIndex++;
+      this._processEffects();
+      return null;
+    }
     this._applyOneTarget(playerIdx, pending.sourceInst, pending.clause, pending.action, candidate);
     pending.chosenKeys.push(targetKey);
     pending.remaining--;
     pending.candidates = this._choiceCandidates(playerIdx, pending.sourceInst, pending.action)
+      .map((c) => ({ ...c, label: c.label || this._cardLabel(c.cardId) }))
       .filter((c) => !pending.chosenKeys.includes(c.key));
     if (pending.remaining > 0 && pending.candidates.length) return pending;
     this.pendingEffectChoice = null;
@@ -6757,7 +7262,27 @@ export class Game {
     const pending = this.pendingEffectChoice;
     if (!pending) throw new Error('目前沒有等待選擇的效果');
     if (pending.playerIdx !== playerIdx) throw new Error('不是你選擇效果目標的時機');
+    const kind = pending.kind || 'target';
+    if (kind === 'optional') {
+      // 相容既有 UI/測試：skip 可選確認＝不發動。
+      return this.resolveOptionalChoice(playerIdx, false);
+    }
     if (!pending.optional && pending.chosenKeys.length === 0) throw new Error('這個效果必須選擇目標');
+    if (kind === 'chooseEffect') {
+      // 可選的選擇效果略過＝整條 clause 不結算。
+      const job = pending.job || this.effectQueue[0];
+      this.pendingEffectChoice = null;
+      const idx = job ? this.effectQueue.indexOf(job) : -1;
+      if (idx !== -1) this.effectQueue.splice(idx, 1);
+      this.log.push({ type: 'effect-skipped', player: playerIdx, cardId: pending.sourceCardId, action: pending.actionType });
+      this._processEffects();
+      return null;
+    }
+    if (kind === 'search') {
+      // 少選/不選結束：未選的開啟卡依條款回牌庫底/破棄。
+      this._finishSearchLeftover(playerIdx, pending.sourceInst, pending.clause,
+        pending.search.plan, pending.search.chosenCount);
+    }
     this.pendingEffectChoice = null;
     const job = this.effectQueue[0];
     if (job) job.actionIndex++;
@@ -6782,7 +7307,7 @@ export class Game {
         const card = this.db.getCard(soul.cardId);
         const instance = { uid: soul.uid, cardId: soul.cardId, cores: [], summonedTurn: this.turnNumber, exhausted: false, blockedThisTurn: false, attackedThisTurn: false, awakened: false, summonedByEffect: true, summonedFrom: 'soul', summonedStep: this.currentStep, kourinStack: [soul.cardId] };
         const placed = Math.min(this._minCoresRequired(card), p.reserve);
-        p.reserve -= placed;
+        this.spendReserve(p, placed, { target: instance });
         for (let i = 0; i < placed; i++) instance.cores.push(1);
         this._placeSoulCore(p, instance);
         p.field.push(instance);
@@ -6823,8 +7348,7 @@ export class Game {
         if (action.type === 'summonPaid') {
           const pay = action.payCost ?? this.db.getCard(candidate.cardId).cost;
           if (p.reserve < pay) { zone.splice(idx, 0, candidate.cardId); return; }
-          p.reserve -= pay;
-          p.coreTrash += pay;
+          this.spendReserve(p, pay, { to: 'trash' });
         }
         // 批次16：自身除外/據點核心支付/魂核心召喚費用
         if (action.exileSelf && sourceInst) {
@@ -6841,15 +7365,13 @@ export class Game {
         }
         if (action.soulPay) {
           if (p.soulCoreInReserve !== false && p.reserve > 0) {
-            p.reserve -= 1;
-            p.coreTrash += 1;
-            this._setSoulCoreLocation(p, 'trash');
+            this.spendReserve(p, 1, { to: 'trash', soul: true });
           }
         }
         const card = this.db.getCard(candidate.cardId);
         const instance = { uid: nextUid(), cardId: candidate.cardId, cores: [], summonedTurn: this.turnNumber, exhausted: false, blockedThisTurn: false, attackedThisTurn: false, awakened: false, summonedByEffect: true, summonedFrom: candidate.zone, summonedStep: this.currentStep, paidFullCost: action.type === 'summonPaid' && (action.payCost ?? this.db.getCard(candidate.cardId).cost) >= this.db.getCard(candidate.cardId).cost, kourinStack: [candidate.cardId] };
         const placed = Math.min(this._minCoresRequired(card), p.reserve);
-        p.reserve -= placed;
+        this.spendReserve(p, placed, { target: instance });
         for (let i = 0; i < placed; i++) instance.cores.push(1);
         if (/疲労状態で召喚/.test(clause.body) || action.exhausted) instance.exhausted = true;
         this._placeSoulCore(p, instance);
@@ -7233,7 +7755,7 @@ export class Game {
           if (ti !== -1) p.cardTrash.splice(ti, 1);
           const instance = { uid: nextUid(), cardId: sourceInst.cardId, cores: [], summonedTurn: this.turnNumber, exhausted: false, blockedThisTurn: false, attackedThisTurn: false, awakened: false, summonedByEffect: true, summonedFrom: 'trash', summonedStep: this.currentStep, kourinStack: [sourceInst.cardId] };
           const placed = Math.min(this._minCoresRequired(card), p.reserve);
-          p.reserve -= placed;
+          this.spendReserve(p, placed, { target: instance });
           for (let i = 0; i < placed; i++) instance.cores.push(1);
           p.field.push(instance);
           logEffect({ target: sourceInst.cardId });
@@ -7317,6 +7839,16 @@ export class Game {
       else if (action.dest === 'life') { p.life += moved; if (moved) this._bumpEvent('lifeGained', playerIdx, moved); }
       else if (action.dest === 'trash') p.coreTrash += moved;
       logEffect({ count: moved });
+      return undefined;
+    }
+
+    // 批次29：search 條款的「残りはデッキの下に戻す」被解析成
+    // bottomDeck(own)（此型 306 條款），那是未選開啟卡的去向、不是把自己
+    // 場上精靈回牌庫底；未選卡已由 _resolveSearch 的 leftover 處理
+    // （人類），AI 則維持未選卡不動。此 action 直接略過，避免誤彈場上卡。
+    if (action.type === 'bottomDeck' && action.side === 'own'
+        && clause.actions.some((a) => a.type === 'search')
+        && /残りは[^。]*デッキの下|残ったカードは[^。]*デッキの下|オープンしたカードは[^。]*デッキの下/.test(clause.body || '')) {
       return undefined;
     }
 
@@ -7512,7 +8044,7 @@ export class Game {
             this._bumpEvent('lifeGained', oppIdx, gainN);
           } else if (redirectDest === 'oppReserveOracle') {
             const fromOpp = Math.min(gainN, opp.reserve);
-            opp.reserve -= fromOpp;
+            this.spendReserve(opp, fromOpp, { to: 'transfer' });
             p.reserve += fromOpp;
             gainN = fromOpp;
           } else {
@@ -7585,17 +8117,14 @@ export class Game {
         // 批次16：自分のリザーブを好きなだけトラッシュに置き、同じ数だけ相手も
         if (action.equalOwnReserve) {
           const ownMoved = p.reserve;
-          p.coreTrash += ownMoved;
-          p.reserve = 0;
+          this.spendReserve(p, ownMoved, { to: 'trash' });
           const removedEq = Math.min(ownMoved, opp.reserve);
-          opp.reserve -= removedEq;
-          opp.coreTrash += removedEq;
+          this.spendReserve(opp, removedEq, { to: 'trash' });
           logEffect({ count: removedEq });
           break;
         }
         const removed = Math.min(action.count, opp.reserve);
-        opp.reserve -= removed;
-        opp.coreTrash += removed;
+        this.spendReserve(opp, removed, { to: 'trash' });
         logEffect({ count: removed });
         break;
       }
@@ -7645,8 +8174,7 @@ export class Game {
               logEffect({ count: 0, blockedByProtection: true });
               break;
             }
-            p.reserve -= payDue;
-            p.coreTrash += payDue;
+            this.spendReserve(p, payDue, { to: 'trash' });
           }
         }
         let millN = action.count;
@@ -7684,34 +8212,9 @@ export class Game {
           { milledCards: milled });
         break;
       }
-      case 'search': {
-        // 批次16：手札增益封鎖時搜尋不入手
-        if (this._handGainLocked(playerIdx)) {
-          logEffect({ count: 0, blockedByProtection: true });
-          break;
-        }
-        const candidates = p.deck
-          .map((id, i) => ({ id, i, card: this.db.getCard(id) }))
-          .filter(({ card }) => this._matchesSpec({ cardId: card.id, cores: [] }, action))
-          .sort((a, b) => b.card.cost - a.card.cost);
-        // 簡單 AI 搜尋時有時隨機拿一張（次優）；普通/困難拿費用最高的
-        const pick = this.aiDifficulties?.[playerIdx] === 'easy' && candidates.length > 1 && this.rng() < 0.6
-          ? candidates[Math.floor(this.rng() * candidates.length)]
-          : candidates[0];
-        if (pick) {
-          p.deck.splice(pick.i, 1);
-          p.hand.push(pick.id);
-          this._bumpEvent('handAdded', playerIdx, 1, pick.id);
-          this._bumpEvent('placed', playerIdx, 1, pick.id);
-          this._lastOpenedCard = this._lastOpenedCard || {};
-          this._lastOpenedCard[playerIdx] = { cardId: pick.id, turn: this.turnCounter };
-          logEffect({ target: pick.id });
-        } else {
-          this._drawCard(playerIdx, 1);
-          logEffect({ count: 1 });
-        }
-        break;
-      }
+      case 'search':
+        // 批次29：人類玩家選牌暫停（kind:'search'），AI 自動挑（見 _resolveSearch）。
+        return this._resolveSearch(playerIdx, sourceInst, clause, action);
       case 'discardOpponentHand': {
         if (this._handProtected(oppIdx)) { logEffect({ count: 0, blockedByProtection: true }); break; }
         // 批次10：手元破棄枚數依場上魔法/Brave數
@@ -7982,13 +8485,11 @@ export class Game {
         // 批次16：支付核心/費用、手牌/牌庫爆發即時發動
         if (action.payCores) {
           const pay = Math.min(action.payCores, p.reserve);
-          p.reserve -= pay;
-          p.coreTrash += pay;
+          this.spendReserve(p, pay, { to: 'trash' });
         }
         if (action.payCost) {
           const pay = Math.min(action.payCost, p.reserve);
-          p.reserve -= pay;
-          p.coreTrash += pay;
+          this.spendReserve(p, pay, { to: 'trash' });
         }
         if (action.fromHand) {
           // 批次16：手札のバーストすべて発動（count 99）も順に発動
@@ -8764,7 +9265,7 @@ export class Game {
           host.kourinStack = [...(host.kourinStack || []), cardId];
           host.cardId = cardId;
           host.awakened = false;
-          if (p.reserve >= 1) { p.reserve -= 1; host.cores.push(1); }
+          if (p.reserve >= 1) { this.spendReserve(p, 1, { target: host }); host.cores.push(1); }
           logEffect({ target: cardId });
           this._bumpEvent('kourin', playerIdx, 1, cardId);
           this._fireEffects(playerIdx, host, ['kourin', 'summonOrKourin', 'kourinOrAttack']);
@@ -8850,7 +9351,7 @@ export class Game {
               this._setSoulCoreLocation(p, 'trash');
               p.coreTrash += 1;
               kourinHost.soulCore = false;
-            } else if (p.reserve >= 1) { p.reserve -= 1; kourinHost.cores.push(1); }
+            } else if (p.reserve >= 1) { this.spendReserve(p, 1, { target: kourinHost }); kourinHost.cores.push(1); }
             this._bumpEvent('kourin', playerIdx, 1, cardId);
             logEffect({ target: cardId });
             this._fireEffects(playerIdx, kourinHost, ['kourin', 'summonOrKourin', 'kourinOrAttack']);
@@ -8904,7 +9405,7 @@ export class Game {
             p.coreTrash + p.reserve);
           const fromTrash = Math.min(placed, p.coreTrash);
           p.coreTrash -= fromTrash;
-          p.reserve -= (placed - fromTrash);
+          this.spendReserve(p, placed - fromTrash, { target: instance });
           for (let i = 0; i < Math.max(1, placed); i++) instance.cores.push(1);
           p.field.push(instance);
           logEffect({ target: cardId, clone: true });
@@ -8955,7 +9456,7 @@ export class Game {
           const fromTrash = Math.min(excess, pl.coreTrash);
           pl.coreTrash -= fromTrash; excess -= fromTrash;
           const fromReserve = Math.min(excess, pl.reserve);
-          pl.reserve -= fromReserve; excess -= fromReserve;
+          this.spendReserve(pl, fromReserve, { to: 'exile' }); excess -= fromReserve;
           const sorted = [...pl.field].sort((a, b) => b.cores.length - a.cores.length);
           for (const c of sorted) {
             while (excess > 0 && c.cores.length > this._minCoresRequired(this.db.getCard(c.cardId))) {
@@ -9104,7 +9605,7 @@ export class Game {
           };
           const placed = Math.min(action.keepCore || this._minCoresRequired(c),
             p.reserve);
-          p.reserve -= placed;
+          this.spendReserve(p, placed, { target: instance });
           for (let k = 0; k < Math.max(1, placed); k++) instance.cores.push(1);
           p.field.push(instance);
           revived++;
@@ -9341,7 +9842,9 @@ export class Game {
         break;
       }
       case 'chooseEffect': {
-        // 次の効果の内どれか1つ：同條款内選択肢は解析器已只留第一個；
+        // 次の効果の内どれか1つ：人類玩家已在條款結算前暫停選項
+        // （kind:'chooseEffect'，見 _maybePauseForChooseEffect），走到這裡
+        // 的是 AI／選項不足的自動結算：同條款内選択肢は解析器已只留第一個；
         // 後続子條款型（■選択肢）自動選第一個子條款排入結算。
         if (sourceInst && clause.actions.length === 1) {
           const clauses = parseCardEffects(this.db.getCard(sourceInst.cardId));
@@ -9349,7 +9852,10 @@ export class Game {
           const option = idx === -1 ? null
             : clauses.slice(idx + 1).find((c) => c.actions.length
               && !c.actions.some((a) => a.type === 'chooseEffect'));
-          if (option) this._enqueueClause(playerIdx, sourceInst, option);
+          if (option) {
+            this._enqueueClause(playerIdx, sourceInst, option,
+              { skipOptionalConfirm: true });
+          }
         }
         logEffect({});
         break;
@@ -9427,7 +9933,7 @@ export class Game {
             summonedByEffect: true, kourinStack: [sourceInst.cardId],
           };
           const placed = Math.min(this._minCoresRequired(card), p.reserve);
-          p.reserve -= placed;
+          this.spendReserve(p, placed, { target: instance });
           for (let i = 0; i < placed; i++) instance.cores.push(1);
           p.field.push(instance);
           logEffect({ target: sourceInst.cardId });
@@ -9457,7 +9963,7 @@ export class Game {
     if (!['spirit', 'ultimate', 'brave', 'nexus'].includes(card.type)) return false;
     const instance = { uid: nextUid(), cardId, cores: [], summonedTurn: this.turnNumber, exhausted: false, blockedThisTurn: false, attackedThisTurn: false, awakened: false, summonedByEffect: true, kourinStack: [cardId] };
     const placed = Math.min(this._minCoresRequired(card), p.reserve);
-    p.reserve -= placed;
+    this.spendReserve(p, placed, { target: instance });
     for (let i = 0; i < placed; i++) instance.cores.push(1);
     this._placeSoulCore(p, instance);
     p.field.push(instance);
@@ -9538,12 +10044,14 @@ export class Game {
     const fromHost = Math.min(minCores, host.cores.length);
     host.cores.splice(0, fromHost);
     const fromReserve = Math.min(minCores - fromHost, p.reserve);
-    p.reserve -= fromReserve;
+    const instance = { uid: brave.uid, cardId: brave.cardId, cores: Array(fromHost + fromReserve).fill(1), summonedTurn: this.turnNumber, exhausted: host.exhausted, blockedThisTurn: false, attackedThisTurn: false, awakened: false, kourinStack: [brave.cardId] };
+    const { usedSoul } = this.spendReserve(p, fromReserve, { target: instance });
     if (fromHost + fromReserve < minCores) {
+      if (usedSoul) this._setSoulCoreLocation(p, 'trash');
       p.cardTrash.push(brave.cardId);
       return;
     }
-    p.field.push({ uid: brave.uid, cardId: brave.cardId, cores: Array(fromHost + fromReserve).fill(1), summonedTurn: this.turnNumber, exhausted: host.exhausted, blockedThisTurn: false, attackedThisTurn: false, awakened: false, kourinStack: [brave.cardId] });
+    p.field.push(instance);
     this.log.push({ type: 'brave-separate-effect', player: ownerIdx, cardId: brave.cardId });
     this._vanishIfBelowMinLevel(ownerIdx, host.uid);
   }
@@ -9707,14 +10215,15 @@ export class Game {
     const fromHost = Math.min(minCores, host.cores.length);
     host.cores.splice(0, fromHost);
     const fromReserve = Math.min(minCores - fromHost, p.reserve);
-    p.reserve -= fromReserve;
     const placed = fromHost + fromReserve;
+    const instance = { uid: brave.uid, cardId: brave.cardId, cores: Array(placed).fill(1), summonedTurn: this.turnNumber, exhausted: host.exhausted, blockedThisTurn: false, attackedThisTurn: false, awakened: false, kourinStack: [brave.cardId] };
+    const { usedSoul } = this.spendReserve(p, fromReserve, { target: instance });
     if (placed < minCores) {
+      if (usedSoul) this._setSoulCoreLocation(p, 'trash');
       p.cardTrash.push(brave.cardId);
       this.log.push({ type: 'brave-separate-trash', player: playerIdx, cardId: brave.cardId, hostUid });
       return null;
     }
-    const instance = { uid: brave.uid, cardId: brave.cardId, cores: Array(placed).fill(1), summonedTurn: this.turnNumber, exhausted: host.exhausted, blockedThisTurn: false, attackedThisTurn: false, awakened: false, kourinStack: [brave.cardId] };
     p.field.push(instance);
     this.log.push({ type: 'brave-separate', player: playerIdx, cardId: brave.cardId, hostUid });
     this._vanishIfBelowMinLevel(playerIdx, hostUid);
@@ -9739,8 +10248,9 @@ export class Game {
       const braveCard = this.db.getCard(brave.cardId);
       const minCores = this._minCoresRequired(braveCard);
       if (p.reserve >= minCores) {
-        p.reserve -= minCores;
-        p.field.push({ uid: brave.uid, cardId: brave.cardId, cores: Array(minCores).fill(1), summonedTurn: this.turnNumber, exhausted: hostInst.exhausted, blockedThisTurn: false, attackedThisTurn: false, awakened: false, kourinStack: [brave.cardId] });
+        const instance = { uid: brave.uid, cardId: brave.cardId, cores: Array(minCores).fill(1), summonedTurn: this.turnNumber, exhausted: hostInst.exhausted, blockedThisTurn: false, attackedThisTurn: false, awakened: false, kourinStack: [brave.cardId] };
+        this.spendReserve(p, minCores, { target: instance });
+        p.field.push(instance);
         this.log.push({ type: 'brave-stays', player: playerIdx, cardId: brave.cardId });
       } else {
         p.cardTrash.push(brave.cardId);
@@ -10245,7 +10755,7 @@ export class Game {
       }
       const instance = { uid: nextUid(), cardId, cores: [], summonedTurn: this.turnNumber, exhausted: false, blockedThisTurn: false, attackedThisTurn: false, awakened: false, summonedFrom: extra.fromZone || 'hand', summonedStep: this.currentStep, paidFullCost: finalCost >= card.cost, kourinStack: [cardId] };
       if (minCores > 0) {
-        p.reserve -= minCores;
+        this.spendReserve(p, minCores, { target: instance });
         for (let i = 0; i < minCores; i++) instance.cores.push(1);
       }
       // 批次5：疲勞狀態召喚（自身條款或場上全體條款）
@@ -10297,6 +10807,11 @@ export class Game {
     }
     // magic：依時機結算解析到的條款後進棄卻區。
     // 主要步驟可用 [メイン] 與 [フラッシュ]；攻擊步驟只能用 [フラッシュ]。
+    // 批次29 現況記錄（待官方查證、本批不改規則）：只有 [フラッシュ] 條款
+    // 的魔法（Flash-only）在自己主要步驟也可打出，且 [フラッシュ] 條款
+    // 會在主要步驟結算（下方只在攻擊步驟跳過 [メイン] 條款，主要步驟
+    // 兩種都排入）。攻擊步驟則嚴格要求有 [フラッシュ] 條款並受 Flash
+    // 優先權窗口限制（見 playCard 開頭與 _assertFlashPriority）。
     const magicClauses = parseCardEffects(card).filter((c) => c.kind === 'magicMain' || c.kind === 'magicFlash');
     p.cardTrash.push(cardId);
     this._lastMagicCard = { playerIdx, cardId, turn: this.turnCounter };
@@ -10511,7 +11026,9 @@ export class Game {
       throw new Error(`煌臨條件不符：疊放後的能量數量（${newCores.length}）不足以維持最低等級（需要 ${minCores}）`);
     }
 
-    if (!kourinWaived) p.reserve -= 1;
+    if (!kourinWaived) {
+      this.spendReserve(p, 1, lifeInstead ? { to: 'life' } : { target });
+    }
     if (lifeInstead && !kourinWaived) p.life += 1;
     p.hand.splice(handIndex, 1);
 
@@ -10574,8 +11091,7 @@ export class Game {
     if (burstSetLocked) throw new Error('效果限制：不能設置爆發');
     if (burstSetPay > 0) {
       if (p.reserve < burstSetPay) throw new Error('效果限制：設置爆發需支付儲備核心');
-      p.reserve -= burstSetPay;
-      p.coreTrash += burstSetPay;
+      this.spendReserve(p, burstSetPay, { to: 'trash' });
     }
     p.hand.splice(handIndex, 1);
     const instance = { uid: nextUid(), cardId };
@@ -10679,7 +11195,7 @@ export class Game {
     if (summonSelf && ['spirit', 'ultimate', 'brave', 'nexus'].includes(card.type)) {
       const instance = { uid: nextUid(), cardId: b.cardId, cores: [], summonedTurn: this.turnNumber, exhausted: false, blockedThisTurn: false, attackedThisTurn: false, awakened: false, summonedByEffect: true, summonedFrom: 'burst', summonedStep: this.currentStep, kourinStack: [b.cardId] };
       const placed = Math.min(this._minCoresRequired(card), p.reserve);
-      p.reserve -= placed;
+      this.spendReserve(p, placed, { target: instance });
       for (let i = 0; i < placed; i++) instance.cores.push(1);
       p.field.push(instance);
       this._bumpEvent('summoned', playerIdx, 1, b.cardId);
@@ -10792,7 +11308,7 @@ export class Game {
     this._checkKourinCondition(card, target);
     if (p.reserve < 1) throw new Error('預備區沒有核心，無法契約煌臨');
     p.soulStateZone.splice(idx, 1);
-    p.reserve -= 1;
+    this.spendReserve(p, 1, { target });
     target.cores.push(1);
     target.kourinStack = [...(target.kourinStack || [target.cardId]), soul.cardId];
     const oldCardId = target.cardId;
@@ -10827,7 +11343,7 @@ export class Game {
     this._payCost(playerIdx, finalCost);
     const instance = { uid: soul.uid, cardId: soul.cardId, cores: [], summonedTurn: this.turnNumber, exhausted: false, blockedThisTurn: false, attackedThisTurn: false, awakened: false, kourinStack: [soul.cardId] };
     if (minCores > 0) {
-      p.reserve -= minCores;
+      this.spendReserve(p, minCores, { target: instance });
       for (let i = 0; i < minCores; i++) instance.cores.push(1);
     }
     p.field.push(instance);
@@ -10910,7 +11426,7 @@ export class Game {
     p.hand.splice(handIndex, 1);
     const instance = { uid: nextUid(), cardId, cores: [], summonedTurn: this.turnNumber, exhausted: false, blockedThisTurn: false, attackedThisTurn: false, awakened: false, summonedByEffect: true, summonedFrom: 'manifest', summonedStep: this.currentStep, kourinStack: [cardId] };
     if (minCores > 0) {
-      p.reserve -= minCores;
+      this.spendReserve(p, minCores, { target: instance });
       for (let i = 0; i < minCores; i++) instance.cores.push(1);
     }
     p.field.push(instance);
@@ -11257,7 +11773,7 @@ export class Game {
           if ((cm = body.match(/コア(\d+)個を(?:自分の)?トラッシュに置くことで/))) {
             const n = Number(cm[1]);
             if (p.reserve < n) continue;
-            p.reserve -= n; p.coreTrash += n;
+            this.spendReserve(p, n, { to: 'trash' });
           } else if ((cm = body.match(/煌臨元カード(\d+)枚を破棄することで/))) {
             if ((inst.kourinStack?.length || 1) <= Number(cm[1])) continue;
             for (let i = 0; i < Number(cm[1]); i++) p.cardTrash.push(inst.kourinStack.shift());
@@ -11328,8 +11844,7 @@ export class Game {
 
     // Encore：可支付1核心讓卡片回手牌而非棄卻區（自動嘗試，核心不足則進棄卻區）
     if ((card.keywords || []).includes('encore') && p.reserve >= 1) {
-      p.reserve -= 1;
-      p.coreTrash += 1;
+      this.spendReserve(p, 1, { to: 'trash', soulCountedInReserve: false });
       p.reserve += inst.cores.length;
       if (bravesToRelease) { inst.bravedWith = bravesToRelease; this._releaseBraves(playerIdx, inst); }
       p.hand.push(inst.cardId);
@@ -11630,26 +12145,37 @@ export class Game {
       burstSetThisTurn: this.burstSetThisTurn,
       winner: this.winner,
       recentLog: this.log.slice(-10),
+      // 批次29 契約：kind（target/search/optional/chooseEffect）、playerIdx、
+      // sourceCardId、actionType、candidates（key/cardId/label）、remaining、
+      // optional。對手/觀戰者（forPlayerIdx 非選擇者）只看得到 waiting 與
+      // 公開欄位，看不到候選清單（search 候選卡面保密）。
       pendingEffectChoice: this.pendingEffectChoice ? (
         (forPlayerIdx === null || forPlayerIdx === this.pendingEffectChoice.playerIdx)
           ? {
+              kind: this.pendingEffectChoice.kind || 'target',
               playerIdx: this.pendingEffectChoice.playerIdx,
               sourceCardId: this.pendingEffectChoice.sourceCardId,
               trigger: this.pendingEffectChoice.trigger,
               actionType: this.pendingEffectChoice.actionType,
+              label: this.pendingEffectChoice.label || null,
               remaining: this.pendingEffectChoice.remaining,
               optional: this.pendingEffectChoice.optional,
               candidates: this.pendingEffectChoice.candidates.map((c) => {
                 const inst = c.uid ? this.players.flatMap((pl) => pl.field).find((x) => x.uid === c.uid) : null;
-                return { key: c.key, cardId: c.cardId, bp: c.bp ?? null, zone: c.zone || 'field',
+                return { key: c.key, cardId: c.cardId,
+                  label: c.label || this._cardLabel(c.cardId),
+                  bp: c.bp ?? null, zone: c.zone || 'field',
                   ownerIdx: c.ownerIdx ?? null, cores: inst ? inst.cores.length : null,
                   exhausted: inst ? !!inst.exhausted : null };
               }),
             }
           : {
+              kind: this.pendingEffectChoice.kind || 'target',
               playerIdx: this.pendingEffectChoice.playerIdx,
               sourceCardId: this.pendingEffectChoice.sourceCardId,
               actionType: this.pendingEffectChoice.actionType,
+              remaining: this.pendingEffectChoice.remaining,
+              optional: this.pendingEffectChoice.optional,
               waiting: true,
             }
       ) : null,
