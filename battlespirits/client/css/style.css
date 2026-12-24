@@ -2030,3 +2030,22 @@ html[data-colorblind="on"] .color-badges { display: inline-flex; }
 .effect-optional-btn { min-height: 48px; min-width: 44px; font-weight: 800; }
 .effect-optional-btn--accept { border-color: var(--accent-2); }
 .effect-option-btn { min-height: 48px; min-width: 44px; }
+
+/* ---- 批次31：卡表直式滿寬＋示範卡自製卡面 ---- */
+html, body { width: 100%; max-width: 100%; }
+main, .tab-panel, .toolbar, .adv-filter, .offline-art-pack, .bs-card-grid { width: 100%; max-width: 100%; }
+.toolbar input[type="search"], .toolbar select { min-width: 0; max-width: 100%; text-overflow: ellipsis; }
+.adv-filter input, .adv-filter select { min-width: 0; max-width: 100%; }
+.bs-card-art--placeholder { position: relative; overflow: hidden; border: 2px solid rgba(255,255,255,.35); color: #fff; text-shadow: 0 1px 3px rgba(0,0,0,.65); }
+.bs-card-art--placeholder::before { content: ""; position: absolute; inset: 8%; border: 1px solid rgba(255,255,255,.45); border-radius: 8px; background: radial-gradient(circle at 50% 38%, rgba(255,255,255,.38), rgba(255,255,255,0) 62%); }
+.bs-card-art--placeholder .art-icon { font-size: 34px; line-height: 1; filter: drop-shadow(0 2px 4px rgba(0,0,0,.5)); }
+.bs-card-art--placeholder .art-type { font-size: 10px; letter-spacing: .08em; opacity: .95; }
+.bs-card-art--placeholder .art-name { font-weight: 800; font-size: 13px; padding: 0 4px; }
+.bs-card-art--placeholder .art-bp { font-size: 11px; font-weight: 700; background: rgba(0,0,0,.35); border-radius: 999px; padding: 1px 8px; }
+@media (max-width: 759px) {
+  .tab-panel { padding-left: 10px; padding-right: 10px; }
+  .toolbar select, .toolbar input[type="search"] { flex: 1 1 42%; }
+  #card-set-filter { flex: 1 1 100%; }
+  .bs-card-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .bs-card { min-width: 0; }
+}

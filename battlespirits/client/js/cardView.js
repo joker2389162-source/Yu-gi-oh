@@ -20,7 +20,7 @@ function keywordLabel(k) {
 }
 
 const ELEMENT_GRADIENTS = {
-  white: 'linear-gradient(160deg,#f5f7fa,#c9d3e0)',
+  white: 'linear-gradient(160deg,#e8eef7,#8fa8c8)',
   red: 'linear-gradient(160deg,#ff8a65,#c62828)',
   yellow: 'linear-gradient(160deg,#ffe082,#f9a825)',
   blue: 'linear-gradient(160deg,#81d4fa,#1565c0)',
@@ -45,12 +45,20 @@ function placeholderGradient(card) {
   return `linear-gradient(135deg, ${stops})`;
 }
 
-function placeholderArtHtml(card, small) {
+const TYPE_ICONS = { spirit: '◆', nexus: '⬟', magic: '✦', ultimate: '★', brave: '⚔' };
+export function isDemoCard(card) {
+  return String(card?.id || '').startsWith('DEMO-') || String(card?.set || '').startsWith('DEMO');
+}
+export function placeholderArtHtml(card, small) {
   const grad = placeholderGradient(card);
   const typeLabel = TYPE_LABELS[card.type] || card.type;
-  return `<div class="bs-card-art bs-card-art--placeholder" style="background:${grad}">
-    <span class="art-type">${typeLabel}</span>
+  const icon = TYPE_ICONS[card.type] || '◆';
+  const demo = isDemoCard(card);
+  return `<div class="bs-card-art bs-card-art--placeholder${demo ? ' bs-card-art--demo' : ''}" style="background:${grad}" role="img" aria-label="${cardDisplayName(card)}（${demo ? '示範卡自製卡面' : '無官方卡圖'}）">
+    <span class="art-icon" aria-hidden="true">${icon}</span>
+    <span class="art-type">${typeLabel}${demo ? '・示範卡' : ''}</span>
     ${!small ? `<span class="art-name">${cardDisplayName(card)}</span>` : ''}
+    ${!small && card.bp != null ? `<span class="art-bp">BP ${card.bp}</span>` : ''}
   </div>`;
 }
 
@@ -58,7 +66,7 @@ function placeholderArtHtml(card, small) {
 // 使用者沒有意義，所以載入失敗時自動退回跟「沒有圖」時一樣的佔位卡框。
 if (typeof window !== 'undefined') window.__bsCardArtFallback = function bsCardArtFallback(imgEl) {
   const card = {
-    name: imgEl.dataset.cardName,
+    name: imgEl.dataset.cardName, id: imgEl.dataset.cardId, set: imgEl.dataset.cardSet, bp: imgEl.dataset.cardBp ? Number(imgEl.dataset.cardBp) : null,
     type: imgEl.dataset.cardType,
     colors: imgEl.dataset.cardColors ? imgEl.dataset.cardColors.split(',').filter(Boolean) : [],
   };
@@ -71,15 +79,18 @@ if (typeof window !== 'undefined') window.__bsCardArtFallback = function bsCardA
 // （搜尋格子/牌組小圖 low、放大圖 high）；deferSrc 時先只放 data-src，
 // 由 observeLazyCardArt 以 IntersectionObserver 接近可視範圍才真的載入
 // （搜尋頁一頁 60 張，不必讓瀏覽器自己猜 lazy 距離）。
+// 批次31 卡圖稽核（抽查 3,603 張）：官方目錄確定缺圖的 5 張，替代 URL 全測皆無，
+// 直接用自製卡面，不發注定失敗的請求。其餘 99.86% 官方 .webp 正常。
+export const MISSING_OFFICIAL_ART = new Set(['EX027', 'EX028', 'EX029', 'EX030', 'EX031']);
 export function cardArtHtml(card, { small, priority, deferSrc } = {}) {
-  if (card.image) {
+  if (card.image && !MISSING_OFFICIAL_ART.has(card.id)) {
     // 官方圖片伺服器會依 Referer 擋掉非官方網域的請求（防盜連結），
     // 不送 Referer 就能正常載入；少數卡片的圖檔本身在官方伺服器上就載不出來，
     // 這種情況用 onerror 退回佔位卡框，而不是顯示壞掉的圖示。
     const srcAttr = deferSrc ? `data-src="${card.image}"` : `src="${card.image}"`;
     const priorityAttr = priority ? ` fetchpriority="${priority}"` : '';
     return `<img class="bs-card-art" ${srcAttr} alt="${cardDisplayName(card)}" loading="lazy" decoding="async"${priorityAttr} referrerpolicy="no-referrer"
-      data-card-name="${cardDisplayName(card)}" data-card-type="${card.type}" data-card-colors="${(card.colors || []).join(',')}"
+      data-card-name="${cardDisplayName(card)}" data-card-id="${card.id || ''}" data-card-set="${card.set || ''}" data-card-bp="${card.bp ?? ''}" data-card-type="${card.type}" data-card-colors="${(card.colors || []).join(',')}"
       data-small="${small ? '1' : '0'}" onerror="window.__bsCardArtFallback(this)" />`;
   }
   return placeholderArtHtml(card, small);

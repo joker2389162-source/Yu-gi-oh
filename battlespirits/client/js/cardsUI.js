@@ -1,4 +1,10 @@
-import { renderCardCard, observeLazyCardArt } from './cardView.js';
+import { renderCardCard, observeLazyCardArt, isDemoCard } from './cardView.js';
+export { isDemoCard };
+// 示範卡預設不顯示：選了示範系列或勾選顯示示範卡才出現，避免使用者先看到無官方卡圖的佔位卡。
+export function demoCardVisible(card, { showDemo = false, setFilter = 'all' } = {}) {
+  if (!isDemoCard(card)) return true;
+  return showDemo || String(setFilter).startsWith('DEMO');
+}
 import { loadFavoriteCardIdSet, toggleFavoriteCard, loadNickname } from './profile.js';
 import { RARITY_GROUPS, rarityGroupOf, loadOwnedIds, toggleOwned, collectionProgress, collectionScore } from './collection.js';
 import {
@@ -85,7 +91,7 @@ export function initCardsTab({ db, setsData, startersData, getEditingDeckId, dec
   // 系列選單依目前卡池實際出現的 set 代碼收集；完整卡池背景載入完成後 refreshPool 重建。
   function setOptionsHtml() {
     const setCodesInPool = [...new Set(db.allCards().map((c) => c.set).filter(Boolean))].sort((a, b) =>
-      a.localeCompare(b, 'ja')
+      (a.startsWith('DEMO') - b.startsWith('DEMO')) || a.localeCompare(b, 'ja')
     );
     return setCodesInPool
       .map((code) => {
@@ -137,6 +143,7 @@ export function initCardsTab({ db, setsData, startersData, getEditingDeckId, dec
       </select>
       <label class="chk"><input type="checkbox" id="card-collab-filter" /> 只看合作卡</label>
       <label class="chk"><input type="checkbox" id="card-favorite-filter" /> ⭐ 只看收藏</label>
+      <label class="chk"><input type="checkbox" id="card-demo-filter" /> 顯示示範卡（無官方卡圖）</label>
       <label class="chk"><input type="checkbox" id="card-awoken-filter" /> 顯示轉醒背面卡（僅供查閱，不能直接加入卡組）</label>
     </div>
     <div class="adv-filter" aria-label="進階篩選：效果關鍵字、費用與 BP 範圍">
@@ -185,6 +192,7 @@ export function initCardsTab({ db, setsData, startersData, getEditingDeckId, dec
   const selectedChips = new Set();
   const sortEl = root.querySelector('#card-sort');
   const awokenEl = root.querySelector('#card-awoken-filter');
+  const demoEl = root.querySelector('#card-demo-filter');
   const rarityEl = root.querySelector('#card-rarity-filter');
   const ownedEl = root.querySelector('#card-owned-filter');
   const collectionEl = root.querySelector('#collection-book');
@@ -236,6 +244,7 @@ export function initCardsTab({ db, setsData, startersData, getEditingDeckId, dec
     advClearEl.disabled = !advancedFilterActive(advState);
     const list = db.allCards().filter((c) => {
       if (!showAwoken && c.awokenForm) return false;
+      if (!demoCardVisible(c, { showDemo: demoEl?.checked, setFilter })) return false;
       if (type !== 'all' && c.type !== type) return false;
       if (color !== 'all' && !(c.colors || []).includes(color)) return false;
       if (setFilter !== 'all' && c.set !== setFilter) return false;
@@ -265,7 +274,7 @@ export function initCardsTab({ db, setsData, startersData, getEditingDeckId, dec
     if (sortBy === 'cost') list.sort((a, b) => (a.cost ?? 0) - (b.cost ?? 0) || a.id.localeCompare(b.id));
     else if (sortBy === 'bp') list.sort((a, b) => (b.bp ?? 0) - (a.bp ?? 0) || a.id.localeCompare(b.id));
     else if (sortBy === 'name') list.sort((a, b) => (a.nameZh || a.name).localeCompare(b.nameZh || b.name, 'zh-Hant'));
-    else list.sort((a, b) => a.id.localeCompare(b.id));
+    else list.sort((a, b) => (isDemoCard(a) - isDemoCard(b)) || a.id.localeCompare(b.id));
 
     const visible = list.slice(0, shownCount);
     countHint.textContent =
@@ -513,6 +522,7 @@ export function initCardsTab({ db, setsData, startersData, getEditingDeckId, dec
   collabEl.onchange = render;
   favoriteEl.onchange = render;
   awokenEl.onchange = render;
+  if (demoEl) demoEl.onchange = render;
   effectSearchEl.oninput = debouncedRender;
   chipEls.forEach((btn) => {
     btn.onclick = () => {
