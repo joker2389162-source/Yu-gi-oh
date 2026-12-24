@@ -350,8 +350,16 @@ export function describeLogEntry(entry, { nameOf = (id) => id, uidName = () => n
     if (myIndex === 0 || myIndex === 1) return idx === myIndex ? '你' : '對手';
     return `玩家${idx + 1}`;
   };
-  const card = (id) => (id ? nameOf(id) || id : '');
-  const byUid = (uid) => uidName(uid) || card(uid) || '卡片';
+  // 批次51：nameOf/uidName 拋錯或回怪型別都不弄崩重播 Log。
+  const card = (id) => {
+    if (!id || typeof id !== 'string') return '';
+    try { const n = nameOf(id); return typeof n === 'string' && n ? n : id; }
+    catch { return id; }
+  };
+  const byUid = (uid) => {
+    try { const n = uidName(uid); if (typeof n === 'string' && n) return n; } catch { /* fallthrough */ }
+    return card(uid) || '卡片';
+  };
   const p = who(entry.player);
   const pre = p ? `${p} ` : '';
   switch (entry.type) {
@@ -371,7 +379,7 @@ export function describeLogEntry(entry, { nameOf = (id) => id, uidName = () => n
     case 'combat-result': {
       const parts = ['戰鬥結果'];
       if (entry.blocked) parts.push('已攔截');
-      if (entry.destroyed?.length) parts.push(`破壞 ${entry.destroyed.map(byUid).join('、')}`);
+      if (Array.isArray(entry.destroyed) && entry.destroyed.length) parts.push(`破壞 ${entry.destroyed.map(byUid).join('、')}`);
       if (entry.lifeLost) parts.push(`生命 -${entry.lifeLost}`);
       return parts.join('：');
     }

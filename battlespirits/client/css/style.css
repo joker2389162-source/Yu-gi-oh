@@ -2302,3 +2302,17 @@ body.in-battle .onboarding-card { display: none; }
 .battlefield--portrait .bf-topstack { top: 40px; }
 .battlefield .fc-badges { z-index: 7; }
 .battlefield .fc-core-controls--collapsed { left: auto; right: -10px; transform: none; bottom: -18px; z-index: 5; }
+
+/* 批次51：首頁快速入口（快速對電腦首頁可見）＋核心操作回饋條 */
+.home-quick { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin: 10px 16px 4px; padding: 12px; border: 1px solid var(--accent-2); border-radius: 12px; background: linear-gradient(160deg, rgba(255,184,77,.16), var(--panel)); }
+.home-quick-btn { min-height: 52px; padding: 10px 20px; font-size: 16px; font-weight: 800; border: none; border-radius: 10px; background: var(--accent); color: #0b1220; cursor: pointer; }
+.home-quick-btn--primary { background: var(--accent-2); color: #2a1400; }
+.home-quick-btn:disabled { opacity: .6; cursor: wait; }
+.home-quick-hint { flex: 1 1 220px; font-size: .8125rem; color: var(--text-dim); }
+@media (max-width: 640px) {
+  .home-quick { margin: 8px; }
+  .home-quick-btn { flex: 1 1 100%; }
+  .home-quick-hint { flex-basis: 100%; }
+}
+body.in-battle .home-quick { display: none; }
+.bf-core-feedback { background: rgba(20, 83, 45, .88); color: #dcfce7; border: 1px solid rgba(134, 239, 172, .6); border-radius: 999px; padding: 4px 14px; font-size: 13px; font-weight: 700; pointer-events: none; }

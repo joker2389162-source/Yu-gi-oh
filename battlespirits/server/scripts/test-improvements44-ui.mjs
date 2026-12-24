@@ -13,17 +13,17 @@ import { aiRunMainStep, aiRunCoreStep, aiPickAttacker, aiRunFlashWindows, aiAuto
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const read = (f) => readFileSync(join(__dirname, '../..', f), 'utf-8');
 let n = 0; const ok = (name) => { n++; console.log('ok -', name); };
-assert.equal(APP_VERSION, 'v52-improvements50'); ok('版本號 v52-improvements50');
-assert.match(read('client/sw.js'), /bs-shell-v52/); ok('SW v47');
+assert.equal(APP_VERSION, 'v53-improvements51'); ok('版本號 v53-improvements51');
+assert.match(read('client/sw.js'), /bs-shell-v53/); ok('SW v47');
 
 // 1 更新：版本比對＋註冊/檢查策略
 {
-  assert.deepEqual(parseAppVersion("export const APP_VERSION = 'v52-improvements50';"),
-    { shell: 52, batch: 50, label: 'v52-improvements50' });
+  assert.deepEqual(parseAppVersion("export const APP_VERSION = 'v53-improvements51';"),
+    { shell: 53, batch: 51, label: 'v53-improvements51' });
   assert.equal(parseAppVersion('no version'), null);
-  assert.ok(isNewerVersion('v53-improvements51')); // 批次50：相對目前版號的下一版
-  assert.ok(isNewerVersion('v52-improvements50', 'v49-improvements46'));
-  assert.ok(!isNewerVersion('v52-improvements50'));
+  assert.ok(isNewerVersion('v54-improvements52')); // 相對目前版號的下一版
+  assert.ok(isNewerVersion('v53-improvements51', 'v49-improvements46'));
+  assert.ok(!isNewerVersion('v53-improvements51'));
   assert.ok(!isNewerVersion('v48-improvements99'));
   assert.equal(UPDATE_CHECK_MS, 5 * 60 * 1000);
   const pwa = read('client/js/pwa.js');

@@ -203,11 +203,17 @@ export function actionPrompt(ctx) {
 // 攻擊結算說明：從 recentLog 抓最近的破壞/生命變化。
 // entries: log 陣列；nameOf(cardId)->name；viewer 視角。
 export function combatSummary(entries, nameOf, viewer) {
-  if (!entries?.length) return null;
+  if (!Array.isArray(entries) || !entries.length) return null;
+  // 批次51：nameOf 查不到會拋錯（getCard），結算摘要不能弄崩盤面。
+  const safeName = (id) => {
+    try { return (typeof nameOf === 'function' && nameOf(id)) || id || '卡片'; }
+    catch { return id || '卡片'; }
+  };
   const parts = [];
   for (const e of entries.slice(-6)) {
-    if (e.type === 'destroy') parts.push(`💥 ${nameOf(e.cardId) || e.cardId} 被破壞`);
-    if (e.type === 'vanish') parts.push(`💨 ${nameOf(e.cardId) || e.cardId} 消滅（核心不足）`);
+    if (!e || typeof e !== 'object') continue;
+    if (e.type === 'destroy') parts.push(`💥 ${safeName(e.cardId)} 被破壞`);
+    if (e.type === 'vanish') parts.push(`💨 ${safeName(e.cardId)} 消滅（核心不足）`);
     if (e.type === 'combat-result' && e.lifeLost > 0) {
       const who = e.defenderIdx === viewer ? '你' : '對手';
       parts.push(`❤️ 沒攔住，${who}生命 -${e.lifeLost}`);

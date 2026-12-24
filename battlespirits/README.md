@@ -1194,3 +1194,9 @@ attach/detach/move，但 UI 只在會被自動跳過的 Core 步驟綁了加核�
 - 結算流程打磨：再戰主按鈕醒目化＋出現時焦點移至再戰、結算提示行、回選單/換預組/婉拒防連點（guardStart 文案可換）、gameOverActions 純函式決定各模式主動作。
 - 卡表大量瀏覽：顯示更多改增量追加（不重篩全卡池、不重畫已顯示卡、舊卡圖觀察器保留）、捲近底部自動載下一批（按鈕保留）、poolStatus/收集冊只在卡池數或已擁有集合變時重算、牌組數量查表一次建好、載完顯示「已顯示全部」。
 - 緊急 P0 修復（v50 實測）：移動核心 log 的 target 是 uid，Log 渲染把 uid 當 cardId 查卡名拋錯導致全屏錯誤且續局救不回；logLine 改 uid 不查名＋nameOf 拋錯吞掉、引擎核心 log 帶 targetCardId/sourceCardId、核心 amount 不再誤標 BP、未知卡片錯誤玩家語言化。另修重抽顯示 AI 思考中、CLASH/卡種中文標籤、頂部資訊列被橫幅遮、⚙ 晶片遮 BP。
+
+## 批次51（v53-improvements51）
+- Log/渲染防崩總稽核：新增 safeRender.js（safeCard 佔位卡/safeNameOf/型別防禦），playUI 渲染路徑 78 處 db.getCard 改 safeCard（查不到/拋錯顯示「未知卡片」不崩盤面）；logLine/groupLogByTurn/opponentSummary/combatSummary/重播 Log/重播分析怪欄位與 nameOf 拋錯全防禦。引擎邏輯仍嚴格查卡，錯誤在操作時浮現。
+- 核心操作回饋：＋/−/搬→/魂放/魂回/魂交換/Brave 合體/分離/煌臨/契約煌臨操作後顯示一句確認（卡名、◆核心數、Lv、BP），本機與線上（樂觀預估）皆有，aria-live 播報。
+- 攻擊流程點擊優化：Flash 自動略過（玩家可選、預設關，設定面板與對戰選單可切換）——輪到自己 Flash 優先權且手上沒有可用的 Flash 魔法/煌臨時自動放棄；有得打就停下來讓玩家選。攻擊每下少點兩次。
+- 首頁入口整理：首頁分頁列上方新增「⚔️ 快速對電腦」「🎮 第一次玩：教學對局」大按鈕（52px 熱區、直式滿寬、對局中隱藏），沿用既有 guardStart 開局路徑。

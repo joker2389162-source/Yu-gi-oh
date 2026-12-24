@@ -71,7 +71,12 @@ export function analyzeReplay(replay, { nameOf = (id) => id } = {}) {
   const oppIdx = perspective === 0 ? 1 : 0;
   const who = (idx) => (replay?.myIndex === 0 || replay?.myIndex === 1
     ? (idx === perspective ? '你' : '對手') : `玩家${idx + 1}`);
-  const cardName = (id) => (id ? nameOf(id) || id : '卡片');
+  // 批次51：nameOf 拋錯不弄崩分析頁。
+  const cardName = (id) => {
+    if (!id || typeof id !== 'string') return '卡片';
+    try { const n = nameOf(id); return typeof n === 'string' && n ? n : id; }
+    catch { return id; }
+  };
   const empty = {
     moments: [], series: [],
     summary: {

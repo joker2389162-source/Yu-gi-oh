@@ -18,6 +18,7 @@ export const SETTINGS_GROUPS = [
   { id: 'hints', title: '💡 提示', items: [
     { id: 'hints', label: '行動提示（每步驟告訴你現在要做什麼）', kind: 'checkbox' },
     { id: 'autoSteps', label: '自動步驟（開始/補核心/抽牌/回復自動推進）', kind: 'checkbox' },
+    { id: 'flashAutoPass', label: 'Flash 自動略過（沒得打時自動放棄，預設關）', kind: 'checkbox' },
   ] },
 ];
 
@@ -48,5 +49,6 @@ export function settingsSummary(s = {}) {
     `背景音樂 ${s.bgm ? `開 ${volumePercent(s.bgmVolume, 35)}%` : '關'}`,
     `行動提示 ${onOff(s.hints !== false)}`,
     `自動步驟 ${onOff(s.autoSteps !== false)}`,
+    `Flash自動略過 ${onOff(!!s.flashAutoPass)}`,
   ].join('・');
 }

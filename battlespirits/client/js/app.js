@@ -102,11 +102,13 @@ const a11y = initAccessibility({
     if ($('settings-bgm-volume-pct')) $('settings-bgm-volume-pct').textContent = `${bv}%`;
     if ($('settings-hints')) $('settings-hints').checked = prefOn('bs_hints_on');
     if ($('settings-auto-steps')) $('settings-auto-steps').checked = prefOn('bs_auto_steps');
+    if ($('settings-flash-auto-pass')) $('settings-flash-auto-pass').checked = (() => { try { return localStorage.getItem('bs_flash_auto_pass') === '1'; } catch { return false; } })();
     if ($('settings-summary')) {
       $('settings-summary').textContent = '目前：' + settingsSummary({
         ...a, muted: getSoundSettings().muted, bgm: isBgmEnabled(),
         soundVolume: getSoundSettings().volume, bgmVolume: getBgmSettings().volume,
         hints: prefOn('bs_hints_on'), autoSteps: prefOn('bs_auto_steps'),
+        flashAutoPass: (() => { try { return localStorage.getItem('bs_flash_auto_pass') === '1'; } catch { return false; } })(),
       });
     }
   };
@@ -141,6 +143,7 @@ const a11y = initAccessibility({
   $('bgm-toggle-btn')?.addEventListener('click', () => { if (panel && !panel.hidden) syncSettingsPanel(); });
   $('settings-hints')?.addEventListener('change', (e) => { setPref('bs_hints_on', e.target.checked); syncSettingsPanel(); });
   $('settings-auto-steps')?.addEventListener('change', (e) => { setPref('bs_auto_steps', e.target.checked); syncSettingsPanel(); });
+  $('settings-flash-auto-pass')?.addEventListener('change', (e) => { setPref('bs_flash_auto_pass', e.target.checked); syncSettingsPanel(); });
 }
 
 const tabButtons = document.querySelectorAll('.tab-btn');
@@ -266,6 +269,26 @@ tabButtons.forEach((btn) => {
     }
   });
 });
+
+// 批次51：首頁快速入口——切到對戰分頁、載入 playUI 後直接點既有
+// 快速開始按鈕（沿用 guardStart 防靜默失敗與完整開局流程，不另開路徑）。
+async function homeQuickStart(buttonId, btn) {
+  if (btn) { btn.disabled = true; btn.textContent = '⏳ 開局中…'; }
+  try {
+    switchTab('play');
+    showTabLoading('play');
+    await ensurePlayUI();
+    if (playUIRef && !playUIRef.hasMatch()) playUIRef.renderSetup();
+    const target = document.getElementById(buttonId);
+    if (target) target.click();
+    else if (btn) { btn.disabled = false; btn.textContent = '⚔️ 快速對電腦（載入中，請再點一次）'; }
+  } catch (err) {
+    console.error(err);
+    if (btn) { btn.disabled = false; btn.textContent = '⚔️ 快速對電腦（載入失敗，請再點一次）'; }
+  }
+}
+document.getElementById('home-quick-pve-btn')?.addEventListener('click', (e) => homeQuickStart('quick-pve-btn', e.currentTarget));
+document.getElementById('home-quick-tutorial-btn')?.addEventListener('click', (e) => homeQuickStart('quick-tutorial-btn', e.currentTarget));
 
 function onIdle(fn) {
   if (typeof requestIdleCallback === 'function') requestIdleCallback(fn, { timeout: 3000 });

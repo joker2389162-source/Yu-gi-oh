@@ -107,6 +107,7 @@
       <div class="settings-group"><h3>💡 提示</h3>
         <label><input id="settings-hints" type="checkbox" /> 行動提示（每步驟告訴你現在要做什麼）</label>
         <label><input id="settings-auto-steps" type="checkbox" /> 自動步驟（開始/補核心/抽牌/回復自動推進）</label>
+        <label><input id="settings-flash-auto-pass" type="checkbox" /> Flash 自動略過（手上沒有可用的 Flash 時自動放棄，少點兩下；預設關）</label>
       </div>
     </div>
     <p class="settings-summary" id="settings-summary" role="status"></p>
@@ -115,6 +116,14 @@
   <div id="load-status" class="status">載入卡片資料中...</div>
   <!-- 批次26：離線自救橫幅（app.js 依 online/offline 事件顯示/隱藏） -->
   <div id="offline-banner" class="recovery-hint recovery-hint--bad" role="alert" hidden></div>
+
+  <!-- 批次51：首頁快速入口——快速對電腦原本要先進對戰分頁才看得到，
+       新玩家找不到。首頁直接給兩個大按鈕（app.js 接線，沿用既有開局）。 -->
+  <div class="home-quick" aria-label="快速開始">
+    <button id="home-quick-pve-btn" type="button" class="home-quick-btn home-quick-btn--primary">⚔️ 快速對電腦</button>
+    <button id="home-quick-tutorial-btn" type="button" class="home-quick-btn">🎮 第一次玩：教學對局</button>
+    <span class="home-quick-hint">不用組牌，選一副預組就能打；查卡組牌在下方分頁。</span>
+  </div>
 
   <nav class="tabs">
     <button class="tab-btn active" data-tab="cards">🔍 卡片資料庫</button>

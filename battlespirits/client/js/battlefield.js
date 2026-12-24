@@ -98,7 +98,10 @@ const LOG_ACTION_LABELS = {
 };
 export function logLine(entry, nameOf = () => null) {
   if (!entry || typeof entry !== 'object') return '';
-  const label = LOG_TYPE_LABELS[entry.type] || entry.type || '事件';
+  // 批次51：欄位型別防禦——舊存檔/線上 state 的 log 可能帶怪型別，
+  // 顯示路徑永遠不拋錯、不噴 [object Object]。
+  const type = typeof entry.type === 'string' ? entry.type : '';
+  const label = LOG_TYPE_LABELS[type] || type || '事件';
   const cardName = safeLogName(nameOf, entry.cardId);
   // 引擎新 log 帶 targetCardId/sourceCardId；舊存檔只有 uid 時不顯示名字。
   const targetName = safeLogName(nameOf, entry.targetCardId)
@@ -107,29 +110,35 @@ export function logLine(entry, nameOf = () => null) {
   const who = entry.player === 0 || entry.player === 1 ? `P${entry.player + 1} ` : '';
   const parts = [who + label];
   if (cardName) parts.push(`「${cardName}」`);
-  if (entry.action) parts.push(LOG_ACTION_LABELS[entry.action] || String(entry.action));
+  if (typeof entry.action === 'string' && entry.action) {
+    parts.push(LOG_ACTION_LABELS[entry.action] || entry.action);
+  }
   if (targetName) parts.push(`→「${targetName}」`);
-  if (entry.count) parts.push(`×${entry.count}`);
+  const count = Number(entry.count);
+  if (Number.isFinite(count) && count) parts.push(`×${count}`);
+  const amount = Number(entry.amount);
   // 核心移動 amount 是核心數不是 BP（舊版誤標 BP+1）。
-  if (entry.amount && ['attach-core', 'detach-core', 'move-core'].includes(entry.type)) {
-    parts.push(`◆×${entry.amount}`);
-  } else if (entry.amount) parts.push(`BP${entry.amount > 0 ? '+' : ''}${entry.amount}`);
-  if (entry.step) parts.push(String(entry.step));
+  if (Number.isFinite(amount) && amount && ['attach-core', 'detach-core', 'move-core'].includes(type)) {
+    parts.push(`◆×${amount}`);
+  } else if (Number.isFinite(amount) && amount) parts.push(`BP${amount > 0 ? '+' : ''}${amount}`);
+  if (typeof entry.step === 'string' && entry.step) parts.push(entry.step);
   return parts.join(' ');
 }
 
 // 批次44：對手資訊一條看完（生命/手牌/可用核心/牌庫/棄牌/爆發），
 // 四角小字在直式太難找，戰場頂部中央加彙總條，純函式可測。
 export function opponentSummary(p = {}) {
-  const hand = p.handCount ?? (Array.isArray(p.hand) ? p.hand.length : 0);
-  const trash = Array.isArray(p.cardTrash) ? p.cardTrash.length : (p.trashCount ?? 0);
+  const src = p && typeof p === 'object' ? p : {};
+  const num = (v) => { const n = Number(v); return Number.isFinite(n) ? n : 0; };
+  const hand = src.handCount ?? (Array.isArray(src.hand) ? src.hand.length : 0);
+  const trash = Array.isArray(src.cardTrash) ? src.cardTrash.length : (src.trashCount ?? 0);
   return [
-    { icon: '❤️', label: '生命', value: p.life ?? 0 },
-    { icon: '🃏', label: '手牌', value: hand },
-    { icon: '◆', label: '可用核心', value: p.reserve ?? 0 },
-    { icon: '🂠', label: '牌庫', value: p.deckCount ?? 0 },
-    { icon: '🗑️', label: '棄牌', value: trash },
-    { icon: '💥', label: '爆發', value: p.burstZoneCount ?? 0 },
+    { icon: '❤️', label: '生命', value: num(src.life) },
+    { icon: '🃏', label: '手牌', value: num(hand) },
+    { icon: '◆', label: '可用核心', value: num(src.reserve) },
+    { icon: '🂠', label: '牌庫', value: num(src.deckCount) },
+    { icon: '🗑️', label: '棄牌', value: num(trash) },
+    { icon: '💥', label: '爆發', value: num(src.burstZoneCount) },
   ];
 }
 export function opponentSummaryText(p = {}) {
@@ -165,7 +174,7 @@ export function groupLogByTurn(entries = []) {
     }
     return current;
   };
-  for (const e of entries || []) {
+  for (const e of Array.isArray(entries) ? entries : []) { // 批次51：非陣列不拋錯
     if (!e || typeof e !== 'object') continue;
     if (e.type === 'step') {
       ensure(typeof e.turn === 'number' ? e.turn : null,
