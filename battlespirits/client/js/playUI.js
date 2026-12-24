@@ -53,6 +53,7 @@ import {
   starterMeta, starterThemes, filterStarters, randomStarter, groupStarters,
   starterCounts, STARTER_COLORS, STARTER_SOURCES, STARTER_FORMATS, DIFFICULTY_LABELS,
 } from './starterCatalog.js'; // 批次35：預組目錄篩選/隨機/介紹
+import { applyStarterSearch, loadStarterFavorites, saveStarterFavorites, toggleStarterFavorite } from './journeyUx.js'; // 批次48：預組搜尋/收藏
 import {
   createMatchTimer, timerObserve, timerSnapshot, formatClock,
   slowReminder, timerDismiss, thinkingPlayerOf,
@@ -849,7 +850,9 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
         <label>顏色 <select id="starter-filter-color">${opts(STARTER_COLORS)}</select></label>
         <label>主題 <select id="starter-filter-theme">${opts(themes)}</select></label>
         <label>來源 <select id="starter-filter-source">${opts(STARTER_SOURCES)}</select></label>
-        <span class="hint-small" id="starter-filter-count"></span>
+        <label>搜尋 <input type="search" id="starter-search" class="starter-search-input" placeholder="預組名/主題/官方代碼" aria-label="搜尋預組" /></label>
+        <label class="chk"><input type="checkbox" id="starter-fav-only" /> ⭐ 只看收藏</label>
+        <span class="hint-small" id="starter-filter-count" aria-live="polite"></span>
       </div>`;
     }
     function readStarterFilter(scope) {
@@ -858,6 +861,8 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
         color: scope.querySelector('#starter-filter-color')?.value || 'all',
         theme: scope.querySelector('#starter-filter-theme')?.value || 'all',
         source: scope.querySelector('#starter-filter-source')?.value || 'all',
+        query: scope.querySelector('#starter-search')?.value || '',
+        favoritesOnly: scope.querySelector('#starter-fav-only')?.checked === true,
       };
     }
 
@@ -905,6 +910,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
         ${starterFilterBarHtml()}
         <label>我的卡組 <select id="pve-my-deck">${deckSelectOptions()}</select></label>
         <button type="button" id="pve-random-my" class="starter-random-btn">🎲 隨機選我的預組</button>
+        <button type="button" id="pve-fav-toggle" class="starter-fav-toggle" aria-pressed="false">⭐ 收藏這副預組</button>
         <label>電腦對手卡組
           <select id="pve-ai-deck">${starterOptions('')}</select>
         </label>
@@ -980,7 +986,8 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
       // 與隨機選一副（在篩選結果內隨機）。
       const applyStarterFilter = () => {
         const filter = readStarterFilter(body);
-        const list = filterStarters(startersData.starters, filter);
+        const list = applyStarterSearch(filterStarters(startersData.starters, filter),
+          { query: filter.query, favorites: loadStarterFavorites(), favoritesOnly: filter.favoritesOnly });
         const countEl = body.querySelector('#starter-filter-count');
         if (countEl) countEl.textContent = `符合 ${list.length} 副`;
         const myVal = myDeckSel.value;
@@ -996,15 +1003,41 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
       body.querySelectorAll('.starter-filter select').forEach((sel) => {
         sel.addEventListener('change', applyStarterFilter);
       });
+      body.querySelector('#starter-search')?.addEventListener('input', applyStarterFilter);
+      body.querySelector('#starter-fav-only')?.addEventListener('change', applyStarterFilter);
+      // 批次48：收藏目前選的預組（自組卡組不收藏，停用並說明）。
+      const favBtn = body.querySelector('#pve-fav-toggle');
+      const syncFavBtn = () => {
+        const deck = resolveDeck(myDeckSel.value);
+        const isStarter = deck && startersData.starters.some((x) => x.id === deck.id);
+        const fav = isStarter && loadStarterFavorites().includes(deck.id);
+        if (favBtn) {
+          favBtn.disabled = !isStarter;
+          favBtn.textContent = !isStarter ? '⭐ 自組卡組不需收藏' : fav ? '⭐ 已收藏（點按取消）' : '⭐ 收藏這副預組';
+          favBtn.setAttribute('aria-pressed', String(!!fav));
+        }
+      };
+      favBtn?.addEventListener('click', () => {
+        const deck = resolveDeck(myDeckSel.value);
+        if (deck) saveStarterFavorites(toggleStarterFavorite(loadStarterFavorites(), deck.id));
+        syncFavBtn(); applyStarterFilter();
+      });
+      myDeckSel.addEventListener('change', syncFavBtn);
+      syncFavBtn();
       applyStarterFilter();
       body.querySelector('#pve-random-my')?.addEventListener('click', () => {
-        const deck = randomStarter(startersData.starters, readStarterFilter(body),
-          { excludeId: resolveDeck(myDeckSel.value)?.id || null });
+        const f = readStarterFilter(body);
+        const pool = applyStarterSearch(filterStarters(startersData.starters, f),
+          { query: f.query, favorites: loadStarterFavorites(), favoritesOnly: f.favoritesOnly });
+        const deck = pool.length ? pool[Math.floor(Math.random() * pool.length)] : null;
         if (deck) { myDeckSel.value = `starter:${deck.id}`; checkStatus(); }
       });
       body.querySelector('#pve-random-ai')?.addEventListener('click', () => {
-        const deck = randomStarter(startersData.starters, readStarterFilter(body),
-          { excludeId: aiDeckSel.value || null });
+        const f = readStarterFilter(body);
+        const pool = applyStarterSearch(filterStarters(startersData.starters, f),
+          { query: f.query, favorites: loadStarterFavorites(), favoritesOnly: f.favoritesOnly })
+          .filter((x) => x.id !== aiDeckSel.value);
+        const deck = pool.length ? pool[Math.floor(Math.random() * pool.length)] : null;
         if (deck) { aiDeckSel.value = deck.id; checkStatus(); }
       });
       // 配對推薦（批次19）：依段位＋近期勝率推薦 AI 難度與對手預組，
@@ -1661,9 +1694,10 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
     match.lastProgressAt = Date.now();
     match.progressSig = progressSignature(game);
     runAiUntilBlocked();
-    renderBoard();
+    const renderedOk = renderBoard();
     // 首局自動引導（批次25）：新手第一場一般 PvE 自動掛引導卡。
-    if (!guidedUi && shouldAutoStartFirstGuided({
+    // 批次48：畫面渲染失敗（錯誤邊界）時不掛引導浮層，避免同框混亂。
+    if (renderedOk && !guidedUi && shouldAutoStartFirstGuided({
       mode, recordMode,
       special: !!(daily || story || weekly || tournament || coop || chapter2),
       matchRecordCount: loadMatchRecords().length,
@@ -1859,14 +1893,17 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
     }, (e) => {
       console.error('[renderBoard]', e);
       recordError(sessionStorage, String(e?.stack || e));
+      if (guidedUi) { const ui = guidedUi; guidedUi = null; try { ui.close(); } catch { /* 引導浮層不與錯誤畫面同框 */ } }
       root.innerHTML = `<div class="render-error-panel" role="alert">
         <h3>⚠️ 畫面顯示出問題</h3>
-        <p>對局資料還在，先按「重新顯示」；不行就回對戰選單（本機對局可用續局接回）。</p>
+        <p>對局資料還在，先按「重新顯示」；不行就回對戰選單（本機對局會存續局，可從對戰頁接回）。</p>
+        <p class="render-error-detail">錯誤：${escHtml(String(e?.message || e || '未知錯誤'))}</p>
         <button type="button" id="render-retry-btn">🔄 重新顯示</button>
         <button type="button" id="render-quit-btn">← 回對戰選單</button>
       </div>`;
       root.querySelector('#render-retry-btn')?.addEventListener('click', () => renderBoard());
       root.querySelector('#render-quit-btn')?.addEventListener('click', () => {
+        if (match?.kind === 'local') saveLocalResume(match); // 先存續局再清狀態，恢復路徑成立
         match = null; document.body.classList.remove('in-battle'); renderSetup();
       });
     });
@@ -1878,6 +1915,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
         match.stuckHint = false;
       }
     }
+    return res.ok;
   }
 
   // 對局結束時寫入本機戰績（只寫一次：recorded 旗標 + 紀錄 id 去重雙重防護），
@@ -1998,6 +2036,8 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
       pendingEffectChoice: g.pendingEffectChoice,
       pendingBurstMine: g.pendingBurstHint && (lm.mode === 'hotseat' || g.pendingBurstHint.ownerIdx === 0),
       pendingBurst: g.pendingBurstHint,
+      pendingFirstPlayer: g.pendingFirstPlayer,
+      pendingMulligan: g.pendingMulligan,
       winner: g.winner,
       autoEnabled: autoStepsOn(),
     })) {
@@ -3415,6 +3455,8 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
         pendingAttack: st.pendingAttack, pendingEffectChoice: st.pendingEffectChoice,
         pendingBurstMine: st.pendingBurstHint && st.pendingBurstHint.ownerIdx === net.playerIndex,
         pendingBurst: st.pendingBurstHint,
+        pendingFirstPlayer: st.pendingFirstPlayer,
+        pendingMulligan: st.pendingMulligan,
         winner: st.winner, autoEnabled: autoStepsOn(),
       }) && net.lastAutoKey !== autoKey) {
         net.lastAutoKey = autoKey;
@@ -3437,6 +3479,9 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
     document.querySelector('.card-zoom-overlay')?.remove();
     const overlay = document.createElement('div');
     overlay.className = 'card-zoom-overlay';
+    overlay.setAttribute('role', 'dialog');
+    overlay.setAttribute('aria-modal', 'true');
+    overlay.setAttribute('aria-label', `${card.nameZh || card.name} 效果`);
     overlay.innerHTML = `<div class="card-zoom-panel">
       ${cardArtHtml(card)}
       <div class="card-zoom-name">${escHtml(card.nameZh || card.name)}</div>
@@ -3446,7 +3491,9 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
       <button type="button" class="card-zoom-close">關閉</button>
     </div>`;
     overlay.addEventListener('click', () => overlay.remove());
+    overlay.addEventListener('keydown', (e) => { if (e.key === 'Escape') overlay.remove(); });
     document.body.appendChild(overlay);
+    overlay.querySelector('.card-zoom-close')?.focus?.();
   }
 
   // 批次28：棄牌區內容檢視（雙方皆可看，公開資訊）。
@@ -3463,14 +3510,18 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
     overlay.setAttribute('aria-label', '棄牌區內容');
     overlay.innerHTML = `<div class="trash-view-panel">
       <h3>${owner === 'me' ? '你的' : '對手的'}棄牌區（${names.length} 張・付掉核心 ◆${p.coreTrash}）</h3>
-      ${names.length ? `<ol class="trash-view-list">${names.map((n, i) => `<li>${escHtml(n)}${owner === 'me' && canPlayFromTrash(p.cardTrash[i]) ? ` <button type="button" class="trash-play-btn" data-index="${i}">從棄卻區使用</button>` : ''}</li>`).join('')}</ol>` : '<p>（棄牌區是空的）</p>'}
+      ${names.length ? `<ol class="trash-view-list">${names.map((n, i) => `<li><button type="button" class="trash-card-btn" data-card-id="${escHtml(p.cardTrash[i])}" aria-label="看 ${escHtml(n)} 的效果">${escHtml(n)} 🔍</button>${owner === 'me' && canPlayFromTrash(p.cardTrash[i]) ? ` <button type="button" class="trash-play-btn" data-index="${i}">從棄卻區使用</button>` : ''}</li>`).join('')}</ol>` : '<p>（棄牌區是空的）</p>'}
       <button type="button" class="trash-view-close">關閉</button></div>`;
     overlay.addEventListener('click', (e) => {
+      const cardBtn = e.target.closest('.trash-card-btn');
+      if (cardBtn) { openCardZoom(db.getCard(cardBtn.dataset.cardId)); return; }
       const playBtn = e.target.closest('.trash-play-btn');
       if (playBtn) { overlay.remove(); lastBoardCallbacks?.onPlayFromZone?.('trash', Number(playBtn.dataset.index)); return; }
       if (e.target === overlay || e.target.closest('.trash-view-close')) overlay.remove();
     });
+    overlay.addEventListener('keydown', (e) => { if (e.key === 'Escape') overlay.remove(); });
     document.body.appendChild(overlay);
+    overlay.querySelector('.trash-view-close')?.focus?.();
   }
 
   // 批次28：規則速查（八步驟能做什麼＋盤面資訊位置，資料源 rulesAudit.js）。

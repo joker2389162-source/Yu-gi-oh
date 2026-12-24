@@ -164,6 +164,9 @@ export function openCardZoom(card) {
   document.querySelector('.card-zoom-overlay')?.remove();
   const overlay = document.createElement('div');
   overlay.className = 'card-zoom-overlay';
+  overlay.setAttribute('role', 'dialog');
+  overlay.setAttribute('aria-modal', 'true');
+  overlay.setAttribute('aria-label', `${cardDisplayName(card)} 效果`);
   overlay.innerHTML = `<div class="card-zoom-panel">
       ${cardArtHtml(card)}
       <div class="card-zoom-name">${escHtml(cardDisplayName(card))}</div>
@@ -173,7 +176,9 @@ export function openCardZoom(card) {
       <button type="button" class="card-zoom-close">關閉</button>
     </div>`;
   overlay.addEventListener('click', () => overlay.remove());
+  overlay.addEventListener('keydown', (e) => { if (e.key === 'Escape') overlay.remove(); });
   document.body.appendChild(overlay);
+  overlay.querySelector('.card-zoom-close')?.focus?.();
 }
 
 // 長按偵測（牌組編輯手感）：按住 500ms 觸發 onLongPress（放大看效果），

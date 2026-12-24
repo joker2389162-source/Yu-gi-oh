@@ -37,10 +37,14 @@ export function aiNeedsDrive({ mode, activePlayerIndex, aiIndex, winner,
 }
 
 // 是否應自動推進：我的回合、自動步驟、沒有待處理攻擊/選目標/爆發、未結束。
-export function shouldAutoAdvance({ step, isMyTurn, pendingAttack, pendingEffectChoice, pendingBurstMine, pendingBurst = null, winner, autoEnabled = true }) {
+export function shouldAutoAdvance({ step, isMyTurn, pendingAttack, pendingEffectChoice, pendingBurstMine, pendingBurst = null, pendingFirstPlayer = null, pendingMulligan = null, winner, autoEnabled = true }) {
   // 批次28：任一方的爆發窗口未處理都不自動推進（避免清掉對手的發動機會）。
+  // 批次48 P0：猜拳/換牌待決時 currentStep 仍是 start（自動步驟），
+  // 未擋下會呼叫 nextStep 拋「先後攻尚未決定」→ 快速對電腦一開局就
+  // 進錯誤邊界（故事/教學跳過開局所以正常）。開局待決一律不自動推進。
   return !!autoEnabled && !!isMyTurn && isAutoStep(step)
     && !pendingAttack && !pendingEffectChoice && !pendingBurstMine && !pendingBurst
+    && !pendingFirstPlayer && !pendingMulligan
     && (winner === null || winner === undefined);
 }
 
