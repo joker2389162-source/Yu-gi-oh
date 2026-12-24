@@ -342,6 +342,17 @@ try {
   assert.ok(newB.state.players[1].hand.every((id) => id === null));
   ok('rematch：雙方同意開新局＋交換先後攻＋新 token');
 
+  // 批次36：新局開啟官方重抽，兩邊（先攻B→後攻A）各決定一次（都保留手牌）
+  // 才會離開 pendingMulligan、真正進入開始步驟，之後才能推進步驟。
+  assert.equal(newA.state.pendingMulligan?.playerIdx, 0, '新局先攻（B）先決定重抽');
+  b.send({ type: 'action', name: 'mulligan', payload: { redraw: false } });
+  await a.next('state'); await b.next('state');
+  a.send({ type: 'action', name: 'mulligan', payload: { redraw: false } });
+  const afterMulliganA = await a.next('state');
+  await b.next('state');
+  assert.equal(afterMulliganA.state.pendingMulligan, null, '雙方決定完畢後離開重抽階段');
+  ok('rematch 後新局重抽（先攻→後攻）');
+
   // 新局可正常操作：B（player 0）推進步驟，A 收到新 state
   b.send({ type: 'action', name: 'next-step', payload: {} });
   const afterStep = await a.next('state');

@@ -208,6 +208,8 @@ export function createCardDatabase({ cardsData, setsData, banlistData, symbolsDa
     // shared/data/cards.json schema 裡 contractCard 欄位的說明。
     const ban = banEntry(cardId, format);
     if (ban && ban.status === 'limited1') return 1;
+    if (ban && ban.status === 'limited2') return 2;
+    if (ban && ban.status === 'limited20') return 20;
     return 3;
   }
 

@@ -15,8 +15,8 @@ let n = 0;
 const ok = (v, m) => { assert.ok(v, m); n++; };
 const eq = (a, b, m) => { assert.equal(a, b, m); n++; };
 
-eq(APP_VERSION, 'v37-improvements35', '版本號 v35');
-ok(readFileSync(new URL('../../client/sw.js', import.meta.url), 'utf8').includes('bs-shell-v37'), 'SW v35');
+eq(APP_VERSION, 'v38-improvements36', '版本號 v35');
+ok(readFileSync(new URL('../../client/sw.js', import.meta.url), 'utf8').includes('bs-shell-v38'), 'SW v35');
 
 // 卡圖全查結論
 const audit = load('card-pool-audit.json');
@@ -53,7 +53,7 @@ for (const id of scatteredIds) {
   ok(card && !KANA.test(card.nameZh || card.name), `${id} 中文卡名`);
   ok(card.textZh && !KANA.test(card.textZh), `${id} 中文效果文`);
   ok(Number.isInteger(card.symbolCount), `${id} 符號數`);
-  eq(db.isCardLegal(id, 'eternal'), true, `${id} 永恆合法`);
+  eq(db.isCardLegal(id, 'eternal'), id !== 'SD41-RVX01', `${id} 永恆合法性（SD41-RVX01 官方2026-11-21禁限表禁止）`);
 }
 
 // 新彈預組

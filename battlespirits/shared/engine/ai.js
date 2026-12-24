@@ -29,6 +29,16 @@
 
 import { parseCardEffects } from './effects.js';
 
+// 批次36 官方重抽 AI 判斷：手牌沒有低費可打的卡（費用<=3 的精靈/據點）
+// 或全是高費魔法時重抽；簡單難度不重抽（隨意打）。
+export function aiShouldMulligan(game, playerIdx, difficulty = 'normal') {
+  const level = normalizeDifficulty(difficulty, playerIdx);
+  if (level === 'easy') return false;
+  const hand = game.players[playerIdx].hand.map((id) => game.db.getCard(id));
+  const playable = hand.filter((c) => c.cost <= 3 && c.type !== 'magic');
+  return playable.length === 0;
+}
+
 export const AI_DIFFICULTIES = ['easy', 'normal', 'hard'];
 export const AI_DIFFICULTY_LABELS = { easy: '簡單', normal: '普通', hard: '困難' };
 

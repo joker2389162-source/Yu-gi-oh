@@ -33,6 +33,9 @@ export function sanitizePassPlayNames(names) {
 export function decisionOwner(gameLike) {
   const g = gameLike || {};
   if (g.winner !== null && g.winner !== undefined) return null;
+  if (g.pendingMulligan && (g.pendingMulligan.playerIdx === 0 || g.pendingMulligan.playerIdx === 1)) {
+    return g.pendingMulligan.playerIdx; // 批次36 開局重抽決策者
+  }
   if (g.pendingEffectChoice && (g.pendingEffectChoice.playerIdx === 0 || g.pendingEffectChoice.playerIdx === 1)) {
     return g.pendingEffectChoice.playerIdx;
   }

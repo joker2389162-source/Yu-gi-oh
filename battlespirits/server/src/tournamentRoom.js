@@ -17,7 +17,7 @@
 import { Game } from '../../shared/engine/game.js';
 import {
   aiRunMainStep, aiRunAttackStep, aiRunCoreStep, aiPickAttacker,
-  aiRunFlashWindows, aiAutoResolveBurst,
+  aiRunFlashWindows, aiAutoResolveBurst, aiShouldMulligan,
 } from '../../shared/engine/ai.js';
 
 export const ONLINE_TOURNAMENT_SIZE = 8;
@@ -266,6 +266,11 @@ export function simulateAiMatch(deckA, deckB, db, { difficulty = 'normal', seed 
  */
 export function driveServerAi(game, aiIndex, difficulty = 'normal') {
   if (!game || game.winner !== null) return false;
+  // 批次36 開局重抽：輪到 AI 時自動決定
+  if (game.pendingMulligan && game.mulliganPlayerIdx === aiIndex) {
+    game.mulliganDecision(aiIndex, aiShouldMulligan(game, aiIndex, difficulty));
+    return true;
+  }
   let moved = false;
   const driveFlash = () => {
     aiRunFlashWindows(game, [aiIndex], difficulty);

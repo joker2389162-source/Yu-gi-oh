@@ -1,8 +1,8 @@
 import { parseCardEffects } from './effects.js';
 
 export const FORMATS = {
-  standard: { id: 'standard', label: '標準賽 Standard', desc: '僅輪替期間內發售的系列可用，另受標準賽禁限表限制。' },
-  eternal: { id: 'eternal', label: '永恆賽 Eternal（舊稱大師賽 Master）', desc: '不限系列年份，全部歷年卡片皆可用，僅受永恆賽禁限表限制。' },
+  standard: { id: 'standard', label: '標準賽 Standard', desc: '僅區塊圖示為英文字母且在輪替期間內的卡可用，另受官方禁限表限制（官方單一清單）。' },
+  eternal: { id: 'eternal', label: '永恆賽 Eternal（舊稱大師賽 Master）', desc: '全部歷年卡片皆可用，僅受官方禁限表限制（官方單一清單）；無第二主要步驟。' },
   unlimited: { id: 'unlimited', label: '無制限 Unlimited（自由／娛樂對戰）', desc: '不做輪替與禁限表檢查，僅保留基本張數規則，適合朋友間自由對戰。' },
 };
 
@@ -46,10 +46,13 @@ export function validateDeck(deck, db) {
       continue;
     }
     total += entry.qty;
-    seen.set(entry.id, (seen.get(entry.id) || 0) + entry.qty);
+    // 批次36 官網對照：同名上限以「卡名」計（綜合規則6-1-1-2），
+    // 不同編號的同名再錄卡合計最多3張；禁限表仍以編號判定。
+    const nameKey = card.name;
+    seen.set(nameKey, (seen.get(nameKey) || 0) + entry.qty);
 
     if (card.contractCard) {
-      contractCardNamesInMain.add(entry.id);
+      contractCardNamesInMain.add(card.name);
     }
 
     if (!db.isCardLegal(entry.id, deck.format)) {
@@ -60,7 +63,7 @@ export function validateDeck(deck, db) {
     const exempt = parseCardEffects(card).some((cl) =>
       cl.actions.some((a) => a.type === 'deckLimitExempt'));
     const maxCopies = exempt ? Infinity : db.maxCopiesFor(entry.id, deck.format);
-    if ((seen.get(entry.id) || 0) > maxCopies) {
+    if ((seen.get(nameKey) || 0) > maxCopies) {
       errors.push(`${card.nameZh || card.name} 超過張數限制（最多 ${maxCopies} 張）`);
     }
   }
@@ -78,7 +81,7 @@ export function validateDeck(deck, db) {
         errors.push(`${contractCard.nameZh || contractCard.name} 不是契約卡，不能指定為開局公開的契約卡`);
       } else if (!db.isCardLegal(deck.contractCardId, deck.format)) {
         errors.push(`${contractCard.nameZh || contractCard.name}（${deck.contractCardId}）在「${FORMATS[deck.format].label}」中不合法`);
-      } else if (!contractCardNamesInMain.has(deck.contractCardId)) {
+      } else if (!contractCardNamesInMain.has(contractCard.name)) {
         errors.push(`${contractCard.nameZh || contractCard.name} 要先放進主卡組（main）裡至少1張，才能指定為開局公開的契約卡`);
       }
     } catch {
@@ -90,9 +93,7 @@ export function validateDeck(deck, db) {
     errors.push(`主卡組張數不足，至少需要 ${DECK_RULES.mainDeckMin} 張（目前 ${total} 張）`);
   }
 
-  if (total !== DECK_RULES.mainDeckMin) {
-    warnings.push(`主卡組張數為 ${total} 張，官方標準構築通常剛好 ${DECK_RULES.mainDeckMin} 張，非必要但建議調整。`);
-  }
+  // 官方構築為40張「以上」無上限（綜合規則6-1-1），超過40張合法不警告。
 
   return { valid: errors.length === 0, errors, warnings, total, contractCard };
 }

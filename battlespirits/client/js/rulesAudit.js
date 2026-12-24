@@ -6,7 +6,7 @@
 export const STEP_ACTION_AUDIT = [
   {
     step: 'start', label: '開始步驟',
-    auto: '檢查牌庫是否為 0（0 張判負）；回合開始效果結算。',
+    auto: '檢查牌庫是否為 0（0 張判負，綜合規則7-2-1）；回合開始效果結算。開局先攻→後攻各可重抽1次（6-2-1-6）。',
     actions: [
       { name: '推進步驟', ui: '右上「推進到下一步驟 ▶」按鈕（或鍵盤 E）', engine: 'nextStep' },
       { name: '投降', ui: '☰ 選單「🏳️ 投降」（任何步驟皆可）', engine: 'surrender' },
@@ -14,7 +14,7 @@ export const STEP_ACTION_AUDIT = [
   },
   {
     step: 'core', label: 'Core 步驟',
-    auto: '從虛空補 1 點核心到儲備區。',
+    auto: '從虛空補 1 點核心到儲備區（先攻第一回合沒有此步驟，7-3-3）。',
     actions: [
       { name: '推進步驟', ui: '右上推進按鈕（自動步驟開啟時會自動跳過）', engine: 'nextStep' },
     ],
@@ -56,7 +56,7 @@ export const STEP_ACTION_AUDIT = [
   },
   {
     step: 'attack', label: '攻擊步驟',
-    auto: '宣告攻擊 → Flash A → 攔截宣告 → Flash B → 戰鬥結算，可連續攻擊。',
+    auto: '宣告攻擊 → 攔截前Flash（防守方先，雙方輪流、連續2次Pass結束）→ 攔截宣告（不攔截則跳過攔截後Flash直接結算）→ 攔截後Flash → 戰鬥結算，可連續攻擊（第8章）。先攻第一回合沒有此步驟。',
     actions: [
       { name: '宣告攻擊', ui: '點自己發光（復甦狀態）的精靈', engine: 'declareAttack' },
       { name: '指定攻擊', ui: '攻擊控制區「○○ 指定攻擊 △△」按鈕（有效果才出現）', engine: 'declareAttack' },
@@ -78,7 +78,7 @@ export const STEP_ACTION_AUDIT = [
   },
   {
     step: 'end', label: '結束步驟',
-    auto: '回合結束效果結算後交給對手。',
+    auto: '「本回合中」效果先失效，再結算結束步驟效果，交給對手（7-9-1）。牌組40張以上、同名卡合計最多3張（6-1-1）。',
     actions: [
       { name: '結束回合', ui: '右上「結束回合，交給對手」按鈕', engine: 'nextStep' },
     ],

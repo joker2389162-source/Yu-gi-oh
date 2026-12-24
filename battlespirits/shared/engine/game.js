@@ -102,7 +102,8 @@ function nextUid() {
 }
 
 export class Game {
-  constructor(deckDefs, db, { seed, humanPlayers = [], aiDifficulties = {} } = {}) {
+  constructor(deckDefs, db, { seed, humanPlayers = [], aiDifficulties = {}, mulliganPhase = false } = {}) {
+    this.mulliganPhase = !!mulliganPhase; // 批次36 官方重抽（6-2-1-6）
     // 亂數來源：有 seed（每日挑戰）時洗牌與引擎內隨機挑選都走同一條
     // 確定性亂數流，同一天重開手牌一致；沒 seed 維持 Math.random。
     // AI（ai.js）的隨機決策由呼叫端把 game.rng 以 { level, rng } 傳入共用。
@@ -252,7 +253,43 @@ export class Game {
       }
     }
     this.log.push({ type: 'game-start' });
+    // 批次36 官方重抽（綜合規則 6-2-1-6/7）：先攻→後攻依序各可選擇
+    // 重抽1次：手牌全回牌庫洗牌再抽4張。mulliganPhase 開啟時先停在
+    // 開局前，等雙方決定完才進開始步驟；未開啟維持舊行為（測試/模擬）。
+    if (this.mulliganPhase) {
+      this.pendingMulligan = { order: [0, 1], index: 0 };
+      return;
+    }
     this._runStepEntry();
+  }
+
+  // 目前等待重抽決定的玩家（null = 不在重抽階段）
+  get mulliganPlayerIdx() {
+    return this.pendingMulligan ? this.pendingMulligan.order[this.pendingMulligan.index] : null;
+  }
+
+  mulliganDecision(playerIdx, redraw) {
+    if (!this.pendingMulligan) throw new Error('現在不是重抽階段');
+    if (this.mulliganPlayerIdx !== playerIdx) throw new Error('還沒輪到你決定是否重抽');
+    const p = this._p(playerIdx);
+    if (redraw) {
+      // 公開契約卡保留在手牌（永恆賽契約開局公開加入手牌），其餘全回
+      // 牌庫洗牌重抽同張數，起始手牌維持4張。
+      const keep = p.setAsideContractCardId && p.hand.includes(p.setAsideContractCardId)
+        ? [p.setAsideContractCardId] : [];
+      const returned = p.hand.filter((id) => !keep.includes(id) || keep.splice(keep.indexOf(id), 1).length === 0);
+      // 上面 filter 對契約卡只保留1張，其餘同名照常回牌庫
+      p.hand = p.setAsideContractCardId && p.hand.includes(p.setAsideContractCardId)
+        ? [p.setAsideContractCardId] : [];
+      p.deck = shuffle([...p.deck, ...returned], this.rng);
+      this._drawCard(playerIdx, RULES.startingHandSize - p.hand.length);
+    }
+    this.log.push({ type: 'mulligan', player: playerIdx, redraw: !!redraw });
+    this.pendingMulligan.index++;
+    if (this.pendingMulligan.index >= this.pendingMulligan.order.length) {
+      this.pendingMulligan = null;
+      this._runStepEntry();
+    }
   }
 
   _runStepEntry() {
@@ -416,6 +453,7 @@ export class Game {
   }
 
   nextStep() {
+    if (this.pendingMulligan) throw new Error('重抽決定尚未完成，不能推進步驟');
     this._assertNoPendingChoice();
     if (this.winner !== null) return;
     this.pendingBurstHint = null;
@@ -592,7 +630,7 @@ export class Game {
         .sort((a, b) => this.effectiveBp(a) - this.effectiveBp(b))
         .slice(0, due.count);
       for (const c of pool) {
-        if (due.payKind === 'destroyOwn') this._destroy(ownerIdx, c.uid, 'effect');
+        if (due.payKind === 'destroyOwn') this._destroy(ownerIdx, c.uid, 'effect', { byOpponent: false });
         else {
           c.exhausted = true;
           // 批次16：重疲労（回復步驟不回復，次次回復才回復近似）
@@ -7843,7 +7881,7 @@ export class Game {
           return;
         }
         logEffect({ target: target.cardId });
-        this._destroy(ownerIdx, target.uid, 'effect');
+        this._destroy(ownerIdx, target.uid, 'effect', { byOpponent: playerIdx !== ownerIdx });
         break;
       case 'exhaust':
         if (action.side === 'opponent' && this._allClauses(target).some(({ clause: tc }) =>
@@ -8019,7 +8057,7 @@ export class Game {
         target.bpModifiers = target.bpModifiers || [];
         target.bpModifiers.push({ amount: amount16, expiresTurn: this.turnCounter });
         logEffect({ target: target.cardId, amount: amount16 });
-        if (amount16 < 0 && this.effectiveBp(target) <= 0) this._destroy(ownerIdx, target.uid, 'effect');
+        if (amount16 < 0 && this.effectiveBp(target) <= 0) this._destroy(ownerIdx, target.uid, 'effect', { byOpponent: playerIdx !== ownerIdx });
         break;
       }
       case 'bpSet': {
@@ -8033,7 +8071,7 @@ export class Game {
         target.bpModifiers = target.bpModifiers || [];
         target.bpModifiers.push({ amount: delta, expiresTurn: this.turnCounter });
         logEffect({ target: target.cardId, amount: delta });
-        if (this.effectiveBp(target) <= 0) this._destroy(ownerIdx, target.uid, 'effect');
+        if (this.effectiveBp(target) <= 0) this._destroy(ownerIdx, target.uid, 'effect', { byOpponent: playerIdx !== ownerIdx });
         break;
       }
       case 'coreFromTrash':
@@ -8351,7 +8389,7 @@ export class Game {
       case 'destroy':
         if (action.side === 'self' && sourceInst && p.field.includes(sourceInst)) {
           logEffect({ target: sourceInst.cardId });
-          this._destroy(playerIdx, sourceInst.uid, 'effect');
+          this._destroy(playerIdx, sourceInst.uid, 'effect', { byOpponent: false });
         }
         break;
       case 'draw': {
@@ -12295,7 +12333,7 @@ export class Game {
     return false;
   }
 
-  _destroy(playerIdx, uid, reason = 'battle') {
+  _destroy(playerIdx, uid, reason = 'battle', opts = {}) {
     const p = this._p(playerIdx);
     const idx = p.field.findIndex((c) => c.uid === uid);
     if (idx === -1) return;
@@ -12329,7 +12367,10 @@ export class Game {
     // 保留，這裡簡化成自動保留；身上的能量歸還預備區）。目前沒有任何效果腳本
     // 可以把魂狀態的卡復活，所以會一直留在 soulStateZone 裡，之後有效果腳本
     // 系統再補上復活機制。
-    if (card.contractCard) {
+    // 批次36 官網對照：契約卡僅「因對手離場」可魂狀態（戰鬥或對手效果）；
+    // 自身代價/自己效果破壞不魂狀態，照常進棄卻區並觸發破壞時效果。
+    const byOpponent = opts.byOpponent ?? (reason === 'battle');
+    if (card.contractCard && byOpponent) {
       p.reserve += inst.cores.length;
       if (bravesToRelease) { inst.bravedWith = bravesToRelease; this._releaseBraves(playerIdx, inst); }
       p.soulStateZone.push({ uid: inst.uid, cardId: inst.cardId });
@@ -12640,6 +12681,7 @@ export class Game {
       pendingUTriggerResult: this.pendingUTriggerResult,
       burstSetThisTurn: this.burstSetThisTurn,
       winner: this.winner,
+      pendingMulligan: this.pendingMulligan ? { playerIdx: this.mulliganPlayerIdx } : null,
       recentLog: this.log.slice(-10),
       // 批次29/30 契約：kind（target/search/optional/chooseEffect/
       // opponentDiscard）、phase（destination/pick/order）、destination/

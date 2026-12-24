@@ -1,14 +1,1353 @@
 {
-  "_readme": "禁止・制限卡表（standard / eternal 各自獨立）。此檔案為資料驅動設計，日後校對官方公告後直接編輯即可，不需改引擎程式碼。status: 'banned'（禁止，0張）或 'limited1'（限制1張）。",
-  "updatedAt": "2026-02-14",
-  "source": "依 WebSearch 摘要整理（無法直接存取官網原文，請以 battlespirits.com 最新公告為準校正）",
-  "standard": [
-    {
-      "cardId": "BS26-016",
-      "name": "クィーン・ナイトメア（Queen Nightmare，暫譯，待校對中文譯名）",
-      "status": "banned",
-      "note": "2026/2/14 改訂：因與新彈連動卡形成過強的棄核回收循環而禁止。此筆為透過搜尋摘要取得，卡片本身未收錄於本系統示範卡池，僅先登記於禁限表結構中，供日後對照。"
-    }
-  ],
-  "eternal": []
+ "_readme": "官方禁止・制限卡表（單一清單，不分標準/永恆，2026-11-21起適用）。status: banned/limited1/limited2/limited20。standard/eternal 兩欄同內容供既有載入邏輯使用。",
+ "updatedAt": "2026-11-21",
+ "source": "官方禁止・制限カード指定（2026-11-21適用，2026-12-24對照官網彙整清單逐筆核對）",
+ "standard": [
+  {
+   "cardId": "BS02-106",
+   "status": "banned"
+  },
+  {
+   "cardId": "BS46-RV012",
+   "status": "banned"
+  },
+  {
+   "cardId": "BS04-102",
+   "status": "banned"
+  },
+  {
+   "cardId": "BS46-RV011",
+   "status": "banned"
+  },
+  {
+   "cardId": "BS11-075",
+   "status": "banned"
+  },
+  {
+   "cardId": "BS46-RV010",
+   "status": "banned"
+  },
+  {
+   "cardId": "BS17-073",
+   "status": "banned"
+  },
+  {
+   "cardId": "BS46-RV009",
+   "status": "banned"
+  },
+  {
+   "cardId": "BS31-105",
+   "status": "banned"
+  },
+  {
+   "cardId": "BS56-076",
+   "status": "banned"
+  },
+  {
+   "cardId": "BS72-019",
+   "status": "banned"
+  },
+  {
+   "cardId": "BSC48-015",
+   "status": "banned"
+  },
+  {
+   "cardId": "BSC50-031",
+   "status": "banned"
+  },
+  {
+   "cardId": "BS45-090",
+   "status": "banned"
+  },
+  {
+   "cardId": "CB05-055",
+   "status": "banned"
+  },
+  {
+   "cardId": "SD68-007",
+   "status": "banned"
+  },
+  {
+   "cardId": "BS26-016",
+   "status": "banned"
+  },
+  {
+   "cardId": "SD27-001",
+   "status": "banned"
+  },
+  {
+   "cardId": "BS12-X02",
+   "status": "banned"
+  },
+  {
+   "cardId": "BS38-RVX02",
+   "status": "banned"
+  },
+  {
+   "cardId": "BS52-CP08",
+   "status": "banned"
+  },
+  {
+   "cardId": "BS32-011",
+   "status": "banned"
+  },
+  {
+   "cardId": "BS52-RV002",
+   "status": "banned"
+  },
+  {
+   "cardId": "BS56-072",
+   "status": "banned"
+  },
+  {
+   "cardId": "BS70-078",
+   "status": "banned"
+  },
+  {
+   "cardId": "BS55-075",
+   "status": "banned"
+  },
+  {
+   "cardId": "BS02-085",
+   "status": "banned"
+  },
+  {
+   "cardId": "BS03-030",
+   "status": "banned"
+  },
+  {
+   "cardId": "BS48-X06",
+   "status": "banned"
+  },
+  {
+   "cardId": "BS13-059",
+   "status": "banned"
+  },
+  {
+   "cardId": "BS40-X06",
+   "status": "banned"
+  },
+  {
+   "cardId": "BS60-051",
+   "status": "banned"
+  },
+  {
+   "cardId": "P043",
+   "status": "banned"
+  },
+  {
+   "cardId": "EX017",
+   "status": "banned"
+  },
+  {
+   "cardId": "BS64-X02",
+   "status": "banned"
+  },
+  {
+   "cardId": "BS66-068",
+   "status": "banned"
+  },
+  {
+   "cardId": "BS52-017",
+   "status": "banned"
+  },
+  {
+   "cardId": "BS32-074",
+   "status": "banned"
+  },
+  {
+   "cardId": "BS45-024",
+   "status": "banned"
+  },
+  {
+   "cardId": "BS56-075",
+   "status": "banned"
+  },
+  {
+   "cardId": "BS56-RV006",
+   "status": "banned"
+  },
+  {
+   "cardId": "BS28-082",
+   "status": "banned"
+  },
+  {
+   "cardId": "BS57-011",
+   "status": "banned"
+  },
+  {
+   "cardId": "BS57-078",
+   "status": "banned"
+  },
+  {
+   "cardId": "BS57-083",
+   "status": "banned"
+  },
+  {
+   "cardId": "BS61-062",
+   "status": "banned"
+  },
+  {
+   "cardId": "SD54-015",
+   "status": "banned"
+  },
+  {
+   "cardId": "BS39-049",
+   "status": "banned"
+  },
+  {
+   "cardId": "BS39-051",
+   "status": "banned"
+  },
+  {
+   "cardId": "BS39-052",
+   "status": "banned"
+  },
+  {
+   "cardId": "BS39-055",
+   "status": "banned"
+  },
+  {
+   "cardId": "BS39-057",
+   "status": "banned"
+  },
+  {
+   "cardId": "BS39-059",
+   "status": "banned"
+  },
+  {
+   "cardId": "BS52-019",
+   "status": "banned"
+  },
+  {
+   "cardId": "BS53-XX02",
+   "status": "banned"
+  },
+  {
+   "cardId": "SD41-RVX01",
+   "status": "banned"
+  },
+  {
+   "cardId": "BS11-X02",
+   "status": "banned"
+  },
+  {
+   "cardId": "BS59-X07",
+   "status": "banned"
+  },
+  {
+   "cardId": "BS43-X04",
+   "status": "banned"
+  },
+  {
+   "cardId": "BS52-058",
+   "status": "banned"
+  },
+  {
+   "cardId": "BS52-X01",
+   "status": "banned"
+  },
+  {
+   "cardId": "BS52-X06",
+   "status": "banned"
+  },
+  {
+   "cardId": "BS54-X03",
+   "status": "banned"
+  },
+  {
+   "cardId": "BS56-021",
+   "status": "banned"
+  },
+  {
+   "cardId": "BSC32-031",
+   "status": "banned"
+  },
+  {
+   "cardId": "BS02-063",
+   "status": "banned"
+  },
+  {
+   "cardId": "BS38-RV003",
+   "status": "banned"
+  },
+  {
+   "cardId": "BS10-006",
+   "status": "banned"
+  },
+  {
+   "cardId": "BS44-10thX01",
+   "status": "banned"
+  },
+  {
+   "cardId": "BS41-063",
+   "status": "banned"
+  },
+  {
+   "cardId": "BS12-039",
+   "status": "banned"
+  },
+  {
+   "cardId": "BS02-097",
+   "status": "banned"
+  },
+  {
+   "cardId": "BS04-089",
+   "status": "banned"
+  },
+  {
+   "cardId": "BS04-096",
+   "status": "banned"
+  },
+  {
+   "cardId": "BS16-X03",
+   "status": "banned"
+  },
+  {
+   "cardId": "BS10-111",
+   "status": "banned"
+  },
+  {
+   "cardId": "BS04-105",
+   "status": "banned"
+  },
+  {
+   "cardId": "BS13-071",
+   "status": "banned"
+  },
+  {
+   "cardId": "BS10-108",
+   "status": "banned"
+  },
+  {
+   "cardId": "SD02-014",
+   "status": "banned"
+  },
+  {
+   "cardId": "BSC22-CP02",
+   "status": "banned"
+  },
+  {
+   "cardId": "BS01-132",
+   "status": "banned"
+  },
+  {
+   "cardId": "BS02-099",
+   "status": "banned"
+  },
+  {
+   "cardId": "BS04-088",
+   "status": "banned"
+  },
+  {
+   "cardId": "BSC22-CP01",
+   "status": "banned"
+  },
+  {
+   "cardId": "BS01-124",
+   "status": "banned"
+  },
+  {
+   "cardId": "BS11-082",
+   "status": "limited1"
+  },
+  {
+   "cardId": "BS75-054",
+   "status": "limited1"
+  },
+  {
+   "cardId": "BSC50-033",
+   "status": "limited1"
+  },
+  {
+   "cardId": "BS51-10thX01",
+   "status": "limited1"
+  },
+  {
+   "cardId": "BS13-062",
+   "status": "limited1"
+  },
+  {
+   "cardId": "BSC49-075",
+   "status": "limited1"
+  },
+  {
+   "cardId": "BS48-019",
+   "status": "limited1"
+  },
+  {
+   "cardId": "BS70-013",
+   "status": "limited1"
+  },
+  {
+   "cardId": "BS72-023",
+   "status": "limited1"
+  },
+  {
+   "cardId": "CB08-X02",
+   "status": "limited1"
+  },
+  {
+   "cardId": "BS73-TCP01",
+   "status": "limited1"
+  },
+  {
+   "cardId": "BS03-148",
+   "status": "limited1"
+  },
+  {
+   "cardId": "BS52-X09",
+   "status": "limited1"
+  },
+  {
+   "cardId": "BS55-TX04",
+   "status": "limited1"
+  },
+  {
+   "cardId": "BS64-059",
+   "status": "limited1"
+  },
+  {
+   "cardId": "BS56-022",
+   "status": "limited1"
+  },
+  {
+   "cardId": "BS56-025",
+   "status": "limited1"
+  },
+  {
+   "cardId": "BS60-063",
+   "status": "limited1"
+  },
+  {
+   "cardId": "BS60-083",
+   "status": "limited1"
+  },
+  {
+   "cardId": "LM19-02",
+   "status": "limited1"
+  },
+  {
+   "cardId": "SD51-005",
+   "status": "limited1"
+  },
+  {
+   "cardId": "BS41-XX01",
+   "status": "limited1"
+  },
+  {
+   "cardId": "BS42-069",
+   "status": "limited1"
+  },
+  {
+   "cardId": "BS51-CP04",
+   "status": "limited1"
+  },
+  {
+   "cardId": "BS21-X07",
+   "status": "limited1"
+  },
+  {
+   "cardId": "BS52-TX01",
+   "status": "limited1"
+  },
+  {
+   "cardId": "BS52-010",
+   "status": "limited1"
+  },
+  {
+   "cardId": "BS58-TCP02",
+   "status": "limited1"
+  },
+  {
+   "cardId": "BS60-064",
+   "status": "limited1"
+  },
+  {
+   "cardId": "SD55-TX01",
+   "status": "limited1"
+  },
+  {
+   "cardId": "BS02-X08",
+   "status": "limited1"
+  },
+  {
+   "cardId": "BS57-X07",
+   "status": "limited1"
+  },
+  {
+   "cardId": "SD51-X02",
+   "status": "limited1"
+  },
+  {
+   "cardId": "BS08-X32",
+   "status": "limited1"
+  },
+  {
+   "cardId": "BS43-RVX06",
+   "status": "limited1"
+  },
+  {
+   "cardId": "BS52-032",
+   "status": "limited1"
+  },
+  {
+   "cardId": "BS55-X02",
+   "status": "limited1"
+  },
+  {
+   "cardId": "SD53-014",
+   "status": "limited1"
+  },
+  {
+   "cardId": "SD57-006",
+   "status": "limited1"
+  },
+  {
+   "cardId": "CB05-XX01",
+   "status": "limited1"
+  },
+  {
+   "cardId": "CB13-X05",
+   "status": "limited1"
+  },
+  {
+   "cardId": "SD55-011",
+   "status": "limited1"
+  },
+  {
+   "cardId": "BS51-042",
+   "status": "limited1"
+  },
+  {
+   "cardId": "BS50-X03",
+   "status": "limited1"
+  },
+  {
+   "cardId": "SD51-004",
+   "status": "limited1"
+  },
+  {
+   "cardId": "BS42-007",
+   "status": "limited1"
+  },
+  {
+   "cardId": "SD10-009",
+   "status": "limited1"
+  },
+  {
+   "cardId": "BS15-063",
+   "status": "limited1"
+  },
+  {
+   "cardId": "BSC05-018",
+   "status": "limited1"
+  },
+  {
+   "cardId": "BS50-015",
+   "status": "limited1"
+  },
+  {
+   "cardId": "BS35-005",
+   "status": "limited1"
+  },
+  {
+   "cardId": "BS46-X05",
+   "status": "limited1"
+  },
+  {
+   "cardId": "BS48-025",
+   "status": "limited1"
+  },
+  {
+   "cardId": "BS46-056",
+   "status": "limited1"
+  },
+  {
+   "cardId": "BS45-X01",
+   "status": "limited1"
+  },
+  {
+   "cardId": "BS12-052",
+   "status": "limited1"
+  },
+  {
+   "cardId": "BS39-054",
+   "status": "limited1"
+  },
+  {
+   "cardId": "SD43-RV001",
+   "status": "limited1"
+  },
+  {
+   "cardId": "SD03-001",
+   "status": "limited1"
+  },
+  {
+   "cardId": "BSC29-007",
+   "status": "limited1"
+  },
+  {
+   "cardId": "LM17-01",
+   "status": "limited1"
+  },
+  {
+   "cardId": "BS35-X04",
+   "status": "limited1"
+  },
+  {
+   "cardId": "SD39-X01",
+   "status": "limited1"
+  },
+  {
+   "cardId": "BS31-112",
+   "status": "limited1"
+  },
+  {
+   "cardId": "BS37-X05",
+   "status": "limited1"
+  },
+  {
+   "cardId": "BS39-036",
+   "status": "limited1"
+  },
+  {
+   "cardId": "BS39-039",
+   "status": "limited1"
+  },
+  {
+   "cardId": "BS06-084",
+   "status": "limited1"
+  },
+  {
+   "cardId": "BS26-075",
+   "status": "limited1"
+  },
+  {
+   "cardId": "BS31-017",
+   "status": "limited1"
+  },
+  {
+   "cardId": "BS32-048",
+   "status": "limited1"
+  },
+  {
+   "cardId": "BS33-019",
+   "status": "limited1"
+  },
+  {
+   "cardId": "BS08-066",
+   "status": "limited1"
+  },
+  {
+   "cardId": "BS30-035",
+   "status": "limited1"
+  },
+  {
+   "cardId": "P073",
+   "status": "limited1"
+  },
+  {
+   "cardId": "BS38-RV028",
+   "status": "limited1"
+  },
+  {
+   "cardId": "BS13-063",
+   "status": "limited1"
+  },
+  {
+   "cardId": "SD03-012",
+   "status": "limited1"
+  },
+  {
+   "cardId": "BS04-082",
+   "status": "limited1"
+  },
+  {
+   "cardId": "BS03-X11",
+   "status": "limited1"
+  },
+  {
+   "cardId": "BS02-093",
+   "status": "limited1"
+  },
+  {
+   "cardId": "P16-26",
+   "status": "limited20"
+  }
+ ],
+ "eternal": [
+  {
+   "cardId": "BS02-106",
+   "status": "banned"
+  },
+  {
+   "cardId": "BS46-RV012",
+   "status": "banned"
+  },
+  {
+   "cardId": "BS04-102",
+   "status": "banned"
+  },
+  {
+   "cardId": "BS46-RV011",
+   "status": "banned"
+  },
+  {
+   "cardId": "BS11-075",
+   "status": "banned"
+  },
+  {
+   "cardId": "BS46-RV010",
+   "status": "banned"
+  },
+  {
+   "cardId": "BS17-073",
+   "status": "banned"
+  },
+  {
+   "cardId": "BS46-RV009",
+   "status": "banned"
+  },
+  {
+   "cardId": "BS31-105",
+   "status": "banned"
+  },
+  {
+   "cardId": "BS56-076",
+   "status": "banned"
+  },
+  {
+   "cardId": "BS72-019",
+   "status": "banned"
+  },
+  {
+   "cardId": "BSC48-015",
+   "status": "banned"
+  },
+  {
+   "cardId": "BSC50-031",
+   "status": "banned"
+  },
+  {
+   "cardId": "BS45-090",
+   "status": "banned"
+  },
+  {
+   "cardId": "CB05-055",
+   "status": "banned"
+  },
+  {
+   "cardId": "SD68-007",
+   "status": "banned"
+  },
+  {
+   "cardId": "BS26-016",
+   "status": "banned"
+  },
+  {
+   "cardId": "SD27-001",
+   "status": "banned"
+  },
+  {
+   "cardId": "BS12-X02",
+   "status": "banned"
+  },
+  {
+   "cardId": "BS38-RVX02",
+   "status": "banned"
+  },
+  {
+   "cardId": "BS52-CP08",
+   "status": "banned"
+  },
+  {
+   "cardId": "BS32-011",
+   "status": "banned"
+  },
+  {
+   "cardId": "BS52-RV002",
+   "status": "banned"
+  },
+  {
+   "cardId": "BS56-072",
+   "status": "banned"
+  },
+  {
+   "cardId": "BS70-078",
+   "status": "banned"
+  },
+  {
+   "cardId": "BS55-075",
+   "status": "banned"
+  },
+  {
+   "cardId": "BS02-085",
+   "status": "banned"
+  },
+  {
+   "cardId": "BS03-030",
+   "status": "banned"
+  },
+  {
+   "cardId": "BS48-X06",
+   "status": "banned"
+  },
+  {
+   "cardId": "BS13-059",
+   "status": "banned"
+  },
+  {
+   "cardId": "BS40-X06",
+   "status": "banned"
+  },
+  {
+   "cardId": "BS60-051",
+   "status": "banned"
+  },
+  {
+   "cardId": "P043",
+   "status": "banned"
+  },
+  {
+   "cardId": "EX017",
+   "status": "banned"
+  },
+  {
+   "cardId": "BS64-X02",
+   "status": "banned"
+  },
+  {
+   "cardId": "BS66-068",
+   "status": "banned"
+  },
+  {
+   "cardId": "BS52-017",
+   "status": "banned"
+  },
+  {
+   "cardId": "BS32-074",
+   "status": "banned"
+  },
+  {
+   "cardId": "BS45-024",
+   "status": "banned"
+  },
+  {
+   "cardId": "BS56-075",
+   "status": "banned"
+  },
+  {
+   "cardId": "BS56-RV006",
+   "status": "banned"
+  },
+  {
+   "cardId": "BS28-082",
+   "status": "banned"
+  },
+  {
+   "cardId": "BS57-011",
+   "status": "banned"
+  },
+  {
+   "cardId": "BS57-078",
+   "status": "banned"
+  },
+  {
+   "cardId": "BS57-083",
+   "status": "banned"
+  },
+  {
+   "cardId": "BS61-062",
+   "status": "banned"
+  },
+  {
+   "cardId": "SD54-015",
+   "status": "banned"
+  },
+  {
+   "cardId": "BS39-049",
+   "status": "banned"
+  },
+  {
+   "cardId": "BS39-051",
+   "status": "banned"
+  },
+  {
+   "cardId": "BS39-052",
+   "status": "banned"
+  },
+  {
+   "cardId": "BS39-055",
+   "status": "banned"
+  },
+  {
+   "cardId": "BS39-057",
+   "status": "banned"
+  },
+  {
+   "cardId": "BS39-059",
+   "status": "banned"
+  },
+  {
+   "cardId": "BS52-019",
+   "status": "banned"
+  },
+  {
+   "cardId": "BS53-XX02",
+   "status": "banned"
+  },
+  {
+   "cardId": "SD41-RVX01",
+   "status": "banned"
+  },
+  {
+   "cardId": "BS11-X02",
+   "status": "banned"
+  },
+  {
+   "cardId": "BS59-X07",
+   "status": "banned"
+  },
+  {
+   "cardId": "BS43-X04",
+   "status": "banned"
+  },
+  {
+   "cardId": "BS52-058",
+   "status": "banned"
+  },
+  {
+   "cardId": "BS52-X01",
+   "status": "banned"
+  },
+  {
+   "cardId": "BS52-X06",
+   "status": "banned"
+  },
+  {
+   "cardId": "BS54-X03",
+   "status": "banned"
+  },
+  {
+   "cardId": "BS56-021",
+   "status": "banned"
+  },
+  {
+   "cardId": "BSC32-031",
+   "status": "banned"
+  },
+  {
+   "cardId": "BS02-063",
+   "status": "banned"
+  },
+  {
+   "cardId": "BS38-RV003",
+   "status": "banned"
+  },
+  {
+   "cardId": "BS10-006",
+   "status": "banned"
+  },
+  {
+   "cardId": "BS44-10thX01",
+   "status": "banned"
+  },
+  {
+   "cardId": "BS41-063",
+   "status": "banned"
+  },
+  {
+   "cardId": "BS12-039",
+   "status": "banned"
+  },
+  {
+   "cardId": "BS02-097",
+   "status": "banned"
+  },
+  {
+   "cardId": "BS04-089",
+   "status": "banned"
+  },
+  {
+   "cardId": "BS04-096",
+   "status": "banned"
+  },
+  {
+   "cardId": "BS16-X03",
+   "status": "banned"
+  },
+  {
+   "cardId": "BS10-111",
+   "status": "banned"
+  },
+  {
+   "cardId": "BS04-105",
+   "status": "banned"
+  },
+  {
+   "cardId": "BS13-071",
+   "status": "banned"
+  },
+  {
+   "cardId": "BS10-108",
+   "status": "banned"
+  },
+  {
+   "cardId": "SD02-014",
+   "status": "banned"
+  },
+  {
+   "cardId": "BSC22-CP02",
+   "status": "banned"
+  },
+  {
+   "cardId": "BS01-132",
+   "status": "banned"
+  },
+  {
+   "cardId": "BS02-099",
+   "status": "banned"
+  },
+  {
+   "cardId": "BS04-088",
+   "status": "banned"
+  },
+  {
+   "cardId": "BSC22-CP01",
+   "status": "banned"
+  },
+  {
+   "cardId": "BS01-124",
+   "status": "banned"
+  },
+  {
+   "cardId": "BS11-082",
+   "status": "limited1"
+  },
+  {
+   "cardId": "BS75-054",
+   "status": "limited1"
+  },
+  {
+   "cardId": "BSC50-033",
+   "status": "limited1"
+  },
+  {
+   "cardId": "BS51-10thX01",
+   "status": "limited1"
+  },
+  {
+   "cardId": "BS13-062",
+   "status": "limited1"
+  },
+  {
+   "cardId": "BSC49-075",
+   "status": "limited1"
+  },
+  {
+   "cardId": "BS48-019",
+   "status": "limited1"
+  },
+  {
+   "cardId": "BS70-013",
+   "status": "limited1"
+  },
+  {
+   "cardId": "BS72-023",
+   "status": "limited1"
+  },
+  {
+   "cardId": "CB08-X02",
+   "status": "limited1"
+  },
+  {
+   "cardId": "BS73-TCP01",
+   "status": "limited1"
+  },
+  {
+   "cardId": "BS03-148",
+   "status": "limited1"
+  },
+  {
+   "cardId": "BS52-X09",
+   "status": "limited1"
+  },
+  {
+   "cardId": "BS55-TX04",
+   "status": "limited1"
+  },
+  {
+   "cardId": "BS64-059",
+   "status": "limited1"
+  },
+  {
+   "cardId": "BS56-022",
+   "status": "limited1"
+  },
+  {
+   "cardId": "BS56-025",
+   "status": "limited1"
+  },
+  {
+   "cardId": "BS60-063",
+   "status": "limited1"
+  },
+  {
+   "cardId": "BS60-083",
+   "status": "limited1"
+  },
+  {
+   "cardId": "LM19-02",
+   "status": "limited1"
+  },
+  {
+   "cardId": "SD51-005",
+   "status": "limited1"
+  },
+  {
+   "cardId": "BS41-XX01",
+   "status": "limited1"
+  },
+  {
+   "cardId": "BS42-069",
+   "status": "limited1"
+  },
+  {
+   "cardId": "BS51-CP04",
+   "status": "limited1"
+  },
+  {
+   "cardId": "BS21-X07",
+   "status": "limited1"
+  },
+  {
+   "cardId": "BS52-TX01",
+   "status": "limited1"
+  },
+  {
+   "cardId": "BS52-010",
+   "status": "limited1"
+  },
+  {
+   "cardId": "BS58-TCP02",
+   "status": "limited1"
+  },
+  {
+   "cardId": "BS60-064",
+   "status": "limited1"
+  },
+  {
+   "cardId": "SD55-TX01",
+   "status": "limited1"
+  },
+  {
+   "cardId": "BS02-X08",
+   "status": "limited1"
+  },
+  {
+   "cardId": "BS57-X07",
+   "status": "limited1"
+  },
+  {
+   "cardId": "SD51-X02",
+   "status": "limited1"
+  },
+  {
+   "cardId": "BS08-X32",
+   "status": "limited1"
+  },
+  {
+   "cardId": "BS43-RVX06",
+   "status": "limited1"
+  },
+  {
+   "cardId": "BS52-032",
+   "status": "limited1"
+  },
+  {
+   "cardId": "BS55-X02",
+   "status": "limited1"
+  },
+  {
+   "cardId": "SD53-014",
+   "status": "limited1"
+  },
+  {
+   "cardId": "SD57-006",
+   "status": "limited1"
+  },
+  {
+   "cardId": "CB05-XX01",
+   "status": "limited1"
+  },
+  {
+   "cardId": "CB13-X05",
+   "status": "limited1"
+  },
+  {
+   "cardId": "SD55-011",
+   "status": "limited1"
+  },
+  {
+   "cardId": "BS51-042",
+   "status": "limited1"
+  },
+  {
+   "cardId": "BS50-X03",
+   "status": "limited1"
+  },
+  {
+   "cardId": "SD51-004",
+   "status": "limited1"
+  },
+  {
+   "cardId": "BS42-007",
+   "status": "limited1"
+  },
+  {
+   "cardId": "SD10-009",
+   "status": "limited1"
+  },
+  {
+   "cardId": "BS15-063",
+   "status": "limited1"
+  },
+  {
+   "cardId": "BSC05-018",
+   "status": "limited1"
+  },
+  {
+   "cardId": "BS50-015",
+   "status": "limited1"
+  },
+  {
+   "cardId": "BS35-005",
+   "status": "limited1"
+  },
+  {
+   "cardId": "BS46-X05",
+   "status": "limited1"
+  },
+  {
+   "cardId": "BS48-025",
+   "status": "limited1"
+  },
+  {
+   "cardId": "BS46-056",
+   "status": "limited1"
+  },
+  {
+   "cardId": "BS45-X01",
+   "status": "limited1"
+  },
+  {
+   "cardId": "BS12-052",
+   "status": "limited1"
+  },
+  {
+   "cardId": "BS39-054",
+   "status": "limited1"
+  },
+  {
+   "cardId": "SD43-RV001",
+   "status": "limited1"
+  },
+  {
+   "cardId": "SD03-001",
+   "status": "limited1"
+  },
+  {
+   "cardId": "BSC29-007",
+   "status": "limited1"
+  },
+  {
+   "cardId": "LM17-01",
+   "status": "limited1"
+  },
+  {
+   "cardId": "BS35-X04",
+   "status": "limited1"
+  },
+  {
+   "cardId": "SD39-X01",
+   "status": "limited1"
+  },
+  {
+   "cardId": "BS31-112",
+   "status": "limited1"
+  },
+  {
+   "cardId": "BS37-X05",
+   "status": "limited1"
+  },
+  {
+   "cardId": "BS39-036",
+   "status": "limited1"
+  },
+  {
+   "cardId": "BS39-039",
+   "status": "limited1"
+  },
+  {
+   "cardId": "BS06-084",
+   "status": "limited1"
+  },
+  {
+   "cardId": "BS26-075",
+   "status": "limited1"
+  },
+  {
+   "cardId": "BS31-017",
+   "status": "limited1"
+  },
+  {
+   "cardId": "BS32-048",
+   "status": "limited1"
+  },
+  {
+   "cardId": "BS33-019",
+   "status": "limited1"
+  },
+  {
+   "cardId": "BS08-066",
+   "status": "limited1"
+  },
+  {
+   "cardId": "BS30-035",
+   "status": "limited1"
+  },
+  {
+   "cardId": "P073",
+   "status": "limited1"
+  },
+  {
+   "cardId": "BS38-RV028",
+   "status": "limited1"
+  },
+  {
+   "cardId": "BS13-063",
+   "status": "limited1"
+  },
+  {
+   "cardId": "SD03-012",
+   "status": "limited1"
+  },
+  {
+   "cardId": "BS04-082",
+   "status": "limited1"
+  },
+  {
+   "cardId": "BS03-X11",
+   "status": "limited1"
+  },
+  {
+   "cardId": "BS02-093",
+   "status": "limited1"
+  },
+  {
+   "cardId": "P16-26",
+   "status": "limited20"
+  }
+ ]
 }

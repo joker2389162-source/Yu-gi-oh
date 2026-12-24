@@ -333,7 +333,7 @@ function fakeDb(cards) {
   assert.equal(realPack.byGroup.standard.missing, 0);
   assert.equal(realPack.byGroup.eternal.missing, 478, 'eternal 478 種卡不在精簡包');
   assert.equal(realPack.byGroup.demo.missing, 38, 'demo 38 種卡無官方卡圖');
-  assert.equal(realPack.totalCards, 882);
+  assert.equal(realPack.totalCards, 883); // 批次36禁限換牌新增1種
   console.log(`info - 全部預組去重 ${realPack.totalCards} 種卡；完整卡池下可下載約 844 張，`
     + 'SW CARD_ART_MAX_ENTRIES 已於批次35 提高到 1200');
   ok('離線包收集（去重/missing/真實預組數字）');

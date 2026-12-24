@@ -1,7 +1,7 @@
 import { savedOrDefaultServerUrl } from './serverUrl.js';
 import { Game } from '../../shared/engine/game.js';
 const escHtml = (v) => String(v ?? '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
-import { aiRunMainStep, aiRunCoreStep, aiAutoResolveBurst, aiRunFlashWindows, aiPickAttacker, AI_DIFFICULTIES, AI_DIFFICULTY_LABELS } from '../../shared/engine/ai.js';
+import { aiRunMainStep, aiRunCoreStep, aiAutoResolveBurst, aiRunFlashWindows, aiPickAttacker, aiShouldMulligan, AI_DIFFICULTIES, AI_DIFFICULTY_LABELS } from '../../shared/engine/ai.js';
 import { validateDeck, FORMATS } from '../../shared/engine/format.js';
 import { STEP_LABELS } from '../../shared/engine/rules.js';
 import { NetClient, reconnectBanner, normalizeRoomCode, buildRoomInviteUrl, parseRoomInvite } from './netClient.js';
@@ -1377,6 +1377,8 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
       humanPlayers: mode === 'pve' ? [0] : [0, 1],
       // 難度只給 AI 玩家；本機雙人雙方真人、不設定（效果選目標維持原行為）
       aiDifficulties: mode === 'pve' ? { [aiIndex]: aiDifficulty } : {},
+      // 批次36 官方重抽：一般對局開啟；教學/故事/每日/合作固定情境不開
+      mulliganPhase: !tutorial && !story && !daily && !chapter2 && !coop,
     });
     game.start();
     preloadDeckArt([deckA, deckB], db); // 開局預載雙方牌組卡圖（背景、省流量跳過）
@@ -2124,6 +2126,14 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
         if (lm.mode === 'pve' && g.activePlayerIndex === lm.aiIndex && !g.pendingAttack) runAiUntilBlocked();
         renderBoard();
       },
+      onMulligan: (redraw) => {
+        try { g.mulliganDecision(g.mulliganPlayerIdx, redraw); } catch (e) { return alert(e.message); }
+        // PvE：接著 AI 決定重抽（官方順序先攻→後攻，AI 為後攻）
+        if (lm.mode === 'pve' && g.pendingMulligan && g.mulliganPlayerIdx === lm.aiIndex) {
+          g.mulliganDecision(lm.aiIndex, aiShouldMulligan(g, lm.aiIndex, aiDiffArg(lm)));
+        }
+        renderBoard();
+      },
       onNextStep: () => {
         if (g.pendingAttack) return alert('攻擊尚未結算完畢');
         if (lm.mode === 'pve' && g.activePlayerIndex === lm.aiIndex) return; // AI回合不給人類推進
@@ -2427,6 +2437,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
         selectionMode = null;
         renderBoard();
       },
+      onMulligan: (redraw) => net.action('mulligan', { redraw: !!redraw }),
       onNextStep: () => {
         selectionMode = null;
         net.action('next-step');
@@ -3363,34 +3374,14 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
           ${summary && !state.pendingAttack ? `<div class="combat-summary bf-summary">${escHtml(summary)}</div>` : ''}
         </div>
 
-        <button type="button" id="bf-menu-btn" class="bf-menu-btn" aria-label="選單">☰</button>
-        ${menuOpen ? `<div class="bf-menu" role="menu">
-          <button id="quit-btn">← ${ctx.spectator ? '離開觀戰' : '離開對局'}</button>
-          ${!ctx.spectator && state.winner === null ? '<button id="surrender-btn" class="bf-menu-surrender">🏳️ 投降</button>' : ''}
-          <label class="board-toggle"><input type="checkbox" id="hints-toggle" ${ctx.hintsOn === false ? '' : 'checked'} /> 行動提示</label>
-          <label class="board-toggle"><input type="checkbox" id="auto-steps-toggle" ${ctx.autoStepsOn === false ? '' : 'checked'} /> 自動步驟</label>
-          <div class="bf-menu-keys hint-small">⌨️ 鍵盤：1~9 選手牌、Enter 操作卡片、←/→ 移動焦點、E 下一步、P 不用 Flash/不攔截、L 紀錄、M 選單、Esc 關閉</div>
-          ${roomCode ? `<div class="room-code">房號：${roomCode}</div>
-          <button type="button" id="copy-invite-btn" data-room-code="${escHtml(roomCode)}">🔗 複製邀請連結</button>` : ''}
-          <button type="button" id="rules-quick-btn">📜 規則速查（八步驟能做什麼）</button>
-          <button type="button" id="copy-diagnostics-btn">🐞 複製診斷資訊（回報問題）</button>
-          ${lastBoardDiag?.hint ? `<div class="bf-menu-hint hint-small">${escHtml(lastBoardDiag.hint)}</div>` : ''}
-        </div>` : ''}
-
-        <button id="next-step-btn" class="bf-next" ${ctx.canAdvance ? '' : 'disabled'}>${ctx.spectator ? '👀 觀戰中（唯讀）' : nextStepLabel({ step: state.step, format: state.format, turnNumber: state.turnNumber, isMyTurn: state.activePlayerIndex === ctx.viewer })}</button>
-
-        ${ctx.mission ? `<div class="mission-box bf-mission" role="dialog" aria-label="教學任務">
-          <div class="mission-head">🎓 ${escHtml(ctx.mission.title)}<span class="mission-count">${ctx.mission.index + 1} / ${ctx.mission.total || TUTORIAL_MISSIONS.length}</span></div>
-          <p class="mission-text">${escHtml(ctx.mission.text)}</p>
-          <div class="mission-nav">
-            <button id="mission-back" type="button" ${ctx.mission.canBack ? '' : 'disabled'}>◀ 上一個</button>
-            <button id="mission-auto" type="button" aria-pressed="${!!ctx.mission.auto}">${ctx.mission.auto ? '⏸ 停止自動' : '▶ 自動'}</button>
-            <button id="mission-next" type="button">知道了，下一個 ▶</button>
-            <button id="mission-skip" type="button">跳過教學</button>
-          </div>
-        </div>` : ''}
-
         <div class="bf-dialogs">
+        ${state.pendingMulligan ? `<div class="mulligan-box" role="dialog" aria-label="開局重抽">
+          ${state.pendingMulligan.playerIdx === ctx.viewer
+            ? `<p>🃏 開局重抽（官方規則：先攻→後攻各一次）：看一下手牌，要全部回牌庫洗牌重抽 4 張嗎？</p>
+               <button type="button" class="mulligan-btn" data-redraw="1">重抽手牌</button>
+               <button type="button" class="mulligan-btn" data-redraw="0">保留手牌，開始</button>`
+            : '<p>🃏 等待對手決定是否重抽手牌…</p>'}
+        </div>` : ''}
         ${state.winner !== null ? `<div class="game-over${fx?.diff.winnerChanged ? ' game-over--pop' : ''}" role="alert">
           <span>🏆 對局結束，${ctx.spectator || ctx.playerNames ? escHtml(playerName(state.winner)) : state.winner === ctx.viewer ? '你' : '對手'}獲勝！</span>
           ${ctx.gameOverExtra ? `<span class="game-over-extra">${escHtml(ctx.gameOverExtra)}</span>` : ''}
@@ -3488,6 +3479,38 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
         </div>
         </div>
 
+        <!-- 批次36：選單/結束回合/任務框移出 bf-topstack。過去它們在
+             pointer-events:none 且有 transform 的容器內，直式 bottom:216px
+             相對容器（高約100px）計算，結束回合按鈕被推到畫面外消失。
+             移到 battlefield 直接子層後，絕對定位相對全屏戰場，橫直式都常駐。 -->
+        <button type="button" id="bf-menu-btn" class="bf-menu-btn" aria-label="選單">☰</button>
+        ${menuOpen ? `<div class="bf-menu" role="menu">
+          <button id="quit-btn">← ${ctx.spectator ? '離開觀戰' : '離開對局'}</button>
+          ${!ctx.spectator && state.winner === null ? '<button id="surrender-btn" class="bf-menu-surrender">🏳️ 投降</button>' : ''}
+          <label class="board-toggle"><input type="checkbox" id="hints-toggle" ${ctx.hintsOn === false ? '' : 'checked'} /> 行動提示</label>
+          <label class="board-toggle"><input type="checkbox" id="auto-steps-toggle" ${ctx.autoStepsOn === false ? '' : 'checked'} /> 自動步驟</label>
+          <div class="bf-menu-keys hint-small">⌨️ 鍵盤：1~9 選手牌、Enter 操作卡片、←/→ 移動焦點、E 下一步、P 不用 Flash/不攔截、L 紀錄、M 選單、Esc 關閉</div>
+          ${roomCode ? `<div class="room-code">房號：${roomCode}</div>
+          <button type="button" id="copy-invite-btn" data-room-code="${escHtml(roomCode)}">🔗 複製邀請連結</button>` : ''}
+          <button type="button" id="rules-quick-btn">📜 規則速查（八步驟能做什麼）</button>
+          <button type="button" id="copy-diagnostics-btn">🐞 複製診斷資訊（回報問題）</button>
+          ${lastBoardDiag?.hint ? `<div class="bf-menu-hint hint-small">${escHtml(lastBoardDiag.hint)}</div>` : ''}
+        </div>` : ''}
+
+        <button id="next-step-btn" class="bf-next" ${ctx.canAdvance ? '' : 'disabled'}>${ctx.spectator ? '👀 觀戰中（唯讀）' : nextStepLabel({ step: state.step, format: state.format, turnNumber: state.turnNumber, isMyTurn: state.activePlayerIndex === ctx.viewer })}</button>
+
+        ${ctx.mission ? `<div class="mission-box bf-mission" role="dialog" aria-label="教學任務">
+          <div class="mission-head">🎓 ${escHtml(ctx.mission.title)}<span class="mission-count">${ctx.mission.index + 1} / ${ctx.mission.total || TUTORIAL_MISSIONS.length}</span></div>
+          <p class="mission-text">${escHtml(ctx.mission.text)}</p>
+          <div class="mission-nav">
+            <button id="mission-back" type="button" ${ctx.mission.canBack ? '' : 'disabled'}>◀ 上一個</button>
+            <button id="mission-auto" type="button" aria-pressed="${!!ctx.mission.auto}">${ctx.mission.auto ? '⏸ 停止自動' : '▶ 自動'}</button>
+            <button id="mission-next" type="button">知道了，下一個 ▶</button>
+            <button id="mission-skip" type="button">跳過教學</button>
+          </div>
+        </div>` : ''}
+
+
         ${handSheetHtml}
 
         <div class="hand bf-hand">
@@ -3536,6 +3559,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
       if (confirm(cb.quitWarning || '確定離開對局？')) cb.onQuit();
     });
     root.querySelector('#next-step-btn')?.addEventListener('click', cb.onNextStep);
+    root.querySelectorAll('.mulligan-btn').forEach((b) => b.addEventListener('click', () => cb.onMulligan?.(b.dataset.redraw === '1')));
     root.querySelector('#quit-btn-2')?.addEventListener('click', () => cb.onQuit());
     root.querySelector('#surrender-btn')?.addEventListener('click', () => {
       // 投降加確認：防誤觸，投降後對手直接獲勝、本場記敗場。
