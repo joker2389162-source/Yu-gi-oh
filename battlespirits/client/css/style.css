@@ -2172,3 +2172,32 @@ body.in-battle .onboarding-card { display: none; }
 .game-over-reason { display:block; width:100%; font-size:13px; font-weight:600; }
 .resume-start .resume-local-btn, .resume-start .resume-discard-btn { min-height:44px; }
 .add-card-toast { max-width:min(92vw, 520px); text-align:center; }
+
+/* 批次44：新版橫幅更明顯＋對手資訊彙總條 */
+.pwa-banner-btn--prominent { top: 12px; bottom: auto; z-index: 400; min-height: 56px; font-size: 17px; font-weight: 800; background: var(--accent); color: #111; border: 2px solid #fff; }
+.bf-opp-summary { position: absolute; top: 6px; left: 50%; transform: translateX(-50%); z-index: 15; display: flex; gap: 6px; flex-wrap: wrap; justify-content: center; max-width: min(96vw, 720px); pointer-events: none; }
+.bf-opp-stat { background: rgba(10,14,24,.72); border: 1px solid var(--border); border-radius: 999px; padding: 3px 10px; font-size: 13px; white-space: nowrap; }
+.bf-opp-stat strong { font-size: 15px; }
+.battlefield--portrait .bf-opp-summary { top: 4px; gap: 4px; }
+.battlefield--portrait .bf-opp-stat { font-size: 11px; padding: 2px 7px; }
+@media (max-height: 500px) { .bf-opp-stat { font-size: 11px; padding: 2px 7px; } }
+
+/* 批次44 P0：自己精靈不可見——核心控制列在流內把卡撐高，bf-half
+   overflow-y hidden 把卡圖裁掉，只剩控制列。改絕對定位覆蓋在卡下緣，
+   卡身高度只由卡圖決定；場地 overflow 可見不裁切。 */
+.battlefield .field-card { min-height: 0; }
+.battlefield .fc-core-controls {
+  position: absolute; left: 50%; transform: translateX(-50%);
+  bottom: -14px; z-index: 6; width: max-content; max-width: 168px;
+  background: rgba(10,14,24,.88); border: 1px solid var(--border);
+  border-radius: 12px; padding: 3px; margin-top: 0;
+}
+.bf-half .field { overflow-y: visible; padding-bottom: 20px; }
+.battlefield .field-empty { pointer-events: none; z-index: 0; }
+.battlefield .fc-badges { display: flex; gap: 4px; justify-content: center; overflow: visible; padding: 0 2px; }
+.battlefield .fc-bp { flex: 0 0 auto; }
+/* 直式重疊：手牌面板在結束回合/選單之上且上移不互遮；Log 鈕不被手牌蓋 */
+.battlefield > .hand-sheet { z-index: 97; }
+.battlefield--portrait .hand-sheet { bottom: calc(368px + env(safe-area-inset-bottom)); }
+.battlefield--portrait .bf-corner--bl { z-index: 20; bottom: calc(190px + env(safe-area-inset-bottom)); }
+.battlefield .bf-log-btn { position: relative; z-index: 21; }

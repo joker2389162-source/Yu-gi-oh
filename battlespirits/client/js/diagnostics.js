@@ -24,6 +24,8 @@ export const POINTER_NONE_DECORATIVE = [
   '.battlefield .recovery-hint', // 戰場自救提示（唯讀文字，不擋操作）
   '.conn-banner', // 連線狀態橫幅（唯讀文字）
   '.sr-only', // 螢幕閱讀器專用（1px 唯讀）
+  '.bf-opp-summary', // 對手資訊彙總條（唯讀，批次44）
+  '.battlefield .field-empty', // 空場提示文字（唯讀，批次44）
 ];
 
 // 解析 CSS（去註解、攤平 @media 內容）成 [{selectors:[...], body}]。

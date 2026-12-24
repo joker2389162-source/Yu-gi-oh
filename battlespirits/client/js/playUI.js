@@ -28,8 +28,8 @@ import {
 import { ensureOwnFriendIdentity } from './friends.js';
 import { colorBadgesHtml, battleKeyAction, boardAriaSummary, handCardAriaLabel, fieldCardAriaLabel, loadAccessibility, ANIM_SPEEDS } from './accessibility.js';
 import { recordSeasonRating } from './season.js';
-import { actionPrompt, handCardStatus, nextStepLabel, shouldAutoAdvance, AUTO_STEP_MESSAGES, STEP_PLAIN_LABELS, combatSummary, nextMission, TUTORIAL_MISSIONS, opponentThinking, boardViewFlags, coreMovePreview, soulCoreStatusLabel, effectChoiceKind, SEARCH_DESTINATION_LABELS } from './boardUx.js';
-import { fanTransform, fanOverlap, lifeCrystals, shouldShowRotateOverlay, isPortraitViewport, logLine } from './battlefield.js';
+import { actionPrompt, handCardStatus, nextStepLabel, shouldAutoAdvance, AUTO_STEP_MESSAGES, STEP_PLAIN_LABELS, combatSummary, nextMission, TUTORIAL_MISSIONS, opponentThinking, aiNeedsDrive, boardViewFlags, coreMovePreview, soulCoreStatusLabel, effectChoiceKind, SEARCH_DESTINATION_LABELS } from './boardUx.js';
+import { fanTransform, fanOverlap, lifeCrystals, shouldShowRotateOverlay, isPortraitViewport, logLine, opponentSummary } from './battlefield.js';
 import { loadRank, applyRankResult, rankTierFor, rankResultText, RANK_WIN_POINTS, RANK_LOSS_POINTS } from '../../shared/engine/rank.js';
 import { preloadDeckArt, preloadStateArt } from './cardArtPreload.js';
 import { createTournament, loadTournament, saveTournament, clearTournament, loadChampions, recordMatchResult, yourNextMatch, entrantById, ROUND_NAMES, tournamentSummary } from './tournament.js';
@@ -1017,7 +1017,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
           || formatMismatchMessage(myDeck, aiDeck);
         if (block) return alert(block);
         storeLastPveDecks(myDeckSel.value, aiDeckSel.value); // 批次40 記住選擇
-        startLocalMatch({ mode: 'pve', deckA: myDeck, deckB: aiDeck, aiIndex: 1, aiDifficulty, tutorial: body.querySelector('#pve-tutorial').checked });
+        startLocalMatch({ mode: 'pve', deckA: myDeck, deckB: aiDeck, aiIndex: 1, aiDifficulty, hints: body.querySelector('#pve-tutorial').checked });
       };
     }
 
@@ -1055,7 +1055,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
         if (block) return alert(block);
         startLocalMatch({
           mode: 'hotseat', deckA: a, deckB: b, aiIndex: null,
-          tutorial: body.querySelector('#hs-tutorial').checked,
+          hints: body.querySelector('#hs-tutorial').checked,
           playerNames: [body.querySelector('#hs-name-a').value, body.querySelector('#hs-name-b').value],
         });
       };
@@ -1536,15 +1536,18 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
     });
   }
 
-  function startLocalMatch({ mode, recordMode = null, deckA, deckB, aiIndex, aiDifficulty = 'normal', tutorial = false, seed = null, daily = null, chapter2 = false, tournament = null, coop = null, story = null, weekly = null, playerNames = null }) {
+  function startLocalMatch({ mode, recordMode = null, deckA, deckB, aiIndex, aiDifficulty = 'normal', tutorial = false, hints = null, seed = null, daily = null, chapter2 = false, tournament = null, coop = null, story = null, weekly = null, playerNames = null }) {
     const game = new Game([deckA, deckB], db, {
       seed, // 每日挑戰固定種子洗牌；一般對局 null = 隨機
       humanPlayers: mode === 'pve' ? [0] : [0, 1],
       // 難度只給 AI 玩家；本機雙人雙方真人、不設定（效果選目標維持原行為）
       aiDifficulties: mode === 'pve' ? { [aiIndex]: aiDifficulty } : {},
-      // 批次36 官方重抽：一般對局開啟；教學/故事/每日/合作固定情境不開
-      mulliganPhase: !tutorial && !story && !daily && !chapter2 && !coop,
-      firstPlayerChoice: !tutorial && !story && !daily && !chapter2 && !coop, // 批次38 猜拳選先後攻
+      // 批次44 P0：行動提示（hints）與跳過開局流程解耦。舊版選預組
+      // 開始時「顯示行動提示」checkbox 預設勾選→tutorial:true→連帶
+      // 跳過猜拳與重抽，線上實測開局流程從未出現。只有教學/故事/每日/
+      // 第二章/合作等固定情境才跳過，一般對局一律走完整開局。
+      mulliganPhase: !(recordMode === 'tutorial' || story || daily || chapter2 || coop),
+      firstPlayerChoice: !(recordMode === 'tutorial' || story || daily || chapter2 || coop),
     });
     game.start();
     preloadDeckArt([deckA, deckB], db); // 開局預載雙方牌組卡圖（背景、省流量跳過）
@@ -1558,7 +1561,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
     const recordId = makeMatchRecordId(recordMode || mode);
     match = {
       kind: 'local', game, mode, aiIndex,
-      aiDifficulty: mode === 'pve' ? aiDifficulty : null, tutorial,
+      aiDifficulty: mode === 'pve' ? aiDifficulty : null, tutorial: hints ?? tutorial,
       // 戰績紀錄：recordMode 區分教學對局與一般單機；recordId+recorded 防重複記錄
       recordMode: recordMode || mode,
       recordId,
@@ -1600,6 +1603,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
       }),
     };
     rotateOverlayDismissed = false;
+    startAiWatchdog();
     tryFullscreen();
     match.replay.captureFromEngine(game.getState(null), game.log); // 開局 frame
     selectionMode = null;
@@ -1672,17 +1676,41 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
     lm.aiPacing = true;
     const step = () => {
       if (match !== lm) { lm.aiPacing = false; return; } // 已離開/換局
+      lm.aiLastBeatAt = Date.now();
       let more = false;
-      try { more = aiBeat(lm); } catch { more = false; }
-      renderBoard();
+      // 批次44 P0：aiBeat/render 任一例外都不能讓演出永久卡死——
+      // 例外時視為還要繼續（看門狗也會兜底），render 例外不擋排程。
+      try { more = aiBeat(lm); } catch (e) { console.error('[aiBeat]', e); more = true; }
+      try { renderBoard(); } catch (e) { console.error('[ai render]', e); }
       if (more && match === lm) {
         lm.aiTimer = setTimeout(step, beatMs);
       } else {
         lm.aiPacing = false; lm.aiTimer = null;
-        renderBoard();
+        try { renderBoard(); } catch (e) { console.error('[ai render]', e); }
       }
     };
     step();
+  }
+  // 批次44 P0 看門狗：每秒檢查 AI 是否該動卻沒在動（演出卡死/例外/
+  // timer 遺失），是就重新驅動。等真人決策時 aiNeedsDrive 回 false。
+  let aiWatchdogStarted = false;
+  function startAiWatchdog() {
+    if (aiWatchdogStarted || typeof setInterval === 'undefined') return;
+    aiWatchdogStarted = true;
+    setInterval(() => {
+      const lm = match;
+      if (!lm || lm.kind !== 'local') return;
+      const g = lm.game;
+      if (!aiNeedsDrive({ mode: lm.mode, activePlayerIndex: g.activePlayerIndex,
+        aiIndex: lm.aiIndex, winner: g.winner,
+        pendingEffectChoice: g.pendingEffectChoice,
+        pendingBurstHint: g.pendingBurstHint, pendingAttack: g.pendingAttack,
+        pendingFirstPlayer: g.pendingFirstPlayer, pendingMulligan: g.pendingMulligan })) return;
+      if (lm.aiPacing && lm.aiTimer) return; // 正常演出中
+      if (lm.aiPacing && Date.now() - (lm.aiLastBeatAt || 0) < 3000) return;
+      lm.aiPacing = false; lm.aiTimer = null; // 卡死重置後重新驅動
+      runAiUntilBlocked();
+    }, 1000);
   }
   function skipAiPacing() {
     const lm = match;
@@ -3520,7 +3548,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
         ${owner === 'me' && ctx.isMyTurnMain && card.type === 'brave' ? `<button class="combine-btn" data-uid="${c.uid}">合體</button>` : ''}
         ${owner === 'me' && ctx.isMyTurnMain && c.bravedWith?.length ? c.bravedWith.filter((b) => !b.standby).map((b) => `<button class="separate-btn" data-uid="${c.uid}" data-brave-card-id="${b.cardId}" title="把這張 Brave 分離回精靈狀態（主要步驟）">分離「${escHtml(db.getCard(b.cardId).nameZh || db.getCard(b.cardId).name)}」</button>`).join('') : ''}
       </div>`;
-    }).join('') || '<div class="field-empty">場上還沒有精靈</div>';
+    }).join('') || `<div class="field-empty">${owner === 'opp' ? '對手場上還沒有精靈' : '你場上還沒有精靈'}</div>`;
 
     // ---- 全屏戰場佈局（學官方教學 App 佈局模式，CSS 自製不用官方素材）----
     // 四角：左上對手 Trash/Deck、右上對手 Reserve/Life、左下我方 Log/Life/Reserve、
@@ -3715,6 +3743,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
           <div class="bf-half bf-half--me"><div class="field">${renderField(me, 'me')}</div></div>
         </div>
 
+        <div class="bf-opp-summary" role="status" aria-label="對手資訊">${opponentSummary(opp).map((s) => `<span class="bf-opp-stat" title="對手${s.label}">${s.icon} ${s.label} <strong>${s.value}</strong></span>`).join('')}</div>
         <div class="bf-corner bf-corner--tl">${deckTrashHtml(opp, 'opp')}</div>
         <div class="bf-corner bf-corner--tr">${reserveHtml(opp, 'opp')}${lifeHtml(opp, 'opp')}</div>
         <div class="bf-corner bf-corner--bl">

@@ -86,3 +86,21 @@ export function logLine(entry, nameOf = () => null) {
   if (entry.step) parts.push(String(entry.step));
   return parts.join(' ');
 }
+
+// 批次44：對手資訊一條看完（生命/手牌/可用核心/牌庫/棄牌/爆發），
+// 四角小字在直式太難找，戰場頂部中央加彙總條，純函式可測。
+export function opponentSummary(p = {}) {
+  const hand = p.handCount ?? (Array.isArray(p.hand) ? p.hand.length : 0);
+  const trash = Array.isArray(p.cardTrash) ? p.cardTrash.length : (p.trashCount ?? 0);
+  return [
+    { icon: '❤️', label: '生命', value: p.life ?? 0 },
+    { icon: '🃏', label: '手牌', value: hand },
+    { icon: '◆', label: '可用核心', value: p.reserve ?? 0 },
+    { icon: '🂠', label: '牌庫', value: p.deckCount ?? 0 },
+    { icon: '🗑️', label: '棄牌', value: trash },
+    { icon: '💥', label: '爆發', value: p.burstZoneCount ?? 0 },
+  ];
+}
+export function opponentSummaryText(p = {}) {
+  return opponentSummary(p).map((s) => `${s.label} ${s.value}`).join('・');
+}

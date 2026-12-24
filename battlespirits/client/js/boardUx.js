@@ -14,6 +14,28 @@ export const AUTO_STEP_MESSAGES = {
 };
 export function isAutoStep(step) { return AUTO_STEPS.includes(step); }
 
+// 批次44 P0：AI 回合看門狗判定。實測 AI 停在 start 步驟逾 3 分鐘：
+// 分拍演出只要有一次例外（aiBeat/render）就會讓 aiPacing 卡死且無人
+// 再驅動。看門狗每秒檢查：輪到 AI、未結束、且不是在等真人決策
+// （真人效果選擇/爆發/Flash 優先權/攔截）就重新驅動 AI。
+export function aiNeedsDrive({ mode, activePlayerIndex, aiIndex, winner,
+  pendingEffectChoice = null, pendingBurstHint = null, pendingAttack = null,
+  pendingFirstPlayer = null, pendingMulligan = null } = {}) {
+  if (mode !== 'pve' || activePlayerIndex !== aiIndex) return false;
+  if (winner !== null && winner !== undefined) return false;
+  if (pendingFirstPlayer || pendingMulligan) return false;
+  if (pendingEffectChoice && pendingEffectChoice.playerIdx !== aiIndex) return false;
+  if (pendingBurstHint && pendingBurstHint.ownerIdx !== aiIndex) return false;
+  if (pendingAttack) {
+    // 等真人 Flash/攔截時不驅動；AI 優先權或結算中則驅動
+    if (pendingAttack.flashPriority !== undefined
+      && pendingAttack.flashPriority !== aiIndex
+      && ['preBlock', 'postBlock'].includes(pendingAttack.flashPhase)) return false;
+    if ((pendingAttack.flashPhase === 'block' || !pendingAttack.flashPhase) && pendingAttack.defenderIdx !== aiIndex) return false;
+  }
+  return true;
+}
+
 // 是否應自動推進：我的回合、自動步驟、沒有待處理攻擊/選目標/爆發、未結束。
 export function shouldAutoAdvance({ step, isMyTurn, pendingAttack, pendingEffectChoice, pendingBurstMine, pendingBurst = null, winner, autoEnabled = true }) {
   // 批次28：任一方的爆發窗口未處理都不自動推進（避免清掉對手的發動機會）。

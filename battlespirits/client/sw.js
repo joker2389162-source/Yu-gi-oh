@@ -19,7 +19,7 @@
 // - 更新：改版時 bump SHELL_CACHE 版本；不在對局中自動套用（pwa.js），對局中等使用者點「更新」
 //   （client/js/pwa.js 顯示提示）才 skipWaiting，避免對局中被換版。
 //   activate 時清掉舊版 bs-shell-* 快取，不動 bs-data-v1。
-const SHELL_CACHE = 'bs-shell-v45';
+const SHELL_CACHE = 'bs-shell-v46';
 const PRECACHE = [
   './',
   './index.html',
@@ -178,7 +178,8 @@ self.addEventListener('fetch', (event) => {
   event.respondWith(
     caches.open(SHELL_CACHE).then(async (cache) => {
       const hit = await cache.match(event.request);
-      const network = fetch(event.request)
+      // 批次44：程式碼繞過 HTTP 快取（no-cache 重新驗證），部署後不再吃舊 JS
+      const network = fetch(event.request, isCode ? { cache: 'no-cache' } : undefined)
         .then((res) => {
           if (res.ok) cache.put(event.request, res.clone());
           return res;

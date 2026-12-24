@@ -11,7 +11,23 @@
 //   頂欄按鈕可隨時重開說明卡。
 // - 引導卡可關閉並記住（localStorage），之後不再自動彈；頂欄按鈕保留
 //   作為低調入口（使用者主動點才再顯示/觸發），不每次打擾。
-export const APP_VERSION = 'v45-improvements43';
+export const APP_VERSION = 'v46-improvements44';
+
+// 批次44：版本比對純函式。實測曾等 6 分鐘仍舊版：SW script 被 HTTP
+// 快取、檢查間隔 30 分鐘太久。改 updateViaCache:'none'＋5 分鐘檢查
+// ＋回前景/focus/online 立即查＋主動抓伺服器 pwa.js 版本號比對，
+// 伺服器較新就顯示明顯橫幅（不在對局中自動更新）。
+export const UPDATE_CHECK_MS = 5 * 60 * 1000;
+export function parseAppVersion(text) {
+  const m = String(text || '').match(/v(\d+)-improvements(\d+)/);
+  return m ? { shell: Number(m[1]), batch: Number(m[2]), label: m[0] } : null;
+}
+export function isNewerVersion(remote, local = APP_VERSION) {
+  const r = typeof remote === 'string' ? parseAppVersion(remote) : remote;
+  const l = typeof local === 'string' ? parseAppVersion(local) : local;
+  if (!r || !l) return false;
+  return r.shell > l.shell || (r.shell === l.shell && r.batch > l.batch);
+}
 
 export const INSTALL_DISMISS_KEY = 'bs_pwa_install_dismissed_v1';
 
@@ -90,16 +106,24 @@ export function initPwa() {
   if (verEl) verEl.textContent = `版本 ${APP_VERSION}`;
   initInstallPrompt();
   if (!('serviceWorker' in navigator)) return;
-  navigator.serviceWorker.register('./sw.js').then((reg) => {
+  navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).then((reg) => {
     const inBattle = () => document.body.classList.contains('in-battle');
-    const promptUpdate = (worker) => {
-      if (!worker || document.getElementById('pwa-update-btn')) return;
+    const promptUpdate = (worker, remoteLabel = '') => {
+      if (document.getElementById('pwa-update-btn')) return;
       const btn = document.createElement('button');
       btn.id = 'pwa-update-btn';
       btn.type = 'button';
-      btn.className = 'pwa-banner-btn';
-      btn.textContent = '🔄 有新版，點此更新（對局中請打完再按）';
-      btn.onclick = () => worker.postMessage({ type: 'SKIP_WAITING' });
+      btn.className = 'pwa-banner-btn pwa-banner-btn--prominent';
+      btn.setAttribute('role', 'alert');
+      btn.textContent = `🔄 有新版${remoteLabel ? ` ${remoteLabel}` : ''}，點此立即更新${inBattle() ? '（對局中：打完這局再按）' : ''}`;
+      btn.onclick = () => {
+        btn.disabled = true;
+        btn.textContent = '🔄 更新中…';
+        if (worker) worker.postMessage({ type: 'SKIP_WAITING' });
+        // SW 沒接手（舊 SW 卡住）時 2.5 秒後直接重載：程式碼網路優先，
+        // 重載就會拿到新版，不讓玩家卡在舊版。
+        setTimeout(() => location.reload(), 2500);
+      };
       document.body.appendChild(btn);
     };
     const handleWaiting = (worker) => {
@@ -117,13 +141,31 @@ export function initPwa() {
         if (worker.state === 'installed') handleWaiting(worker);
       });
     });
-    // Safari 不一定在每次開頁檢查 SW 更新，主動查
-    const checkUpdate = () => reg.update().catch(() => {});
+    // Safari 不一定在每次開頁檢查 SW 更新，主動查（批次44：5 分鐘＋
+    // 回前景/focus/重新連線立即查，並比對伺服器版本號）
+    const checkRemoteVersion = async () => {
+      try {
+        const res = await fetch(`./js/pwa.js?check=${Date.now()}`, { cache: 'no-store' });
+        if (!res.ok) return;
+        const remote = parseAppVersion(await res.text());
+        if (remote && isNewerVersion(remote)) {
+          if (shouldAutoApplyUpdate({ inBattle: inBattle(), hasWaiting: true }) && reg.waiting) {
+            reg.waiting.postMessage({ type: 'SKIP_WAITING' });
+          } else {
+            promptUpdate(reg.waiting, remote.label);
+          }
+        }
+      } catch { /* 離線：下次再查 */ }
+    };
+    const checkUpdate = () => { reg.update().catch(() => {}); checkRemoteVersion(); };
     checkUpdate();
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible') checkUpdate();
     });
-    setInterval(checkUpdate, 30 * 60 * 1000);
+    window.addEventListener('focus', checkUpdate);
+    window.addEventListener('pageshow', checkUpdate);
+    window.addEventListener('online', checkUpdate);
+    setInterval(checkUpdate, UPDATE_CHECK_MS);
     let reloading = false;
     navigator.serviceWorker.addEventListener('controllerchange', () => {
       if (reloading) return;

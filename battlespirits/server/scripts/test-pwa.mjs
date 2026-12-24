@@ -41,7 +41,7 @@ const ok = (name) => { passed++; console.log('ok -', name); };
   const app = readFileSync(join(clientDir, 'js/app.js'), 'utf-8');
   assert.match(app, /initPwa\(\)/);
   const pwa = readFileSync(join(clientDir, 'js/pwa.js'), 'utf-8');
-  assert.match(pwa, /serviceWorker\.register\('\.\/sw\.js'\)/);
+  assert.match(pwa, /serviceWorker\.register\('\.\/sw\.js', \{ updateViaCache: 'none' \}\)/);
   assert.match(pwa, /beforeinstallprompt/);
   ok('index/app/pwa 掛載正確');
 }

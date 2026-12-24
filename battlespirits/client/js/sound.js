@@ -822,6 +822,12 @@ function syncControls() {
   if (slider && Number(slider.value) !== Math.round(settings.volume * 100)) {
     slider.value = String(Math.round(settings.volume * 100));
   }
+  // 批次44：音量百分比看得見（title＋aria），不用猜滑到哪
+  if (slider) {
+    const pct = Math.round(settings.volume * 100);
+    slider.title = `音效音量 ${pct}%`;
+    slider.setAttribute('aria-valuetext', `${pct}%`);
+  }
   // BGM 控制（批次14）：元素存在才同步，整合者可加
   // <button id="bgm-toggle-btn"> 與 <input id="bgm-volume" type="range" min="0" max="100">
   const bgmBtn = document.getElementById('bgm-toggle-btn');
@@ -833,6 +839,11 @@ function syncControls() {
   }
   if (bgmSlider && Number(bgmSlider.value) !== Math.round(bgmSettings.volume * 100)) {
     bgmSlider.value = String(Math.round(bgmSettings.volume * 100));
+  }
+  if (bgmSlider) {
+    const pct = Math.round(bgmSettings.volume * 100);
+    bgmSlider.title = `背景音樂音量 ${pct}%${bgmSettings.enabled ? '' : '（拉動即開啟）'}`;
+    bgmSlider.setAttribute('aria-valuetext', `${pct}%`);
   }
   // BGM 曲目選擇（批次24）：整合者可加
   // <select id="bgm-track-select"><option value="lobby">…</option>…</select>
@@ -878,7 +889,11 @@ export function initSoundControls() {
   });
   bgmSlider?.addEventListener('input', () => {
     unlockAudio();
-    setBgmVolume(Number(bgmSlider.value) / 100);
+    // 批次44：拉 BGM 音量＝想聽，自動開啟（拉到 0 則關閉）
+    const v = Number(bgmSlider.value) / 100;
+    setBgmVolume(v);
+    if (v > 0 && !bgmSettings.enabled) setBgmEnabled(true);
+    if (v <= 0 && bgmSettings.enabled) setBgmEnabled(false);
   });
   document.getElementById('bgm-track-select')?.addEventListener('change', (e) => {
     unlockAudio();
