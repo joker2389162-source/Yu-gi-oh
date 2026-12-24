@@ -128,6 +128,15 @@ import { PushStore, sanitizeSubscription, duePushSubscriptions, sendPushNotifica
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const dataDir = join(__dirname, '../../shared/data');
 const cardsData = JSON.parse(readFileSync(join(dataDir, 'cards.json'), 'utf-8'));
+// 缺卡補充包（批次32：2026 下半年新彈與 CB23/BS61/PC01-03 等，衍生檔載入合併，
+// 不改 cards.json 本體；產生流程見 tools/scrape-card-pool-supplement.mjs）。
+try {
+  const supplement = JSON.parse(readFileSync(join(dataDir, 'cards-supplement.json'), 'utf-8'));
+  const known = new Set(cardsData.cards.map((c) => c.id));
+  for (const c of supplement.cards || []) if (!known.has(c.id)) cardsData.cards.push(c);
+} catch {
+  console.warn('cards-supplement.json 不存在，僅用 cards.json 卡池');
+}
 const setsData = JSON.parse(readFileSync(join(dataDir, 'sets.json'), 'utf-8'));
 const banlistData = JSON.parse(readFileSync(join(dataDir, 'banlist.json'), 'utf-8'));
 const symbolsData = JSON.parse(readFileSync(join(dataDir, 'symbols.json'), 'utf-8'));

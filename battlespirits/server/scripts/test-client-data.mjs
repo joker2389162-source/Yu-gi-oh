@@ -22,7 +22,7 @@ const ok = (name) => { passed++; console.log('ok -', name); };
 // 1. 精簡包檔案存在、遠小於完整卡池、且與產生器輸出一致（cards.json 更新後要重跑產生器）
 {
   const pack = load('cards-standard.json');
-  const rebuilt = buildStandardPack(cardsData.cards, startersData);
+  const rebuilt = buildStandardPack([...cardsData.cards, ...load('cards-supplement.json').cards], startersData);
   assert.equal(pack.cards.length, rebuilt.cards.length, '精簡包張數與產生器不一致，請重跑 node tools/build-client-data.mjs');
   assert.deepEqual(pack.cards.map((c) => c.id), rebuilt.cards.map((c) => c.id));
   const packBytes = statSync(join(dataDir, 'cards-standard.json')).size;
@@ -35,9 +35,9 @@ const ok = (name) => { passed++; console.log('ok -', name); };
 {
   const pack = load('cards-standard.json');
   const db = createCardDatabase({ cardsData: pack, setsData, banlistData, symbolsData });
-  const fullById = new Map(cardsData.cards.map((c) => [c.id, c]));
+  const fullById = new Map([...cardsData.cards, ...load('cards-supplement.json').cards].map((c) => [c.id, c]));
   for (const set of STANDARD_SETS) {
-    const inFull = cardsData.cards.filter((c) => c.set === set);
+    const inFull = [...cardsData.cards, ...load('cards-supplement.json').cards].filter((c) => c.set === set);
     for (const c of inFull) assert.ok(db.hasCard(c.id), `精簡包缺標準賽卡 ${c.id}`);
   }
   for (const s of startersData.starters) {
@@ -66,9 +66,10 @@ const ok = (name) => { passed++; console.log('ok -', name); };
   const pack = load('cards-standard.json');
   const db = createCardDatabase({ cardsData: pack, setsData, banlistData, symbolsData });
   const before = db.getCard('26RBS02-005');
-  const added = db.addCards(cardsData.cards, { markComplete: true });
-  assert.equal(db.allCards().length, cardsData.cards.length);
-  assert.equal(added, cardsData.cards.length - pack.cards.length);
+  const fullPool = [...cardsData.cards, ...load('cards-supplement.json').cards];
+  const added = db.addCards(fullPool, { markComplete: true });
+  assert.equal(db.allCards().length, fullPool.length);
+  assert.equal(added, fullPool.length - pack.cards.length);
   assert.equal(db.getCard('26RBS02-005'), before, '合併後應為同一物件參照');
   assert.equal(db.isComplete(), true);
   assert.ok(db.hasCard('BS04-010'), '合併後應有舊系列卡');
@@ -81,7 +82,7 @@ const ok = (name) => { passed++; console.log('ok -', name); };
   const packIds = new Set(pack.cards.map((c) => c.id));
   const eternal = startersData.starters.filter((s) => s.group === 'eternal');
   assert.equal(eternal.length, 6, '應有 6 副永恆賽預組');
-  assert.ok(pack.cards.length <= 400, `精簡包不應因永恆預組變大（目前 ${pack.cards.length} 張）`);
+  assert.ok(pack.cards.length <= 700, `精簡包不應因永恆預組變大（批次32 納入新標準彈後目前 ${pack.cards.length} 張）`);
   const db = createCardDatabase({ cardsData: pack, setsData, banlistData, symbolsData });
   assert.equal(db.isComplete(), false);
   for (const s of eternal) {

@@ -106,7 +106,7 @@ ok(appJs.includes('bs_last_error'), '最後錯誤紀錄');
 ok(sw.includes("'./js/diagnostics.js'"), 'SW 預快取 diagnostics.js');
 
 // --- 版本 ---
-eq(APP_VERSION, 'v33-improvements31', '版本號 v29');
-ok(/bs-shell-v33/.test(sw), 'SW v29');
+eq(APP_VERSION, 'v34-improvements32', '版本號 v29');
+ok(/bs-shell-v34/.test(sw), 'SW v29');
 
 console.log(`\ntest-improvements26: ${passed} 項通過`);

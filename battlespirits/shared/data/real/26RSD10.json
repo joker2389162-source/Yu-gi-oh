@@ -1,0 +1,195 @@
+{
+  "_readme": "批次32 官方卡表列表頁+詳細頁抓取清單（tools/scrape-card-pool-supplement.mjs），完整卡片資料併入 shared/data/cards-supplement.json。",
+  "source": "https://www.battlespirits.com/cardlist/",
+  "setCode": "26RSD10",
+  "cardCount": 17,
+  "cards": [
+    {
+      "id": "26RSD03-014",
+      "name": "テンタクルアタック",
+      "set": "26RSD03",
+      "rarity": "C",
+      "bp": null,
+      "text": null,
+      "blockIcon": null,
+      "image": null,
+      "dataComplete": false
+    },
+    {
+      "id": "26RSD10-001",
+      "name": "ティスプレッサ",
+      "set": "26RSD10",
+      "rarity": "C",
+      "bp": 1000,
+      "text": null,
+      "blockIcon": "<A>",
+      "image": "https://www.battlespirits.com/images/cardlist/26RSD10-001.webp",
+      "dataComplete": true
+    },
+    {
+      "id": "26RSD10-002",
+      "name": "ホデイオ",
+      "set": "26RSD10",
+      "rarity": "C",
+      "bp": 2000,
+      "text": "[Lv2]『破壊時』自分の手札1枚をデッキの下に戻せる。戻したなら、自分のトークンの「ソーディッシュ」1体を出せる。",
+      "blockIcon": "<A>",
+      "image": "https://www.battlespirits.com/images/cardlist/26RSD10-002.webp",
+      "dataComplete": true
+    },
+    {
+      "id": "26RSD10-003",
+      "name": "シャーキー",
+      "set": "26RSD10",
+      "rarity": "R",
+      "bp": 2000,
+      "text": "[Lv1-2]『召喚時』ボイドからコア1個を、このスピリットか自分のリザーブに置く。",
+      "blockIcon": "<A>",
+      "image": "https://www.battlespirits.com/images/cardlist/26RSD10-003.webp",
+      "dataComplete": true
+    },
+    {
+      "id": "26RSD10-004",
+      "name": "モノカウル",
+      "set": "26RSD10",
+      "rarity": "C",
+      "bp": 3000,
+      "text": "[Lv2]《真界放》『アタック中』このスピリットをBP+2000する。",
+      "blockIcon": "<A>",
+      "image": "https://www.battlespirits.com/images/cardlist/26RSD10-004.webp",
+      "dataComplete": true
+    },
+    {
+      "id": "26RSD10-005",
+      "name": "グラン・シルス",
+      "set": "26RSD10",
+      "rarity": "C",
+      "bp": 4000,
+      "text": "[Lv2]『アタック時』コスト3以下の相手のスピリット1体を指定できる。それを疲労させる。",
+      "blockIcon": "<A>",
+      "image": "https://www.battlespirits.com/images/cardlist/26RSD10-005.webp",
+      "dataComplete": true
+    },
+    {
+      "id": "26RSD10-006",
+      "name": "彼方へ呼びかけるシレイニ",
+      "set": "26RSD10",
+      "rarity": "C",
+      "bp": 7000,
+      "text": null,
+      "blockIcon": "<A>",
+      "image": "https://www.battlespirits.com/images/cardlist/26RSD10-006.webp",
+      "dataComplete": true
+    },
+    {
+      "id": "26RSD10-007",
+      "name": "ラミドネウス",
+      "set": "26RSD10",
+      "rarity": "C",
+      "bp": 5000,
+      "text": "[Lv1-2]『召喚時』コスト5以下の相手のスピリット1体を指定できる。それを疲労させる。",
+      "blockIcon": "<A>",
+      "image": "https://www.battlespirits.com/images/cardlist/26RSD10-007.webp",
+      "dataComplete": true
+    },
+    {
+      "id": "26RSD10-008",
+      "name": "コロッサル・ミルトニン",
+      "set": "26RSD10",
+      "rarity": "M",
+      "bp": 5000,
+      "text": "《継召》 トラッシュのEXシンボルを除外し軽減できる。 [Lv1-2]『召喚時』自分のスピリット1体を指定する。ボイドからコア1個をそれに置く。 [Lv2]《真界放》『アタック時』コスト4以下の相手のスピリット1体を指定できる。それを疲労させる。",
+      "blockIcon": "<A>",
+      "image": "https://www.battlespirits.com/images/cardlist/26RSD10-008.webp",
+      "dataComplete": true
+    },
+    {
+      "id": "26RSD10-009",
+      "name": "城流すバラクルス",
+      "set": "26RSD10",
+      "rarity": "R",
+      "bp": 9000,
+      "text": "手札のこのカードは、系統：「深淵」を持つ自分のスピリット1体につき、コストを-2する（最大-8）。",
+      "blockIcon": "<A>",
+      "image": "https://www.battlespirits.com/images/cardlist/26RSD10-009.webp",
+      "dataComplete": true
+    },
+    {
+      "id": "26RSD10-010",
+      "name": "バブルトラップ",
+      "set": "26RSD10",
+      "rarity": "C",
+      "bp": null,
+      "text": "[Lv1-2]『配置時』疲労状態の相手のスピリットが3体以上いるなら、ボイドからコア1個を自分のトラッシュに置く。 [Lv2]『お互いのアタックステップ』系統：「深淵」を持つ自分のスピリットが破壊された時、このネクサスを疲労できる。疲労したなら、コスト4以下の相手のスピリット1体を指定できる。それを疲労させる。",
+      "blockIcon": "<A>",
+      "image": "https://www.battlespirits.com/images/cardlist/26RSD10-010.webp",
+      "dataComplete": true
+    },
+    {
+      "id": "26RSD10-011",
+      "name": "鍛水噴出孔",
+      "set": "26RSD10",
+      "rarity": "C",
+      "bp": null,
+      "text": "[Lv1-2]『自分のアタックステップ』アタックしている自分の緑のスピリットすべてをBP+2000する。 [Lv2]『破壊時』相手のスピリット1体を指定できる。それを疲労させる。",
+      "blockIcon": "<A>",
+      "image": "https://www.battlespirits.com/images/cardlist/26RSD10-011.webp",
+      "dataComplete": true
+    },
+    {
+      "id": "26RSD10-012",
+      "name": "アビスコール",
+      "set": "26RSD10",
+      "rarity": "R",
+      "bp": null,
+      "text": "[フラッシュ] 系統：「深淵」を持つ自分のスピリット1体を指定する。このターン中、それをBP+2000する。その後、このバトル中、それがBP比べで相手のスピリットだけを破壊した時、1枚ドローする。",
+      "blockIcon": "<A>",
+      "image": "https://www.battlespirits.com/images/cardlist/26RSD10-012.webp",
+      "dataComplete": true
+    },
+    {
+      "id": "26RSD10-013",
+      "name": "ソーディッシュカムズ",
+      "set": "26RSD10",
+      "rarity": "C",
+      "bp": null,
+      "text": "[メイン] 自分の緑シンボルがあり、回復状態の自分の「ソーディッシュ」がいないなら、自分のトークンの「ソーディッシュ」2体までを出す。 [フラッシュ] 自分のスピリット1体を指定する。このターン中、それをBP+2000する。",
+      "blockIcon": "<A>",
+      "image": "https://www.battlespirits.com/images/cardlist/26RSD10-013.webp",
+      "dataComplete": true
+    },
+    {
+      "id": "26RSD10-T001",
+      "name": "ソーディッシュ",
+      "set": "26RSD10",
+      "rarity": "C",
+      "bp": 2000,
+      "text": "このカードはデッキに入れられない。 [Lv1]『自分のターン』このスピリットに緑シンボル1つを追加する。",
+      "blockIcon": "<A>",
+      "image": "https://www.battlespirits.com/images/cardlist/26RSD10-T001.webp",
+      "dataComplete": true
+    },
+    {
+      "id": "26RSD10-X01",
+      "name": "双水牙ラエナ＝ヘレナ",
+      "set": "26RSD10",
+      "rarity": "X",
+      "bp": 4000,
+      "text": "[Lv1-2]『召喚時』コスト4以下の相手のスピリット1体を指定できる。それを疲労させる。 [Lv2]《真界放》『破壊時』自分の手札1枚をデッキの下に戻せる。戻したなら、自分のトークンの「ソーディッシュ」1体を出せる。",
+      "blockIcon": "<A>",
+      "image": "https://www.battlespirits.com/images/cardlist/26RSD10-X01.webp",
+      "dataComplete": true
+    },
+    {
+      "id": "26RSD10-X02",
+      "name": "怪鯨ディープシーザー・アビス",
+      "set": "26RSD10",
+      "rarity": "X",
+      "bp": 8000,
+      "text": "《継召》 トラッシュのEXシンボルを除外し軽減できる。 [Lv1-2]『お互いのアタックステップ』自分の「ソーディッシュ」すべてをBP+2000する。 [Lv2]『アタック時』〔ターン1回〕自分のトークンの「ソーディッシュ」1体を出せる。トークンを出す時、自分の手札2枚を好きな順でデッキの下に戻せる。2枚戻したなら、かわりに出すトークンの体数を2体までにする。",
+      "blockIcon": "<A>",
+      "image": "https://www.battlespirits.com/images/cardlist/26RSD10-X02.webp",
+      "dataComplete": true
+    }
+  ]
+}

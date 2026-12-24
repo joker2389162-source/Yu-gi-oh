@@ -17,9 +17,9 @@ const ok = (name) => { passed++; console.log('ok -', name); };
 
 // 1. 覆寫檔與產生器輸出一致（cards.json 更新後要重跑 node tools/build-translation.mjs）
 {
-  const cards = load('cards.json').cards;
+  const cards = [...load('cards.json').cards, ...load('cards-supplement.json').cards];
   const file = load('text-zh-overrides.json');
-  const rebuilt = buildOverrides(cards);
+  const rebuilt = buildOverrides(cards, load('text-zh-supplement.json').overrides);
   assert.deepEqual(file.overrides, rebuilt.overrides, '覆寫檔與產生器不一致，請重跑 node tools/build-translation.mjs');
   const byId = new Map(cards.map((c) => [c.id, c]));
   for (const [id, zh] of Object.entries(file.overrides)) {

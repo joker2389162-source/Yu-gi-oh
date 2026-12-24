@@ -106,7 +106,12 @@ export function buildNameOverrides(cards) {
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const dataDir = join(dirname(fileURLToPath(import.meta.url)), '..', 'shared', 'data');
   const cards = JSON.parse(readFileSync(join(dataDir, 'cards.json'), 'utf-8')).cards;
-  const { overrides, stats } = buildNameOverrides(cards);
+  let supplementCards = [];
+  try {
+    supplementCards = JSON.parse(readFileSync(join(dataDir, 'cards-supplement.json'), 'utf-8')).cards || [];
+  } catch { /* 無補充包時只處理 cards.json */ }
+  const allCards = [...cards, ...supplementCards];
+  const { overrides, stats } = buildNameOverrides(allCards);
   const data = {
     version: 1,
     note: '卡名中文覆寫（id -> nameZh），由 tools/build-name-translation.mjs 產生，cardDatabase 載入時合併。勿手改；要改譯名請改產生器對照表後重跑。日文原名保留在 cards.json name 欄位，搜尋與效果判定仍可用。',
@@ -114,11 +119,11 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   };
   const json = JSON.stringify(data, null, 1) + '\n';
   writeFileSync(join(dataDir, 'name-zh-overrides.json'), json);
-  const kanaBefore = cards.filter((c) => KANA.test(c.name)).length;
-  const kanaAfter = cards.filter((c) => KANA.test(overrides[c.id] || c.name)).length;
+  const kanaBefore = allCards.filter((c) => KANA.test(c.name)).length;
+  const kanaAfter = allCards.filter((c) => KANA.test(overrides[c.id] || c.name)).length;
   console.log(`name-zh-overrides.json: ${Object.keys(overrides).length} 筆覆寫`, stats);
-  console.log(`含假名卡名: ${kanaBefore} -> ${kanaAfter}（總 ${cards.length} 張）`);
+  console.log(`含假名卡名: ${kanaBefore} -> ${kanaAfter}（總 ${allCards.length} 張）`);
   console.log(`檔案大小: ${Buffer.byteLength(json)} bytes（gzip ${gzipSync(json).length} bytes）`);
-  const sample = cards.filter((c) => overrides[c.id]).slice(0, 5);
+  const sample = allCards.filter((c) => overrides[c.id]).slice(0, 5);
   for (const c of sample) console.log(`  ${c.id} ${c.name} -> ${overrides[c.id]}`);
 }

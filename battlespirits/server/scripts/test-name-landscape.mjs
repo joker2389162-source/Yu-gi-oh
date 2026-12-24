@@ -18,7 +18,7 @@ const ok = (name) => { passed++; console.log('ok -', name); };
 
 // 1. 卡名覆寫覆蓋率：顯示名假名清零
 {
-  const cards = cardsData.cards;
+  const cards = [...cardsData.cards, ...load('cards-supplement.json').cards];
   assert.equal(cards.filter((c) => c.nameZh).length, 0, 'cards.json 本身無 nameZh（覆寫檔負責）');
   const kanaBefore = cards.filter((c) => KANA.test(c.name)).length;
   assert.ok(kanaBefore > 14000, `量測含假名卡名 ${kanaBefore}`);

@@ -1,0 +1,184 @@
+{
+  "_readme": "批次32 官方卡表列表頁+詳細頁抓取清單（tools/scrape-card-pool-supplement.mjs），完整卡片資料併入 shared/data/cards-supplement.json。",
+  "source": "https://www.battlespirits.com/cardlist/",
+  "setCode": "26RSD08",
+  "cardCount": 16,
+  "cards": [
+    {
+      "id": "26RSD08-001",
+      "name": "アマールナ",
+      "set": "26RSD08",
+      "rarity": "C",
+      "bp": 1000,
+      "text": "【チーム：イエローライズ】 [Lv1-2]『召喚時』自分のデッキの上から3枚をオープンできる。その中のこのスピリットと異なるカード名で【イエローライズ】を持つスピリットカード1枚を手札に加える。残りは好きな順でデッキの下に戻す。",
+      "blockIcon": "<A>",
+      "image": "https://www.battlespirits.com/images/cardlist/26RSD08-001.webp",
+      "dataComplete": true
+    },
+    {
+      "id": "26RSD08-002",
+      "name": "[凶神オリジン]カオリ・ペガサロス",
+      "set": "26RSD08",
+      "rarity": "R",
+      "bp": 3000,
+      "text": "【チーム：イエローライズ】 [Lv1-2]『召喚時』疲労状態の【イエローライズ】を持つ自分のスピリットがいるなら、自分のトラッシュの系統：「瞳剣」を持つマジックカード1枚を指定する。それを手札に戻す。 [Lv2]『アタック中』このスピリットのアタックによって相手のライフを減らした時、自分のライフが2以下なら、自分のリザーブの（ソウルコア）以外のコア1個をライフに置く。",
+      "blockIcon": "<A>",
+      "image": "https://www.battlespirits.com/images/cardlist/26RSD08-002.webp",
+      "dataComplete": true
+    },
+    {
+      "id": "26RSD08-003",
+      "name": "[銀猫オリジン]ジャコミーナ・キット",
+      "set": "26RSD08",
+      "rarity": "C",
+      "bp": 4000,
+      "text": "【チーム：イエローライズ/アブソリューツ】",
+      "blockIcon": "<A>",
+      "image": "https://www.battlespirits.com/images/cardlist/26RSD08-003.webp",
+      "dataComplete": true
+    },
+    {
+      "id": "26RSD08-004",
+      "name": "[七星オリジン]ホクト・アポロニア",
+      "set": "26RSD08",
+      "rarity": "C",
+      "bp": 3000,
+      "text": "【チーム：イエローライズ/シャイニーハーツ】 [Lv1-2]『召喚時』自分の手札の系統：「瞳剣」を持つマジックカード1枚のフラッシュ効果をコストを支払わずに使用できる。",
+      "blockIcon": "<A>",
+      "image": "https://www.battlespirits.com/images/cardlist/26RSD08-004.webp",
+      "dataComplete": true
+    },
+    {
+      "id": "26RSD08-005",
+      "name": "ルクシア・ランス",
+      "set": "26RSD08",
+      "rarity": "C",
+      "bp": 5000,
+      "text": "【チーム：イエローライズ】",
+      "blockIcon": "<A>",
+      "image": "https://www.battlespirits.com/images/cardlist/26RSD08-005.webp",
+      "dataComplete": true
+    },
+    {
+      "id": "26RSD08-006",
+      "name": "[大天オリジン]ララファ・エル",
+      "set": "26RSD08",
+      "rarity": "R",
+      "bp": 5000,
+      "text": "【チーム：イエローライズ】 [Lv1-2]『アタック時』相手のスピリット1体を指定する。このターン中、それをBP-2000する。その後、それがBP0なら破壊する。 [Lv2]《真界放》『アタック中』【起動：フラッシュ】〔ターン1回〕自分の手札の系統：「瞳剣」を持つマジックカード1枚のフラッシュ効果をコストを支払わずに使用する。",
+      "blockIcon": "<A>",
+      "image": "https://www.battlespirits.com/images/cardlist/26RSD08-006.webp",
+      "dataComplete": true
+    },
+    {
+      "id": "26RSD08-007",
+      "name": "[断罪オリジン]ジャンヌ・ドラニエス",
+      "set": "26RSD08",
+      "rarity": "R",
+      "bp": 5000,
+      "text": "【チーム：イエローライズ/トワイライトゴシック】 [Lv1-2]『アタック時』自分の手札の「レイ・オーバ」以外の系統：「瞳剣」を持つカード1枚を破棄できる。破棄したなら、このターン中、自分のスピリットすべてをBP+3000する。 [Lv2]自分の「レイ・オーバ」すべてをBP+3000する。",
+      "blockIcon": "<A>",
+      "image": "https://www.battlespirits.com/images/cardlist/26RSD08-007.webp",
+      "dataComplete": true
+    },
+    {
+      "id": "26RSD08-008",
+      "name": "[黒皇オリジン]グリーフィア・ダルク",
+      "set": "26RSD08",
+      "rarity": "M",
+      "bp": 6000,
+      "text": "《継召》 トラッシュのEXシンボルを除外し軽減できる。 【チーム：イエローライズ/シャイニーハーツ】 [Lv1-2]『召喚時』BP4000以下の相手のスピリット1体を指定する。それを手札に戻す。その後、【イエローライズ】と黄のEXシンボルを持つ自分のスピリットがいるなら、1枚ドローする。",
+      "blockIcon": "<A>",
+      "image": "https://www.battlespirits.com/images/cardlist/26RSD08-008.webp",
+      "dataComplete": true
+    },
+    {
+      "id": "26RSD08-009",
+      "name": "[闇龍オリジン]ティアラ・ノーザウラン",
+      "set": "26RSD08",
+      "rarity": "M",
+      "bp": 6000,
+      "text": "《継召》 トラッシュのEXシンボルを除外し軽減できる。 【チーム：イエローライズ】 [Lv1-2]『自分のアタックステップ』【イエローライズ】を持つ自分のスピリットすべてをBP+2000する。 [Lv2]『アタック中』〔ターン1回〕BP比べで相手のスピリットだけを破壊した時、自分のトラッシュに系統：「瞳剣」を持つマジックカードが2枚以上あるなら、相手のライフのコア1個をリザーブに置く。",
+      "blockIcon": "<A>",
+      "image": "https://www.battlespirits.com/images/cardlist/26RSD08-009.webp",
+      "dataComplete": true
+    },
+    {
+      "id": "26RSD08-010",
+      "name": "イエローライズステージ",
+      "set": "26RSD08",
+      "rarity": "C",
+      "bp": null,
+      "text": "【チーム：イエローライズ】 [Lv1-2]『自分のメインステップ』このターンに自分が【イエローライズ】を持つマジックカードを使用していたなら、このネクサスに黄シンボル1つを追加する。 [Lv2]『自分のエンドステップ』このターンに自分が【イエローライズ】を持つマジックカードを使用していたなら、系統：「詩姫」を持つ自分のスピリット1体を指定できる。それを回復させる。",
+      "blockIcon": "<A>",
+      "image": "https://www.battlespirits.com/images/cardlist/26RSD08-010.webp",
+      "dataComplete": true
+    },
+    {
+      "id": "26RSD08-011",
+      "name": "イエローライズ：ソーディアン公演",
+      "set": "26RSD08",
+      "rarity": "C",
+      "bp": null,
+      "text": "【チーム：イエローライズ】 [Lv1-2]『自分のアタックステップ』アタックしている系統：「瞳剣」を持つ自分のスピリットすべてをBP+1000する。 [Lv2]《真界放》『お互いのアタックステップ』【起動：フラッシュ】このターンに自分が系統：「瞳剣」を持つマジックカードを使用していたなら、このネクサスを疲労させる▶BP4000以下の相手のスピリット1体を指定する。それを手札に戻す。",
+      "blockIcon": "<A>",
+      "image": "https://www.battlespirits.com/images/cardlist/26RSD08-011.webp",
+      "dataComplete": true
+    },
+    {
+      "id": "26RSD08-012",
+      "name": "エンジェリックフェザーソング",
+      "set": "26RSD08",
+      "rarity": "C",
+      "bp": null,
+      "text": "【チーム：イエローライズ】 [フラッシュ] 相手のスピリット1体を指定する。このターン中、それをBP-2000する。その後、それがBP0なら破壊する。その後、自分のトラッシュに系統：「瞳剣」を持つマジックカードが2枚以上あるなら、コスト5以上で系統：「瞳剣」を持つ自分のスピリット1体を指定する。それを回復させる。",
+      "blockIcon": "<A>",
+      "image": "https://www.battlespirits.com/images/cardlist/26RSD08-012.webp",
+      "dataComplete": true
+    },
+    {
+      "id": "26RSD08-013",
+      "name": "トワイライトファンタジアソング",
+      "set": "26RSD08",
+      "rarity": "C",
+      "bp": null,
+      "text": "【チーム：イエローライズ】 [フラッシュ] 【イエローライズ】を持つ自分のスピリット1体を指定する。このバトル中、それに“『アタック中』このスピリットのアタックによって相手のライフを減らした時、自分のライフが3以下なら、ボイドからコア1個を自分のライフに置く”を与える。",
+      "blockIcon": "<A>",
+      "image": "https://www.battlespirits.com/images/cardlist/26RSD08-013.webp",
+      "dataComplete": true
+    },
+    {
+      "id": "26RSD08-014",
+      "name": "シャイニングソードソング",
+      "set": "26RSD08",
+      "rarity": "R",
+      "bp": null,
+      "text": "《ソウルマジック：黄》 自分の黄シンボルがあれば（ソウルコア）だけで使用できる。 【チーム：イエローライズ】 [フラッシュ] 自分のスピリット/ネクサスすべてが【イエローライズ】を持つなら、相手のスピリット1体を指定する。このターン中、それをBP-3000する。その後、それがBP0なら破壊する。【イエローライズ】を持つ自分のスピリット1体につき、このBP-を-1000する。",
+      "blockIcon": "<A>",
+      "image": "https://www.battlespirits.com/images/cardlist/26RSD08-014.webp",
+      "dataComplete": true
+    },
+    {
+      "id": "26RSD08-X01",
+      "name": "[巨雷オリジン]ゼーロティア",
+      "set": "26RSD08",
+      "rarity": "X",
+      "bp": 5000,
+      "text": "《継召》 トラッシュのEXシンボルを除外し軽減できる。 【チーム：イエローライズ】 [Lv1-2]『召喚時』自分のトラッシュの【イエローライズ】を持つマジックカード1枚を指定する。それを手札に戻す。 [Lv2]《真界放》『自分のアタックステップ』【起動：フラッシュ】〔ターン1回〕このターンに自分が【イエローライズ】を持つマジックカードを使用していたなら、相手のスピリット1体を指定する。このターン中、それをBP-2000する。その後、それがBP0なら破壊する。",
+      "blockIcon": "<A>",
+      "image": "https://www.battlespirits.com/images/cardlist/26RSD08-X01.webp",
+      "dataComplete": true
+    },
+    {
+      "id": "26RSD08-X02",
+      "name": "[輝きオリジン]レイ・オーバ",
+      "set": "26RSD08",
+      "rarity": "X",
+      "bp": 7000,
+      "text": "《継召》 トラッシュのEXシンボルを除外し軽減できる。 【チーム：イエローライズ/シャイニーハーツ】 [Lv1-2]『アタック時』自分の手札の系統：「瞳剣」を持つマジックカード1枚のフラッシュ効果をコストを支払わずに使用できる。 [Lv2]《真界放》『アタック中』【起動：フラッシュ】〔ターン1回〕相手のスピリット1体を指定する。このターン中、それをBP-3000する。その後、それがBP0なら破壊する。自分のトラッシュの系統：「瞳剣」を持つマジックカード1枚につき、このBP-を-1000する。",
+      "blockIcon": "<A>",
+      "image": "https://www.battlespirits.com/images/cardlist/26RSD08-X02.webp",
+      "dataComplete": true
+    }
+  ]
+}

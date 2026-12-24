@@ -17,6 +17,62 @@
       "collabSeries": "DEMO-COLLAB：銀河守護隊（虛構示範用IP，非真實作品）"
     },
     {
+      "code": "26RSD11",
+      "name": "アニメスターター 蒼風の剣豪",
+      "releaseDate": "2026-12-19",
+      "standardLegal": true,
+      "collab": false,
+      "note": "真實官方彈；16種中14張新卡已併入 cards-supplement.json（批次32，2張再錄原編號已在 cards.json），blockIcon皆為<A>，標準賽合法"
+    },
+    {
+      "code": "BS77",
+      "name": "エターナルブースター 契約編:証 第2章 戦神の轟臨",
+      "releaseDate": "2026-11-21",
+      "standardLegal": false,
+      "collab": false,
+      "note": "真實官方彈；117張已併入 cards-supplement.json（批次32），blockIcon皆為<13>，永恆賽限定"
+    },
+    {
+      "code": "26RBS03",
+      "name": "絶界の覇者",
+      "releaseDate": "2026-10-17",
+      "standardLegal": true,
+      "collab": false,
+      "note": "真實官方彈；113張已併入 cards-supplement.json（批次32），blockIcon皆為<A>，標準賽合法"
+    },
+    {
+      "code": "26RSD10",
+      "name": "アニメスターター 深淵の怪鯨",
+      "releaseDate": "2026-10-10",
+      "standardLegal": true,
+      "collab": false,
+      "note": "真實官方彈；17種中16張新卡已併入 cards-supplement.json（批次32，含Token，1張再錄已在 cards.json），blockIcon皆為<A>"
+    },
+    {
+      "code": "26RSD09",
+      "name": "アニメスターター 覚醒の煉凰",
+      "releaseDate": "2026-10-10",
+      "standardLegal": true,
+      "collab": false,
+      "note": "真實官方彈；16種中15張新卡已併入 cards-supplement.json（批次32，1張再錄已在 cards.json），blockIcon皆為<A>"
+    },
+    {
+      "code": "26RDB01",
+      "name": "ディーバブースター ネクストストーリー",
+      "releaseDate": "2026-09-26",
+      "standardLegal": true,
+      "collab": false,
+      "note": "真實官方彈；70張已併入 cards-supplement.json（批次32），blockIcon皆為<A>，標準賽合法"
+    },
+    {
+      "code": "26RSD08",
+      "name": "ディーバスターター 始まりのシンフォニー",
+      "releaseDate": "2026-09-26",
+      "standardLegal": true,
+      "collab": false,
+      "note": "真實官方彈；16張已併入 cards-supplement.json（批次32），blockIcon皆為<A>，標準賽合法"
+    },
+    {
       "code": "26RBS02",
       "name": "幻惑の翔風",
       "releaseDate": "2026-06-01",
@@ -725,7 +781,7 @@
       "standardLegal": false,
       "collab": true,
       "collabSeries": "超人力霸王（シン・ウルトラマン，真實官方合作系列）",
-      "note": "真實官方彈；8張卡片清單已收錄於 shared/data/real/PC03.json，尚缺 bp/效果文字/卡圖，要用 tools/scrape-card-detail.mjs 補齊後再用 tools/merge-real-set.mjs 併入"
+      "note": "真實官方彈；8張已併入 cards-supplement.json（批次32），對戰引擎可直接使用"
     },
     {
       "code": "BS61",
@@ -733,7 +789,7 @@
       "releaseDate": "2018-01-01",
       "standardLegal": false,
       "collab": false,
-      "note": "真實官方彈（沒有:真/:界/:環字尾的「契約編」系列，跟BS63同系列的更早一章）；94張卡片清單已收錄於 shared/data/real/BS61.json（含3張真實究極卡type=ultimate），尚缺 bp/效果文字/卡圖，流程同上"
+      "note": "真實官方彈；94種中淨缺84張已併入 cards-supplement.json（批次32，其餘10張原已在 cards.json），對戰引擎可直接使用"
     },
     {
       "code": "CB23",
@@ -742,7 +798,7 @@
       "standardLegal": false,
       "collab": true,
       "collabSeries": "新世紀福音戰士（新世紀エヴァンゲリオン，真實官方合作系列）",
-      "note": "真實官方彈；69張卡片清單已收錄於 shared/data/real/CB23.json（含9張ブレイヴ），尚缺 bp/效果文字/卡圖，流程同上"
+      "note": "真實官方彈；69張已併入 cards-supplement.json（批次32），對戰引擎可直接使用"
     },
     {
       "code": "PC02",
@@ -750,7 +806,7 @@
       "releaseDate": "2018-01-01",
       "standardLegal": false,
       "collab": false,
-      "note": "真實官方彈；8張卡片清單中7張自己前綴的收錄於 shared/data/real/PC02.json（含1張真實究極卡type=ultimate），尚缺 bp/效果文字/卡圖，流程同上"
+      "note": "真實官方彈；淨缺5張已併入 cards-supplement.json（批次32），對戰引擎可直接使用"
     },
     {
       "code": "PC01",
@@ -758,7 +814,7 @@
       "releaseDate": "2018-01-01",
       "standardLegal": false,
       "collab": false,
-      "note": "真實官方彈；8張卡片清單中7張自己前綴的收錄於 shared/data/real/PC01.json（含1張真實究極卡type=ultimate），尚缺 bp/效果文字/卡圖，流程同上"
+      "note": "真實官方彈；淨缺5張已併入 cards-supplement.json（批次32），對戰引擎可直接使用"
     },
     {
       "code": "BS62",

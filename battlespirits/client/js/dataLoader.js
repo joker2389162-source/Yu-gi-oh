@@ -69,11 +69,13 @@ export async function loadDatabase({ onFullPoolLoaded, onTextZhOverridesLoaded }
   ]);
 
   if (!standardData) {
-    const [cardsData, textZhOverridesData, nameZhOverridesData] = await Promise.all([
+    const [cardsData, supplementData, textZhOverridesData, nameZhOverridesData] = await Promise.all([
       fetchJsonCached('../shared/data/cards.json'),
+      fetchJsonCached('../shared/data/cards-supplement.json').catch(() => null),
       fetchJsonCached('../shared/data/text-zh-overrides.json').catch(() => null),
       fetchJsonCached('../shared/data/name-zh-overrides.json').catch(() => null),
     ]);
+    if (supplementData?.cards) cardsData.cards.push(...supplementData.cards);
     const db = createCardDatabase({ cardsData, setsData, banlistData, symbolsData, textZhOverridesData, nameZhOverridesData, complete: true });
     return { db, startersData, setsData };
   }
@@ -94,9 +96,16 @@ export async function loadDatabase({ onFullPoolLoaded, onTextZhOverridesLoaded }
       }
     })
     .catch((err) => console.warn('卡名中文覆寫背景載入失敗，暫用日文卡名', err));
-  fetchJsonCached('../shared/data/cards.json', { priority: 'low' })
-    .then((cardsData) => {
-      db.addCards(cardsData.cards, { markComplete: true });
+  Promise.all([
+    fetchJsonCached('../shared/data/cards.json', { priority: 'low' }),
+    // 缺卡補充包（批次32 新彈/CB23/BS61 等）與完整卡池一起背景合併；
+    // 新標準賽系列已在精簡包內，補充包主要補 BS77/CB23/BS61/PC 等永恆賽卡。
+    fetchJsonCached('../shared/data/cards-supplement.json', { priority: 'low' }).catch(() => null),
+  ])
+    .then(([cardsData, supplementData]) => {
+      db.addCards(cardsData.cards);
+      if (supplementData?.cards) db.addCards(supplementData.cards);
+      db.addCards([], { markComplete: true });
       if (onFullPoolLoaded) onFullPoolLoaded(db);
     })
     .catch((err) => console.warn('完整卡池背景載入失敗，目前僅標準賽卡包可用', err));

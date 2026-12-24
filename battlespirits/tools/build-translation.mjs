@@ -366,10 +366,17 @@ export function translateTextZh(zh) {
 }
 
 // 由 cards 陣列產生覆寫表（只收有改的卡；無 textZh 者一律補上）。
-export function buildOverrides(cards) {
+export function buildOverrides(cards, supplementZh = {}) {
   const overrides = {};
-  const stats = { kanaFixed: 0, shinjitaiOnly: 0, demoFilled: 0, emptyFilled: 0, japaneseTextFilled: 0};
+  const stats = { kanaFixed: 0, shinjitaiOnly: 0, demoFilled: 0, emptyFilled: 0, japaneseTextFilled: 0, supplementFilled: 0 };
   for (const c of cards) {
+    if (Object.prototype.hasOwnProperty.call(supplementZh, c.id)) {
+      // 缺卡補充包（批次32）卡片的中文效果文來源：shared/data/text-zh-supplement.json，
+      // 補充卡本身不帶 textZh，覆寫檔是唯一中文來源。
+      overrides[c.id] = supplementZh[c.id];
+      stats.supplementFilled += 1;
+      continue;
+    }
     if (c.textZh) {
       const t = translateTextZh(c.textZh);
       if (t!== c.textZh) {
@@ -393,7 +400,14 @@ export function buildOverrides(cards) {
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const dataDir = join(dirname(fileURLToPath(import.meta.url)), '..', 'shared', 'data');
   const cards = JSON.parse(readFileSync(join(dataDir, 'cards.json'), 'utf-8')).cards;
-  const { overrides, stats} = buildOverrides(cards);
+  let supplementCards = [];
+  let supplementZh = {};
+  try {
+    supplementCards = JSON.parse(readFileSync(join(dataDir, 'cards-supplement.json'), 'utf-8')).cards || [];
+    supplementZh = JSON.parse(readFileSync(join(dataDir, 'text-zh-supplement.json'), 'utf-8')).overrides || {};
+  } catch { /* 無補充包時只處理 cards.json */ }
+  const allCards = [...cards, ...supplementCards];
+  const { overrides, stats} = buildOverrides(allCards, supplementZh);
   const data = {
     version: 1,
     note: 'textZh 中文翻譯覆寫（id -> 修正後 textZh），由 tools/build-translation.mjs 產生，cardDatabase 載入時合併。勿手改；要改譯名請改產生器對照表後重跑。',
@@ -401,14 +415,14 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   };
   const json = JSON.stringify(data, null, 1) + '\n';
   writeFileSync(join(dataDir, 'text-zh-overrides.json'), json);
-  const kanaBefore = cards.filter((c) => c.textZh && KANA.test(c.textZh)).length;
-  const kanaAfter = cards.filter((c) => {
+  const kanaBefore = allCards.filter((c) => c.textZh && KANA.test(c.textZh)).length;
+  const kanaAfter = allCards.filter((c) => {
       const zh = c.id in overrides? overrides[c.id]: c.textZh;
       return zh && KANA.test(zh);
   }).length;
-  const noZhAfter = cards.filter((c) =>!(c.id in overrides) &&!c.textZh).length;
+  const noZhAfter = allCards.filter((c) =>!(c.id in overrides) &&!c.textZh).length;
   console.log(`text-zh-overrides.json: ${Object.keys(overrides).length} 筆覆寫`, stats);
-  console.log(`含假名 textZh: ${kanaBefore} -> ${kanaAfter}；無 textZh: ${cards.filter((c) =>!c.textZh).length} -> ${noZhAfter}`);
+  console.log(`含假名 textZh: ${kanaBefore} -> ${kanaAfter}；無 textZh: ${allCards.filter((c) =>!c.textZh).length} -> ${noZhAfter}`);
   console.log(`檔案大小: ${Buffer.byteLength(json)} bytes（gzip ${gzipSync(json).length} bytes）`);
   console.log(`對照表規模: 片語 ${Object.keys(PHRASES).length}、整詞 ${Object.keys(EXACT).length}、元件 ${Object.keys(COMPONENTS).length}、音節 ${Object.keys(SYLLABLES).length}、新字體 ${Object.keys(SHINJITAI).length}`);
 }
