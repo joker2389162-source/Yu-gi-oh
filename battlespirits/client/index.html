@@ -73,6 +73,7 @@
          瀏覽器不支援安裝時 hidden）；點了觸發系統安裝窗，iOS 開說明卡。 -->
     <button id="pwa-install-top-btn" type="button" class="pwa-install-top-btn" hidden>📱 加入主畫面</button>
     <!-- 批次26：錯誤回報一鍵複製診斷（版本/所在頁/連線/裝置），app.js 接線 -->
+    <button id="settings-btn" type="button" class="settings-btn" aria-expanded="false" title="動畫/音效/提示設定一頁看懂">⚙️ 設定</button>
     <button id="report-issue-btn" type="button" class="report-issue-btn" title="複製診斷資訊，貼給開發者回報問題">🐞 回報問題</button>
     <div class="sound-controls">
       <button id="sound-mute-btn" type="button" aria-pressed="false" title="音效開啟中（點擊靜音）">🔊</button>
@@ -81,6 +82,33 @@
       <input id="bgm-volume" type="range" min="0" max="100" step="1" value="35" aria-label="背景音樂音量" title="背景音樂音量" />
     </div>
   </header>
+
+  <!-- 設定面板（批次49）：動畫/音效/提示一頁看懂；控制與頂欄鏡像同步，
+       app.js 接線，設定仍存各自既有 key（單一來源）。 -->
+  <section id="settings-panel" class="settings-panel" hidden aria-label="設定">
+    <h2>⚙️ 設定</h2>
+    <div class="settings-grid">
+      <div class="settings-group"><h3>🎬 動畫</h3>
+        <label>動畫速度 <select id="settings-anim-speed" aria-label="動畫速度">
+          <option value="normal">標準</option><option value="fast">快速</option>
+          <option value="off">關閉（AI 直接結算）</option></select></label>
+        <label>字體大小 <select id="settings-font-size" aria-label="字體大小">
+          <option value="small">小</option><option value="medium">中</option>
+          <option value="large">大</option></select></label>
+        <label><input id="settings-colorblind" type="checkbox" /> 色弱模式（顏色加形狀標籤）</label>
+      </div>
+      <div class="settings-group"><h3>🔊 音效</h3>
+        <label><input id="settings-muted" type="checkbox" /> 音效靜音</label>
+        <label><input id="settings-bgm" type="checkbox" /> 背景音樂</label>
+        <span class="hint-small">音量在頂欄 🔊／🎵 旁的滑桿調整。</span>
+      </div>
+      <div class="settings-group"><h3>💡 提示</h3>
+        <label><input id="settings-hints" type="checkbox" /> 行動提示（每步驟告訴你現在要做什麼）</label>
+        <label><input id="settings-auto-steps" type="checkbox" /> 自動步驟（開始/補核心/抽牌/回復自動推進）</label>
+      </div>
+    </div>
+    <p class="settings-summary" id="settings-summary" role="status"></p>
+  </section>
 
   <div id="load-status" class="status">載入卡片資料中...</div>
   <!-- 批次26：離線自救橫幅（app.js 依 online/offline 事件顯示/隱藏） -->

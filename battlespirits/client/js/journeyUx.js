@@ -17,23 +17,71 @@ export const JOURNEY_FRICTIONS = [
 ];
 
 export const STARTER_FAVORITES_KEY = 'bs_starter_favorites_v1';
+// 批次49：預組收藏雲端同步。meta 逐副存 {starred, updatedAt}（取消是
+// 墓碑），profile 同步帶上；舊陣列鍵保留相容（讀取時 meta 優先）。
+export const STARTER_FAVORITES_META_KEY = 'bs_starter_favorites_meta_v1';
 
 export function sanitizeFavorites(raw) {
   if (!Array.isArray(raw)) return [];
   return [...new Set(raw.filter((x) => typeof x === 'string' && x))];
 }
 
-export function loadStarterFavorites(storage) {
-  const store = storage ?? (typeof localStorage !== 'undefined' ? localStorage : null);
-  if (!store) return [];
-  try { return sanitizeFavorites(JSON.parse(store.getItem(STARTER_FAVORITES_KEY) || '[]')); }
-  catch { return []; }
+function favStore(storage) {
+  return storage ?? (typeof localStorage !== 'undefined' ? localStorage : null);
 }
-
-export function saveStarterFavorites(favorites, storage) {
+export function loadStarterFavoritesMeta(storage) {
+  const store = favStore(storage);
+  if (!store) return {};
+  try {
+    const raw = JSON.parse(store.getItem(STARTER_FAVORITES_META_KEY) || 'null');
+    if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+      const out = {};
+      for (const [id, v] of Object.entries(raw)) {
+        if (v && typeof v === 'object' && typeof v.starred === 'boolean') {
+          out[id] = { starred: v.starred, updatedAt: Number.isFinite(v.updatedAt) ? v.updatedAt : 0 };
+        }
+      }
+      return out;
+    }
+  } catch { /* 壞資料退回陣列鍵 */ }
+  // 舊版只有陣列鍵：視為 starred、時間 0（同步合併時不壓過較新墓碑）。
+  const out = {};
+  try {
+    for (const id of sanitizeFavorites(JSON.parse(store.getItem(STARTER_FAVORITES_KEY) || '[]'))) {
+      out[id] = { starred: true, updatedAt: 0 };
+    }
+  } catch { /* ignore */ }
+  return out;
+}
+export function loadStarterFavorites(storage) {
+  return Object.entries(loadStarterFavoritesMeta(storage))
+    .filter(([, v]) => v.starred).map(([id]) => id);
+}
+export function saveStarterFavoritesMeta(meta, storage) {
+  const store = favStore(storage);
+  const clean = {};
+  for (const [id, v] of Object.entries(meta || {})) {
+    if (v && typeof v.starred === 'boolean') {
+      clean[id] = { starred: v.starred, updatedAt: Number.isFinite(v.updatedAt) ? v.updatedAt : 0 };
+    }
+  }
+  try {
+    store?.setItem(STARTER_FAVORITES_META_KEY, JSON.stringify(clean));
+    store?.setItem(STARTER_FAVORITES_KEY,
+      JSON.stringify(Object.entries(clean).filter(([, v]) => v.starred).map(([id]) => id)));
+  } catch { /* 隱私模式不保存 */ }
+  return clean;
+}
+export function saveStarterFavorites(favorites, storage, now = Date.now()) {
   const clean = sanitizeFavorites(favorites);
-  const store = storage ?? (typeof localStorage !== 'undefined' ? localStorage : null);
-  try { store?.setItem(STARTER_FAVORITES_KEY, JSON.stringify(clean)); } catch { /* 隱私模式不保存 */ }
+  const meta = loadStarterFavoritesMeta(storage);
+  for (const id of clean) {
+    if (!meta[id]?.starred) meta[id] = { starred: true, updatedAt: now };
+  }
+  for (const [id, v] of Object.entries(meta)) {
+    if (v.starred && !clean.includes(id)) meta[id] = { starred: false, updatedAt: now };
+  }
+  saveStarterFavoritesMeta(meta, storage);
   return clean;
 }
 

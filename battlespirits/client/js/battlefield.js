@@ -68,6 +68,17 @@ const LOG_TYPE_LABELS = {
   surrender: '投降',
   draw: '抽牌',
   'life-damage': '生命傷害',
+  rps: '猜拳決定先後攻',
+  'rps-tie': '猜拳平手，再猜一次',
+  'coin-toss': '擲幣決定先後攻',
+  'first-player': '決定先後攻',
+  mulligan: '開局換牌決定',
+  'burst-summon': '爆發召喚',
+  'brave-combine': 'Brave 合體',
+  'brave-separate': 'Brave 分離',
+  'swap-soul-core': '魂核心交換',
+  'effect-accepted': '發動可選效果',
+  'effect-declined': '不發動可選效果',
 };
 
 // Log 抽屜一行文字：優先用卡名（中文）＋動作，未知型別退回型別名，不噴 JSON。
@@ -103,4 +114,53 @@ export function opponentSummary(p = {}) {
 }
 export function opponentSummaryText(p = {}) {
   return opponentSummary(p).map((s) => `${s.label} ${s.value}`).join('・');
+}
+
+// ---- 批次49：對戰 Log 可讀性（回合分隔＋關鍵事件標示） ----
+// 引擎 log 只有 step 事件帶 turn/activePlayer，其餘事件靠「最近一個
+// step」歸屬回合；開局事件（猜拳/換牌/對局開始）在第一個 step 前，
+// 歸「開局」組。顯示順序維持最新在上（玩家開 Log 先看剛發生的事）。
+export const LOG_KEY_TYPES = new Set([
+  'game-start', 'game-end', 'surrender', 'first-player', 'mulligan',
+  'declare-attack', 'declare-block', 'combat-result', 'life-damage',
+  'activate-burst', 'summon', 'awaken', 'vanish',
+]);
+export function isKeyLogEntry(entry) {
+  return !!entry && LOG_KEY_TYPES.has(entry.type);
+}
+/**
+ * 依回合分組（輸入時間序 log，輸出顯示序：新回合組在前、組內新→舊）。
+ * 每組 { turn: number|null, activePlayer: 0|1|null, label, rows: [entry...] }；
+ * step 事件本身不列入 rows（回合分隔標題已表達），但推進回合歸屬。
+ */
+export function groupLogByTurn(entries = []) {
+  const groups = [];
+  let current = null;
+  const ensure = (turn, activePlayer) => {
+    if (!current || current.turn !== turn) {
+      current = { turn, activePlayer: activePlayer ?? null, rows: [] };
+      groups.push(current);
+    } else if (activePlayer !== null && activePlayer !== undefined) {
+      current.activePlayer = activePlayer;
+    }
+    return current;
+  };
+  for (const e of entries || []) {
+    if (!e || typeof e !== 'object') continue;
+    if (e.type === 'step') {
+      ensure(typeof e.turn === 'number' ? e.turn : null,
+        e.activePlayer === 0 || e.activePlayer === 1 ? e.activePlayer : null);
+      continue;
+    }
+    ensure(current ? current.turn : null, current?.activePlayer ?? null).rows.push(e);
+  }
+  return groups
+    .filter((g) => g.rows.length)
+    .map((g) => ({
+      ...g,
+      label: g.turn === null ? '開局'
+        : `第 ${g.turn} 回合${g.activePlayer === 0 || g.activePlayer === 1 ? `・P${g.activePlayer + 1}` : ''}`,
+      rows: [...g.rows].reverse(),
+    }))
+    .reverse();
 }

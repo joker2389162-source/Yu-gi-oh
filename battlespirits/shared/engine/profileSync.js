@@ -12,6 +12,7 @@
 //   dailyRecords: { [dateKey]: record },  // 每日挑戰（連勝由紀錄推導）
 //   rank: { rating, wins, losses, appliedIds, updatedAt }, // 段位分（批次9）
 //   favoriteCards: { [cardId]: { starred, updatedAt } },   // 卡片收藏（批次9）
+//   starterFavorites: { [starterId]: { starred, updatedAt } }, // 預組收藏（批次49）
 //   season: { current, history, pendingKey, acknowledgedKeys }, // 賽季峰值/結算（批次11）
 //   achievementsSeen: [achievementId...], // 成就已看過清單（批次11，聯集）
 //   storyProgress: { cleared: { [stageId]: { clearedAt, turns, deckName,
@@ -81,6 +82,7 @@ export const PROFILE_SYNC_LIMITS = {
   maxMatchRecords: 200,
   maxDailyDays: 730,
   maxFavoriteCards: 1000, // 收藏＋取消墓碑合計上限（超過保留最新 1000 筆）
+  maxStarterFavorites: 200, // 預組收藏＋取消墓碑上限（預組共 68 副，預留擴充）
   maxSeasonHistory: 24,
   maxAchievementsSeen: 200,
   maxStoryStages: 64, // 故事關卡紀錄上限（現正傳 30＋外傳 5 關，預留擴充；超過保留較新者）
@@ -150,6 +152,7 @@ export function emptyProfile() {
     dailyRecords: {},
     rank: emptyRankSync(),
     favoriteCards: {},
+    starterFavorites: {},
     season: emptySeasonSync(),
     achievementsSeen: [],
     storyProgress: emptyStoryProgress(),
@@ -292,6 +295,50 @@ export function sanitizeFavoriteCards(raw, { now = Date.now() } = {}) {
     if (!(id in out)) out[id] = entry;
   }
   return out;
+}
+
+// 批次49：預組收藏同步。形狀同 favoriteCards（逐副 {starred,updatedAt}，
+// 取消是墓碑會傳播）；id 是預組 id（可含連字號/底線，長度放寬到 64）。
+export function sanitizeStarterFavorites(raw, { now = Date.now() } = {}) {
+  const entries = [];
+  if (Array.isArray(raw)) {
+    for (const id of raw) {
+      if (typeof id === 'string' && ID_RE.test(id)) entries.push([id, { starred: true, updatedAt: 0 }]);
+    }
+  } else if (raw && typeof raw === 'object') {
+    for (const [id, value] of Object.entries(raw)) {
+      if (!ID_RE.test(id)) continue;
+      if (value === true || value === false) entries.push([id, { starred: value, updatedAt: 0 }]);
+      else if (value && typeof value === 'object' && typeof value.starred === 'boolean') {
+        entries.push([id, { starred: value.starred, updatedAt: cleanTimestamp(value.updatedAt, now) }]);
+      }
+    }
+  }
+  entries.sort((a, b) => b[1].updatedAt - a[1].updatedAt);
+  const out = {};
+  for (const [id, entry] of entries.slice(0, PROFILE_SYNC_LIMITS.maxStarterFavorites)) {
+    if (!(id in out)) out[id] = entry;
+  }
+  return out;
+}
+export function starterFavoriteIds(starterFavorites) {
+  return Object.entries(sanitizeStarterFavorites(starterFavorites))
+    .filter(([, e]) => e.starred).map(([id]) => id);
+}
+function mergeStarredMap(aMap, bMap, sanitize, now) {
+  const out = { ...aMap };
+  let added = 0;
+  for (const [id, entry] of Object.entries(bMap)) {
+    const prev = out[id];
+    if (!prev) { out[id] = entry; if (entry.starred) added++; }
+    else if (entry.updatedAt > prev.updatedAt
+      || (entry.updatedAt === prev.updatedAt && entry.starred && !prev.starred)) {
+      if (entry.starred && !prev.starred) added++;
+      out[id] = entry;
+    }
+  }
+  return { map: sanitize(out, { now }), added,
+    total: Object.values(out).filter((e) => e.starred).length };
 }
 
 export function favoriteCardIds(favoriteCards) {
@@ -1006,6 +1053,8 @@ export function sanitizeProfile(raw, { now = Date.now() } = {}) {
     dailyRecords,
     rank: sanitizeRankSync(raw.rank, { now }),
     favoriteCards: sanitizeFavoriteCards(raw.favoriteCards, { now }),
+    // 舊 profile 無 starterFavorites（批次49 前）→ 空（相容，不洗掉雲端）。
+    starterFavorites: sanitizeStarterFavorites(raw.starterFavorites, { now }),
     season: sanitizeSeasonSync(raw.season, { now }),
     achievementsSeen: sanitizeAchievementsSeen(raw.achievementsSeen),
     // 舊 profile 無 storyProgress 欄位、或批次24 前的 profile 無外傳
@@ -1072,20 +1121,11 @@ export function mergeProfiles(local, remote, { now = Date.now() } = {}) {
 
   const { rank, source: rankFrom } = mergeRankSync(a.rank, b.rank, { now });
 
-  const favoriteCards = { ...a.favoriteCards };
-  let favoritesAdded = 0;
-  for (const [id, entry] of Object.entries(b.favoriteCards)) {
-    const prev = favoriteCards[id];
-    if (!prev) {
-      favoriteCards[id] = entry;
-      if (entry.starred) favoritesAdded++;
-    } else if (entry.updatedAt > prev.updatedAt
-      || (entry.updatedAt === prev.updatedAt && entry.starred && !prev.starred)) {
-      if (entry.starred && !prev.starred) favoritesAdded++;
-      favoriteCards[id] = entry; // 較新勝（含取消收藏墓碑）；平手保留收藏
-    }
-  }
-  const favoritesTotal = Object.values(favoriteCards).filter((e) => e.starred).length;
+  const favMerge = mergeStarredMap(a.favoriteCards, b.favoriteCards, sanitizeFavoriteCards, now);
+  const favoriteCards = favMerge.map;
+  const favoritesAdded = favMerge.added;
+  const favoritesTotal = favMerge.total;
+  const starterFavMerge = mergeStarredMap(a.starterFavorites, b.starterFavorites, sanitizeStarterFavorites, now);
   const season = mergeSeasonSync(a.season, b.season, { now });
   const achievementsSeen = sanitizeAchievementsSeen([...a.achievementsSeen, ...b.achievementsSeen]);
   const achievementsSeenAdded = achievementsSeen.filter((id) => !a.achievementsSeen.includes(id)).length;
@@ -1105,7 +1145,8 @@ export function mergeProfiles(local, remote, { now = Date.now() } = {}) {
     matchRecords,
     dailyRecords,
     rank,
-    favoriteCards: sanitizeFavoriteCards(favoriteCards, { now }),
+    favoriteCards,
+    starterFavorites: starterFavMerge.map,
     season,
     achievementsSeen,
     storyProgress,
@@ -1128,6 +1169,8 @@ export function mergeProfiles(local, remote, { now = Date.now() } = {}) {
       rankRating: rank.rating,
       favoritesAdded,
       favoritesTotal,
+      starterFavoritesAdded: starterFavMerge.added,
+      starterFavoritesTotal: starterFavMerge.total,
       seasonPeakRating: season.current?.peakRating ?? null,
       seasonHistoryTotal: season.history.length,
       achievementsSeenAdded,

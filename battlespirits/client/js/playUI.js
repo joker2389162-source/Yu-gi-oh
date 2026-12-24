@@ -28,8 +28,8 @@ import {
 import { ensureOwnFriendIdentity } from './friends.js';
 import { colorBadgesHtml, battleKeyAction, boardAriaSummary, handCardAriaLabel, fieldCardAriaLabel, loadAccessibility, ANIM_SPEEDS } from './accessibility.js';
 import { recordSeasonRating } from './season.js';
-import { actionPrompt, handCardStatus, nextStepLabel, shouldAutoAdvance, AUTO_STEP_MESSAGES, STEP_PLAIN_LABELS, combatSummary, nextMission, TUTORIAL_MISSIONS, opponentThinking, aiNeedsDrive, boardViewFlags, coreMovePreview, soulCoreStatusLabel, effectChoiceKind, SEARCH_DESTINATION_LABELS } from './boardUx.js';
-import { fanTransform, fanOverlap, lifeCrystals, shouldShowRotateOverlay, isPortraitViewport, logLine, opponentSummary } from './battlefield.js';
+import { actionPrompt, handCardStatus, nextStepLabel, shouldAutoAdvance, isOpeningPending, AUTO_STEP_MESSAGES, STEP_PLAIN_LABELS, combatSummary, nextMission, TUTORIAL_MISSIONS, opponentThinking, aiNeedsDrive, boardViewFlags, coreMovePreview, soulCoreStatusLabel, effectChoiceKind, SEARCH_DESTINATION_LABELS } from './boardUx.js';
+import { fanTransform, fanOverlap, lifeCrystals, shouldShowRotateOverlay, isPortraitViewport, logLine, opponentSummary, groupLogByTurn, isKeyLogEntry } from './battlefield.js';
 import { recordError, loadErrorLog, formatErrorLog } from './entryGuard.js'; // 批次47 入口稽核＋錯誤緩衝
 import { openingModeFor, pendingStates, progressSignature, isStuck, renderSafely, stuckContext, attackPhaseGuide, costPreview } from './softLock.js'; // 批次45 防卡死＋46 線上/攻擊導引/費用預覽
 import { loadRank, applyRankResult, rankTierFor, rankResultText, RANK_WIN_POINTS, RANK_LOSS_POINTS } from '../../shared/engine/rank.js';
@@ -652,7 +652,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
       if (!restored.pendingEffectChoice && restored.winner === null) {
         if (restored.pendingAttack) driveAiFlash();
         if (restored.activePlayerIndex === 1 && !restored.pendingAttack
-          && !restored.pendingEffectChoice) runAiUntilBlocked();
+          && !restored.pendingEffectChoice && !isOpeningPending(restored)) runAiUntilBlocked();
       }
       renderBoard();
     })));
@@ -1825,6 +1825,9 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
   // 單拍：回傳 true 表示 AI 還能繼續（呼叫端決定停頓或同步續跑）
   function aiBeat(lm) {
     const g = lm.game;
+    // 批次49：開局待決（猜拳/選先後攻/換牌）AI 演出不得推進步驟；
+    // AI 的猜拳/換牌由開局按鈕 handler 驅動（driveAiOpening）。
+    if (isOpeningPending(g)) return false;
     if (g.winner !== null) { captureLocalReplayFrame(lm); return false; }
     if (lm.mode !== 'pve' || g.activePlayerIndex !== lm.aiIndex) return false;
     if (g.pendingEffectChoice) return false; // 等待人類效果選擇
@@ -1875,6 +1878,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
       if (g.pendingFirstPlayer.phase === 'choose') return g.pendingFirstPlayer.chooser;
       return g.pendingFirstPlayer.choices[0] === undefined ? 0 : 1;
     }
+    if (g.pendingMulligan) return g.mulliganPlayerIdx ?? g.pendingMulligan.order?.[g.pendingMulligan.index] ?? g.activePlayerIndex;
     if (g.pendingEffectChoice) return g.pendingEffectChoice.playerIdx;
     if (g.pendingAttack && ['preBlock', 'postBlock'].includes(g.pendingAttack.flashPhase)) {
       return g.pendingAttack.flashPriority;
@@ -2553,6 +2557,8 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
             g.mulliganDecision(lm.aiIndex, aiShouldMulligan(g, lm.aiIndex, aiDiffArg(lm)));
           }
         } catch (e) { return alert(friendlyError(e)); }
+        // 批次49：開局結束且 AI 先攻時立即驅動 AI（不等看門狗）。
+        if (lm.mode === 'pve' && !isOpeningPending(g) && g.activePlayerIndex === lm.aiIndex) runAiUntilBlocked();
         renderBoard();
       },
       onCoinToss: () => {
@@ -2566,6 +2572,8 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
             g.mulliganDecision(lm.aiIndex, aiShouldMulligan(g, lm.aiIndex, aiDiffArg(lm)));
           }
         } catch (e) { return alert(friendlyError(e)); }
+        // 批次49：開局結束且 AI 先攻時立即驅動 AI（不等看門狗）。
+        if (lm.mode === 'pve' && !isOpeningPending(g) && g.activePlayerIndex === lm.aiIndex) runAiUntilBlocked();
         renderBoard();
       },
       onChooseFirst: (first) => {
@@ -2576,9 +2584,12 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
             g.mulliganDecision(lm.aiIndex, aiShouldMulligan(g, lm.aiIndex, aiDiffArg(lm)));
           }
         } catch (e) { return alert(friendlyError(e)); }
+        // 批次49：開局結束且 AI 先攻時立即驅動 AI（不等看門狗）。
+        if (lm.mode === 'pve' && !isOpeningPending(g) && g.activePlayerIndex === lm.aiIndex) runAiUntilBlocked();
         renderBoard();
       },
       onNextStep: () => {
+        if (isOpeningPending(g)) return alert('先完成猜拳與換牌，再開始回合。');
         if (g.pendingAttack) return alert('攻擊尚未結算完畢');
         if (lm.mode === 'pve' && g.activePlayerIndex === lm.aiIndex) return; // AI回合不給人類推進
         selectionMode = null;
@@ -3891,8 +3902,11 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
           </div>`;
     })();
 
-    const logRows = (state.recentLog || []).slice().reverse()
-      .map((e) => `<div class="bf-log-row">${escHtml(logLine(e, (id) => db.getCard(id)?.nameZh || db.getCard(id)?.name))}</div>`).join('');
+    // 批次49：Log 依回合分組＋關鍵事件標示（最新回合在上）。
+    const logRows = groupLogByTurn(state.recentLog || []).map((g) =>
+      `<div class="bf-log-turn" role="separator">${escHtml(g.label)}</div>`
+      + g.rows.map((e) => `<div class="bf-log-row${isKeyLogEntry(e) ? ' bf-log-row--key' : ''}">${isKeyLogEntry(e) ? '★ ' : ''}${escHtml(logLine(e, (id) => db.getCard(id)?.nameZh || db.getCard(id)?.name))}</div>`).join('')
+    ).join('');
 
     return `
       <div class="battlefield${isPortrait ? ' battlefield--portrait' : ''}" data-orientation="${isPortrait ? 'portrait' : 'landscape'}">
@@ -4127,7 +4141,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
         </div>
 
         ${logOpen ? `<div class="bf-log-drawer" role="dialog" aria-label="對戰紀錄">
-          <div class="bf-log-head"><strong>Log 對戰紀錄</strong><button type="button" id="bf-log-close">✕</button></div>
+          <div class="bf-log-head"><strong>對戰紀錄（★ 關鍵事件）</strong><button type="button" id="bf-log-close">✕</button></div>
           <div class="bf-log-rows">${logRows || '<div class="bf-log-row">（還沒有紀錄）</div>'}</div>
         </div>` : ''}
 

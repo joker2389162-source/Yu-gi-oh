@@ -8,7 +8,8 @@
 import { loadDatabase } from './dataLoader.js';
 import { deckStore } from './deckStore.js';
 import { initCardsTab } from './cardsUI.js';
-import { initSoundControls, setBgmScene } from './sound.js';
+import { initSoundControls, setBgmScene, getSoundSettings, setSoundSettings, isBgmEnabled, setBgmEnabled } from './sound.js';
+import { settingsSummary } from './settingsPanel.js'; // 批次49
 import { initPwa, APP_VERSION } from './pwa.js';
 import { buildDiagnosticReport, recoveryHint } from './diagnostics.js'; // 批次26
 import { recordError, loadErrorLog, formatErrorLog } from './entryGuard.js'; // 批次47
@@ -69,13 +70,52 @@ try {
 }
 // 無障礙（批次10）：字體大小/色弱模式先套用再載資料，避免字體閃爍；
 // 切換時重畫文字型顏色標籤處（戰場徽章靠 CSS 即時顯示，不用重畫對局）。
-initAccessibility({
+const a11y = initAccessibility({
   onChange: () => {
     if (cardsUIRef) cardsUIRef.render();
     if (deckUIRef) deckUIRef.renderEditor();
     if (statsUIRef) statsUIRef.render();
   },
 });
+
+// 設定面板（批次49）：與頂欄控制鏡像同步（改哪邊都一樣），
+// 行動提示/自動步驟沿用 playUI 的 localStorage key。
+{
+  const panel = document.getElementById('settings-panel');
+  const btn = document.getElementById('settings-btn');
+  const $ = (id) => document.getElementById(id);
+  const prefOn = (key) => { try { return localStorage.getItem(key) !== '0'; } catch { return true; } };
+  const setPref = (key, on) => { try { localStorage.setItem(key, on ? '1' : '0'); } catch { /* ignore */ } };
+  const syncSettingsPanel = () => {
+    const a = a11y?.getSettings?.() || {};
+    if ($('settings-anim-speed')) $('settings-anim-speed').value = a.animSpeed || 'normal';
+    if ($('settings-font-size')) $('settings-font-size').value = a.fontSize || 'medium';
+    if ($('settings-colorblind')) $('settings-colorblind').checked = !!a.colorblind;
+    if ($('settings-muted')) $('settings-muted').checked = !!getSoundSettings().muted;
+    if ($('settings-bgm')) $('settings-bgm').checked = isBgmEnabled();
+    if ($('settings-hints')) $('settings-hints').checked = prefOn('bs_hints_on');
+    if ($('settings-auto-steps')) $('settings-auto-steps').checked = prefOn('bs_auto_steps');
+    if ($('settings-summary')) {
+      $('settings-summary').textContent = '目前：' + settingsSummary({
+        ...a, muted: getSoundSettings().muted, bgm: isBgmEnabled(),
+        hints: prefOn('bs_hints_on'), autoSteps: prefOn('bs_auto_steps'),
+      });
+    }
+  };
+  btn?.addEventListener('click', () => {
+    if (!panel) return;
+    panel.hidden = !panel.hidden;
+    btn.setAttribute('aria-expanded', String(!panel.hidden));
+    if (!panel.hidden) syncSettingsPanel();
+  });
+  $('settings-anim-speed')?.addEventListener('change', (e) => { a11y?.update?.({ animSpeed: e.target.value }); syncSettingsPanel(); });
+  $('settings-font-size')?.addEventListener('change', (e) => { a11y?.update?.({ fontSize: e.target.value }); syncSettingsPanel(); });
+  $('settings-colorblind')?.addEventListener('change', (e) => { a11y?.update?.({ colorblind: e.target.checked }); syncSettingsPanel(); });
+  $('settings-muted')?.addEventListener('change', (e) => { setSoundSettings({ muted: e.target.checked }); syncSettingsPanel(); });
+  $('settings-bgm')?.addEventListener('change', (e) => { setBgmEnabled(e.target.checked); syncSettingsPanel(); });
+  $('settings-hints')?.addEventListener('change', (e) => { setPref('bs_hints_on', e.target.checked); syncSettingsPanel(); });
+  $('settings-auto-steps')?.addEventListener('change', (e) => { setPref('bs_auto_steps', e.target.checked); syncSettingsPanel(); });
+}
 
 const tabButtons = document.querySelectorAll('.tab-btn');
 const tabPanels = document.querySelectorAll('.tab-panel');

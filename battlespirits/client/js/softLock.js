@@ -69,8 +69,16 @@ export function pendingStates(g = {}) {
 // 盤面進度簽章：簽章不變＝沒有進展（供卡住判定）。
 export function progressSignature(g = {}) {
   const pend = pendingStates(g).map((p) => p.id).join(',');
+  // 批次49：開局待決的進展也要算進簽章——猜拳一方已出、平手重猜、
+  // 換牌輪到下一位都是進展，否則卡住提示會誤報「45 秒無進展」。
+  const fp = g.pendingFirstPlayer;
+  const opening = fp
+    ? `fp:${fp.phase}:${Object.keys(fp.choices || {}).length}:${fp.chooser ?? ''}:${fp.lastResult?.tie ? 'tie' : ''}`
+    : g.pendingMulligan
+      ? `mul:${g.pendingMulligan.index ?? ''}:${g.pendingMulligan.playerIdx ?? g.mulliganPlayerIdx ?? ''}`
+      : '';
   return [g.turnCounter ?? g.turnNumber ?? 0, g.currentStep ?? g.step ?? '',
-    g.activePlayerIndex ?? '', pend, (g.log || g.recentLog || []).length,
+    g.activePlayerIndex ?? '', pend, opening, (g.log || g.recentLog || []).length,
     g.winner ?? ''].join('|');
 }
 

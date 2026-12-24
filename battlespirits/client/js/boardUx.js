@@ -18,12 +18,23 @@ export function isAutoStep(step) { return AUTO_STEPS.includes(step); }
 // 分拍演出只要有一次例外（aiBeat/render）就會讓 aiPacing 卡死且無人
 // 再驅動。看門狗每秒檢查：輪到 AI、未結束、且不是在等真人決策
 // （真人效果選擇/爆發/Flash 優先權/攔截）就重新驅動 AI。
+// 批次49 開局待決全狀態稽核：猜拳（rps）/選先後攻（choose）/換牌
+// （mulligan）期間，任何自動推進（autoAdvance/AI 演出/看門狗/續局
+// 驅動）都不得呼叫 nextStep——引擎會拋「先後攻尚未決定」（批次48
+// 快速對電腦開局跳錯誤邊界的根因）。單一判定來源，各驅動點共用。
+export function openingPending(g = {}) {
+  if (g.pendingFirstPlayer) return g.pendingFirstPlayer.phase === 'choose' ? 'choose' : 'rps';
+  if (g.pendingMulligan) return 'mulligan';
+  return null;
+}
+export function isOpeningPending(g = {}) { return openingPending(g) !== null; }
+
 export function aiNeedsDrive({ mode, activePlayerIndex, aiIndex, winner,
   pendingEffectChoice = null, pendingBurstHint = null, pendingAttack = null,
   pendingFirstPlayer = null, pendingMulligan = null } = {}) {
   if (mode !== 'pve' || activePlayerIndex !== aiIndex) return false;
   if (winner !== null && winner !== undefined) return false;
-  if (pendingFirstPlayer || pendingMulligan) return false;
+  if (isOpeningPending({ pendingFirstPlayer, pendingMulligan })) return false;
   if (pendingEffectChoice && pendingEffectChoice.playerIdx !== aiIndex) return false;
   if (pendingBurstHint && pendingBurstHint.ownerIdx !== aiIndex) return false;
   if (pendingAttack) {
@@ -44,7 +55,7 @@ export function shouldAutoAdvance({ step, isMyTurn, pendingAttack, pendingEffect
   // 進錯誤邊界（故事/教學跳過開局所以正常）。開局待決一律不自動推進。
   return !!autoEnabled && !!isMyTurn && isAutoStep(step)
     && !pendingAttack && !pendingEffectChoice && !pendingBurstMine && !pendingBurst
-    && !pendingFirstPlayer && !pendingMulligan
+    && !isOpeningPending({ pendingFirstPlayer, pendingMulligan })
     && (winner === null || winner === undefined);
 }
 

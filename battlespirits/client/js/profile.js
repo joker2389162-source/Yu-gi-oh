@@ -10,7 +10,7 @@
 import {
   sanitizeProfile, mergeProfiles,
   sanitizeFriendsSync, sanitizeWeeklyPassSync, sanitizeWeeklyEventSync,
-  sanitizeDeckHistorySync, sanitizeDailyPuzzleSync,
+  sanitizeDeckHistorySync, sanitizeDailyPuzzleSync, sanitizeStarterFavorites,
 } from '../../shared/engine/profileSync.js';
 import { loadRankSync, replaceRank } from '../../shared/engine/rank.js';
 import { loadMatchRecords, replaceMatchRecords } from './matchRecords.js';
@@ -40,6 +40,25 @@ const DECKS_KEY = 'bs_decks_v1';
 // 每日謎題（批次25）：直接讀寫 bs_daily_puzzle_v1 的 days，不 import
 // dailyPuzzle.js（謎題題庫不進首屏模組圖）。鍵名/形狀與 dailyPuzzle.js 一致。
 const DAILY_PUZZLE_KEY = 'bs_daily_puzzle_v1';
+// 預組收藏（批次49）：直接讀寫 meta 鍵，不 import journeyUx（連帶
+// starterCatalog，不進首屏模組圖）。鍵名與 journeyUx.js 一致；舊陣列鍵
+// 由 journeyUx 讀取時遷移，這裡只認 meta，寫回時兩鍵一起寫。
+const STARTER_FAVORITES_KEY = 'bs_starter_favorites_v1';
+const STARTER_FAVORITES_META_KEY = 'bs_starter_favorites_meta_v1';
+function exportStarterFavoritesSyncPayload(storage) {
+  const meta = readJsonKey(storage, STARTER_FAVORITES_META_KEY, null);
+  if (meta && typeof meta === 'object' && !Array.isArray(meta)) {
+    return sanitizeStarterFavorites(meta);
+  }
+  return sanitizeStarterFavorites(readJsonKey(storage, STARTER_FAVORITES_KEY, []));
+}
+function replaceStarterFavoritesFromSync(sync, storage) {
+  const clean = sanitizeStarterFavorites(sync);
+  writeJsonKey(storage, STARTER_FAVORITES_META_KEY, clean);
+  writeJsonKey(storage, STARTER_FAVORITES_KEY,
+    Object.entries(clean).filter(([, v]) => v.starred).map(([id]) => id));
+  return clean;
+}
 
 function readJsonKey(storage, key, fallback) {
   try {
@@ -147,6 +166,7 @@ export function exportProfilePayload(storage = defaultStorage()) {
     weeklyEvent: exportWeeklyEventSyncPayload(storage), // 批次20：活動每週戰績（同週取 max 合併）
     deckHistory: exportDeckHistorySyncPayload(storage), // 批次22：版本歷史逐副聯集（孤兒先 prune）
     dailyPuzzle: exportDailyPuzzleSyncPayload(storage), // 批次25：謎題進度日期聯集/同日取優
+    starterFavorites: exportStarterFavoritesSyncPayload(storage), // 批次49：預組收藏逐副較新勝/墓碑傳播
     updatedAt: Date.now(),
   });
 }
@@ -171,6 +191,7 @@ export function mergeRemoteProfile(remote, storage = defaultStorage()) {
   replaceWeeklyEventFromSync(profile.weeklyEvent, storage); // 活動戰績聯集/同週取 max、首勝取最早
   replaceDeckHistoryFromSync(profile.deckHistory, storage); // 版本歷史逐副聯集寫回（已刪牌組孤兒 prune）
   replaceDailyPuzzleFromSync(profile.dailyPuzzle, storage); // 謎題進度聯集寫回（連勝/累計完成跨裝置）
+  replaceStarterFavoritesFromSync(profile.starterFavorites, storage); // 預組收藏寫回（取消墓碑一併）
   // 暱稱連同它的更新時間一起寫回，之後再上傳不會把舊暱稱當新暱稱壓回去。
   writeNickname(profile.nickname, profile.nicknameUpdatedAt, storage);
   return stats;
