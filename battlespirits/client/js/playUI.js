@@ -36,6 +36,7 @@ import { shouldDeferRender, gameOverSummary, aiDifficultyGuide } from './batch53
 import { measuredCoreLayout, storyStageGuide, payBreakdown, attackerLabel, flashTargetGuide } from './batch54Ux.js'; // 批次54 實際卡寬量測/故事導覽
 import { handCostLines, flashSkipKey, shouldSkipRestFlash, FLASH_SKIP_REST_LABEL, firstGameGuide } from './batch55Ux.js'; // 批次55 付費全路徑/Flash合併/首局引導
 import { flashSkipCancelState, kourinDetailLines, dailyEventGuide, friendRoomGuide } from './batch56Ux.js'; // 批次56 Flash取消/煌臨明細/活動好友引導
+import { tournamentGuide, spectateGuide } from './batch57Ux.js'; // 批次57 錦標賽/觀戰引導
 import { openingModeFor, pendingStates, progressSignature, isStuck, renderSafely, stuckContext, attackPhaseGuide, costPreview } from './softLock.js'; // 批次45 防卡死＋46 線上/攻擊導引/費用預覽
 import { loadRank, applyRankResult, rankTierFor, rankResultText, RANK_WIN_POINTS, RANK_LOSS_POINTS } from '../../shared/engine/rank.js';
 import { preloadDeckArt, preloadStateArt } from './cardArtPreload.js';
@@ -462,6 +463,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
       const std = startersData.starters.filter((x) => x.group === 'standard');
       return `<div class="tournament-head">🏟️ 錦標賽（8 人單淘汰）</div>
         <p class="daily-desc">你＋7 名對手，八強→四強→決賽。你的比賽親自打，其他場次 AI 模擬；冠軍會記錄下來。</p>
+        <p class="hint-small tournament-guide">${escHtml(tournamentGuide({ championCount: champs.length }))}</p>
         <div class="daily-row">
           <select id="tourn-deck">${std.map((x) => `<option value="${x.id}">${escHtml(x.name)}</option>`).join('')}</select>
           <select id="tourn-diff"><option value="easy">簡單</option><option value="normal" selected>普通</option><option value="hard">困難</option></select>
@@ -487,7 +489,8 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
            <button id="tourn-clear-btn" type="button">放棄本屆</button>`
         : `<button id="tourn-play-btn" type="button">⚔️ 打${sum.roundName}</button>
            <button id="tourn-clear-btn" type="button">放棄本屆</button>`;
-    return `<div class="tournament-head">🏟️ 錦標賽進行中・${sum.roundName}</div>${bracket}
+    return `<div class="tournament-head">🏟️ 錦標賽進行中・${sum.roundName}</div>
+      <p class="hint-small tournament-guide">${escHtml(tournamentGuide({ hasTournament: true, champion: t.championId === 'you' ? 'you' : (t.championId ? (sum.championName || '對手') : null), eliminated: sum.eliminated, roundName: sum.roundName, championCount: champs.length }))}</p>${bracket}
       <div class="daily-row">${action}</div>${champLine}`;
   }
   function wireTournament() {
@@ -1284,6 +1287,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
         </div>
 <p class="hint-small">房間密碼：建立時填了密碼，別人加入或觀戰都要輸入同一組密碼（公開房會在大廳標 🔒，點加入/觀戰會跳出輸入框；用房號觀戰密碼房時，請先把密碼填在上方密碼欄）。建立房間後會出現「複製邀請連結」按鈕，把連結傳給朋友，點開就能帶入房號加入（對局中 ☰ 選單也能複製）。</p>
         <p class="hint-small friend-room-guide">${escHtml(friendRoomGuide({ hasInviteCode: !!pendingInviteCode }))}</p>
+        <p class="hint-small spectate-guide" id="spectate-guide">${escHtml(spectateGuide())}</p>
         <p class="hint-small">觀戰是唯讀的：雙方手牌隱藏、只能看場面與公開資訊，不能操作或傳聊天訊息，但可以送彈幕/觀戰表情給全房（可以看玩家聊天，玩家看得到觀戰人數）。不需要選牌組，輸入房號或在大廳點「觀戰」即可。</p>
         <div class="lobby-panel">
           <div class="lobby-title">🏠 大廳 <span id="lobby-summary" class="hint-small">連線到伺服器後顯示…</span></div>
@@ -1411,6 +1415,8 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
         net.on('lobby_info', (info) => {
           if (!body.isConnected) return closeLobby();
           const q = info.queues || {};
+          const sg = body.querySelector('#spectate-guide');
+          if (sg) sg.textContent = spectateGuide({ spectatableCount: (info.spectatableRooms || []).length, publicCount: (info.publicRooms || []).length, hasPasswordRooms: [...(info.publicRooms || []), ...(info.spectatableRooms || [])].some((r) => r.hasPassword) });
           lobbySummary.textContent = `在線 ${info.online} 人｜配對等待：標準賽 ${q.standard || 0}、永恆賽 ${q.eternal || 0}、無制限 ${q.unlimited || 0}｜進行中對局 ${info.activeGames} 場｜觀戰中 ${info.spectators || 0} 人`;
           const waitingHtml = (info.publicRooms || []).map((r) => `<div class="lobby-room"><span>公開房 ${escHtml(r.code)}（${escHtml(FORMATS[r.format]?.label || r.format || '')}）房主：${escHtml(r.hostNickname || '（未設定暱稱）')}・牌組：${escHtml(r.deckName || '未命名')}${r.hasPassword ? '・🔒 需密碼' : ''}・👀 觀戰 ${r.spectatorCount || 0} 人</span><span class="lobby-room-actions"><button type="button" data-join-public="${escHtml(r.code)}">加入</button><button type="button" data-spectate-public="${escHtml(r.code)}">👀 觀戰</button></span></div>`).join('');
           const spectatableHtml = (info.spectatableRooms || []).map((r) => `<div class="lobby-room"><span>進行中 ${escHtml(r.code)}（${escHtml(FORMATS[r.format]?.label || r.format || '')}）${escHtml(r.nicknames?.[0] || '玩家1')} vs ${escHtml(r.nicknames?.[1] || '玩家2')}・第 ${r.turnNumber || 1} 回合${r.hasPassword ? '・🔒 需密碼' : ''}・👀 觀戰 ${r.spectatorCount || 0} 人</span><button type="button" data-spectate-public="${escHtml(r.code)}">👀 觀戰</button></div>`).join('');

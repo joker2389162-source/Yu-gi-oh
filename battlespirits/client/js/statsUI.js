@@ -44,6 +44,7 @@ import {
 } from './weeklyPass.js';
 import { loadWeeklyEventRecords } from './weeklyEvent.js'; // 批次20：活動成就指標來源
 import { loadFriends } from './friends.js'; // 批次21：本機排行榜好友名單
+import { statsGuide } from './batch57Ux.js'; // 批次57 戰績總覽引導
 import {
   buildLocalLeaderboard, // 批次21：本機排行榜排序
   loadOrCreateLeaderboardPlayerId, buildLeaderboardSubmitPayload, buildRecentRankedSummary,
@@ -836,6 +837,7 @@ export function initStatsTab({ db = null } = {}) {
       root.innerHTML = `
         <div class="stats-wrap">
           <h3>📊 戰績</h3>
+          <p class="hint-small stats-guide">${escHtml(statsGuide())}</p>
           ${rankSectionHtml()}
           ${leaderboardSectionHtml(records)}
           ${dailySectionHtml()}
@@ -863,6 +865,7 @@ export function initStatsTab({ db = null } = {}) {
     root.innerHTML = `
       <div class="stats-wrap">
         <h3>📊 戰績</h3>
+        <p class="hint-small stats-guide">${escHtml(statsGuide({ total: s.total, wins: s.wins, winRate: s.winRate }))}</p>
         ${rankSectionHtml()}
           ${leaderboardSectionHtml(records)}
         ${dailySectionHtml()}

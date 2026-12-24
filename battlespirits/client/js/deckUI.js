@@ -20,6 +20,7 @@ import {
 import { suggestDeckFixes, applyDeckFixes, requiredDeckFixes } from './deckFix.js';
 import { playSound } from './sound.js';
 import { deckCopyLimitState } from './batch52Ux.js'; // 批次52 同名上限即時提示
+import { deckShareGuide } from './batch57Ux.js'; // 批次57 分享/匯入引導
 const escHtml = (v) => String(v ?? '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
 
 export function initDeckTab({ db, deckStore, startersData, setEditingDeckId, getEditingDeckId, cardsUIRef }) {
@@ -38,6 +39,7 @@ export function initDeckTab({ db, deckStore, startersData, setEditingDeckId, get
         </div>
         <div class="deck-backup">
           <h4>牌組代碼／備份</h4>
+          <p class="hint-small deck-share-guide">${escHtml(deckShareGuide({ deckCount: deckStore.all().length, qrSupported: isQrScanSupported(), poolComplete: db.isComplete() }))}</p>
           <button id="deck-import-code-btn">匯入牌組代碼</button>
           <button id="deck-scan-qr-btn" type="button">📷 掃描 QR 匯入牌組</button>
           <button id="deck-export-all-btn">匯出全部牌組（檔案）</button>
