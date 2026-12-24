@@ -2201,3 +2201,13 @@ body.in-battle .onboarding-card { display: none; }
 .battlefield--portrait .hand-sheet { bottom: calc(368px + env(safe-area-inset-bottom)); }
 .battlefield--portrait .bf-corner--bl { z-index: 20; bottom: calc(190px + env(safe-area-inset-bottom)); }
 .battlefield .bf-log-btn { position: relative; z-index: 21; }
+
+/* 批次45 防卡死：卡住提示列/錯誤邊界面板/場上卡可見性 */
+.bf-stuck-hint { position: absolute; left: 50%; transform: translateX(-50%); bottom: 18dvh; z-index: 98; max-width: min(92vw, 560px); background: rgba(30,20,10,.94); color: #ffe9c9; border: 1px solid #d9a441; border-radius: 12px; padding: 10px 12px; font-size: 14px; pointer-events: auto; }
+.bf-stuck-hint button { min-height: 44px; margin: 6px 4px 0 0; }
+.render-error-panel { max-width: 520px; margin: 12dvh auto; padding: 20px; background: var(--panel, #1c2233); color: var(--text, #eee); border: 1px solid var(--border, #445); border-radius: 14px; text-align: center; }
+.render-error-panel button { min-height: 44px; margin: 6px; }
+/* 場上卡全狀態可見：自己/對手、主要/攻擊、直式/橫式皆不被裁切/透明 */
+.battlefield .field-card { visibility: visible; }
+.battlefield .field-card .bs-card-art { display: block; opacity: 1; visibility: visible; }
+.battlefield .bf-half .field { overflow: visible; }

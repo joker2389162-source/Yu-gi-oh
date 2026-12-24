@@ -13,17 +13,17 @@ import { aiRunMainStep, aiRunCoreStep, aiPickAttacker, aiRunFlashWindows, aiAuto
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const read = (f) => readFileSync(join(__dirname, '../..', f), 'utf-8');
 let n = 0; const ok = (name) => { n++; console.log('ok -', name); };
-assert.equal(APP_VERSION, 'v46-improvements44'); ok('版本號 v46-improvements44');
-assert.match(read('client/sw.js'), /bs-shell-v46/); ok('SW v46');
+assert.equal(APP_VERSION, 'v47-improvements45'); ok('版本號 v47-improvements45');
+assert.match(read('client/sw.js'), /bs-shell-v47/); ok('SW v47');
 
 // 1 更新：版本比對＋註冊/檢查策略
 {
   assert.deepEqual(parseAppVersion("export const APP_VERSION = 'v47-improvements45';"),
     { shell: 47, batch: 45, label: 'v47-improvements45' });
   assert.equal(parseAppVersion('no version'), null);
-  assert.ok(isNewerVersion('v47-improvements45'));
+  assert.ok(isNewerVersion('v48-improvements46'));
   assert.ok(isNewerVersion('v46-improvements45', 'v46-improvements44'));
-  assert.ok(!isNewerVersion('v46-improvements44'));
+  assert.ok(!isNewerVersion('v47-improvements45'));
   assert.ok(!isNewerVersion('v45-improvements99'));
   assert.equal(UPDATE_CHECK_MS, 5 * 60 * 1000);
   const pwa = read('client/js/pwa.js');
@@ -90,7 +90,7 @@ assert.match(read('client/sw.js'), /bs-shell-v46/); ok('SW v46');
 {
   const ui = read('client/js/playUI.js');
   assert.ok(ui.includes("hints: body.querySelector('#pve-tutorial').checked"), '選預組開始傳 hints 非 tutorial');
-  assert.ok(ui.includes("recordMode === 'tutorial' || story || daily || chapter2 || coop"), '只有固定情境跳過開局');
+  assert.ok(ui.includes('openingModeFor({ recordMode, story, daily, chapter2, coop })'), '只有固定情境跳過開局（批次45 單一來源）');
   assert.ok(!ui.includes('mulliganPhase: !tutorial'), '舊耦合已移除');
   ok('P0 猜拳/換牌不再被提示 checkbox 跳過');
 }

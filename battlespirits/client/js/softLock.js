@@ -1,0 +1,92 @@
+// 批次45 防卡死總檢：soft-lock 防禦純函式（無 DOM 相依，可單測）。
+// 背景：實測連續出現「玩家無路可走」的卡死（覆蓋層擋點擊、AI 演出
+// 例外卡死、開局流程被跳過）。本模組把三件事收斂成單一來源：
+// 1) 開局路徑：每種入口是完整開局（猜拳＋換牌）還是固定情境跳過，
+//    跳過時必須明示，玩家不會以為流程壞掉。
+// 2) pending 狀態盤點：目前在等什麼、逃生門是什麼。
+// 3) 卡住判定＋錯誤邊界：render 例外不白屏、等待過久給逃生提示。
+
+// 開局路徑表：full=猜拳選先後攻＋官方重抽；fixed=固定情境跳過並明示。
+export const OPENING_PATHS = [
+  { id: 'quick-pve', label: '快速對電腦', mode: 'full' },
+  { id: 'preset-pve', label: '選預組對電腦', mode: 'full' },
+  { id: 'hotseat', label: '雙人同機', mode: 'full' },
+  { id: 'online', label: '連線對戰', mode: 'full' },
+  { id: 'tournament', label: '錦標賽', mode: 'full' },
+  { id: 'weekly', label: '限時活動', mode: 'full' },
+  { id: 'tutorial', label: '教學對局', mode: 'fixed' },
+  { id: 'story', label: '故事模式', mode: 'fixed' },
+  { id: 'daily', label: '每日挑戰', mode: 'fixed' },
+  { id: 'chapter2', label: '進階教學第二章', mode: 'fixed' },
+  { id: 'coop', label: '雙人合作', mode: 'fixed' },
+];
+
+// 由 startLocalMatch 參數判定開局模式（單一來源，取代散落的條件式）。
+export function openingModeFor({ recordMode = null, story = null, daily = null,
+  chapter2 = false, coop = null } = {}) {
+  const fixed = recordMode === 'tutorial' || !!story || !!daily || !!chapter2 || !!coop;
+  return fixed
+    ? { mode: 'fixed', fullOpening: false,
+        notice: '固定情境開局：跳過猜拳與換牌，由你先攻（教學/故事/每日挑戰專用）。' }
+    : { mode: 'full', fullOpening: true, notice: null };
+}
+
+// 目前 pending/等待狀態盤點。每項含玩家看得懂的說明與逃生門。
+// gameLike 可為引擎 Game 或伺服器 state（欄位同名）。
+export function pendingStates(g = {}) {
+  const out = [];
+  if (g.winner !== null && g.winner !== undefined) {
+    out.push({ id: 'ended', label: '對局已結束', escape: '再來一場或回對戰選單' });
+    return out;
+  }
+  if (g.pendingFirstPlayer) {
+    out.push({ id: 'firstPlayer',
+      label: g.pendingFirstPlayer.phase === 'choose' ? '等待猜拳勝者選擇先後攻' : '等待雙方猜拳',
+      escape: '點選猜拳/先後攻按鈕；卡住可離開對局重開' });
+  }
+  if (g.pendingMulligan) {
+    out.push({ id: 'mulligan', label: '等待換牌決定',
+      escape: '點「保留手牌」或「重抽一次」；卡住可離開對局重開' });
+  }
+  if (g.pendingEffectChoice) {
+    out.push({ id: 'effectChoice', label: '等待效果選擇',
+      escape: '點選畫面上的候選目標；沒有候選時按選單「取消目前選擇」或離開對局' });
+  }
+  if (g.pendingAttack) {
+    const phase = g.pendingAttack.flashPhase;
+    out.push({ id: 'attack',
+      label: phase === 'preBlock' || phase === 'postBlock'
+        ? '等待 Flash 優先權決定' : '等待攔截決定',
+      escape: '可用 Flash 或按「不用 Flash/不攔截」推進' });
+  }
+  if (g.pendingBurstHint) {
+    out.push({ id: 'burst', label: '等待爆發發動決定',
+      escape: '發動爆發或選擇不發動即可推進' });
+  }
+  return out;
+}
+
+// 盤面進度簽章：簽章不變＝沒有進展（供卡住判定）。
+export function progressSignature(g = {}) {
+  const pend = pendingStates(g).map((p) => p.id).join(',');
+  return [g.turnCounter ?? g.turnNumber ?? 0, g.currentStep ?? g.step ?? '',
+    g.activePlayerIndex ?? '', pend, (g.log || g.recentLog || []).length,
+    g.winner ?? ''].join('|');
+}
+
+// 等待真人決策過久（預設 45 秒）才提示逃生門，避免打擾正常思考。
+export function isStuck({ now, lastProgressAt, waiting, thresholdMs = 45000 } = {}) {
+  if (!waiting || !lastProgressAt) return false;
+  return now - lastProgressAt >= thresholdMs;
+}
+
+// 錯誤邊界：render 例外不白屏，交給 onError 顯示可恢復提示。
+export function renderSafely(fn, onError) {
+  try {
+    fn();
+    return { ok: true, error: null };
+  } catch (error) {
+    try { onError?.(error); } catch { /* 錯誤提示本身失敗也不能再拋 */ }
+    return { ok: false, error };
+  }
+}

@@ -30,6 +30,7 @@ import { colorBadgesHtml, battleKeyAction, boardAriaSummary, handCardAriaLabel, 
 import { recordSeasonRating } from './season.js';
 import { actionPrompt, handCardStatus, nextStepLabel, shouldAutoAdvance, AUTO_STEP_MESSAGES, STEP_PLAIN_LABELS, combatSummary, nextMission, TUTORIAL_MISSIONS, opponentThinking, aiNeedsDrive, boardViewFlags, coreMovePreview, soulCoreStatusLabel, effectChoiceKind, SEARCH_DESTINATION_LABELS } from './boardUx.js';
 import { fanTransform, fanOverlap, lifeCrystals, shouldShowRotateOverlay, isPortraitViewport, logLine, opponentSummary } from './battlefield.js';
+import { openingModeFor, pendingStates, progressSignature, isStuck, renderSafely } from './softLock.js'; // 批次45 防卡死
 import { loadRank, applyRankResult, rankTierFor, rankResultText, RANK_WIN_POINTS, RANK_LOSS_POINTS } from '../../shared/engine/rank.js';
 import { preloadDeckArt, preloadStateArt } from './cardArtPreload.js';
 import { createTournament, loadTournament, saveTournament, clearTournament, loadChampions, recordMatchResult, yourNextMatch, entrantById, ROUND_NAMES, tournamentSummary } from './tournament.js';
@@ -1546,8 +1547,9 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
       // 開始時「顯示行動提示」checkbox 預設勾選→tutorial:true→連帶
       // 跳過猜拳與重抽，線上實測開局流程從未出現。只有教學/故事/每日/
       // 第二章/合作等固定情境才跳過，一般對局一律走完整開局。
-      mulliganPhase: !(recordMode === 'tutorial' || story || daily || chapter2 || coop),
-      firstPlayerChoice: !(recordMode === 'tutorial' || story || daily || chapter2 || coop),
+      // 批次45：開局路徑單一來源（softLock.openingModeFor）。
+      mulliganPhase: openingModeFor({ recordMode, story, daily, chapter2, coop }).fullOpening,
+      firstPlayerChoice: openingModeFor({ recordMode, story, daily, chapter2, coop }).fullOpening,
     });
     game.start();
     preloadDeckArt([deckA, deckB], db); // 開局預載雙方牌組卡圖（背景、省流量跳過）
@@ -1608,6 +1610,11 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
     match.replay.captureFromEngine(game.getState(null), game.log); // 開局 frame
     selectionMode = null;
     fxReset(); // 開局第一份盤面只當基準，不播開局抽牌等音效/動畫
+    // 批次45：固定情境跳過猜拳/換牌時明示，玩家不會以為流程壞掉。
+    const opening = openingModeFor({ recordMode, story, daily, chapter2, coop });
+    if (opening.notice) match.autoMsg = opening.notice;
+    match.lastProgressAt = Date.now();
+    match.progressSig = progressSignature(game);
     runAiUntilBlocked();
     renderBoard();
     // 首局自動引導（批次25）：新手第一場一般 PvE 自動掛引導卡。
@@ -1711,6 +1718,17 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
       lm.aiPacing = false; lm.aiTimer = null; // 卡死重置後重新驅動
       runAiUntilBlocked();
     }, 1000);
+    // 批次45：等待真人決策過久（45 秒無進展）顯示逃生提示列，
+    // 玩家永遠知道現在在等什麼、怎麼離開，不會以為當機。
+    setInterval(() => {
+      const lm = match;
+      if (!lm || lm.kind !== 'local' || lm.stuckHint) return;
+      const waiting = pendingStates(lm.game).length > 0 && lm.game.winner === null;
+      if (isStuck({ now: Date.now(), lastProgressAt: lm.lastProgressAt, waiting })) {
+        lm.stuckHint = true;
+        renderBoard();
+      }
+    }, 5000);
   }
   function skipAiPacing() {
     const lm = match;
@@ -1784,8 +1802,32 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
   function renderBoard() {
     if (!match) return;
     document.body.classList.add('in-battle');
-    if (match.kind === 'online') renderOnlineBoard();
-    else renderLocalBoard();
+    // 批次45 錯誤邊界：render 例外不白屏，顯示可恢復面板（重試/回選單）。
+    const res = renderSafely(() => {
+      if (match.kind === 'online') renderOnlineBoard();
+      else renderLocalBoard();
+    }, (e) => {
+      console.error('[renderBoard]', e);
+      try { sessionStorage.setItem('bs_last_error', String(e?.stack || e)); } catch { /* ignore */ }
+      root.innerHTML = `<div class="render-error-panel" role="alert">
+        <h3>⚠️ 畫面顯示出問題</h3>
+        <p>對局資料還在，先按「重新顯示」；不行就回對戰選單（本機對局可用續局接回）。</p>
+        <button type="button" id="render-retry-btn">🔄 重新顯示</button>
+        <button type="button" id="render-quit-btn">← 回對戰選單</button>
+      </div>`;
+      root.querySelector('#render-retry-btn')?.addEventListener('click', () => renderBoard());
+      root.querySelector('#render-quit-btn')?.addEventListener('click', () => {
+        match = null; document.body.classList.remove('in-battle'); renderSetup();
+      });
+    });
+    if (res.ok && match?.kind === 'local') {
+      const sig = progressSignature(match.game);
+      if (sig !== match.progressSig) {
+        match.progressSig = sig;
+        match.lastProgressAt = Date.now();
+        match.stuckHint = false;
+      }
+    }
   }
 
   // 對局結束時寫入本機戰績（只寫一次：recorded 旗標 + 紀錄 id 去重雙重防護），
@@ -2099,6 +2141,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
     root.innerHTML = boardHtml(state, {
       viewer, mode: lm.mode, selectionMode, tutorialHint: hint, fx, autoMsg: lm.autoMsg || null, hintsOn: hintsOn(), autoStepsOn: autoStepsOn(), mission,
       opponentThinking: lm.mode === 'pve' && opponentThinking(state, viewer),
+      stuckHint: !!lm.stuckHint, pendingLabel: pendingStates(g)[0]?.label || null, pendingEscape: pendingStates(g)[0]?.escape || null,
       gameOverExtra, rematchState: 'local', resultSummary: lm.resultSummary || null,
       winnerReason: g.winnerReason || null, canChangeDeck: lm.mode === 'pve',
       playerNames: lm.playerNames,
@@ -3909,11 +3952,18 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
           <div class="bf-menu-keys hint-small">⌨️ 鍵盤：1~9 選手牌、Enter 操作卡片、←/→ 移動焦點、E 下一步、P 不用 Flash/不攔截、L 紀錄、M 選單、Esc 關閉</div>
           ${roomCode ? `<div class="room-code">房號：${roomCode}</div>
           <button type="button" id="copy-invite-btn" data-room-code="${escHtml(roomCode)}">🔗 複製邀請連結</button>` : ''}
+          <button type="button" class="escape-cancel-btn">🆘 取消目前選擇（卡住時）</button>
+          <button type="button" class="escape-rerender-btn">🔄 重新整理畫面</button>
+          ${ctx.pendingLabel ? `<div class="bf-menu-hint hint-small">目前狀態：${escHtml(ctx.pendingLabel)}。${escHtml(ctx.pendingEscape || '')}</div>` : ''}
           <button type="button" id="rules-quick-btn">📜 規則速查（八步驟能做什麼）</button>
           <button type="button" id="copy-diagnostics-btn">🐞 複製診斷資訊（回報問題）</button>
           ${lastBoardDiag?.hint ? `<div class="bf-menu-hint hint-small">${escHtml(lastBoardDiag.hint)}</div>` : ''}
         </div>` : ''}
 
+        ${ctx.stuckHint ? `<div class="bf-stuck-hint" role="alert">🆘 好像卡住了：${escHtml(ctx.pendingLabel || '等待操作')}。${escHtml(ctx.pendingEscape || '')}
+          <button type="button" class="escape-cancel-btn">取消目前選擇</button>
+          <button type="button" class="escape-rerender-btn">重新整理畫面</button>
+          <button type="button" id="stuck-dismiss-btn">我知道了</button></div>` : ''}
         <button id="next-step-btn" class="bf-next" ${ctx.canAdvance ? '' : 'disabled'}>${ctx.spectator ? '👀 觀戰中（唯讀）' : nextStepLabel({ step: state.step, format: state.format, turnNumber: state.turnNumber, isMyTurn: state.activePlayerIndex === ctx.viewer })}</button>
 
         ${ctx.mission ? `<div class="mission-box bf-mission" role="dialog" aria-label="教學任務">
@@ -4002,6 +4052,21 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
     root.querySelector('#bf-log-close')?.addEventListener('click', () => { logOpen = false; renderBoard(); });
     root.querySelector('#bf-menu-btn')?.addEventListener('click', () => { menuOpen = !menuOpen; renderBoard(); });
     root.querySelector('#ai-skip-btn')?.addEventListener('click', () => skipAiPacing());
+    // 批次45 逃生門：取消選擇/重繪/關閉卡住提示，任何 pending 狀態都可用。
+    root.querySelectorAll('.escape-cancel-btn').forEach((b) => b.addEventListener('click', () => {
+      selectionMode = null; menuOpen = false;
+      if (match) { match.stuckHint = false; match.lastProgressAt = Date.now(); }
+      renderBoard();
+    }));
+    root.querySelectorAll('.escape-rerender-btn').forEach((b) => b.addEventListener('click', () => {
+      menuOpen = false;
+      if (match) { match.stuckHint = false; match.lastProgressAt = Date.now(); }
+      renderBoard();
+    }));
+    root.querySelector('#stuck-dismiss-btn')?.addEventListener('click', () => {
+      if (match) { match.stuckHint = false; match.lastProgressAt = Date.now(); }
+      renderBoard();
+    });
     root.querySelector('#copy-invite-btn')?.addEventListener('click', (e) =>
       copyInviteLink(e.currentTarget.dataset.roomCode, e.currentTarget));
     root.querySelector('#copy-diagnostics-btn')?.addEventListener('click', async (e) => {
