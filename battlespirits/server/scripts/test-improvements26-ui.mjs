@@ -102,11 +102,11 @@ ok(indexHtml.includes('id="report-issue-btn"'), '頂欄回報問題鈕');
 ok(indexHtml.includes('id="offline-banner"'), '離線橫幅容器');
 ok(appJs.includes("addEventListener('offline'"), '離線事件監聽');
 ok(appJs.includes('unhandledrejection'), '全域錯誤捕捉');
-ok(appJs.includes('bs_last_error'), '最後錯誤紀錄');
+ok(appJs.includes('recordError') && appJs.includes('formatErrorLog'), '最後錯誤紀錄（批次47 環形緩衝）');
 ok(sw.includes("'./js/diagnostics.js'"), 'SW 預快取 diagnostics.js');
 
 // --- 版本 ---
-eq(APP_VERSION, 'v48-improvements46', '版本號 v29');
-ok(/bs-shell-v48/.test(sw), 'SW v29');
+eq(APP_VERSION, 'v49-improvements47', '版本號 v29');
+ok(/bs-shell-v49/.test(sw), 'SW v29');
 
 console.log(`\ntest-improvements26: ${passed} 項通過`);

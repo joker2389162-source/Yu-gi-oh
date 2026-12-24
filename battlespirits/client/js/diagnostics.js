@@ -192,7 +192,7 @@ export function buildDiagnosticReport({
     lines.push(`畫面：${Math.round(viewport.width)}×${Math.round(viewport.height)}${standalone ? '・已安裝版（主畫面開啟）' : '・瀏覽器開啟'}`);
   }
   if (userAgent) lines.push(`裝置：${clean(userAgent, 140)}`);
-  if (lastError) lines.push(`最近錯誤：${clean(lastError, 200)}`);
+  if (lastError) lines.push(`最近錯誤（最新5筆）：${clean(lastError, 600)}`);
   if (now) lines.push(`時間：${clean(now)}`);
   lines.push('（請在這行下面補充：你按了什麼、畫面發生什麼事，最好附截圖）');
   return lines.join('\n');

@@ -2238,3 +2238,15 @@ body.in-battle .onboarding-card { display: none; }
 .bf-hand{bottom:env(safe-area-inset-bottom)}
 /* 開局按鈕停用回饋 */
 .quick-start button:disabled,.begin-battle-btn:disabled{opacity:.6;cursor:wait}
+
+/* 批次47：核心控制列收合晶片（預設只顯示 ◆n，不蓋卡面） */
+.battlefield .fc-core-controls--collapsed{max-width:max-content;background:rgba(10,14,24,.6)}
+.battlefield .core-expand-btn{min-width:52px;min-height:44px;font-size:13px}
+.battlefield .core-collapse-btn{min-width:32px}
+/* 批次47：戰場資訊密度——提示橫幅封頂不蓋場上卡、手牌不切截 */
+.battlefield .bf-topstack{max-height:32dvh;overflow:hidden}
+.battlefield .bf-prompt{max-height:18dvh;overflow-y:auto}
+.battlefield--portrait .bf-topstack{max-height:26dvh}
+.battlefield .bf-hand{padding-bottom:calc(4px + env(safe-area-inset-bottom));box-sizing:border-box}
+.battlefield .bf-fan{overflow:visible}
+@media (max-height:500px){.battlefield .bf-topstack{max-height:24dvh}.battlefield .bf-prompt{font-size:12px;padding:4px 8px}}

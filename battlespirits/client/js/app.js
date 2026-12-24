@@ -11,6 +11,7 @@ import { initCardsTab } from './cardsUI.js';
 import { initSoundControls, setBgmScene } from './sound.js';
 import { initPwa, APP_VERSION } from './pwa.js';
 import { buildDiagnosticReport, recoveryHint } from './diagnostics.js'; // 批次26
+import { recordError, loadErrorLog, formatErrorLog } from './entryGuard.js'; // 批次47
 import { initAccessibility } from './accessibility.js';
 import { loadNickname } from './profileCore.js'; // 批次41 首屏輕量
 
@@ -25,18 +26,17 @@ initPwa(); // PWA 離線/安裝（不支援時靜默略過）
 // - offline/online 事件顯示/隱藏離線自救橫幅（對局中另有盤面提示）。
 try {
   window.addEventListener('error', (e) => {
-    try { sessionStorage.setItem('bs_last_error', `${e.message || 'error'} @ ${String(e.filename || '').split('/').pop()}:${e.lineno || '?'}`); } catch { /* ignore */ }
+    recordError(sessionStorage, `${e.message || 'error'} @ ${String(e.filename || '').split('/').pop()}:${e.lineno || '?'}`);
   });
   window.addEventListener('unhandledrejection', (e) => {
-    try { sessionStorage.setItem('bs_last_error', `promise: ${e.reason?.message || e.reason || 'unknown'}`); } catch { /* ignore */ }
+    recordError(sessionStorage, `promise: ${e.reason?.message || e.reason || 'unknown'}`);
   });
 } catch { /* 非瀏覽器環境略過 */ }
 {
   const reportBtn = document.getElementById('report-issue-btn');
   reportBtn?.addEventListener('click', async () => {
     const activeTab = document.querySelector('.tab-btn.active')?.dataset.tab || '';
-    let lastError = '';
-    try { lastError = sessionStorage.getItem('bs_last_error') || ''; } catch { /* ignore */ }
+    const lastError = formatErrorLog(loadErrorLog(sessionStorage));
     const report = buildDiagnosticReport({
       version: APP_VERSION,
       mode: document.body.classList.contains('in-battle') ? '對戰中' : `分頁:${activeTab || '未知'}`,

@@ -30,6 +30,7 @@ import { colorBadgesHtml, battleKeyAction, boardAriaSummary, handCardAriaLabel, 
 import { recordSeasonRating } from './season.js';
 import { actionPrompt, handCardStatus, nextStepLabel, shouldAutoAdvance, AUTO_STEP_MESSAGES, STEP_PLAIN_LABELS, combatSummary, nextMission, TUTORIAL_MISSIONS, opponentThinking, aiNeedsDrive, boardViewFlags, coreMovePreview, soulCoreStatusLabel, effectChoiceKind, SEARCH_DESTINATION_LABELS } from './boardUx.js';
 import { fanTransform, fanOverlap, lifeCrystals, shouldShowRotateOverlay, isPortraitViewport, logLine, opponentSummary } from './battlefield.js';
+import { recordError, loadErrorLog, formatErrorLog } from './entryGuard.js'; // 批次47 入口稽核＋錯誤緩衝
 import { openingModeFor, pendingStates, progressSignature, isStuck, renderSafely, stuckContext, attackPhaseGuide, costPreview } from './softLock.js'; // 批次45 防卡死＋46 線上/攻擊導引/費用預覽
 import { loadRank, applyRankResult, rankTierFor, rankResultText, RANK_WIN_POINTS, RANK_LOSS_POINTS } from '../../shared/engine/rank.js';
 import { preloadDeckArt, preloadStateArt } from './cardArtPreload.js';
@@ -217,6 +218,9 @@ export function initPlayTab({ db, deckStore, startersData }) {
   let selectedHand = null; // { index, cardId }
   let logOpen = false;
   let menuOpen = false;
+  // 批次47：核心控制列收合——預設只顯示 ◆n 晶片，點開才展開
+  // −/＋/搬→/魂按鈕，不再整排蓋住卡面；引導教學中自動展開。
+  const coreExpandedUids = new Set();
   let lastBoardDiag = null; // 批次26：最近一次盤面診斷上下文（複製診斷資訊用）
 let lastBoardState = null; // 批次28：最近一次盤面 state（棄牌區檢視用）
 let lastBoardViewer = 0;
@@ -445,7 +449,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
   function wireTournament() {
     const panel = root.querySelector('#tournament-panel');
     if (!panel) return;
-    panel.querySelector('#tourn-start-btn')?.addEventListener('click', () => {
+    panel.querySelector('#tourn-start-btn')?.addEventListener('click', (e) => guardStart(e.currentTarget, () => {
       const myDeck = deckById(panel.querySelector('#tourn-deck')?.value);
       const opponents = startersData.starters.filter((x) => x.group === 'standard' && x.id !== myDeck?.id);
       const t = createTournament({
@@ -456,12 +460,12 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
       if (!t) return alert('預組尚未載入，請稍候再試。');
       advanceTournament(t);
       renderSetup();
-    });
+    }));
     panel.querySelector('#tourn-clear-btn')?.addEventListener('click', () => { clearTournament(); renderSetup(); });
     panel.querySelector('#tourn-sim-btn')?.addEventListener('click', () => {
       const t = loadTournament(); if (t) advanceTournament(t); renderSetup();
     });
-    panel.querySelector('#tourn-play-btn')?.addEventListener('click', () => {
+    panel.querySelector('#tourn-play-btn')?.addEventListener('click', (e) => guardStart(e.currentTarget, () => {
       const t = loadTournament();
       const m = t && yourNextMatch(t);
       if (!m) return renderSetup();
@@ -474,7 +478,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
         aiDifficulty: t.difficulty, tutorial: false,
         tournament: { id: t.id, round: m.round, index: m.index },
       });
-    });
+    }));
   }
 
   function saveLocalResume(lm) {
@@ -510,16 +514,20 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
     if (!btn || btn.disabled) return;
     const original = btn.textContent;
     btn.disabled = true; btn.textContent = '⏳ 開局中…';
+    const fail = (e) => {
+      console.error('[start-match]', e);
+      recordError(sessionStorage, String(e?.stack || e));
+      if (btn.isConnected) { btn.disabled = false; btn.textContent = original; }
+      alert(`開局失敗：${friendlyError(e)}。請換一副預組再試，或重新整理頁面。`);
+    };
     try {
       const r = fn();
-      if (r && typeof r.catch === 'function') r.catch((e) => { throw e; });
-    } catch (e) {
-      console.error('[start-match]', e);
-      try { sessionStorage.setItem('bs_last_error', String(e?.stack || e)); } catch { /* ignore */ }
-      btn.disabled = false; btn.textContent = original;
-      alert(`開局失敗：${friendlyError(e)}。請換一副預組再試，或重新整理頁面。`);
-      return;
-    }
+      if (r && typeof r.catch === 'function') {
+        // 非同步入口（連線）：失敗也要可見，不靜默；完成後恢復按鈕。
+        r.then(() => { if (btn.isConnected) { btn.disabled = false; btn.textContent = original; } }, fail);
+        return;
+      }
+    } catch (e) { fail(e); return; }
     // 成功進對局畫面會整頁重繪；若仍停在選單（被阻擋訊息擋下）恢復按鈕。
     setTimeout(() => { if (btn.isConnected) { btn.disabled = false; btn.textContent = original; } }, 1200);
   }
@@ -599,7 +607,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
         <div id="mode-body"></div>
       </div>
     `;
-    root.querySelector('#quick-tutorial-btn').onclick = () => startTutorialMatch();
+    root.querySelector('#quick-tutorial-btn').onclick = (e) => guardStart(e.currentTarget, () => startTutorialMatch());
     root.querySelector('#quick-pve-btn').onclick = (e) => guardStart(e.currentTarget, () => {
       const last = loadLastPveDecks();
       const std = startersData.starters.filter((x) => x.group === 'standard');
@@ -619,7 +627,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
     root.querySelectorAll('.resume-discard-btn').forEach((btn) => btn.addEventListener('click', () => {
       clearLocalResume(btn.dataset.resumeSlot); renderSetup();
     }));
-    root.querySelectorAll('.resume-local-btn').forEach((btn) => btn.addEventListener('click', () => {
+    root.querySelectorAll('.resume-local-btn').forEach((btn) => btn.addEventListener('click', (e) => guardStart(e.currentTarget, () => {
       const snap = loadResumeSlots()[btn.dataset.resumeSlot];
       if (!snap) return renderSetup();
       const findDeck = (id) => startersData.starters.find((s) => s.id === id) || deckStore.get(id);
@@ -646,12 +654,12 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
           && !restored.pendingEffectChoice) runAiUntilBlocked();
       }
       renderBoard();
-    }));
-    root.querySelector('#tutorial-match-btn').onclick = () => startTutorialMatch();
-    root.querySelector('#guided-tutorial-btn').onclick = () => startGuidedTutorial();
-    root.querySelector('#tutorial-ch2-btn').onclick = () => startTutorialChapter2();
-    root.querySelector('#tutorial-ch3-btn').onclick = () => openTutorialChapter3({ onDone: () => renderSetup() });
-    root.querySelector('#daily-start-btn').onclick = () => {
+    })));
+    root.querySelector('#tutorial-match-btn').onclick = (e) => guardStart(e.currentTarget, () => startTutorialMatch());
+    root.querySelector('#guided-tutorial-btn').onclick = (e) => guardStart(e.currentTarget, () => startGuidedTutorial());
+    root.querySelector('#tutorial-ch2-btn').onclick = (e) => guardStart(e.currentTarget, () => startTutorialChapter2());
+    root.querySelector('#tutorial-ch3-btn').onclick = (e) => guardStart(e.currentTarget, () => openTutorialChapter3({ onDone: () => renderSetup() }));
+    root.querySelector('#daily-start-btn').onclick = (e) => guardStart(e.currentTarget, () => {
       if (!daily.myDeck || !daily.aiDeck) return alert('每日挑戰預組尚未載入，請稍候再試。');
       const block = deckBlockMessage(daily.myDeck) || deckBlockMessage(daily.aiDeck);
       if (block) return alert(block);
@@ -663,7 +671,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
           aiDeckId: daily.aiDeck.id, aiDeckName: daily.aiDeck.name, difficulty: daily.difficulty,
         },
       });
-    };
+    });
     wireTournament();
     maybeNotifyDaily();
     root.querySelector('#daily-notify-on')?.addEventListener('change', async (e) => {
@@ -757,11 +765,11 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
       };
       deckSel.onchange = checkStoryStatus;
       checkStoryStatus();
-      panel.querySelector('#story-start-btn').onclick = () => {
+      panel.querySelector('#story-start-btn').onclick = (e) => guardStart(e.currentTarget, () => {
         const block = checkStoryStatus();
         if (block) return alert(block);
         startStoryStage(stage, resolveDeck(deckSel.value));
-      };
+      });
     }
     function startStoryStage(stage, deckA) {
       const deckB = startersData.starters.find((x) => x.id === stage.opponentDeckId);
@@ -809,7 +817,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
       };
       deckSel.onchange = check;
       check();
-      panel.querySelector('#weekly-start-btn').onclick = () => {
+      panel.querySelector('#weekly-start-btn').onclick = (e) => guardStart(e.currentTarget, () => {
         const block = check();
         if (block) return alert(block);
         startLocalMatch({
@@ -818,7 +826,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
           aiDifficulty: plan.difficulty, tutorial: true,
           weekly: { weekKey: plan.weekKey, ruleId: plan.rule.id },
         });
-      };
+      });
     }
     renderWeeklyPanel();
 
@@ -1069,7 +1077,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
       selA.onchange = checkStatus;
       selB.onchange = checkStatus;
       checkStatus();
-      body.querySelector('#hs-start').onclick = () => {
+      body.querySelector('#hs-start').onclick = (e) => guardStart(e.currentTarget, () => {
         const a = resolveDeck(selA.value);
         const b = resolveDeck(selB.value);
         const block = deckBlockMessage(a) || deckBlockMessage(b);
@@ -1079,7 +1087,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
           hints: body.querySelector('#hs-tutorial').checked,
           playerNames: [body.querySelector('#hs-name-a').value, body.querySelector('#hs-name-b').value],
         });
-      };
+      });
     }
 
 
@@ -1142,7 +1150,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
       }
       ['#coop-deck1', '#coop-deck2', '#coop-ai1', '#coop-ai2'].forEach((id) => { sel(id).onchange = checkStatus; });
       checkStatus();
-      sel('#coop-start').onclick = () => {
+      sel('#coop-start').onclick = (e) => guardStart(e.currentTarget, () => {
         if (checkStatus()) return alert(checkStatus());
         const solo = sel('#coop-solo').checked;
         const session = createCoopSession({
@@ -1159,8 +1167,8 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
         });
         storeAiDifficulty(session.difficulty);
         startCoopLeg(session);
-      };
-      sel('#coop-resume')?.addEventListener('click', () => startCoopLeg(saved));
+      });
+      sel('#coop-resume')?.addEventListener('click', (e) => guardStart(e.currentTarget, () => startCoopLeg(saved)));
       sel('#coop-abandon')?.addEventListener('click', () => { saveCoopSession(null); renderCoop(); });
     }
 
@@ -1227,15 +1235,16 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
         try { lobbyNet?.lobbySubscribe(name); } catch { /* 大廳未連線時略過 */ }
       });
 
-      body.querySelector('#online-resume')?.addEventListener('click', async () => {
+      body.querySelector('#online-resume')?.addEventListener('click', (e) => guardStart(e.currentTarget, async () => {
         try {
           const session = JSON.parse(localStorage.getItem('bs_online_session'));
           statusEl.textContent = '重連中...';
           await startOnlineMatch({ url: session.url, deck: null, join: null, statusEl, resume: session });
         } catch (e) {
-          statusEl.textContent = '重連失敗：' + e.message;
+          statusEl.textContent = '重連失敗：' + friendlyError(e);
+          recordError(sessionStorage, String(e?.stack || e));
         }
-      });
+      }));
       function showWaitingInvite() {
         statusEl.className = 'deck-status ok';
         statusEl.innerHTML = `房間已建立，房號：<strong>${escHtml(waitingRoomCode)}</strong>（等待對手加入…）
@@ -1400,7 +1409,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
       connectLobby();
       body.querySelector('#ws-url').addEventListener('change', connectLobby);
 
-      body.querySelector('#online-queue').onclick = async () => {
+      body.querySelector('#online-queue').onclick = (e) => guardStart(e.currentTarget, async () => {
         const deck = resolveDeck(myDeckSel.value);
         const block = deckBlockMessage(deck);
         if (block) return alert(block);
@@ -1417,10 +1426,11 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
             },
           });
         } catch (e) {
-          statusEl.textContent = '連線失敗：' + e.message;
+          statusEl.textContent = '連線失敗：' + friendlyError(e);
+          recordError(sessionStorage, String(e?.stack || e));
         }
-      };
-      body.querySelector('#online-create').onclick = async () => {
+      });
+      body.querySelector('#online-create').onclick = (e) => guardStart(e.currentTarget, async () => {
         const deck = resolveDeck(myDeckSel.value);
         const block = deckBlockMessage(deck);
         if (block) return alert(block);
@@ -1429,10 +1439,11 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
           closeLobby();
           await startOnlineMatch({ url: body.querySelector('#ws-url').value, deck, join: null, statusEl, isPublic: body.querySelector('#online-public').checked, nickname: currentNickname(), password: body.querySelector('#online-room-password').value.trim() });
         } catch (e) {
-          statusEl.textContent = '連線失敗：' + e.message;
+          statusEl.textContent = '連線失敗：' + friendlyError(e);
+          recordError(sessionStorage, String(e?.stack || e));
         }
-      };
-      body.querySelector('#online-spectate').onclick = async () => {
+      });
+      body.querySelector('#online-spectate').onclick = (e) => guardStart(e.currentTarget, async () => {
         const code = body.querySelector('#online-code').value.trim().toUpperCase();
         if (!code) return alert('請輸入要觀戰的房號');
         statusEl.textContent = '加入觀戰中...';
@@ -1448,9 +1459,10 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
             password: body.querySelector('#online-room-password').value.trim(),
           });
         } catch (e) {
-          statusEl.textContent = '觀戰失敗：' + e.message;
+          statusEl.textContent = '觀戰失敗：' + friendlyError(e);
+          recordError(sessionStorage, String(e?.stack || e));
         }
-      };
+      });
       async function joinRoomByCode(rawCode) {
         const deck = resolveDeck(myDeckSel.value);
         const block = deckBlockMessage(deck);
@@ -1466,10 +1478,10 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
           statusEl.textContent = '連線失敗：' + e.message;
         }
       }
-      body.querySelector('#online-join').onclick = () =>
-        joinRoomByCode(body.querySelector('#online-code').value);
-      body.querySelector('#invite-join')?.addEventListener('click', () =>
-        joinRoomByCode(pendingInviteCode));
+      body.querySelector('#online-join').onclick = (e) => guardStart(e.currentTarget, () =>
+        joinRoomByCode(body.querySelector('#online-code').value));
+      body.querySelector('#invite-join')?.addEventListener('click', (e) => guardStart(e.currentTarget, () =>
+        joinRoomByCode(pendingInviteCode)));
       body.querySelector('#invite-dismiss')?.addEventListener('click', () => {
         pendingInviteCode = null;
         clearInviteParam();
@@ -1562,7 +1574,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
       startLocalMatchInner(opts);
     } catch (e) {
       console.error('[startLocalMatch]', e);
-      try { sessionStorage.setItem('bs_last_error', String(e?.stack || e)); } catch { /* ignore */ }
+      recordError(sessionStorage, String(e?.stack || e));
       match = null;
       document.body.classList.remove('in-battle');
       alert(`開局失敗：${friendlyError(e)}。請換一副預組再試，或重新整理頁面。`);
@@ -1846,7 +1858,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
       else renderLocalBoard();
     }, (e) => {
       console.error('[renderBoard]', e);
-      try { sessionStorage.setItem('bs_last_error', String(e?.stack || e)); } catch { /* ignore */ }
+      recordError(sessionStorage, String(e?.stack || e));
       root.innerHTML = `<div class="render-error-panel" role="alert">
         <h3>⚠️ 畫面顯示出問題</h3>
         <p>對局資料還在，先按「重新顯示」；不行就回對戰選單（本機對局可用續局接回）。</p>
@@ -3618,7 +3630,13 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
           const cores = (c.cores || []).length;
           const minus = coreMovePreview(card, cores, -1);
           const plus = coreMovePreview(card, cores, 1);
+          if (!coreExpandedUids.has(c.uid) && !guidedUi) {
+            return `<div class="fc-core-controls fc-core-controls--collapsed" role="group" aria-label="核心移動（收合）">
+              <button type="button" class="core-expand-btn" data-uid="${c.uid}" aria-expanded="false" title="展開核心移動（−/＋/搬→/魂核心）">◆${cores} ⚙</button>
+            </div>`;
+          }
           return `<div class="fc-core-controls" role="group" aria-label="核心移動">
+            <button type="button" class="core-collapse-btn" data-uid="${c.uid}" aria-expanded="true" title="收合核心移動">▾</button>
             <button type="button" class="core-minus-btn" data-uid="${c.uid}" data-vanish="${minus.willVanish ? '1' : ''}" ${cores < 1 ? 'disabled' : ''} aria-label="移1顆核心回儲備（變 Lv${minus.level}${minus.bp != null ? ` BP${minus.bp}` : ''}）" title="移1顆回儲備 → Lv${minus.level}${minus.bp != null ? ` BP${minus.bp}` : ''}${minus.willVanish ? '（會消滅！）' : ''}">−</button>
             <span class="fc-core-count">◆${cores}</span>
             <button type="button" class="core-plus-btn" data-uid="${c.uid}" ${(me.reserve - ((me.soulCoreLocation || 'reserve') === 'reserve' ? 1 : 0)) < 1 ? 'disabled' : ''} aria-label="從儲備放1顆一般核心（變 Lv${plus.level}${plus.bp != null ? ` BP${plus.bp}` : ''}）" title="${(me.reserve - ((me.soulCoreLocation || 'reserve') === 'reserve' ? 1 : 0)) < 1 ? '儲備只剩魂核心：用「🔴＋」把魂核心放上來，或先移回一般核心' : `從儲備放1顆一般核心 → Lv${plus.level}${plus.bp != null ? ` BP${plus.bp}` : ''}`}">＋</button>
@@ -4104,7 +4122,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
         cb.onSurrender?.();
       }
     });
-    root.querySelector('#rematch-btn')?.addEventListener('click', () => cb.onRematch?.());
+    root.querySelector('#rematch-btn')?.addEventListener('click', (e) => guardStart(e.currentTarget, () => cb.onRematch?.()));
     root.querySelector('#rematch-decline-btn')?.addEventListener('click', () => cb.onRematchDecline?.());
     root.querySelector('#bf-log-btn')?.addEventListener('click', () => { logOpen = !logOpen; renderBoard(); });
     root.querySelector('#bf-log-close')?.addEventListener('click', () => { logOpen = false; renderBoard(); });
@@ -4129,8 +4147,8 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
       copyInviteLink(e.currentTarget.dataset.roomCode, e.currentTarget));
     root.querySelector('#copy-diagnostics-btn')?.addEventListener('click', async (e) => {
       const btn = e.currentTarget;
-      let lastError = '';
-      try { lastError = sessionStorage.getItem('bs_last_error') || ''; } catch { /* ignore */ }
+      const lastError = formatErrorLog(loadErrorLog(sessionStorage))
+        || (() => { try { return sessionStorage.getItem('bs_last_error') || ''; } catch { return ''; } })();
       const report = buildDiagnosticReport({
         version: APP_VERSION,
         ...(lastBoardDiag || {}),
@@ -4232,6 +4250,12 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
       btn.addEventListener('click', (e) => { e.stopPropagation(); cb.onSeparateBrave(btn.dataset.uid, btn.dataset.braveCardId || null); });
     });
     // 批次27：核心自由移動按鈕（主要步驟）。
+    root.querySelectorAll('.core-expand-btn').forEach((btn) => {
+      btn.addEventListener('click', (e) => { e.stopPropagation(); coreExpandedUids.add(btn.dataset.uid); renderBoard(); });
+    });
+    root.querySelectorAll('.core-collapse-btn').forEach((btn) => {
+      btn.addEventListener('click', (e) => { e.stopPropagation(); coreExpandedUids.delete(btn.dataset.uid); renderBoard(); });
+    });
     root.querySelectorAll('.core-plus-btn').forEach((btn) => {
       btn.addEventListener('click', (e) => { e.stopPropagation(); cb.onAttachCore?.(btn.dataset.uid); });
     });
