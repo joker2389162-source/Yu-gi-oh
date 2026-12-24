@@ -2129,6 +2129,12 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
         continueAfterEffectChoice();
         renderBoard();
       },
+      onResolveSoulChoice: (accept) => {
+        try { g.resolveSoulChoice(g.pendingSoulChoice?.playerIdx ?? viewer, !!accept); }
+        catch (e) { return alert(e.message); }
+        if (lm.mode === 'pve' && g.activePlayerIndex === lm.aiIndex && !g.pendingAttack) runAiUntilBlocked();
+        renderBoard();
+      },
       onSkipBurst: () => {
         try { g.skipBurst(g.pendingBurstHint?.ownerIdx ?? viewer); } catch { g.pendingBurstHint = null; }
         if (lm.mode === 'pve' && g.activePlayerIndex === lm.aiIndex && !g.pendingAttack) runAiUntilBlocked();
@@ -2435,6 +2441,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
       onSkipEffect: () => net.action('skip-effect'),
       onResolveOptional: (accept) => net.action('resolve-optional', { accept: !!accept }),
       onSkipBurst: () => net.action('skip-burst'),
+      onResolveSoulChoice: (accept) => net.action('resolve-soul-choice', { accept: !!accept }), // 批次39
       onStartKourin: (handIndex) => {
         selectionMode = { type: 'kourin', handIndex };
         renderBoard();
@@ -3568,6 +3575,14 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
           </div>
         ` : ''}
 
+        ${state.pendingSoulChoice && state.pendingSoulChoice.playerIdx === ctx.viewer ? `
+          <div class="burst-box soul-choice-box" role="dialog" aria-label="契約魂狀態選擇">
+            👻 契約卡「${escHtml(db.getCard(state.pendingSoulChoice.cardId).nameZh || db.getCard(state.pendingSoulChoice.cardId).name)}」因對手離場：要保留為魂狀態嗎？
+            <button id="soul-accept-btn">保留魂狀態</button>
+            <button id="soul-decline-btn">不保留（進棄牌區）</button>
+          </div>
+        ` : ''}
+
         ${state.pendingUTriggerResult ? `
           <div class="utrigger-box">
             🎯 U觸發：翻開${state.pendingUTriggerResult.defenderIdx === ctx.viewer ? '自己' : '對手'}牌庫最上面
@@ -3861,6 +3876,8 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
       btn.addEventListener('click', () => cb.onActivateBurst(btn.dataset.uid));
     });
     root.querySelector('#skip-burst-btn')?.addEventListener('click', cb.onSkipBurst);
+    root.querySelector('#soul-accept-btn')?.addEventListener('click', () => cb.onResolveSoulChoice?.(true));
+    root.querySelector('#soul-decline-btn')?.addEventListener('click', () => cb.onResolveSoulChoice?.(false));
     root.querySelector('#pass-flash-btn')?.addEventListener('click', cb.onPassFlash);
     root.querySelectorAll('.soul-summon-btn').forEach((btn) => btn.addEventListener('click', () => cb.onSoulSummon(btn.dataset.uid)));
     root.querySelectorAll('.soul-kourin-btn').forEach((btn) => btn.addEventListener('click', () => {

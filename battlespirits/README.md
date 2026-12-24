@@ -1106,3 +1106,10 @@ attach/detach/move，但 UI 只在會被自動跳過的 Core 步驟綁了加核�
 - 待機狀態（5-17）：破壞/消滅先以 standby 留場（徽章標示、不能攻防、計數/輕減保留），誘發效果結算完才正式離場進棄牌區/魂狀態/回手。
 - 四版面實測：本機 server + jsdom 四種 viewport（手機直式390x844/橫式844x390/電腦1440x900/800x1000）真抓頁面解析DOM＋CSS熱區稽核＋玩家走局（猜拳->先攻->重抽->召喚->結束回合）四版面皆通。headless Chromium 下載失敗（CDN連不上），無真截圖，真機確認仍待使用者。
 - 限制：待機中常時效果/直前Lv以留場近似；同時誘發僅同玩家連續佇列頭可選序；平手在故事/每日/錦標賽以未勝計。
+
+## 批次39（規則對照第四批＋實測，v41-improvements39）
+- 效果優先順位建模（綜合規則9-1-2-2）：新增 shared/engine/priority.js，できない＞しなければならない＞する＝できる；Game.priorityVerdict 統一判定 attack/block/draw/coreMove/kourin/burst/destroy，強制攻擊被禁止時不再強迫（cannot 壓過 must）。
+- 爆發宣言時機收緊：pendingBurstHint 綁定觸發當下回合/步驟，推進步驟/出牌/攻擊/攔截/煌臨等後續主要動作即過期失效（burst-window-expired），過期不可發動。
+- F契約煌臨與一般煌臨區分（官網エターナル手冊）：F 可疊界放與魂狀態精靈/界放，一般契約煌臨可疊具「契約煌臨できる」魂狀態卡，一般煌臨僅精靈；kourinKind 記錄 flag/contract/normal。
+- 契約魂狀態可選 UI：人類玩家契約卡因對手離場時先選擇保留魂狀態或進棄牌區（pendingSoulChoice，線上 resolve-soul-choice 伺服器驗證）；AI 自動保留。創界神界放魂狀態時核心全回虛空，精靈核心回儲備。
+- 剩餘差異：區塊圖示資料缺口、待機常時效果細節、優先順位僅覆蓋主要動作類別（逐效果結算仍靠個別檢查）。

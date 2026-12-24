@@ -644,6 +644,14 @@ function assertCanAct(game, idx, name, payload = {}) {
   }
   // 批次28：爆發窗口未處理時，只允許發動/放棄爆發（限擁有者）與投降，
   // 其他動作擋下，避免對手推進步驟清掉發動機會。
+  // 批次39：契約魂選擇未處理時只允許擁有者 resolve-soul-choice
+  if (game.pendingSoulChoice) {
+    if (name !== 'resolve-soul-choice') throw new Error('請先選擇是否保留契約魂狀態');
+    if (game.pendingSoulChoice.playerIdx !== idx) throw new Error('不是你的契約魂選擇');
+    if (typeof payload.accept !== 'boolean') throw new Error('resolve-soul-choice 需要 accept 布林值');
+    return;
+  }
+  if (name === 'resolve-soul-choice') throw new Error('目前沒有等待選擇的契約魂狀態');
   if (game.pendingBurstHint) {
     if (['activate-burst', 'skip-burst'].includes(name)) {
       if (game.pendingBurstHint.ownerIdx !== idx) throw new Error('不是你的爆發發動機會');
@@ -753,6 +761,7 @@ const ACTION_HANDLERS = {
   // 呼叫者身分（pendingEffectChoice.playerIdx）亦在 assertCanAct 權威驗證，
   // 執行後由 action 入口 broadcastState 廣播（比照 choose-effect）。
   'resolve-optional': (game, idx, payload) => game.resolveOptionalChoice(idx, payload.accept),
+  'resolve-soul-choice': (game, idx, payload) => game.resolveSoulChoice(idx, payload.accept), // 批次39
 };
 
 async function handleDeckSync(ws, msg) {

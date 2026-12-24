@@ -1,5 +1,6 @@
 import { RULES, TURN_STEPS } from './rules.js';
 import { parseCardEffects, parseActions, burstEventFor, parseCombineCondition, parseKourinCondition, conditionMatches } from './effects.js';
+import { PRIORITY, classifyPriority, resolvePriority } from './priority.js';
 
 // ============================================================================
 // 對戰引擎（Game）。設計原則：
@@ -519,7 +520,7 @@ export class Game {
     if (this.pendingMulligan) throw new Error('重抽決定尚未完成，不能推進步驟');
     this._assertNoPendingChoice();
     if (this.winner !== null) return;
-    this.pendingBurstHint = null;
+    this._expireBurstHint('nextStep');
     this.pendingUTriggerResult = null;
     do {
       this.stepIndex++;
@@ -9027,7 +9028,7 @@ export class Game {
               return c.actions.some((a) => a.type === 'burstActivateSelf')
                 && cm && (p.counter || 0) >= Number(cm[1]);
             })).map((b) => b.uid);
-          if (uids.length) this.pendingBurstHint = { ownerIdx: playerIdx, uids };
+          if (uids.length) this.pendingBurstHint = this._stampBurst({  ownerIdx: playerIdx, uids  });
         }
         break;
       }
@@ -11440,6 +11441,7 @@ export class Game {
   }
 
   playCard(playerIdx, handIndex, extra = {}) {
+    this._expireBurstHint('playCard'); // 批次39 爆發窗口過期
     this._assertGameRunning();
     this._assertNoPendingChoice();
     this.pendingBurstHint = null;
@@ -11651,7 +11653,7 @@ export class Game {
       if (card.type === 'spirit') {
         const oppIdx = this.opponentIndex(playerIdx);
         const uids = this._fireBurstEvent(oppIdx, 'opponent-spirit-summoned').map((b) => b.uid);
-        if (uids.length) this.pendingBurstHint = { ownerIdx: oppIdx, uids };
+        if (uids.length) this.pendingBurstHint = this._stampBurst({  ownerIdx: oppIdx, uids  });
         this._checkAwakenings('opponent-spirit-summoned');
       }
       return instance;
@@ -11811,6 +11813,7 @@ export class Game {
   // 規則一致）。若煌臨完成當下，繼承後的能量數量不足以維持新卡片的最低等級，
   // 官方規則是「無法進行煌臨」，不是煌臨完成後才消滅。
   kourinPlace(playerIdx, handIndex, targetUid) {
+    this._expireBurstHint('kourinPlace'); // 批次39 爆發窗口過期
     this._assertGameRunning();
     this._assertNoPendingChoice();
     this.pendingBurstHint = null;
@@ -11823,8 +11826,35 @@ export class Game {
     const isFlash = this.currentStep === 'attack';
     if (!isMainOwn && !isFlash) throw new Error('煌臨只能在自己的主要步驟或攻擊步驟（Flash）進行');
     if (isFlash && !isMainOwn) this._assertFlashPriority(playerIdx);
-    const target = p.field.find((c) => c.uid === targetUid);
+    // 批次39：F契約煌臨可疊界放與魂狀態精靈/界放；一般契約煌臨可疊
+    // 具「契約煌臨できる」效果的魂狀態卡；一般煌臨僅精靈。
+    const isFlagKourin = /《F契約煌臨/.test(card.text || '');
+    const isContractKourin = /《[^》]*契約煌臨/.test(card.text || '');
+    let target = p.field.find((c) => c.uid === targetUid);
+    let targetFromSoul = false;
+    if (!target) {
+      const soulIdx = p.soulStateZone.findIndex((c) => c.uid === targetUid);
+      if (soulIdx !== -1) {
+        const soulCard = this.db.getCard(p.soulStateZone[soulIdx].cardId);
+        const soulAllows = /契約煌臨》できる|《契約煌臨》できる/.test(soulCard.text || '');
+        if (!isFlagKourin && !(isContractKourin && soulAllows)) {
+          throw new Error('魂狀態的卡只能作為F契約煌臨（或具契約煌臨できる效果時契約煌臨）的煌臨元');
+        }
+        if (!['spirit', 'nexus'].includes(soulCard.type)) throw new Error('魂狀態煌臨元須為精靈或界放');
+        const [soul] = p.soulStateZone.splice(soulIdx, 1);
+        target = { uid: soul.uid, cardId: soul.cardId, cores: [], exhausted: false, blockedThisTurn: false, attackedThisTurn: false, awakened: false, kourinStack: soul.kourinStack || [soul.cardId] };
+        p.field.push(target);
+        targetFromSoul = true;
+      }
+    }
     if (!target) throw new Error('找不到場上目標卡片');
+    const targetType39 = this.db.getCard(target.cardId).type;
+    if (targetType39 === 'nexus' && !isFlagKourin) {
+      throw new Error('界放只能作為F契約煌臨的煌臨元');
+    }
+    if (!['spirit', 'ultimate', 'nexus'].includes(targetType39)) {
+      throw new Error('煌臨元須為精靈（F契約煌臨另可界放）');
+    }
     if (target.isClone) throw new Error('效果限制：分身スピリットは煌臨できない');
 
     // 批次15：煌臨封鎖（相手は《煌臨》できない/お互い発揮できない/自身不可）
@@ -11892,6 +11922,8 @@ export class Game {
     target.cores = newCores;
     target.awakened = false;
     target.kourinStack = [...(target.kourinStack || []), cardId];
+    target.kourinKind = isFlagKourin ? 'flag' : (isContractKourin ? 'contract' : 'normal');
+    if (targetFromSoul) this.log.push({ type: 'kourin-from-soul-base', player: playerIdx, cardId, uid: targetUid });
     if (braveSourceId) {
       target.kourinStack = target.kourinStack.filter((id) => id !== braveSourceId);
       target.bravedWith = [...(target.bravedWith || []),
@@ -11997,6 +12029,58 @@ export class Game {
     });
   }
 
+  // 批次39：爆發宣言時機收緊——窗口綁定觸發當下的回合/步驟，
+  // 任何後續主要動作（推進步驟/出牌/攻擊/攔截/煌臨）即過期失效。
+  _stampBurst(hint) {
+    return { ...hint, turnCounter: this.turnCounter, step: this.currentStep };
+  }
+  _burstHintFresh() {
+    const h = this.pendingBurstHint;
+    if (!h) return false;
+    if (h.turnCounter == null) return true; // 舊存檔相容
+    return h.turnCounter === this.turnCounter && h.step === this.currentStep;
+  }
+  _expireBurstHint(reason = 'action') {
+    if (!this.pendingBurstHint) return;
+    this.log.push({ type: 'burst-window-expired', player: this.pendingBurstHint.ownerIdx, reason });
+    this.pendingBurstHint = null;
+  }
+
+  // 批次39：效果優先順位統一判定（できない＞しなければならない＞通常）。
+  // kind: attack/block/draw/coreMove/kourin/burst/destroy
+  priorityVerdict(playerIdx, kind, inst = null) {
+    const levels = [];
+    const lockFor = {
+      attack: (a) => a.type === 'attackStepLock' || (a.type === 'combatRestriction' && a.cannotAttack),
+      block: (a) => a.type === 'combatRestriction' && a.cannotBlock,
+      draw: (a) => a.type === 'drawLock',
+      coreMove: (a) => a.type === 'coreMoveLock' || a.type === 'corePlaceLock',
+      kourin: (a) => a.type === 'kourinLock',
+      burst: (a) => a.type === 'burstLock' || a.type === 'burstSetLock',
+      destroy: (a) => a.type === 'surviveLock',
+    }[kind];
+    const mustFor = {
+      attack: (a) => a.type === 'forcedAttack' || a.type === 'mustAttack',
+    }[kind];
+    if (inst && kind === 'attack' && inst.forcedAttackTurn === this.turnCounter) levels.push(PRIORITY.MUST);
+    if (inst && kind === 'attack' && inst.combatLockTurn === this.turnCounter && inst.combatLockAttack) levels.push(PRIORITY.CANNOT);
+    if (inst && kind === 'block' && inst.combatLockTurn === this.turnCounter && inst.combatLockBlock) levels.push(PRIORITY.CANNOT);
+    if (inst && (kind === 'attack' || kind === 'block') && this._combatRestricted(inst, kind)) levels.push(PRIORITY.CANNOT);
+    for (let idx = 0; idx < 2; idx++) {
+      for (const holder of this._p(idx).field) {
+        for (const { clause } of this._allClauses(holder)) {
+          if (!this._clauseLvActive(clause, holder)) continue;
+          if (lockFor && clause.actions.some(lockFor)) {
+            // 全體/對手範圍或自身持有才計入，避免無關條款誤擋
+            if (holder === inst || idx !== playerIdx || clause.actions.some((a) => a.scope)) levels.push(PRIORITY.CANNOT);
+          }
+          if (mustFor && holder === inst && clause.actions.some(mustFor)) levels.push(PRIORITY.MUST);
+        }
+      }
+    }
+    return resolvePriority(levels);
+  }
+
   activateBurst(playerIdx, uid, opts = {}) {
     this._assertGameRunning();
     this._assertNoPendingChoice();
@@ -12004,8 +12088,9 @@ export class Game {
     // 效果結算內部發動（fromEffect）不受此限。
     if (!opts.fromEffect) {
       const hint = this.pendingBurstHint;
-      if (!hint || hint.ownerIdx !== playerIdx || !hint.uids.includes(uid)) {
-        throw new Error('爆發條件尚未達成，不能發動');
+      if (!hint || hint.ownerIdx !== playerIdx || !hint.uids.includes(uid) || !this._burstHintFresh()) {
+        if (hint && !this._burstHintFresh()) this._expireBurstHint('stale');
+        throw new Error('爆發條件尚未達成或宣言時機已過，不能發動');
       }
     }
     const p = this._p(playerIdx);
@@ -12135,7 +12220,8 @@ export class Game {
   // 批次28：放棄本次爆發發動機會（卡片留爆發區，下次觸發再判斷）。
   skipBurst(playerIdx) {
     this._assertGameRunning();
-    if (!this.pendingBurstHint || this.pendingBurstHint.ownerIdx !== playerIdx) {
+    if (!this.pendingBurstHint || this.pendingBurstHint.ownerIdx !== playerIdx || !this._burstHintFresh()) {
+      if (this.pendingBurstHint && !this._burstHintFresh()) this._expireBurstHint('stale');
       throw new Error('目前沒有可放棄的爆發發動機會');
     }
     this.pendingBurstHint = null;
@@ -12294,7 +12380,7 @@ export class Game {
     this._attacksThisTurn[playerIdx] = (this._attacksThisTurn[playerIdx] || 0) + 1;
     this._assertGameRunning();
     this._assertNoPendingChoice();
-    this.pendingBurstHint = null;
+    this._expireBurstHint('declareAttack');
     this.pendingUTriggerResult = null;
     if (playerIdx !== this.activePlayerIndex) throw new Error('現在不是你的回合');
     if (this.currentStep !== 'attack') throw new Error('現在不是攻擊步驟');
@@ -12308,7 +12394,8 @@ export class Game {
     if (!this.canCombat(attacker)) throw new Error('這張卡目前不能攻擊（效果限制）');
     // 批次5：強制攻擊指定（被指定的精靈必須先攻擊）
     const forced = p.field.filter((c) => c.forcedAttackTurn === this.turnCounter
-      && !c.exhausted && this.canCombat(c));
+      && !c.exhausted && this.canCombat(c)
+      && this.priorityVerdict(playerIdx, 'attack', c).compelled); // 批次39 できない＞しなければならない
     const forcedAll = this._p(this.opponentIndex(playerIdx)).field.some((inst) =>
       this._allClauses(inst).some(({ clause }) =>
         clause.actions.some((a) => a.type === 'forcedAttack' && a.all)));
@@ -12318,6 +12405,7 @@ export class Game {
     // 批次9：必ずアタックする（自身條款，該精靈必須先攻擊）
     const mustAttackers = p.field.filter((c) => !c.exhausted
       && !c.attackedThisTurn && this.canCombat(c)
+      && this.priorityVerdict(playerIdx, 'attack', c).allowed
       && this._allClauses(c).some(({ clause }) =>
         this._clauseLvActive(clause, c)
         && clause.actions.some((a) => a.type === 'mustAttack')));
@@ -12391,7 +12479,7 @@ export class Game {
     const oppIdx = this.opponentIndex(playerIdx);
     const burstUids = this._fireBurstEvent(oppIdx, 'opponent-attack').map((b) => b.uid);
     if (burstUids.length && !this.pendingBurstHint) {
-      this.pendingBurstHint = { ownerIdx: oppIdx, uids: burstUids };
+      this.pendingBurstHint = this._stampBurst({  ownerIdx: oppIdx, uids: burstUids  });
     }
     // Flash 時機 A：優先權防守方先，雙方輪流，使用後優先權移交對方，
     // 雙方都放棄才進攔截宣告。指定攻擊跳過 Flash A 直接攔截宣告。
@@ -12459,6 +12547,7 @@ export class Game {
   }
 
   declareBlock(defenderIdx, blockerUid) {
+    this._expireBurstHint('declareBlock'); // 批次39 爆發窗口過期
     this._assertGameRunning();
     this._assertNoPendingChoice();
     if (!this.pendingAttack) throw new Error('目前沒有進行中的攻擊');
@@ -12708,9 +12797,16 @@ export class Game {
     // 自身代價/自己效果破壞不魂狀態，照常進棄卻區並觸發破壞時效果。
     const byOpponent = opts.byOpponent ?? (reason === 'battle');
     if (card.contractCard && byOpponent) {
-      inst.standby = { destination: 'soul', reason, bravesToRelease };
-      this._bumpEvent('soulState', playerIdx, 1, inst.cardId);
-      this.log.push({ type: 'contract-soul-state', player: playerIdx, cardId: inst.cardId, uid });
+      // 批次39：契約魂狀態可選——人類玩家先選擇（官方：選べる），AI 自動保留。
+      if (this.humanPlayers.includes(playerIdx) && !opts.soulChoiceResolved) {
+        inst.standby = { destination: 'soulPending', reason, bravesToRelease };
+        this.pendingSoulChoice = { playerIdx, uid, cardId: inst.cardId };
+        this.log.push({ type: 'contract-soul-choice', player: playerIdx, cardId: inst.cardId, uid });
+      } else {
+        inst.standby = { destination: 'soul', reason, bravesToRelease };
+        this._bumpEvent('soulState', playerIdx, 1, inst.cardId);
+        this.log.push({ type: 'contract-soul-state', player: playerIdx, cardId: inst.cardId, uid });
+      }
     } else if ((card.keywords || []).includes('encore') && p.reserve >= 1) {
       // Encore：可支付1核心讓卡片回手牌而非棄卻區（自動嘗試，核心不足則進棄卻區）
       this.spendReserve(p, 1, { to: 'trash', soulCountedInReserve: false });
@@ -12729,7 +12825,7 @@ export class Game {
     this._fireEventClauses(this.opponentIndex(playerIdx), /相手のスピリットを破壊したとき|スピリットを破壊したとき/, { destroyedInst: inst, destroyedCard: card });
     if (!this.pendingBurstHint) {
       const uids = this._fireBurstEvent(playerIdx, 'own-spirit-destroyed').map((b) => b.uid);
-      if (uids.length) this.pendingBurstHint = { ownerIdx: playerIdx, uids };
+      if (uids.length) this.pendingBurstHint = this._stampBurst({  ownerIdx: playerIdx, uids  });
     }
     if (!this._inCombat) this._sweepStandby();
   }
@@ -12873,7 +12969,7 @@ export class Game {
       if (result.availableBursts?.length) {
         // 符號傷害>1時同一張爆發卡會被多次觸發檢查掃到，uid 要去重，
         // 不然 AI/UI 會對同一張卡發動兩次而拋「找不到該爆發卡」。
-        this.pendingBurstHint = { ownerIdx: defenderIdx, uids: [...new Set(result.availableBursts)] };
+        this.pendingBurstHint = this._stampBurst({  ownerIdx: defenderIdx, uids: [...new Set(result.availableBursts)]  });
       }
     }
 
@@ -12999,12 +13095,19 @@ export class Game {
       for (const inst of [...p.field]) {
         if (!inst.standby) continue;
         const dest = inst.standby.destination || 'trash';
+        if (dest === 'soulPending') continue; // 批次39 等契約魂選擇
         const braves = inst.standby.bravesToRelease;
         p.field.splice(p.field.indexOf(inst), 1);
         delete inst.standby;
         this._returnSoulCore(p, inst);
         if (dest === 'soul') {
-          p.reserve += inst.cores.length;
+          // 批次39：創界神界放魂狀態時核心全回虛空；精靈核心回儲備（官網）
+          const soulCard39 = this.db.getCard(inst.cardId);
+          const isGrandwalker = soulCard39.type === 'nexus'
+            && (/創界神/.test(soulCard39.text || '') || /創界神/.test(soulCard39.name || '')
+              || (soulCard39.family || []).some((f) => /創界神/.test(f)));
+          if (isGrandwalker) p.coreTrash += inst.cores.length;
+          else p.reserve += inst.cores.length;
           if (braves) { inst.bravedWith = braves; this._releaseBraves(idx, inst); }
           p.soulStateZone.push({ uid: inst.uid, cardId: inst.cardId });
         } else if (dest === 'hand') {
@@ -13023,6 +13126,21 @@ export class Game {
         this.log.push({ type: 'standby-leave', player: idx, cardId: inst.cardId, uid: inst.uid, destination: dest });
       }
     }
+  }
+
+  // 批次39：契約魂狀態選擇（accept=保留魂狀態，decline=照常進棄牌區）
+  resolveSoulChoice(playerIdx, accept) {
+    const pend = this.pendingSoulChoice;
+    if (!pend || pend.playerIdx !== playerIdx) throw new Error('目前沒有等待選擇的契約魂狀態');
+    const p = this._p(playerIdx);
+    const inst = p.field.find((c) => c.uid === pend.uid && c.standby?.destination === 'soulPending');
+    this.pendingSoulChoice = null;
+    if (!inst) throw new Error('找不到待選擇的契約卡');
+    inst.standby.destination = accept ? 'soul' : 'trash';
+    if (accept) this._bumpEvent('soulState', playerIdx, 1, inst.cardId);
+    this.log.push({ type: accept ? 'contract-soul-state' : 'contract-soul-declined', player: playerIdx, cardId: inst.cardId, uid: inst.uid });
+    this._sweepStandby();
+    return inst;
   }
 
   _endGame(winnerIdx, reason) {
@@ -13086,6 +13204,7 @@ export class Game {
       activePlayerIndex: this.activePlayerIndex,
       pendingAttack: this.pendingAttack,
       pendingBurstHint: this.pendingBurstHint,
+      pendingSoulChoice: this.pendingSoulChoice || null,
       pendingUTriggerResult: this.pendingUTriggerResult,
       burstSetThisTurn: this.burstSetThisTurn,
       winner: this.winner,

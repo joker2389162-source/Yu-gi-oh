@@ -6877,10 +6877,17 @@ export function parseCombineCondition(text) {
 
 export function parseKourinCondition(text) {
   if (!text) return null;
-  const m = text.match(/《[^》]*煌臨[:：]([^》]+)》/);
-  if (m) return parseConditionAlternatives(m[1].trim());
+  const m = text.match(/《([^》]*)煌臨[:：]([^》]+)》/);
+  if (m) {
+    const alts = parseConditionAlternatives(m[2].trim());
+    if (/F契約/.test(m[1])) for (const a of alts) { a.contract = true; a.flag = true; }
+    else if (/契約/.test(m[1])) for (const a of alts) a.contract = true;
+    return alts;
+  }
+  // 批次39：F契約煌臨（フラッグ）與一般契約煌臨區分——F 可疊界放與魂狀態精靈/界放
+  if (/《F契約煌臨/.test(text)) return [{ contract: true, flag: true }];
   if (/《[^》]*契約煌臨[^》]*》/.test(text)) return [{ contract: true }];
-  if (/《煌臨》|《F?契約煌臨》/.test(text)) return [{}];
+  if (/《煌臨》/.test(text)) return [{}];
   return null;
 }
 
@@ -6915,11 +6922,13 @@ export function conditionMatches(cond, targetCard, targetLevel = 1) {
   if (cond.costMin != null && targetCard.cost < cond.costMin) return false;
   if (cond.lvMin != null && targetLevel < cond.lvMin) return false;
   if (cond.color && !(targetCard.colors || []).includes(cond.color)) return false;
-  if (cond.names?.length && !cond.names.some((n) => targetCard.name.includes(n))) return false;
+  if (!cond.flag && cond.names?.length && !cond.names.some((n) => targetCard.name.includes(n))) return false; // 契約名為系統條件
   if (cond.families?.length && !cond.families.every((f) => (targetCard.family || []).includes(f))) return false;
-  if (cond.contract && !targetCard.contractCard) return false;
+  if (cond.contract && !cond.flag && !targetCard.contractCard) return false; // F契約煌臨目標不限契約卡
   if (cond.types?.length) {
     if (!cond.types.includes(targetCard.type)) return false;
+  } else if (cond.flag) {
+    if (!['spirit', 'nexus'].includes(targetCard.type)) return false; // F契約煌臨：精靈/界放
   } else if (targetCard.type !== 'spirit') {
     return false; // 未指定種類時只能合體/煌臨到精靈
   }
