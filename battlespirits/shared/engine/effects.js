@@ -558,10 +558,17 @@ export function parseActions(clause) {
   }
 
   // 破壞（對手／自己，含 BP 條件與全體）
-  if (!braveDestroyM && /破壊する|破壊できる/.test(body) && !/破壊されない|破壊時/.test(body.replace(/『[^』]*』/g, ''))) {
-    const spec = parseTargetSpec(body);
-    if (/相手の/.test(body)) add('destroy', { side: 'opponent', ...spec });
-    else if (/自分の/.test(body) && /スピリット|ネクサス|アルティメット/.test(body)) add('destroy', { side: 'own', ...spec });
+  // 批次43：同條款 Brave＋一般破壞雙結算——先剝掉 Brave 破壞片段，
+  // 剩餘文字仍有一般對象（精靈/界放/究極）＋破壊動詞才加 destroy，
+  // 避免「只破 Brave」誤判成連宿主一起破，也避免雙結算漏掉一般破壞。
+  const bodyNoBrave = braveDestroyM
+    ? body.replace(/(?:合体している|合体スピリット|合体アルティメット)[^。]{0,40}?ブレイヴ\d+つ/g, '')
+    : body;
+  if (/破壊する|破壊できる/.test(bodyNoBrave) && !/破壊されない|破壊時/.test(bodyNoBrave.replace(/『[^』]*』/g, ''))) {
+    const spec = parseTargetSpec(bodyNoBrave);
+    if (/相手の/.test(bodyNoBrave) && /スピリット|ネクサス|アルティメット/.test(bodyNoBrave)) add('destroy', { side: 'opponent', ...spec });
+    else if (/自分の/.test(bodyNoBrave) && /スピリット|ネクサス|アルティメット/.test(bodyNoBrave)) add('destroy', { side: 'own', ...spec });
+    else if (!braveDestroyM && /相手の/.test(body)) add('destroy', { side: 'opponent', ...spec });
   }
 
   // 疲勞／重疲勞
@@ -889,7 +896,8 @@ export function parseActions(clause) {
     add('destroy', { side: 'self', count: 1 });
   }
   // 破壞（無所有格時預設對手）
-  if (/破壊できる|破壊する/.test(body) && !has('destroy') && !has('braveDestroy')
+  if (/破壊できる|破壊する/.test(body) && !has('destroy')
+      && (!has('braveDestroy') || /(?:スピリット|ネクサス|アルティメット)(?:\d+体|すべて)/.test(body.replace(/(?:合体している|合体スピリット|合体アルティメット)[^。]{0,40}?ブレイヴ\d+つ/g, '')))
       && !/破壊されない|破壊時|破壊された/.test(body.replace(/『[^』]*』/g, ''))) {
     add('destroy', { side: /自分の/.test(body) && !/相手の/.test(body) ? 'own' : 'opponent', ...parseTargetSpec(body) });
   }
@@ -1160,7 +1168,8 @@ export function parseActions(clause) {
   if (m && !has('coreToLife')) add('coreToLife', { count: 0, toTotal: Number(m[1]) });
 
   // 連續形動詞（破壊し、/手札に戻し、/疲労させ、等）
-  if (/破壊(?:し|でき)[、て]/.test(B) && !has('destroy') && !has('braveDestroy')
+  if (/破壊(?:し|でき)[、て]/.test(B) && !has('destroy')
+      && (!has('braveDestroy') || /(?:スピリット|ネクサス|アルティメット)(?:\d+体|すべて)/.test(B.replace(/(?:合体している|合体スピリット|合体アルティメット)[^。]{0,40}?ブレイヴ\d+つ/g, '')))
       && !/破壊されない|破壊された/.test(B)) {
     add('destroy', { side: /自分の/.test(B) && !/相手の/.test(B) ? 'own' : 'opponent', ...parseTargetSpec(B) });
   }

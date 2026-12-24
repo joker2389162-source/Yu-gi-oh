@@ -24,7 +24,7 @@ const db = createCardDatabase({
 });
 const starters = load('starters.json').starters;
 let n = 0; const ok = (name) => { n++; console.log('ok -', name); };
-assert.equal(APP_VERSION, 'v44-improvements42'); ok('版本號 v44-improvements42');
+assert.equal(APP_VERSION, 'v45-improvements43'); ok('版本號 v45-improvements43');
 
 function newGame() {
   const [a, b] = starters.filter((s) => s.group === 'standard').slice(0, 2);
@@ -166,7 +166,7 @@ const braveCard = allCards.find((c) => c.type === 'brave'
   // 快速 PvE 不再以 tutorial:true 跳過猜拳/重抽
   assert.ok(!/quick-pve[\s\S]{0,900}tutorial: true/.test(play), '快速 PvE 不跳過開局流程');
   assert.ok(play.includes('formatMismatchMessage'), '賽制不一致擋開局');
-  assert.ok(play.includes('LOCAL_RESUME_KEY'), '本機續局快照');
+  assert.ok(play.includes('resumeSlots.js'), '本機續局快照');
   assert.ok(play.includes('selectionMode = null; // 批次41 P0'), 'Esc 取消選擇狀態');
   // 覆蓋層不再蓋住操作：z 序與 pointer-events
   assert.ok(css.includes('.battlefield > .hand-sheet { z-index: 95; }'));

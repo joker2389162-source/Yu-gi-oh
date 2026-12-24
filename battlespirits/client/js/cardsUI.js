@@ -299,8 +299,10 @@ export function initCardsTab({ db, setsData, startersData, getEditingDeckId, dec
         onAdd: editingId
           ? () => {
               deckStore.addCard(editingId, card.id, 1);
-              const qty = deckStore.get(editingId)?.main.find((e) => e.id === card.id)?.qty || 1;
-              showAddToast(`＋ 已加入「${card.nameZh || card.name}」×${qty}`);
+              const deckNow = deckStore.get(editingId);
+              const qty = deckNow?.main.find((e) => e.id === card.id)?.qty || 1;
+              const total = (deckNow?.main || []).reduce((n, e) => n + e.qty, 0);
+              showAddToast(`＋ 已加入「${card.nameZh || card.name}」×${qty}（牌組 ${total}/40 張，費用曲線已更新）`);
               const scrollY = window.scrollY;
               renderNow();
               window.scrollTo(0, scrollY);
@@ -521,9 +523,10 @@ export function initCardsTab({ db, setsData, startersData, getEditingDeckId, dec
   function debouncedRender() {
     // 批次41：輸入當下立刻給回饋（舊版防抖 200ms 內畫面毫無變化，
     // 玩家以為搜尋沒反應）；結果出來後 countHint 會換成符合張數。
-    countHint.textContent = '🔍 搜尋中…';
+    const q = (searchEl.value || effectSearchEl.value || '').trim();
+    countHint.textContent = q ? `🔍 搜尋「${q}」中…` : '🔍 搜尋中…';
     clearTimeout(debounceTimer);
-    debounceTimer = setTimeout(render, 200);
+    debounceTimer = setTimeout(render, 120); // 批次43 即時感
   }
 
   searchEl.oninput = debouncedRender;

@@ -60,6 +60,7 @@ import {
 } from './passPlay.js'; // 批次21：雙人同機傳遞交接遮罩
 import { buildDiagnosticReport, pendingSummary, recoveryHint, stuckHint } from './diagnostics.js'; // 批次26：錯誤回報診斷＋自救提示
 import { APP_VERSION } from './pwa.js';
+import { loadResumeSlots, saveResumeSlot, clearResumeSlot, listResumeSlots, resumeSlotOf } from './resumeSlots.js'; // 批次43 續局多槽
 // 批次28：效果選擇框顯示效果種類（玩家知道自己在選什麼）。
 const EFFECT_ACTION_LABELS = {
   destroy: '破壞', exhaust: '疲勞', refresh: '回復', bounce: '回手牌',
@@ -178,15 +179,9 @@ function storeLastPveDecks(my, ai) {
 // 批次41：本機 PvE 續局快照。只在自由狀態（無待選效果/攻擊/爆發/
 // 猜拳/重抽）存檔，重新載入後在對戰頁顯示「繼續上一場」；對局結束
 // 或主動離開就清掉，避免殭屍續局。
-const LOCAL_RESUME_KEY = 'bs_local_resume_v1';
-function loadLocalResume() {
-  try {
-    const v = JSON.parse(localStorage.getItem(LOCAL_RESUME_KEY) || 'null');
-    return v && v.game && v.deckAId && v.deckBId ? v : null;
-  } catch { return null; }
-}
-function clearLocalResume() {
-  try { localStorage.removeItem(LOCAL_RESUME_KEY); } catch { /* 忽略 */ }
+// 批次43：續局多槽（每模式一槽不互相覆蓋，舊單槽自動遷移）。
+function clearLocalResume(slot = null) {
+  if (slot) clearResumeSlot(slot);
 }
 // 雙方賽制不一致不可開局（引擎賽制取 deckA，永恆預組在標準賽流程
 // 會出現第二主要步驟等規則錯位；隨機預組篩選「全部賽制」時最易踩到）。
@@ -489,9 +484,9 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
     // 錦標賽/合作/第二章固定情境仍不存（賽程狀態在別處）。
     if (!lm || lm.mode !== 'pve' || lm.tournament || lm.coop || lm.chapter2) return;
     const g = lm.game;
-    if (g.winner !== null) { clearLocalResume(); return; }
+    if (g.winner !== null) { clearLocalResume(resumeSlotOf(lm)); return; }
     try {
-      localStorage.setItem(LOCAL_RESUME_KEY, JSON.stringify({
+      saveResumeSlot({
         deckAId: lm.deckIds?.[0], deckBId: lm.deckIds?.[1],
         deckAName: lm.deckNames?.[0], deckBName: lm.deckNames?.[1],
         aiDifficulty: lm.aiDifficulty, turnNumber: g.turnNumber,
@@ -504,7 +499,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
               : g.pendingFirstPlayer ? '決定先後攻中'
                 : g.pendingMulligan ? '重抽決定中' : null,
         savedAt: Date.now(), game: g.snapshot(),
-      }));
+      });
     } catch { /* 容量不足等情況忽略，續局是加分不是必要 */ }
   }
 
@@ -542,11 +537,11 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
           <button id="quick-pve-btn" type="button">⚔️ 快速對電腦${loadLastPveDecks() ? '（沿用上次預組）' : ''}</button>
           <span class="hint-small">想自己選預組/難度，往下捲到「🤖 單機對電腦」表單即可。</span>
         </div>
-        ${loadLocalResume() ? `<div class="quick-start resume-start" aria-label="繼續上一場">
-          <button id="resume-local-btn" type="button">▶️ 繼續上一場${loadLocalResume().story ? '故事' : loadLocalResume().daily ? '每日挑戰' : loadLocalResume().weekly ? '限時活動' : '對電腦'}（第 ${loadLocalResume().turnNumber || '?'} 回合・${escHtml(loadLocalResume().deckAName || '')} vs ${escHtml(loadLocalResume().deckBName || '')}${loadLocalResume().pendingLabel ? `・${escHtml(loadLocalResume().pendingLabel)}` : ''}）</button>
-          <button id="resume-discard-btn" type="button">捨棄這場</button>
-          <span class="hint-small">重新載入頁面後本機對局會保留在這裡；捨棄後無法復原。</span>
-        </div>` : ''}
+        ${listResumeSlots(loadResumeSlots()).map(({ slot, label, snap }) => `<div class="quick-start resume-start" aria-label="繼續${label}">
+          <button type="button" class="resume-local-btn" data-resume-slot="${slot}">▶️ 繼續${label}（第 ${snap.turnNumber || '?'} 回合・${escHtml(snap.deckAName || '')} vs ${escHtml(snap.deckBName || '')}${snap.pendingLabel ? `・${escHtml(snap.pendingLabel)}` : ''}）</button>
+          <button type="button" class="resume-discard-btn" data-resume-slot="${slot}">捨棄這場</button>
+          <span class="hint-small">每種模式各保留一場續局，互不覆蓋；捨棄後無法復原。</span>
+        </div>`).join('')}
         <div class="daily-challenge">
           <div class="daily-head">📅 每日挑戰 <span class="daily-date">${dailyTodayKey}</span>
             <span class="daily-streak">${dailySum.streak > 0 ? `🔥 連勝 ${dailySum.streak} 天` : '連勝 0 天'}${dailySum.bestStreak > 1 ? `（最佳 ${dailySum.bestStreak} 天）` : ''}</span>
@@ -600,18 +595,18 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
       startLocalMatch({ mode: 'pve', deckA: myDeck, deckB: aiDeck, aiIndex: 1,
         aiDifficulty: defaultAiDifficulty(), tutorial: false });
     };
-    root.querySelector('#resume-discard-btn')?.addEventListener('click', () => {
-      clearLocalResume(); renderSetup();
-    });
-    root.querySelector('#resume-local-btn')?.addEventListener('click', () => {
-      const snap = loadLocalResume();
+    root.querySelectorAll('.resume-discard-btn').forEach((btn) => btn.addEventListener('click', () => {
+      clearLocalResume(btn.dataset.resumeSlot); renderSetup();
+    }));
+    root.querySelectorAll('.resume-local-btn').forEach((btn) => btn.addEventListener('click', () => {
+      const snap = loadResumeSlots()[btn.dataset.resumeSlot];
       if (!snap) return renderSetup();
       const findDeck = (id) => startersData.starters.find((s) => s.id === id) || deckStore.get(id);
       const deckA = findDeck(snap.deckAId);
       const deckB = findDeck(snap.deckBId);
       const restored = Game.restore(db, snap.game);
       if (!deckA || !deckB || !restored) {
-        clearLocalResume();
+        clearLocalResume(btn.dataset.resumeSlot);
         return alert('上一場的牌組已不存在或快照損壞，已清除續局記錄，請重新開始。');
       }
       startLocalMatch({ mode: 'pve', recordMode: snap.recordMode || 'pve',
@@ -630,7 +625,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
           && !restored.pendingEffectChoice) runAiUntilBlocked();
       }
       renderBoard();
-    });
+    }));
     root.querySelector('#tutorial-match-btn').onclick = () => startTutorialMatch();
     root.querySelector('#guided-tutorial-btn').onclick = () => startGuidedTutorial();
     root.querySelector('#tutorial-ch2-btn').onclick = () => startTutorialChapter2();
@@ -1771,6 +1766,18 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
   function recordLocalIfEnded(lm) {
     if (lm.recorded || lm.game.winner === null) return;
     lm.recorded = true;
+    // 批次43 結算畫面：記錄前後戰績變化（總勝敗＋本副牌組勝敗）。
+    const statsOf = () => {
+      const recs = loadMatchRecords().filter((r) => r.myIndex === 0 || r.result);
+      const mine = recs.filter((r) => r.deckIds?.[0] === lm.deckIds?.[0]);
+      const tally = (list) => ({
+        w: list.filter((r) => r.result === 'win').length,
+        l: list.filter((r) => r.result === 'loss').length,
+        d: list.filter((r) => r.result === 'draw').length,
+      });
+      return { total: tally(recs), deck: tally(mine) };
+    };
+    const beforeStats = lm.mode === 'pve' ? statsOf() : null;
     const endReason = lm.surrenderedBy !== null && lm.surrenderedBy !== undefined ? 'surrender' : 'game-end';
     addMatchRecord({
       id: lm.recordId,
@@ -1850,6 +1857,13 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
       });
     }
     saveReplay(lm.replay?.finalize({ winner: lm.game.winner, endReason }));
+    if (beforeStats) {
+      const after = statsOf();
+      const fmt = (t) => `${t.w}勝${t.l}敗${t.d ? `${t.d}和` : ''}`;
+      lm.resultSummary = `📊 戰績 ${fmt(beforeStats.total)} → ${fmt(after.total)}`
+        + `・本副牌組 ${fmt(beforeStats.deck)} → ${fmt(after.deck)}`
+        + `・共 ${lm.game.turnNumber} 回合`;
+    }
   }
 
   // 自動步驟：開始/補核心/抽牌/回復自動推進到出牌階段，並留下白話說明。
@@ -2057,7 +2071,8 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
     root.innerHTML = boardHtml(state, {
       viewer, mode: lm.mode, selectionMode, tutorialHint: hint, fx, autoMsg: lm.autoMsg || null, hintsOn: hintsOn(), autoStepsOn: autoStepsOn(), mission,
       opponentThinking: lm.mode === 'pve' && opponentThinking(state, viewer),
-      gameOverExtra, rematchState: 'local',
+      gameOverExtra, rematchState: 'local', resultSummary: lm.resultSummary || null,
+      winnerReason: g.winnerReason || null, canChangeDeck: lm.mode === 'pve',
       playerNames: lm.playerNames,
       aiDifficultyLabel: lm.mode === 'pve' ? AI_DIFFICULTY_LABELS[lm.aiDifficulty] : null,
       ...viewFlags,
@@ -2600,6 +2615,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
       connStatus: net.connStatus || null,
       opponentThinking: !spectator && opponentThinking(state, viewer),
       rematchState: net.rematchState || 'idle',
+      winnerReason: state.winnerReason || null, canChangeDeck: !spectator,
       gameOverExtra: net.rankOutcome
         ? `${rankResultText(net.rankOutcome)}。再戰一場不計段位分。`
         : null,
@@ -3743,6 +3759,8 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
         </div>` : ''}
         ${state.winner !== null ? `<div class="game-over${fx?.diff.winnerChanged ? ' game-over--pop' : ''}" role="alert">
           <span>${state.winner === 'draw' ? '🤝 對局結束，平手！' : `🏆 對局結束，${ctx.spectator || ctx.playerNames ? escHtml(playerName(state.winner)) : state.winner === ctx.viewer ? '你' : '對手'}獲勝！`}</span>
+          ${ctx.winnerReason ? `<span class="game-over-reason">勝負原因：${escHtml(ctx.winnerReason)}・雙方生命 ${state.players[0].life} : ${state.players[1].life}・第 ${state.turnNumber} 回合</span>` : ''}
+          ${ctx.resultSummary ? `<span class="game-over-extra">${escHtml(ctx.resultSummary)}</span>` : ''}
           ${ctx.gameOverExtra ? `<span class="game-over-extra">${escHtml(ctx.gameOverExtra)}</span>` : ''}
           ${ctx.rematchState === 'local' ? '<button id="rematch-btn" type="button">🔁 再來一場</button>' : ''}
           ${ctx.mode === 'online' && !ctx.spectator && (ctx.rematchState === 'idle' || !ctx.rematchState) ? '<button id="rematch-btn" type="button">🔁 再戰一場</button>' : ''}
@@ -3750,6 +3768,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
           ${ctx.mode === 'online' && !ctx.spectator && ctx.rematchState === 'timeout' ? '<span class="rematch-status">⌛ 再戰邀請逾時（對手未回應），已自動取消。</span><button id="rematch-btn" type="button">再邀請一次</button>' : ''}
           ${ctx.mode === 'online' && !ctx.spectator && ctx.rematchState === 'requested' ? '<span class="rematch-status">🔁 對手邀請再戰一場！</span><button id="rematch-btn" type="button">接受再戰</button><button id="rematch-decline-btn" type="button">婉拒</button>' : ''}
           ${ctx.mode === 'online' && !ctx.spectator && ctx.rematchState === 'declined' ? '<span class="rematch-status">對手婉拒了再戰。</span><button id="rematch-btn" type="button">再邀請一次</button>' : ''}
+          ${ctx.canChangeDeck ? '<button id="change-deck-btn" type="button">🃏 換預組再戰</button>' : ''}
           <button id="quit-btn-2" type="button">回到對戰選單</button>
         </div>` : ''}
         ${ctx.tutorialHint && !ctx.mission && ctx.tutorialHint !== prompt ? `<div class="tutorial-hint-bar"><span>${ctx.tutorialHint}</span><button id="tutorial-hint-close" type="button" title="關閉提示">✕</button></div>` : ''}
@@ -3933,6 +3952,14 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
     root.querySelector('.coin-btn')?.addEventListener('click', () => cb.onCoinToss?.());
     root.querySelectorAll('.first-choice-btn').forEach((b) => b.addEventListener('click', () => cb.onChooseFirst?.(b.dataset.first)));
     root.querySelector('#quit-btn-2')?.addEventListener('click', () => cb.onQuit());
+    // 批次43：換預組再戰——回選單並捲到單機表單選預組處。
+    root.querySelector('#change-deck-btn')?.addEventListener('click', () => {
+      cb.onQuit();
+      setTimeout(() => {
+        document.querySelector('#mode-body')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        document.querySelector('#mode-body select')?.focus?.();
+      }, 60);
+    });
     root.querySelector('#surrender-btn')?.addEventListener('click', () => {
       // 投降加確認：防誤觸，投降後對手直接獲勝、本場記敗場。
       if (confirm('確定要投降嗎？投降後對手直接獲勝，本場會記錄為敗場。')) {

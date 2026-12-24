@@ -2167,3 +2167,8 @@ body.in-battle .onboarding-card { display: none; }
   .battlefield--portrait .bf-fan .hand-card { width: clamp(56px, 18vw, 88px); }
   .battlefield--portrait .hand-sheet { bottom: calc(300px + env(safe-area-inset-bottom)); }
 }
+
+/* 批次43 結算畫面與續局多槽 */
+.game-over-reason { display:block; width:100%; font-size:13px; font-weight:600; }
+.resume-start .resume-local-btn, .resume-start .resume-discard-btn { min-height:44px; }
+.add-card-toast { max-width:min(92vw, 520px); text-align:center; }

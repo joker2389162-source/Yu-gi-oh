@@ -13446,6 +13446,7 @@ export class Game {
     if (this.winner !== null) return; // 已結束就不再重複判定／記錄
     if (winnerIdx === 'draw') {
       this.winner = 'draw';
+      this.winnerReason = reason || '平手'; // 批次43 結算畫面勝負原因
       this.log.push({ type: 'game-end', winner: 'draw', reason });
       return;
     }
@@ -13462,6 +13463,7 @@ export class Game {
       return;
     }
     this.winner = winnerIdx;
+    this.winnerReason = reason === 'surrender' ? '對手投降' : (reason || '生命核心歸零');
     this.log.push({ type: 'game-end', winner: winnerIdx, reason });
   }
 
@@ -13507,6 +13509,7 @@ export class Game {
       pendingUTriggerResult: this.pendingUTriggerResult,
       burstSetThisTurn: this.burstSetThisTurn,
       winner: this.winner,
+      winnerReason: this.winnerReason || null, // 批次43
       pendingMulligan: this.pendingMulligan ? { playerIdx: this.mulliganPlayerIdx } : null,
       firstPlayerIndex: this.firstPlayerIndex,
       pendingFirstPlayer: this.pendingFirstPlayer ? {
