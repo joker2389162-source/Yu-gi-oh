@@ -9,8 +9,8 @@ import { stuckContext, attackPhaseGuide, costPreview, isStuck }
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const read = (f) => readFileSync(join(__dirname, '../..', f), 'utf-8');
 let n = 0; const ok = (name) => { n++; console.log('ok -', name); };
-assert.equal(APP_VERSION, 'v55-improvements53'); ok('版本號 v55-improvements53');
-assert.match(read('client/sw.js'), /bs-shell-v55/); ok('SW v48');
+assert.equal(APP_VERSION, 'v56-improvements54'); ok('版本號 v56-improvements54');
+assert.match(read('client/sw.js'), /bs-shell-v56/); ok('SW v48');
 
 // 1 線上卡住文案：逃生門含重連、排位提醒；本機維持原逃生門
 {
@@ -50,11 +50,11 @@ assert.match(read('client/sw.js'), /bs-shell-v55/); ok('SW v48');
 {
   const a = costPreview({ cost: 5, costTotal: 3, reserve: 4 });
   assert.equal(a.reduction, 2); assert.equal(a.remaining, 1); assert.ok(a.affordable);
-  assert.ok(a.text.includes('輕減 −2') && a.text.includes('剩 1'));
+  assert.ok(a.text.includes('同色折抵 −2') && a.text.includes('剩 1'));
   const b = costPreview({ cost: 5, costTotal: 5, reserve: 2 });
   assert.ok(!b.affordable && b.text.includes('還差 3'));
   const play = read('client/js/playUI.js');
-  assert.ok(play.includes('costPreview({ cost: card.cost, costTotal, reserve: me.reserve })'), '手牌面板費用預覽');
+  assert.ok(play.includes('costPreview({ cost: card.cost, costTotal, reserve: me.reserve, minCores:'), '手牌面板費用預覽');
   ok('費用預覽');
 }
 

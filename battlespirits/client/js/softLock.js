@@ -137,11 +137,12 @@ export function attackPhaseGuide(pendingAttack) {
 }
 
 // 批次46：手牌費用預覽（輕減多少、實付多少、付完剩多少可用核心）。
-export function costPreview({ cost = 0, costTotal = 0, reserve = 0 } = {}) {
-  const reduction = Math.max(0, cost - costTotal);
+export function costPreview({ cost = 0, costTotal = 0, reserve = 0, minCores = 0 } = {}) {
+  const paidCost = Math.max(0, costTotal - minCores);
+  const reduction = Math.max(0, cost - paidCost);
   const remaining = reserve - costTotal;
   return {
     reduction, remaining, affordable: remaining >= 0,
-    text: `費用 ${cost}${reduction ? `（輕減 −${reduction}）` : ''}，實付 ${costTotal}，可用核心 ${reserve} → ${remaining >= 0 ? `剩 ${remaining}` : `還差 ${-remaining}`}`,
+    text: `費用 ${cost}${reduction ? `（同色折抵 −${reduction}）` : ''}${minCores ? `＋上場放核 ${minCores}（留在精靈身上）` : ''}，合計需 ${costTotal}，儲備 ${reserve} → ${remaining >= 0 ? `剩 ${remaining}` : `還差 ${-remaining}（可從場上卡支付）`}`,
   };
 }

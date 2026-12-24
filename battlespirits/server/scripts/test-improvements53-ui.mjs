@@ -12,10 +12,10 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 const read = (f) => readFileSync(join(__dirname, '../..', f), 'utf-8');
 const load = (f) => JSON.parse(readFileSync(join(__dirname, '../../shared/data', f), 'utf-8'));
 let n = 0; const ok = (name) => { n++; console.log('ok -', name); };
-assert.equal(APP_VERSION, 'v55-improvements53');
-assert.match(read('client/sw.js'), /bs-shell-v55/);
+assert.equal(APP_VERSION, 'v56-improvements54');
+assert.match(read('client/sw.js'), /bs-shell-v56/);
 assert.ok(read('client/sw.js').includes("'./js/batch53Ux.js'"), 'SW 預快取 batch53Ux');
-ok('版本號 v55-improvements53＋SW v55');
+ok('版本號 v56-improvements54＋SW v55');
 
 // 1 核心展開列多卡擁擠分級＋同時只展開一張＋四版面幾何
 {
@@ -26,7 +26,7 @@ ok('版本號 v55-improvements53＋SW v55');
   assert.ok(coreFieldLayout(6).reserveBottomPx > coreFieldLayout(2).reserveBottomPx);
   assert.equal(coreFieldLayout('x').count, 0);
   const ui = read('client/js/playUI.js'); const css = read('client/css/style.css');
-  for (const needle of ['coreFieldLayout(me.field.length).className', 'coreExpandedUids.clear()', 'data-field-count']) {
+  for (const needle of ['measuredCoreLayout({ count: me.field.length', 'coreExpandedUids.clear()', 'data-field-count']) {
     assert.ok(ui.includes(needle), `擁擠接線 ${needle}`);
   }
   for (const needle of ['.field--crowded .fc-core-controls', 'width:min(208px,64vw)',

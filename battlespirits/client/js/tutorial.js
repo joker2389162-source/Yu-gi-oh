@@ -23,7 +23,7 @@ export const TUTORIAL_PAGES = [
     body: `
       <p><strong>遊戲目標</strong>：把對手的 <strong>5 點生命核心</strong>全部打掉，或讓對手在自己回合開始時牌庫為 0 張，你就獲勝。</p>
       <p>開局每人：生命 5、儲備區核心 3＋靈魂核心 1、手牌 4 張。先攻第一回合比較特別，會跳過 Core／攻擊／第二主要步驟。</p>
-      <p>這份教學約 2 分鐘，看完可以直接打一場有步驟提示的教學對局。隨時可按「跳過」，之後在上方分頁列按「📖 新手教學」重看。</p>`,
+      <p>一般對局開局會先猜拳／擲幣決定先後攻，勝者選先攻或後攻，接著可以重抽一次手牌（換牌）；教學與故事模式固定由你先攻、跳過這段。</p><p>這份教學約 2 分鐘，看完可以直接打一場有步驟提示的教學對局。隨時可按「跳過」，之後在上方分頁列按「📖 新手教學」重看。</p>`,
   },
   {
     title: '核心就是你的資源',
@@ -57,7 +57,7 @@ export const TUTORIAL_PAGES = [
   {
     title: '召喚與費用折抵',
     body: `
-      <p>主要步驟點手牌的「打出」召喚精靈／配置據點／使用魔法。費用算法：</p>
+      <p>主要步驟點手牌再按操作面板的召喚／配置／使用。費用算法：</p>
       <p class="tut-formula">實際支出 ＝（費用 − 折抵）＋ 最低放置能量</p>
       <ul>
         <li><strong>折抵（軽減）</strong>：場上有同色卡，每張幫你少付 1 點（有上限）。先召喚便宜的同色精靈，後面的大卡就更便宜。</li>
@@ -78,7 +78,7 @@ export const TUTORIAL_PAGES = [
         <li><strong>第二主要</strong>：再召喚／調整場面（永恆賽沒有這步）。</li>
         <li><strong>結束</strong>：回合交給對手。</li>
       </ol>
-      <p>畫面上方會顯示目前步驟；不確定能做什麼時，教學提示條會告訴你。按「推進到下一步驟 ▶」往下走。</p>`,
+      <p>畫面上方會顯示目前步驟；不確定能做什麼時，教學提示條會告訴你。按右側橘色推進按鈕（「打完了，前往攻擊步驟 ▶」／「結束回合 ▶」）往下走。</p>`,
   },
   {
     title: '攻擊、攔截與疲勞',
@@ -99,7 +99,7 @@ export const TUTORIAL_PAGES = [
         <li>攔截宣告（或不攔截）</li>
         <li><strong>Flash B</strong>（攔截宣告後）→ 戰鬥結算</li>
       </ol>
-      <p>輪到你時可以用 Flash，或按「放棄 Flash 優先權」；雙方都放棄才往下走。不攔截就跳過 Flash B。</p>
+      <p>輪到你時可以用 Flash，或按「不用 Flash，繼續」；雙方都放棄才往下走。不攔截就跳過 Flash B。</p>
       <p><strong>爆發</strong>：主要步驟可把爆發卡覆蓋設置在爆發區（每回合 1 張），條件達成時（例如生命被打掉）會跳出發動提示，免費結算效果。</p>`,
   },
   {
@@ -122,29 +122,29 @@ export function stepHint(ctx) {
   if (ctx.flashPhase === 'preBlock' || ctx.flashPhase === 'postBlock') {
     const when = ctx.flashPhase === 'preBlock' ? '攔截宣告前' : '攔截宣告後';
     return ctx.isFlashPriority
-      ? `⚡ Flash 時機（${when}）：可以打手牌的 Flash 魔法／煌臨改變戰局，沒事就按「放棄 Flash 優先權」。`
+      ? `⚡ Flash 時機（${when}）：可以打手牌的 Flash 魔法／煌臨改變戰局，沒事就按「不用 Flash，繼續」。`
       : `⚡ Flash 時機（${when}）：等對手決定是否使用 Flash。`;
   }
   if (!ctx.isMyTurn) return '⏳ 對手回合：看對手怎麼出牌；他攻擊時你會被問要不要攔截，Flash 時機也會輪到你。';
   switch (ctx.step) {
-    case 'start': return '▶️ 開始步驟：確認牌庫還有牌，按「推進到下一步驟 ▶」。';
-    case 'core': return '🔵 Core 步驟：已從虛空補 1 點核心到儲備區，按「推進到下一步驟 ▶」。';
-    case 'draw': return '🃏 抽牌步驟：抽 1 張牌，按「推進到下一步驟 ▶」。';
-    case 'refresh': return '🔄 復甦步驟：你的精靈回復、棄核區核心回儲備區，按「推進到下一步驟 ▶」。';
+    case 'start': return '▶️ 開始步驟：確認牌庫還有牌，按右側推進按鈕。';
+    case 'core': return '🔵 Core 步驟：已從虛空補 1 點核心到儲備區，按右側推進按鈕。';
+    case 'draw': return '🃏 抽牌步驟：抽 1 張牌，按右側推進按鈕。';
+    case 'refresh': return '🔄 復甦步驟：你的精靈回復、棄核區核心回儲備區，按右側推進按鈕。';
     case 'main':
     case 'main2': {
       const label = ctx.step === 'main' ? '主要步驟' : '第二主要步驟';
       if (ctx.turnNumber === 1 && ctx.myFieldCount === 0) {
-        return `🟢 ${label}（先攻第一回合沒有攻擊步驟）：點手牌精靈的「打出」召喚，記得費用之外還要放最低能量；先召喚便宜的同色精靈，之後的卡有折抵。`;
+        return `🟢 ${label}（先攻第一回合沒有攻擊步驟）：點手牌精靈召喚，記得費用之外還要放最低能量；先召喚便宜的同色精靈，之後的卡有折抵。`;
       }
       if (!ctx.hasAffordableHand) return `🟢 ${label}：手牌現在都打不起（儲備 ${ctx.reserve} 點）。可以推進到攻擊步驟，或結束回合等核心累積。`;
-      return `🟢 ${label}：點手牌的「打出」召喚精靈／配置據點／使用魔法；同色精靈在場能折抵費用。留一點核心給 Flash 或爆發也很好。`;
+      return `🟢 ${label}：點手牌再按操作面板的召喚／配置／使用；同色精靈在場能折抵費用。留一點核心給 Flash 或爆發也很好。`;
     }
     case 'attack':
       return ctx.hasAttacker
-        ? '⚔️ 攻擊步驟：點下方「○○ 攻擊」宣告攻擊（召喚當回合也能打）。先看對手有沒有復甦中、BP 更高的精靈會攔截你；不想打就推進步驟。'
-        : '⚔️ 攻擊步驟：沒有可攻擊的精靈（都在疲勞或場上沒精靈），按「推進到下一步驟 ▶」。';
-    case 'end': return '⏹️ 結束步驟：按「推進到下一步驟 ▶」把回合交給對手。';
+        ? '⚔️ 攻擊步驟：點發光的精靈宣告攻擊（召喚當回合也能打）。先看對手有沒有復甦中、BP 更高的精靈會攔截你；不想打就推進步驟。'
+        : '⚔️ 攻擊步驟：沒有可攻擊的精靈（都在疲勞或場上沒精靈），按右側推進按鈕。';
+    case 'end': return '⏹️ 結束步驟：按右側推進按鈕把回合交給對手。';
     default: return null;
   }
 }

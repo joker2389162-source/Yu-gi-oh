@@ -2356,3 +2356,20 @@ body.in-battle .home-quick { display: none; }
 .battlefield .field--crowded .field-card{flex:1 1 0;min-width:0}
 .game-over-title{font-size:20px;font-weight:800;display:block;width:100%}
 .game-over-next{display:block;width:100%}
+
+/* 批次54：擁擠場面實際卡寬量測（--fc-controls-w 由 measuredCoreLayout 依視窗量測注入） */
+.battlefield .field .fc-core-controls:not(.fc-core-controls--collapsed){width:min(var(--fc-controls-w,248px),72vw);max-width:min(var(--fc-controls-w,248px),72vw)}
+.battlefield .field .field-card:has(.fc-core-controls:not(.fc-core-controls--collapsed)){margin-bottom:var(--fc-reserve-bottom,64px)}
+.story-guide{font-weight:700;margin:4px 0}
+
+/* 批次54 實測摩擦：結算面板不切按鈕、攻擊/Flash 面板不遮對手全場 */
+.battlefield .game-over{max-height:72dvh;overflow-y:auto;padding-bottom:calc(14px + env(safe-area-inset-bottom));box-sizing:border-box}
+.battlefield .game-over button{flex:0 1 auto}
+.bf-topstack{max-height:46dvh}
+.bf-dialogs{max-height:34dvh}
+.battlefield .flash-box,.battlefield .combat-box{background:rgba(20,16,8,.88);max-width:min(620px,94vw);margin-inline:auto}
+.attack-guide{display:flex;flex-wrap:wrap;gap:4px;justify-content:center}
+@media (orientation: portrait){
+  .battlefield--portrait .bf-dialogs{max-height:30dvh}
+  .battlefield--portrait .game-over{max-height:62dvh}
+}

@@ -474,6 +474,7 @@ function aiMainStepBasic(game, playerIdx, diff, rng, opts = {}) {
       .sort((a, b) => b.card.cost - a.card.cost);
     if (playable.length === 0) break;
     if (diff === 'easy' && played >= 1 && rng() < 0.1) break; // 簡單：有時提早收手（批次53 0.2→0.1）
+    if (diff === 'easy' && played >= 2 && rng() < 0.65) break; // 批次54：簡單展開節奏放慢（實測第5回合5隻壓垮新手）
     // 普通：打得起的最貴卡；簡單：隨機挑一張（次優）
     const choice = diff === 'easy'
       ? playable[Math.floor(rng() * playable.length)]

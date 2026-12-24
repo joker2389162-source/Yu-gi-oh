@@ -32,7 +32,8 @@ import { actionPrompt, handCardStatus, nextStepLabel, shouldAutoAdvance, isOpeni
 import { fanTransform, fanOverlap, lifeCrystals, shouldShowRotateOverlay, isPortraitViewport, logLine, opponentSummary, groupLogByTurn, isKeyLogEntry } from './battlefield.js';
 import { recordError, loadErrorLog, formatErrorLog } from './entryGuard.js'; // 批次47 入口稽核＋錯誤緩衝
 import { queueWaitState, fieldBadgeText } from './batch52Ux.js'; // 批次52 配對等待
-import { coreFieldLayout, shouldDeferRender, gameOverSummary, aiDifficultyGuide } from './batch53Ux.js'; // 批次53 擁擠版面/首次點擊/結算/難度說明
+import { shouldDeferRender, gameOverSummary, aiDifficultyGuide } from './batch53Ux.js'; // 批次53 首次點擊/結算/難度說明
+import { measuredCoreLayout, storyStageGuide, payBreakdown, attackerLabel, flashTargetGuide } from './batch54Ux.js'; // 批次54 實際卡寬量測/故事導覽
 import { openingModeFor, pendingStates, progressSignature, isStuck, renderSafely, stuckContext, attackPhaseGuide, costPreview } from './softLock.js'; // 批次45 防卡死＋46 線上/攻擊導引/費用預覽
 import { loadRank, applyRankResult, rankTierFor, rankResultText, RANK_WIN_POINTS, RANK_LOSS_POINTS } from '../../shared/engine/rank.js';
 import { preloadDeckArt, preloadStateArt } from './cardArtPreload.js';
@@ -134,7 +135,7 @@ function keywordLabel(k) {
 
 // 與引擎 Game.playCost 相同的計算（折抵後費用＋召喚最低放置能量），
 // 讓手牌的「打得起」灰階判斷跟引擎一致，不會出現按鈕亮著卻打不出去。
-function playCostTotal(card, me) {
+function playCostParts(card, me) {
   const isFieldCard = ['spirit', 'nexus', 'ultimate', 'brave'].includes(card.type);
   let minCores = 0;
   if (isFieldCard && Array.isArray(card.bpLevels) && card.bpLevels.length) {
@@ -150,8 +151,10 @@ function playCostTotal(card, me) {
     }).length;
     alleviation = Math.min(matching, card.costAlleviationCount || 1);
   }
-  return Math.max(0, card.cost - alleviation) + minCores;
+  const paidCost = Math.max(0, card.cost - alleviation);
+  return { paidCost, alleviation, minCores, total: paidCost + minCores };
 }
+function playCostTotal(card, me) { return playCostParts(card, me).total; }
 let dbRef = null;
 
 // AI 難度選擇（單機對電腦）：記在 localStorage，下次開啟沿用上次選擇。
@@ -779,13 +782,14 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
         <div class="story-detail">
           <div class="story-chapter">${escHtml(stage.chapter)}</div>
           <div class="story-title">${stageLabel}「${escHtml(stage.title)}」${cleared ? ' ✅ 已通關' : ''}</div>
+          <p class="story-guide" aria-live="polite">${escHtml(storyStageGuide({ stage, unlocked, cleared, isSide, stageNumber: isSide ? sideIdx + 1 : stageIdx + 1 }).statusText)}</p>
           <p class="story-intro">${escHtml(stage.intro)}</p>
           <p class="hint-small">對手：${escHtml(stage.opponentName)}（${escHtml(opponentDeck?.name || stage.opponentDeckId)}・AI ${STORY_DIFFICULTY_LABELS[stage.difficulty]}）<br>
           特殊條件：${escHtml(storySpecialText(stage))}<br>
           攻略提示：${escHtml(stage.hint)}${cleared?.turns ? `<br>最佳通關：${cleared.turns} 回合${cleared.deckName ? `・用「${escHtml(cleared.deckName)}」` : ''}` : ''}</p>
           <div class="daily-row">
             <label>我的出戰卡組 <select id="story-my-deck">${deckSelectOptions()}</select></label>
-            <button id="story-start-btn" type="button" ${unlocked ? '' : 'disabled'}>${unlocked ? `⚔️ 挑戰${stageLabel}` : '🔒 通關前一關後解鎖'}</button>
+            <button id="story-start-btn" type="button" ${unlocked ? '' : 'disabled'}>${escHtml(storyStageGuide({ stage, unlocked, cleared, isSide, stageNumber: isSide ? sideIdx + 1 : stageIdx + 1 }).ctaText)}</button>
           </div>
           <div id="story-status" class="deck-status"></div>
         </div>`;
@@ -3672,10 +3676,10 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
   // 回傳 Promise<null=自動|false=取消|[{uid,count}]>，引擎/伺服器再驗證。
   function promptPaySources(me, card) {
     if (!me || !card) return Promise.resolve(null);
-    const minCores = ['spirit', 'nexus', 'ultimate', 'brave'].includes(card.type)
-      ? (card.bpLevels?.[0]?.cores || 0) : 0;
-    const total = (card.cost || 0) + minCores;
+    const parts = playCostParts(card, me); // 批次54：含同色折抵，舊版用未折抵費用誤判不足
+    const total = parts.total;
     const need = total - (me.reserve || 0);
+    const breakdown = payBreakdown({ cost: card.cost || 0, alleviation: parts.alleviation, minCores: parts.minCores, reserve: me.reserve || 0 });
     if (need <= 0) return Promise.resolve(null);
     const sources = (me.field || [])
       .map((c) => {
@@ -3695,7 +3699,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
         const pickedTotal = sources.reduce((sum, x) => sum + x.picked, 0);
         overlay.innerHTML = `<div class="pay-source-panel">
           <h3>◆ 選擇付費來源</h3>
-          <p>儲備核心不足，還需從場上支付 <strong>${need}</strong> 顆（已選 ${pickedTotal}/${need}）。點 +/- 指定每張卡出幾顆（保留最低 Lv 核心）。</p>
+          <p>${escHtml(breakdown.text)}（已選 ${pickedTotal}/${need}）。點 +/- 指定每張卡出幾顆（保留最低 Lv 核心）。</p>
           ${sources.map((x, j) => `<div class="pay-source-row">
             <span class="pay-source-name">${escHtml(safeCard(db,x.c.cardId).nameZh || safeCard(db,x.c.cardId).name)}（可付 ${x.excess}）</span>
             <button type="button" class="pay-source-btn" data-j="${j}" data-d="-1" ${x.picked <= 0 ? 'disabled' : ''} aria-label="減少">−</button>
@@ -3902,7 +3906,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
       });
       handSheetHtml = `<div class="hand-sheet" role="dialog" aria-label="手牌操作">
         <div class="hand-sheet-head"><strong>${escHtml(card.nameZh || card.name)}</strong>
-          <span>${escHtml(costPreview({ cost: card.cost, costTotal, reserve: me.reserve }).text)}${card.bp != null ? ` ・ BP ${card.bp}` : ''} ${colorBadgesHtml(card.colors)}</span>
+          <span>${escHtml(costPreview({ cost: card.cost, costTotal, reserve: me.reserve, minCores: playCostParts(card, me).minCores }).text)}${card.bp != null ? ` ・ BP ${card.bp}` : ''} ${colorBadgesHtml(card.colors)}</span>
           <button type="button" id="hand-sheet-close" aria-label="關閉">✕</button></div>
         ${status.playable ? '' : `<div class="hc-reason">${escHtml(status.reason)}</div>`}
         <div class="hand-sheet-actions">${handActionsHtml(card, selHand.index, status)}</div>
@@ -4007,7 +4011,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
       }
       // kind === 'target'（既有行為；無 kind 的舊狀態也走這裡）
       return `<div class="effect-choice-box" role="dialog" aria-label="效果目標選擇">
-            <p>✨ 「${escHtml(sourceName)}」效果（${escHtml(actionLabel)}）：點一個目標（還需選 ${remaining} 個）</p>
+            <p>${escHtml(state.pendingAttack ? flashTargetGuide({ sourceName, remaining }) : `✨ 「${sourceName}」效果（${actionLabel}）：點一個目標（還需選 ${remaining} 個）`)}</p>
             ${candidates.map((c) => `<button type="button" class="effect-choice-btn" data-key="${escHtml(c.key)}">${c.ownerIdx != null ? (c.ownerIdx === ctx.viewer ? '自己・' : '對手・') : ''}${escHtml((safeCard(db,c.cardId)?.nameZh || safeCard(db,c.cardId)?.name) || c.cardId || c.key)}${c.hostCardId ? `（合體於「${escHtml(safeCard(db,c.hostCardId)?.nameZh || safeCard(db,c.hostCardId)?.name || c.hostCardId)}」）` : ''}${c.bp != null ? `（BP ${c.bp}）` : ''}${c.cores != null ? ` ◆${c.cores}` : ''}${c.exhausted ? ' 疲勞中' : ''}${effectZoneLabel(c, ctx.viewer)}</button>`).join('')}
             ${pending.optional ? '<button type="button" id="skip-effect-btn">不發動這個效果</button>' : ''}
           </div>`;
@@ -4026,8 +4030,8 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
         <div class="sr-only" role="status" aria-live="polite" aria-atomic="true">${escHtml(boardAriaSummary(state, { viewer: ctx.viewer, prompt, stepLabel: STEP_PLAIN_LABELS[state.step] || STEP_LABELS[state.step] || '' }))}</div>
         <div class="bf-field" aria-label="戰場">
           <div class="bf-emblem" aria-hidden="true">BS</div>
-          <div class="bf-half bf-half--opp"><div class="field ${coreFieldLayout(opp.field.length).className}" data-field-count="${opp.field.length}">${renderField(opp, 'opp')}</div></div>
-          <div class="bf-half bf-half--me"><div class="field ${coreFieldLayout(me.field.length).className}" data-field-count="${me.field.length}">${renderField(me, 'me')}</div></div>
+          ${(() => { const vw = typeof window !== 'undefined' ? window.innerWidth : 390; const vh = typeof window !== 'undefined' ? window.innerHeight : 844; const lo = measuredCoreLayout({ count: opp.field.length, viewportW: vw, viewportH: vh }); const lm = measuredCoreLayout({ count: me.field.length, viewportW: vw, viewportH: vh }); return `<div class="bf-half bf-half--opp"><div class="field ${lo.className}" data-field-count="${opp.field.length}" data-card-width="${lo.cardWidthPx}" style="--fc-controls-w:${lo.controlsWidthPx}px;--fc-reserve-bottom:${lo.reserveBottomPx}px">${renderField(opp, 'opp')}</div></div>
+          <div class="bf-half bf-half--me"><div class="field ${lm.className}" data-field-count="${me.field.length}" data-card-width="${lm.cardWidthPx}" style="--fc-controls-w:${lm.controlsWidthPx}px;--fc-reserve-bottom:${lm.reserveBottomPx}px">${renderField(me, 'me')}</div></div>`; })()}
         </div>
 
         <div class="bf-opp-summary" role="status" aria-label="對手資訊">${opponentSummary(opp).map((s) => `<span class="bf-opp-stat" title="對手${s.label}">${s.icon} ${s.label} <strong>${s.value}</strong></span>`).join('')}</div>
@@ -4044,11 +4048,11 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
           <div class="bf-turn-chip">第 ${state.turnNumber} 回合・${STEP_PLAIN_LABELS[state.step] || STEP_LABELS[state.step]}・${ctx.spectator ? `${escHtml(playerName(state.activePlayerIndex))} 的回合` : state.activePlayerIndex === ctx.viewer ? '你的回合' : '對手回合'}${ctx.playerNames ? `・${escHtml(playerName(0))} vs ${escHtml(playerName(1))}` : ''}${ctx.spectatorCount ? `・👀 觀戰 ${ctx.spectatorCount} 人` : ''}${ctx.aiDifficultyLabel ? `・電腦：${ctx.aiDifficultyLabel}` : ''}${roomCode ? `・房號 ${roomCode}` : ''}</div>
           ${ctx.matchTimer ? `<div id="match-timer-chip" class="match-timer-chip${ctx.matchTimer.slowLevel === 1 ? ' match-timer-chip--slow' : ctx.matchTimer.slowLevel >= 2 ? ' match-timer-chip--very-slow' : ''}" role="timer" aria-label="對局計時（雙方累計思考時間與本回合時間）">${escHtml(ctx.matchTimer.chipText)}</div>
           <div id="match-slow-banner" class="match-slow-banner${ctx.matchTimer.reminder ? '' : ' match-slow-banner--hidden'}${ctx.matchTimer.reminder?.level >= 2 ? ' match-slow-banner--strong' : ''}" role="status"><span id="match-slow-text">${escHtml(ctx.matchTimer.reminder?.text || '')}</span><button type="button" id="match-slow-dismiss">知道了</button></div>` : ''}
-          ${ctx.opponentThinking ? '<div class="opp-thinking" role="status">⏳ 對手思考中<span class="opp-thinking-dots" aria-hidden="true"><span>.</span><span>.</span><span>.</span></span></div>' : ''}
-          ${prompt ? `<div class="action-prompt bf-prompt" role="status">${prompt}</div>` : ''}
-          ${ctx.autoMsg ? `<div class="auto-step-msg bf-automsg">${escHtml(ctx.autoMsg)}</div>` : ''}
-          ${ctx.coreFeedback ? `<div class="core-feedback bf-core-feedback" role="status" aria-live="polite">${escHtml(ctx.coreFeedback)}</div>` : ''}
-          ${summary && !state.pendingAttack ? `<div class="combat-summary bf-summary">${escHtml(summary)}</div>` : ''}
+          ${state.winner === null && ctx.opponentThinking ? '<div class="opp-thinking" role="status">⏳ 對手思考中<span class="opp-thinking-dots" aria-hidden="true"><span>.</span><span>.</span><span>.</span></span></div>' : ''}
+          ${state.winner === null && prompt ? `<div class="action-prompt bf-prompt" role="status">${prompt}</div>` : ''}
+          ${state.winner === null && ctx.autoMsg ? `<div class="auto-step-msg bf-automsg">${escHtml(ctx.autoMsg)}</div>` : ''}
+          ${state.winner === null && ctx.coreFeedback ? `<div class="core-feedback bf-core-feedback" role="status" aria-live="polite">${escHtml(ctx.coreFeedback)}</div>` : ''}
+          ${state.winner === null && summary && !state.pendingAttack ? `<div class="combat-summary bf-summary">${escHtml(summary)}</div>` : ''}
         </div>
 
         <div class="bf-dialogs">
@@ -4088,7 +4092,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
           ${ctx.canChangeDeck ? '<button id="change-deck-btn" type="button">🃏 換預組再戰</button>' : ''}
           <button id="quit-btn-2" type="button">回到對戰選單</button>
         </div>` : ''}
-        ${ctx.tutorialHint && !ctx.mission && ctx.tutorialHint !== prompt ? `<div class="tutorial-hint-bar"><span>${ctx.tutorialHint}</span><button id="tutorial-hint-close" type="button" title="關閉提示">✕</button></div>` : ''}
+        ${state.winner === null && ctx.tutorialHint && !ctx.mission && ctx.tutorialHint !== prompt ? `<div class="tutorial-hint-bar"><span>${ctx.tutorialHint}</span><button id="tutorial-hint-close" type="button" title="關閉提示">✕</button></div>` : ''}
 
         ${state.pendingAttack && ['preBlock', 'postBlock'].includes(state.pendingAttack.flashPhase) ? `
           <div class="flash-box">
@@ -4101,7 +4105,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
 
         ${state.pendingAttack ? `
           <div class="combat-box">
-            ⚔️ ${state.activePlayerIndex === ctx.viewer ? '你的' : '對手的'}「${attackerCard ? escHtml(attackerCard.nameZh || attackerCard.name) : ''}」（BP ${attackerInst?.bp ?? ''}）攻擊中！
+            ⚔️ ${state.activePlayerIndex === ctx.viewer ? '你的' : '對手的'}「${escHtml(attackerLabel(attackerCard))}」（BP ${attackerInst?.bp ?? ''}）攻擊中！
             ${(() => { const guide = attackPhaseGuide(state.pendingAttack); return guide ? `<div class="attack-guide" aria-label="攻擊流程進度">${guide.steps.map((st) => `<span class="attack-guide-step attack-guide-step--${st.state}">${st.state === 'done' ? '✓' : st.state === 'current' ? '▶' : '・'}${st.label}</span>`).join('')}<div class="hint-small">${escHtml(guide.hint)}</div></div>` : ''; })()}
             ${ctx.isBlockDecision ? `
               <div class="block-choices">
@@ -4283,7 +4287,11 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
     });
     root.querySelectorAll('.mulligan-btn').forEach((b) => b.addEventListener('click', () => cb.onMulligan?.(b.dataset.redraw === '1')));
     root.querySelectorAll('.rps-btn,.mulligan-btn,.coin-btn,.first-choice-btn').forEach((b) => b.addEventListener('pointerdown', () => b.classList.add('btn--pressed')));
-    root.querySelectorAll('.rps-btn').forEach((b) => b.addEventListener('click', () => cb.onRps?.(b.dataset.rps)));
+    root.querySelectorAll('.rps-btn').forEach((b) => b.addEventListener('click', () => {
+      root.querySelectorAll('.rps-btn,.coin-btn').forEach((x) => { x.disabled = true; });
+      b.classList.add('btn--pressed'); b.textContent += '（已出招…）'; // 批次54：第一次出招即時回饋
+      cb.onRps?.(b.dataset.rps);
+    }));
     root.querySelector('.coin-btn')?.addEventListener('click', () => cb.onCoinToss?.());
     root.querySelectorAll('.first-choice-btn').forEach((b) => b.addEventListener('click', () => cb.onChooseFirst?.(b.dataset.first)));
     root.querySelector('#quit-btn-2')?.addEventListener('click', (e) => guardStart(e.currentTarget, () => cb.onQuit(), '⏳ 回選單…')); // 批次50 防連點
@@ -4373,7 +4381,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
           ? null : { index: idx, cardId: el.dataset.cardId };
         el.classList.toggle('hand-card--selected', !!selectedHand); // 即時回饋先畫
         cb.onSelectHand?.(); // 引導教學「看手牌」事件（線上對局未提供此 cb）
-        requestAnimationFrame(() => renderBoard());
+        renderBoard(); // 批次54：同步重繪開面板，不等 rAF（首次點擊浮起不開面板）
       });
     });
     root.querySelector('#tutorial-hint-close')?.addEventListener('click', () => { setPref('bs_hints_on', false); cb.onCloseTutorialHint?.(); renderBoard(); });
