@@ -32,6 +32,7 @@ import { actionPrompt, handCardStatus, nextStepLabel, shouldAutoAdvance, isOpeni
 import { fanTransform, fanOverlap, lifeCrystals, shouldShowRotateOverlay, isPortraitViewport, logLine, opponentSummary, groupLogByTurn, isKeyLogEntry } from './battlefield.js';
 import { recordError, loadErrorLog, formatErrorLog } from './entryGuard.js'; // 批次47 入口稽核＋錯誤緩衝
 import { queueWaitState, fieldBadgeText } from './batch52Ux.js'; // 批次52 配對等待
+import { coreFieldLayout, shouldDeferRender, gameOverSummary, aiDifficultyGuide } from './batch53Ux.js'; // 批次53 擁擠版面/首次點擊/結算/難度說明
 import { openingModeFor, pendingStates, progressSignature, isStuck, renderSafely, stuckContext, attackPhaseGuide, costPreview } from './softLock.js'; // 批次45 防卡死＋46 線上/攻擊導引/費用預覽
 import { loadRank, applyRankResult, rankTierFor, rankResultText, RANK_WIN_POINTS, RANK_LOSS_POINTS } from '../../shared/engine/rank.js';
 import { preloadDeckArt, preloadStateArt } from './cardArtPreload.js';
@@ -155,11 +156,7 @@ let dbRef = null;
 
 // AI 難度選擇（單機對電腦）：記在 localStorage，下次開啟沿用上次選擇。
 const AI_DIFFICULTY_KEY = 'bs_ai_difficulty';
-const AI_DIFFICULTY_DESCRIPTIONS = {
-  easy: '放水：隨機出牌、少用 Flash、攔截不精準，適合新手練習',
-  normal: '原本強度：正常出牌與攻擊',
-  hard: '規劃折抵、保留 Flash 核心、計算交換與致命，適合挑戰',
-};
+const AI_DIFFICULTY_DESCRIPTIONS = { easy: aiDifficultyGuide('easy'), normal: aiDifficultyGuide('normal'), hard: aiDifficultyGuide('hard') }; // 批次53 難度說明單一來源
 function storedAiDifficulty() {
   try {
     const v = localStorage.getItem(AI_DIFFICULTY_KEY);
@@ -211,6 +208,16 @@ function defaultAiDifficulty() {
 export function initPlayTab({ db, deckStore, startersData }) {
   dbRef = db;
   const root = document.getElementById('tab-play');
+  // 批次53 首次點擊根因：pointerdown→click 間 renderBoard 整批換節點，
+  // 原節點移除使 click 不派發。按下期間延後非強制 render，pointerup 後補繪。
+  let pointerDownAt = null; let deferredRender = false;
+  root.addEventListener('pointerdown', () => { pointerDownAt = Date.now(); }, true);
+  const endPointer = () => {
+    pointerDownAt = null;
+    if (deferredRender) setTimeout(() => { if (deferredRender && match) renderBoard({ force: true }); }, 80);
+  };
+  root.addEventListener('pointerup', endPointer, true);
+  root.addEventListener('pointercancel', endPointer, true);
   let match = null; // { kind:'local', game, mode, aiIndex } | { kind:'online', net }
   // 線上對局計時器（批次20）：client 端由 state 推導，不需 server 廣播。
   let onlineTimer = null;
@@ -1921,8 +1928,10 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
     return g.activePlayerIndex;
   }
 
-  function renderBoard() {
+  function renderBoard(opts = {}) {
     if (!match) return;
+    if (shouldDeferRender({ pointerDownAt, force: !!opts.force })) { deferredRender = true; return false; }
+    deferredRender = false;
     document.body.classList.add('in-battle');
     // 批次45 錯誤邊界：render 例外不白屏，顯示可恢復面板（重試/回選單）。
     const res = renderSafely(() => {
@@ -4017,8 +4026,8 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
         <div class="sr-only" role="status" aria-live="polite" aria-atomic="true">${escHtml(boardAriaSummary(state, { viewer: ctx.viewer, prompt, stepLabel: STEP_PLAIN_LABELS[state.step] || STEP_LABELS[state.step] || '' }))}</div>
         <div class="bf-field" aria-label="戰場">
           <div class="bf-emblem" aria-hidden="true">BS</div>
-          <div class="bf-half bf-half--opp"><div class="field">${renderField(opp, 'opp')}</div></div>
-          <div class="bf-half bf-half--me"><div class="field">${renderField(me, 'me')}</div></div>
+          <div class="bf-half bf-half--opp"><div class="field ${coreFieldLayout(opp.field.length).className}" data-field-count="${opp.field.length}">${renderField(opp, 'opp')}</div></div>
+          <div class="bf-half bf-half--me"><div class="field ${coreFieldLayout(me.field.length).className}" data-field-count="${me.field.length}">${renderField(me, 'me')}</div></div>
         </div>
 
         <div class="bf-opp-summary" role="status" aria-label="對手資訊">${opponentSummary(opp).map((s) => `<span class="bf-opp-stat" title="對手${s.label}">${s.icon} ${s.label} <strong>${s.value}</strong></span>`).join('')}</div>
@@ -4066,8 +4075,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
             : '<p>🃏 等待對手決定是否重抽手牌…</p>'}
         </div>` : ''}
         ${state.winner !== null ? `<div class="game-over${fx?.diff.winnerChanged ? ' game-over--pop' : ''}" role="alert">
-          <span>${state.winner === 'draw' ? '🤝 對局結束，平手！' : `🏆 對局結束，${ctx.spectator || ctx.playerNames ? escHtml(playerName(state.winner)) : state.winner === ctx.viewer ? '你' : '對手'}獲勝！`}</span>
-          ${ctx.winnerReason ? `<span class="game-over-reason">勝負原因：${escHtml(ctx.winnerReason)}・雙方生命 ${state.players[0].life} : ${state.players[1].life}・第 ${state.turnNumber} 回合</span>` : ''}
+          ${(() => { const sum = gameOverSummary({ winner: state.winner, viewer: ctx.viewer, spectator: ctx.spectator, winnerReason: ctx.winnerReason, life: [state.players[0].life, state.players[1].life], turnNumber: state.turnNumber, playerNames: ctx.playerNames ? [playerName(0), playerName(1)] : null }); return `<span class="game-over-title">${escHtml(sum.title)}</span>${sum.detail ? `<span class="game-over-reason">${escHtml(sum.detail)}</span>` : ''}<span class="game-over-extra game-over-next">${escHtml(sum.nextHint)}</span>`; })()}
           ${ctx.resultSummary ? `<span class="game-over-extra">${escHtml(ctx.resultSummary)}</span>` : ''}
           ${ctx.gameOverExtra ? `<span class="game-over-extra">${escHtml(ctx.gameOverExtra)}</span>` : ''}
           ${(() => { const ga = gameOverActions({ mode: ctx.mode, rematchState: ctx.rematchState, canChangeDeck: ctx.canChangeDeck, spectator: ctx.spectator }); return `<span class="game-over-extra game-over-hint">${escHtml(GAME_OVER_HINT)}</span><span class="game-over-primary" data-primary="${ga.primary}"></span>`; })()}
@@ -4425,7 +4433,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
     });
     // 批次27：核心自由移動按鈕（主要步驟）。
     root.querySelectorAll('.core-expand-btn').forEach((btn) => {
-      btn.addEventListener('click', (e) => { e.stopPropagation(); coreExpandedUids.add(btn.dataset.uid); renderBoard(); });
+      btn.addEventListener('click', (e) => { e.stopPropagation(); coreExpandedUids.clear(); coreExpandedUids.add(btn.dataset.uid); renderBoard(); }); // 批次53 同時只展開一張，擁擠場面不互相重疊
     });
     root.querySelectorAll('.core-collapse-btn').forEach((btn) => {
       btn.addEventListener('click', (e) => { e.stopPropagation(); coreExpandedUids.delete(btn.dataset.uid); renderBoard(); });

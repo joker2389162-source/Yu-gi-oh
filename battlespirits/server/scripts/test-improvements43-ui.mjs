@@ -11,8 +11,8 @@ import {
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const read = (f) => readFileSync(join(__dirname, '../..', f), 'utf-8');
 let n = 0; const ok = (name) => { n++; console.log('ok -', name); };
-assert.equal(APP_VERSION, 'v54-improvements52'); ok('版本號 v46-improvements44');
-assert.match(read('client/sw.js'), /bs-shell-v54/); ok('SW v45');
+assert.equal(APP_VERSION, 'v55-improvements53'); ok('版本號 v46-improvements44');
+assert.match(read('client/sw.js'), /bs-shell-v55/); ok('SW v45');
 assert.ok(read('client/sw.js').includes('resumeSlots.js')); ok('SW 預快取 resumeSlots');
 
 // 1 同條款雙破壞
@@ -59,7 +59,7 @@ assert.ok(read('client/sw.js').includes('resumeSlots.js')); ok('SW 預快取 res
   const play = read('client/js/playUI.js');
   const game = read('shared/engine/game.js');
   assert.ok(game.includes('winnerReason') && game.includes('對手投降'), '引擎 winnerReason');
-  assert.ok(play.includes('勝負原因') && play.includes('resultSummary'), '結算原因＋戰績變化');
+  assert.ok((play.includes('勝負原因') || read('client/js/batch53Ux.js').includes('勝負原因')) && play.includes('resultSummary'), '結算原因＋戰績變化'); // 批次53 結算摘要抽至 batch53Ux
   assert.ok(play.includes('change-deck-btn') && play.includes('換預組再戰'), '換預組入口');
   assert.ok(play.includes('rematch-btn'), '再來一場入口保留');
   ok('結算畫面（原因/戰績/再來一場/換預組）');

@@ -311,7 +311,7 @@ function aiSoulMirageManifest(game, playerIdx, diff, rng, actions) {
   try {
     const p0 = game._p(playerIdx);
     for (const soul of [...p0.soulStateZone]) {
-      if (diff === 'easy' && rng() < 0.3) continue; // 簡單：有時忘記復活
+      if (diff === 'easy' && rng() < 0.2) continue; // 簡單：有時忘記復活（批次53 0.3→0.2）
       const targets = [...p0.field].sort((a, b) => game.effectiveBp(b) - game.effectiveBp(a));
       let done = false;
       for (const target of targets) {
@@ -348,7 +348,7 @@ function aiBraveCombine(game, playerIdx, diff, rng, actions) {
   for (const braveInst of [...game._p(playerIdx).field]) {
     const braveCard = game.db.getCard(braveInst.cardId);
     if (braveCard.type !== 'brave') continue;
-    if (diff === 'easy' && rng() < 0.4) continue; // 簡單：有時忘記合體
+    if (diff === 'easy' && rng() < 0.25) continue; // 簡單：有時忘記合體（批次53 0.4→0.25）
     let hosts = game._p(playerIdx).field
       .filter((c) => c.uid !== braveInst.uid && game.canBrave(braveCard, c) && game._braveCapacity(c, braveCard));
     if (!hosts.length) continue;
@@ -379,7 +379,7 @@ function aiBraveCombine(game, playerIdx, diff, rng, actions) {
 function aiKourin(game, playerIdx, diff, rng, actions) {
   try {
     const pNow = game._p(playerIdx);
-    if (diff === 'easy' && rng() < 0.5) return; // 簡單：有時不用煌臨
+    if (diff === 'easy' && rng() < 0.35) return; // 簡單：有時不用煌臨（批次53 0.5→0.35）
     const kourinCards = handCards(game, playerIdx)
       .filter(({ card }) => /煌臨/.test(card.text || ''));
     if (!kourinCards.length || pNow.reserve < 1) return;
@@ -426,7 +426,7 @@ function burstSetScore(game, card) {
 
 function aiSetBurst(game, playerIdx, diff, rng, actions) {
   if (game.burstSetThisTurn >= 1) return;
-  if (diff === 'easy' && rng() < 0.5) return; // 簡單：有時忘記設置爆發
+  if (diff === 'easy' && rng() < 0.35) return; // 簡單：有時忘記設置爆發（批次53 0.5→0.35）
   const candidates = handCards(game, playerIdx)
     .filter(({ card }) => card.burst || parseCardEffects(card).some((c) => c.kind === 'burst'));
   if (!candidates.length) return;
@@ -473,7 +473,7 @@ function aiMainStepBasic(game, playerIdx, diff, rng, opts = {}) {
       .filter(({ card, cardId }) => ['spirit', 'nexus', 'brave'].includes(card.type) && !failed.has(cardId))
       .sort((a, b) => b.card.cost - a.card.cost);
     if (playable.length === 0) break;
-    if (diff === 'easy' && played >= 1 && rng() < 0.2) break; // 簡單：有時提早收手
+    if (diff === 'easy' && played >= 1 && rng() < 0.1) break; // 簡單：有時提早收手（批次53 0.2→0.1）
     // 普通：打得起的最貴卡；簡單：隨機挑一張（次優）
     const choice = diff === 'easy'
       ? playable[Math.floor(rng() * playable.length)]
@@ -523,7 +523,7 @@ function aiMainStepBasic(game, playerIdx, diff, rng, opts = {}) {
     const playableMagic = affordableHandCards(game, playerIdx)
       .filter(({ card, cardId }) => card.type === 'magic' && !failed.has(cardId));
     if (playableMagic.length === 0) break;
-    if (diff === 'easy' && rng() < 0.3) break; // 簡單：有時留著魔法不用
+    if (diff === 'easy' && rng() < 0.2) break; // 簡單：有時留著魔法不用（批次53 0.3→0.2）
     const choice = diff === 'easy'
       ? playableMagic[Math.floor(rng() * playableMagic.length)]
       : playableMagic[0];
@@ -1362,7 +1362,7 @@ export function aiDecideBurstActivation(game, playerIdx, availableUids, difficul
   for (const uid of availableUids || []) {
     const burstInst = game._p(playerIdx).burstZone.find((b) => b.uid === uid);
     if (!burstInst) continue;
-    if (diff === 'easy' && rng() < 0.5) continue; // 簡單：有時不發動
+    if (diff === 'easy' && rng() < 0.35) continue; // 簡單：有時不發動（批次53 0.5→0.35）
     if (diff === 'hard') {
       // 困難：效果有實質收益才發動；解析不到收益的留著等下次觸發
       const card = game.db.getCard(burstInst.cardId);

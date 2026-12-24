@@ -2346,3 +2346,13 @@ body.in-battle .home-quick { display: none; }
 .bf-dialogs .effect-choice-box{max-width:100%;box-sizing:border-box;overflow-wrap:anywhere}
 .effect-choice-box button{white-space:normal;overflow-wrap:anywhere}
 .bf-menu-version{padding:4px 8px;opacity:.85}
+
+/* 批次53：核心展開列多卡擁擠分級＋結算摘要 */
+.battlefield .field--crowded .fc-core-controls:not(.fc-core-controls--collapsed){width:min(208px,64vw);max-width:min(208px,64vw)}
+.battlefield .field--crowded .field-card:has(.fc-core-controls:not(.fc-core-controls--collapsed)){margin-bottom:88px}
+.battlefield .field--dense .fc-core-controls:not(.fc-core-controls--collapsed){width:min(176px,56vw);max-width:min(176px,56vw);bottom:-78px}
+.battlefield .field--dense .field-card:has(.fc-core-controls:not(.fc-core-controls--collapsed)){margin-bottom:104px}
+.battlefield .field--dense .field-card{flex:1 1 0;min-width:0}
+.battlefield .field--crowded .field-card{flex:1 1 0;min-width:0}
+.game-over-title{font-size:20px;font-weight:800;display:block;width:100%}
+.game-over-next{display:block;width:100%}
