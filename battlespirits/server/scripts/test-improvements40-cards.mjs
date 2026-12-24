@@ -11,7 +11,7 @@ const dataDir = join(__dirname, '../../shared/data');
 const load = (f) => JSON.parse(readFileSync(join(dataDir, f), 'utf-8'));
 const read = (f) => readFileSync(join(__dirname, '../..', f), 'utf-8');
 let n = 0; const ok = (name) => { n++; console.log('ok -', name); };
-assert.equal(APP_VERSION, 'v42-improvements40'); ok('版本號 v42-improvements40');
+assert.equal(APP_VERSION, 'v43-improvements41'); ok('版本號 v43-improvements41');
 
 const ov = load('block-icon-overrides.json');
 const allCards = [...load('cards.json').cards, ...load('cards-supplement.json').cards];
@@ -55,9 +55,9 @@ assert.equal(db3.applyBlockIconOverrides({ icons: { 'TEST-BG': '<A>' }, empty: [
 assert.equal(db3.getCard('TEST-BG').blockIcon, '<A>');
 assert.equal(db3.isCardLegal('TEST-BG', 'standard'), true);
 ok('背景套用 blockIcon 覆寫');
-// 接線：server/client 載入覆寫檔、SW v42
+// 接線：server/client 載入覆寫檔、SW v43
 assert.match(read('server/src/index.js'), /block-icon-overrides\.json/);
 assert.match(read('client/js/dataLoader.js'), /applyBlockIconOverrides/);
-assert.match(read('client/sw.js'), /bs-shell-v42/);
-ok('server/client 接線與 SW v42');
+assert.match(read('client/sw.js'), /bs-shell-v43/);
+ok('server/client 接線與 SW v43');
 console.log(`test-improvements40-cards: ${n} groups passed`);

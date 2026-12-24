@@ -22,11 +22,20 @@ export const COLOR_NAMES = {
   red: '赤', blue: '藍', green: '綠', yellow: '黃', purple: '紫', white: '白',
 };
 
+// 批次41：對戰動畫/AI 演出速度。normal=完整演出、fast=加速、off=跳過
+// （AI 回合同步結算、CSS 動畫關閉）。舊設定無此欄位預設 normal。
+export const ANIM_SPEEDS = {
+  normal: { label: '標準', fxScale: 1, aiBeatMs: 620 },
+  fast: { label: '快速', fxScale: 0.45, aiBeatMs: 220 },
+  off: { label: '關閉', fxScale: 0, aiBeatMs: 0 },
+};
+
 export function sanitizeAccessibility(raw) {
   const obj = raw && typeof raw === 'object' ? raw : {};
   return {
     fontSize: FONT_SIZES[obj.fontSize] ? obj.fontSize : 'medium',
     colorblind: obj.colorblind === true,
+    animSpeed: ANIM_SPEEDS[obj.animSpeed] ? obj.animSpeed : 'normal',
   };
 }
 
@@ -67,7 +76,9 @@ export function applyAccessibility(settings, doc = typeof document !== 'undefine
     const root = doc.documentElement;
     root.dataset.fontSize = clean.fontSize;
     root.dataset.colorblind = clean.colorblind ? 'on' : 'off';
+    root.dataset.animSpeed = clean.animSpeed;
     root.style?.setProperty?.('--font-scale', String(FONT_SIZES[clean.fontSize].scale));
+    root.style?.setProperty?.('--fx-scale', String(ANIM_SPEEDS[clean.animSpeed].fxScale));
   }
   return clean;
 }
@@ -109,17 +120,21 @@ export function initAccessibility({ doc = typeof document !== 'undefined' ? docu
   let settings = applyAccessibility(loadAccessibility(storage), doc);
   const fontSel = doc?.getElementById?.('a11y-font-size');
   const colorChk = doc?.getElementById?.('a11y-colorblind');
+  const animSel = doc?.getElementById?.('a11y-anim-speed');
   if (fontSel) fontSel.value = settings.fontSize;
   if (colorChk) colorChk.checked = settings.colorblind;
+  if (animSel) animSel.value = settings.animSpeed;
   const update = (patch) => {
     settings = applyAccessibility(saveAccessibility({ ...settings, ...patch }, storage), doc);
     if (fontSel) fontSel.value = settings.fontSize;
     if (colorChk) colorChk.checked = settings.colorblind;
+    if (animSel) animSel.value = settings.animSpeed;
     onChange?.(settings);
     return settings;
   };
   fontSel?.addEventListener?.('change', () => update({ fontSize: fontSel.value }));
   colorChk?.addEventListener?.('change', () => update({ colorblind: colorChk.checked === true }));
+  animSel?.addEventListener?.('change', () => update({ animSpeed: animSel.value }));
   return { getSettings: () => settings, update };
 }
 

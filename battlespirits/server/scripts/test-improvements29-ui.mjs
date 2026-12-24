@@ -119,7 +119,7 @@ for (const needle of [
   ok(playUi.includes(needle), `playUI 接線含 ${needle}`);
 }
 // AI 驅動：pendingEffectChoice 存在時不驅動 AI（runAiUntilBlocked 守衛）
-ok(/if \(g\.pendingEffectChoice\) return; \/\/ 批次29/.test(playUi),
+ok(/if \(g\.pendingEffectChoice\) return false; \/\/ 等待人類效果選擇/.test(playUi),
   'runAiUntilBlocked 在效果選擇等待中不驅動 AI');
 ok(playUi.includes('if (lm.mode === \'pve\' && !g.pendingEffectChoice) driveAiFlash()'),
   'Flash 驅動同樣避開效果選擇等待');

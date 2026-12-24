@@ -6,7 +6,7 @@ export function demoCardVisible(card, { showDemo = false, setFilter = 'all' } = 
   if (!isDemoCard(card)) return true;
   return showDemo || String(setFilter).startsWith('DEMO');
 }
-import { loadFavoriteCardIdSet, toggleFavoriteCard, loadNickname } from './profile.js';
+import { loadFavoriteCardIdSet, toggleFavoriteCard, loadNickname } from './profileCore.js'; // 批次41 首屏輕量
 import { RARITY_GROUPS, rarityGroupOf, loadOwnedIds, toggleOwned, collectionProgress, collectionScore } from './collection.js';
 import {
   collectStarterArtPack, loadOfflineArtPackState, startOfflineArtPackDownload,
@@ -168,7 +168,7 @@ export function initCardsTab({ db, setsData, startersData, getEditingDeckId, dec
       <p class="hint-small adv-filter-note">效果關鍵字與上方搜尋、種類／顏色／稀有度等篩選同時生效（疊加）。BP 範圍啟動後，無 BP 的卡（多數 Magic／Nexus）不會列出；上限拉到最右代表「以上不限」。</p>
     </div>
     <div class="offline-art-pack" id="offline-art-pack"></div>
-    <p class="hint" id="card-count-hint">點卡快速加入目前編輯的卡組，長按（或右鍵）放大看效果，點卡片右上角 ☆ 收藏愛用卡（隨同步碼備份）。要加入卡組請先到「卡組編輯」分頁建立/選擇一副卡組。</p>
+    <p class="hint" id="card-count-hint" role="status" aria-live="polite">點卡快速加入目前編輯的卡組，長按（或右鍵）放大看效果，點卡片右上角 ☆ 收藏愛用卡（隨同步碼備份）。要加入卡組請先到「卡組編輯」分頁建立/選擇一副卡組。</p>
     <div id="card-grid" class="bs-card-grid"></div>
     <div id="card-load-more-wrap" style="text-align:center;margin:16px 0;"></div>
     <div id="pool-status" class="collection-book"></div>
@@ -519,6 +519,9 @@ export function initCardsTab({ db, setsData, startersData, getEditingDeckId, dec
   }
 
   function debouncedRender() {
+    // 批次41：輸入當下立刻給回饋（舊版防抖 200ms 內畫面毫無變化，
+    // 玩家以為搜尋沒反應）；結果出來後 countHint 會換成符合張數。
+    countHint.textContent = '🔍 搜尋中…';
     clearTimeout(debounceTimer);
     debounceTimer = setTimeout(render, 200);
   }

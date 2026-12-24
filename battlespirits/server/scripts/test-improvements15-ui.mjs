@@ -412,7 +412,7 @@ function fakeStorage() {
   assert.match(statsUI, /data-replay-jump/);
   assert.match(statsUI, /storyCleared: storyClearedCount/);
   const indexHtml = read('client/index.html');
-  for (const mod of ['story.js']) { // deckTemplates/replayAnalysis 批次40移除首屏preload
+  for (const mod of ['profileCore.js']) { // 批次41 profile 首屏拆分，story.js 移出 preload
     assert.ok(indexHtml.includes(`js/${mod}`), `index.html preload ${mod}`);
   }
   ok('UI 接線（對戰頁故事入口/組牌頁範本庫/戰績頁回放分析/index preload）');

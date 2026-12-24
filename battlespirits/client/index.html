@@ -11,19 +11,17 @@
        playUI＋引擎 game/effects/ai 等約 1.4MB JS。
        批次40：deckTemplates/replayAnalysis 只被組牌/戰績分頁（延後載入）
        使用，首屏 preload 只會多抓約 55KB（含其相依 replay/deckAnalysis），
-       移除；story 為首屏相依鏈內（profile→story）保留。 -->
+       移除；批次41：profile 拆出 profileCore（暱稱/收藏零相依），
+       season/achievements/story 不再進首屏 preload。 -->
   <link rel="modulepreload" href="js/dataLoader.js" />
   <link rel="modulepreload" href="js/deckStore.js" />
   <link rel="modulepreload" href="js/cardsUI.js" />
   <link rel="modulepreload" href="js/cardView.js" />
-  <link rel="modulepreload" href="js/profile.js" />
+  <link rel="modulepreload" href="js/profileCore.js" />
   <link rel="modulepreload" href="js/collection.js" />
   <link rel="modulepreload" href="js/sound.js" />
   <link rel="modulepreload" href="js/pwa.js" />
   <link rel="modulepreload" href="js/accessibility.js" />
-  <link rel="modulepreload" href="js/season.js" />
-  <link rel="modulepreload" href="js/achievements.js" />
-  <link rel="modulepreload" href="js/story.js" />
   <link rel="modulepreload" href="../shared/engine/cardDatabase.js" />
   <!-- 首屏資料（批次16）：與 HTML/JS 平行預抓，不等模組圖解析完
        dataLoader 才開始抓；crossorigin 需與 fetch() 的 CORS 模式一致，
@@ -62,6 +60,13 @@
       </label>
       <label class="a11y-colorblind" title="色弱模式：顏色加形狀與文字標籤（●赤、▲藍…）">
         <input id="a11y-colorblind" type="checkbox" /> 色弱模式
+      </label>
+      <label class="a11y-anim" title="對戰動畫與 AI 演出速度（關閉＝AI 回合直接結算）">動畫
+        <select id="a11y-anim-speed" aria-label="動畫速度">
+          <option value="normal" selected>標準</option>
+          <option value="fast">快速</option>
+          <option value="off">關閉</option>
+        </select>
       </label>
     </div>
     <!-- PWA 安裝引導（批次21）：pwa.js 依狀態顯示/隱藏（已安裝或

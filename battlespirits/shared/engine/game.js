@@ -136,6 +136,37 @@ export class Game {
     this.players = deckDefs.map((deckDef, idx) => this._buildPlayer(deckDef, idx));
   }
 
+  // 批次41：本機對局續局快照（重新載入後接續）。只序列化純資料欄位；
+  // db/rng 不入快照，afterEffectQueue 的 callback 在自由狀態（無待選/
+  // 無攻擊結算中）本來就是空的，呼叫端只在自由狀態存檔。
+  snapshot() {
+    return JSON.parse(JSON.stringify(this, (k, v) =>
+      (k === 'db' || k === 'rng' || k === 'afterEffectQueue' ? undefined : v)));
+  }
+
+  static restore(db, snap) {
+    if (!snap || !Array.isArray(snap.players) || snap.players.length !== 2) return null;
+    const g = Object.create(Game.prototype);
+    Object.assign(g, snap);
+    g.db = db;
+    g.rng = Math.random;
+    g.afterEffectQueue = [];
+    g.effectQueue = Array.isArray(g.effectQueue) ? g.effectQueue : [];
+    // uid 計數器在重新載入後歸零，掃過既有 uid 避免新召喚撞號。
+    let maxUid = 0;
+    const scan = (v) => {
+      if (!v || typeof v !== 'object') return;
+      if (typeof v.uid === 'string') {
+        const m = /^u(\d+)$/.exec(v.uid);
+        if (m) maxUid = Math.max(maxUid, Number(m[1]));
+      }
+      for (const x of Object.values(v)) scan(x);
+    };
+    scan(snap.players);
+    if (uidCounter <= maxUid) uidCounter = maxUid + 1;
+    return g;
+  }
+
   _buildPlayer(deckDef, idx) {
     const deckCardIds = [];
     for (const entry of deckDef.main) {
@@ -1853,8 +1884,8 @@ export class Game {
           this._clauseLvActive(clause, inst)
           && clause.actions.some((a) => a.type === 'braveBpZero')
           && this._conditionMet(clause, this.opponentIndex(ownerIdxBp), inst)));
-    for (const b of instance.bravedWith || []) {
-      if (!braveBpZero) bp += this.db.getCard(b.cardId).bp || 0; // 合體BP（以印刷BP近似）
+    for (const b of this._activeBraves(instance)) {
+      if (!braveBpZero) bp += this.db.getCard(b.cardId).bp || 0; // 合體BP（以印刷BP近似；待機Brave即時停加成）
     }
     // 批次16：BP同値視為/變身視為BP/Brave BP+ 變更
     if (ownerIdxBp !== -1 && !this._computingBp) {
@@ -1880,7 +1911,7 @@ export class Game {
       for (const { clause } of this._allClauses(instance)) {
         for (const a of clause.actions) {
           if (a.type === 'bpModify' && a.braveBonus
-              && (instance.bravedWith || []).length) bp += a.amount;
+              && this._activeBraves(instance).length) bp += a.amount;
         }
       }
       } finally { this._computingBp = false; }
@@ -9406,6 +9437,28 @@ export class Game {
         }
         break;
       }
+      case 'braveDestroy': {
+        // 批次41：合體中 Brave 單獨破壞（宿主不受影響）。挑 BP 加成最大者。
+        const ownerIdx = action.side === 'own' ? playerIdx : oppIdx;
+        let done = 0;
+        for (let i = 0; i < (action.count || 1); i++) {
+          const candidates = [];
+          for (const host of this._p(ownerIdx).field) {
+            for (const b of this._activeBraves(host)) {
+              const bc = this.db.getCard(b.cardId);
+              if (action.costMax != null && bc.cost > action.costMax) continue;
+              candidates.push({ host, entry: b, bp: bc.bp || 0 });
+            }
+          }
+          if (!candidates.length) break;
+          candidates.sort((a, b) => b.bp - a.bp);
+          const pick = candidates[0];
+          this.destroyBraveAlone(ownerIdx, pick.host.uid, pick.entry.uid, { reason: 'effect' });
+          done++;
+        }
+        logEffect({ count: done });
+        break;
+      }
       case 'separateBraveEffect': {
         const ownerIdx = action.side === 'opponent' ? oppIdx : playerIdx;
         // 批次16：ブレイヴすべてを分離させる（系統を持たないもの限定可）
@@ -10802,10 +10855,42 @@ export class Game {
         && this._conditionMet(clause, playerIdx, inst)));
   }
 
+  // 批次41：合體中 Brave 單獨破壞/離場——entry 進待機（destination
+  // trash/hand/exile），加成即時停止（_activeBraves 排除），誘發結算完
+  // _sweepStandby 才正式離場。宿主本身不受影響、不分離其他 Brave。
+  // 回傳被破壞的 entry；找不到/已待機回 null。
+  destroyBraveAlone(ownerIdx, hostUid, braveUid, opts = {}) {
+    const p = this._p(ownerIdx);
+    const host = p.field.find((c) => c.uid === hostUid);
+    const entry = host?.bravedWith?.find((b) => b.uid === braveUid && !b.standby);
+    if (!host || !entry) return null;
+    this._standbyGenSeq = (this._standbyGenSeq || 0) + 1;
+    entry.standby = { destination: opts.destination || 'trash',
+      reason: opts.reason || 'effect', gen: this._standbyGenSeq };
+    this._destroyedThisTurn = this._destroyedThisTurn || {};
+    this._destroyedThisTurn[ownerIdx] = (this._destroyedThisTurn[ownerIdx] || 0) + 1;
+    this._bumpEvent('destroyed', ownerIdx, 1, entry.cardId);
+    this.log.push({ type: 'brave-destroy-standby', player: ownerIdx,
+      cardId: entry.cardId, uid: entry.uid, hostUid });
+    // Brave 自身破壞時/離場誘發：以宿主為 sourceInst 觸發其【合体中】外
+    // 的破壞時條款近似（條款 raw 含破壊時/フィールドを離れるとき）。
+    for (const clause of parseCardEffects(this.db.getCard(entry.cardId))) {
+      if (/破壊時|フィールドを離れるとき/.test(clause.raw) && clause.actions.length) {
+        this._enqueueClause(ownerIdx, host, clause);
+      }
+    }
+    this._fireEventClauses(ownerIdx, /ブレイヴが破壊されたとき|合体.*ブレイヴ.*破壊/,
+      { destroyedCard: this.db.getCard(entry.cardId) });
+    if (!this._inCombat) this._sweepStandby();
+    return entry;
+  }
+
   // Brave 直接分離（效果用，不受主要步驟限制）；toHand 時回手牌
   _separateBraveDirect(ownerIdx, host, toHand) {
     const p = this._p(ownerIdx);
-    const brave = host.bravedWith.shift();
+    const activeIdx = (host.bravedWith || []).findIndex((b) => !b.standby);
+    if (activeIdx === -1) return;
+    const brave = host.bravedWith.splice(activeIdx, 1)[0];
     if (!brave) return;
     if (toHand) {
       p.hand.push(brave.cardId);
@@ -10981,8 +11066,10 @@ export class Game {
     if (stateLocked) throw new Error('效果限制：Brave不能變成精靈狀態');
     const host = p.field.find((c) => c.uid === hostUid);
     if (!host?.bravedWith?.length) throw new Error('這隻精靈沒有合體 Brave');
-    const idx = braveCardId ? host.bravedWith.findIndex((b) => b.cardId === braveCardId) : 0;
-    if (idx === -1) throw new Error('找不到該 Brave');
+    const idx = braveCardId
+      ? host.bravedWith.findIndex((b) => b.cardId === braveCardId && !b.standby)
+      : host.bravedWith.findIndex((b) => !b.standby);
+    if (idx === -1) throw new Error('找不到該 Brave（待機中的 Brave 不能分離）');
     const [brave] = host.bravedWith.splice(idx, 1);
     const braveCard = this.db.getCard(brave.cardId);
     const minCores = this._minCoresRequired(braveCard);
@@ -11019,6 +11106,14 @@ export class Game {
       return;
     }
     for (const brave of hostInst.bravedWith) {
+      if (brave.standby) { // 批次41：待機Brave隨宿主離場直接進目的地，不留場
+        const dest = brave.standby.destination;
+        if (dest === 'hand') p.hand.push(brave.cardId);
+        else if (dest === 'exile') p.exileZone = [...(p.exileZone || []), brave.cardId];
+        else p.cardTrash.push(brave.cardId);
+        this.log.push({ type: 'brave-standby-leave', player: playerIdx, cardId: brave.cardId });
+        continue;
+      }
       const braveCard = this.db.getCard(brave.cardId);
       const minCores = this._minCoresRequired(braveCard);
       if (p.reserve >= minCores) {
@@ -11037,7 +11132,7 @@ export class Game {
   instanceColors(instance) {
     const colors = new Set([...(this.db.getCard(instance.cardId).colors || []),
       ...(instance.extraColors || [])]);
-    for (const b of instance.bravedWith || []) {
+    for (const b of this._activeBraves(instance)) {
       for (const c of this.db.getCard(b.cardId).colors || []) colors.add(c);
     }
     // 批次5：色のスピリットとしても扱う
@@ -11114,10 +11209,10 @@ export class Game {
         if (a.type === 'symbolSet' && a.scope === 'brave') braveSymbolFix = a.count;
       }
     }
-    if (braveSymbolFix != null && (instance.bravedWith || []).length) {
+    if (braveSymbolFix != null && this._activeBraves(instance).length) {
       total += braveSymbolFix;
     } else {
-      for (const b of instance.bravedWith || []) total += this.symbolCount(this.db.getCard(b.cardId));
+      for (const b of this._activeBraves(instance)) total += this.symbolCount(this.db.getCard(b.cardId));
     }
     // 無觸發時機的符號追加條款（スピリットソウル等）連續生效
     for (const { clause } of this._allClauses(instance)) {
@@ -11213,12 +11308,19 @@ export class Game {
   }
 
   // 場上實例的全部效果條款：本體 + 合體 Brave【合体中】+ 煌臨元【煌臨中】
+  // 批次41：Brave 單獨待機——合體中 Brave 被單獨破壞/離場時，entry 掛
+  // standby 留在宿主上（誘發結算完 sweep 才進棄牌區），但加成即時停止：
+  // BP/顏色/符號/【合体中】效果一律只計 active（非待機）Brave。
+  _activeBraves(instance) {
+    return (instance.bravedWith || []).filter((b) => !b.standby);
+  }
+
   _allClauses(instance) {
     // 批次5：效果喪失（このターン中、効果すべてを失う）
     if (instance.effectsLostTurn != null && instance.effectsLostTurn === this.turnCounter) return [];
     const result = parseCardEffects(this.db.getCard(instance.cardId))
       .map((clause) => ({ clause, inherited: false }));
-    for (const b of instance.bravedWith || []) {
+    for (const b of this._activeBraves(instance)) {
       for (const clause of parseCardEffects(this.db.getCard(b.cardId))) {
         if (/合体中/.test(clause.raw)) result.push({ clause, inherited: true });
       }
@@ -13199,6 +13301,19 @@ export class Game {
     if (this.effectQueue.length || this.pendingEffectChoice) return;
     for (let idx = 0; idx < 2; idx++) {
       const p = this._p(idx);
+      // 批次41：Brave 單獨待機結算——誘發清空後 entry 正式離場。
+      for (const host of p.field) {
+        if (!host.bravedWith?.some((b) => b.standby)) continue;
+        const leaving = host.bravedWith.filter((b) => b.standby);
+        host.bravedWith = host.bravedWith.filter((b) => !b.standby);
+        for (const brave of leaving) {
+          const dest = brave.standby.destination;
+          if (dest === 'hand') p.hand.push(brave.cardId);
+          else if (dest === 'exile') p.exileZone = [...(p.exileZone || []), brave.cardId];
+          else p.cardTrash.push(brave.cardId);
+          this.log.push({ type: 'brave-standby-leave', player: idx, cardId: brave.cardId });
+        }
+      }
       for (const inst of [...p.field]) {
         if (!inst.standby) continue;
         const dest = inst.standby.destination || 'trash';

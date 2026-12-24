@@ -336,6 +336,13 @@ export function replaySizeChars(replay) {
 // nameOf(cardId) 查卡名（查不到回 cardId）；uidName(uid) 由呼叫端用
 // 目前/前一 frame 場上卡建對照（攻擊/攔截/破壞 log 只帶 uid）。
 // myIndex 有值時玩家標示用「你／對手」，否則「玩家1／玩家2」。
+// 批次41：效果 log 動作中文標籤（舊版直接顯示 bpModify/mill 等英文代碼）
+const EFFECT_ACTION_LABELS_ZH = {
+  destroy: '破壞', exhaust: '疲勞', refresh: '回復', bounce: '回手牌',
+  bottomDeck: '回牌庫底', topDeck: '回牌庫頂', bpModify: 'BP 修正',
+  mill: '牌庫送棄牌區', draw: '抽牌', coreRemove: '移除核心',
+  discardOpponentHand: '棄手牌', discardOwnHand: '棄手牌', search: '搜尋選卡',
+};
 export function describeLogEntry(entry, { nameOf = (id) => id, uidName = () => null, myIndex = null } = {}) {
   if (!entry || typeof entry.type !== 'string') return '';
   const who = (idx) => {
@@ -377,7 +384,7 @@ export function describeLogEntry(entry, { nameOf = (id) => id, uidName = () => n
         entry.count ? `×${entry.count}` : '',
         entry.amount ? `BP${entry.amount > 0 ? '+' : ''}${entry.amount}` : '',
       ].filter(Boolean).join(' ');
-      return `✨ ${pre}${card(entry.cardId)} 效果（${entry.action || ''}）${target}${extra ? ' ' + extra : ''}`;
+      return `✨ ${pre}${card(entry.cardId)} 效果（${EFFECT_ACTION_LABELS_ZH[entry.action] || entry.action || ''}）${target}${extra ? ' ' + extra : ''}`;
     }
     case 'effect-skipped': return `${pre}略過 ${card(entry.cardId)} 的效果`;
     case 'attach-core': return `${pre}放置核心到 ${byUid(entry.target)}${entry.amount ? ` ×${entry.amount}` : ''}`;

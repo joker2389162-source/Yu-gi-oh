@@ -548,8 +548,17 @@ export function parseActions(clause) {
   let m = body.match(/デッキから(\d+)枚ドロー/);
   if (m) add('draw', { count: Number(m[1]) });
 
+  // 批次41：合體中 Brave 單獨破壞（相手の合体スピリットのブレイヴ1つを破壊）
+  // ——舊解析誤判成破壞宿主；改 braveDestroy 專用動作，宿主不受影響。
+  const braveDestroyM = body.match(/(?:合体している|合体スピリット|合体アルティメット)[^。]{0,40}?ブレイヴ(\d+)つを破壊/);
+  if (braveDestroyM) {
+    const costM = body.match(/コスト(\d+)以下のブレイヴ/);
+    add('braveDestroy', { side: /自分の/.test(body) && !/相手の/.test(body) ? 'own' : 'opponent',
+      count: Number(braveDestroyM[1]), ...(costM ? { costMax: Number(costM[1]) } : {}) });
+  }
+
   // 破壞（對手／自己，含 BP 條件與全體）
-  if (/破壊する|破壊できる/.test(body) && !/破壊されない|破壊時/.test(body.replace(/『[^』]*』/g, ''))) {
+  if (!braveDestroyM && /破壊する|破壊できる/.test(body) && !/破壊されない|破壊時/.test(body.replace(/『[^』]*』/g, ''))) {
     const spec = parseTargetSpec(body);
     if (/相手の/.test(body)) add('destroy', { side: 'opponent', ...spec });
     else if (/自分の/.test(body) && /スピリット|ネクサス|アルティメット/.test(body)) add('destroy', { side: 'own', ...spec });
@@ -880,7 +889,7 @@ export function parseActions(clause) {
     add('destroy', { side: 'self', count: 1 });
   }
   // 破壞（無所有格時預設對手）
-  if (/破壊できる|破壊する/.test(body) && !has('destroy')
+  if (/破壊できる|破壊する/.test(body) && !has('destroy') && !has('braveDestroy')
       && !/破壊されない|破壊時|破壊された/.test(body.replace(/『[^』]*』/g, ''))) {
     add('destroy', { side: /自分の/.test(body) && !/相手の/.test(body) ? 'own' : 'opponent', ...parseTargetSpec(body) });
   }
@@ -1151,7 +1160,7 @@ export function parseActions(clause) {
   if (m && !has('coreToLife')) add('coreToLife', { count: 0, toTotal: Number(m[1]) });
 
   // 連續形動詞（破壊し、/手札に戻し、/疲労させ、等）
-  if (/破壊(?:し|でき)[、て]/.test(B) && !has('destroy')
+  if (/破壊(?:し|でき)[、て]/.test(B) && !has('destroy') && !has('braveDestroy')
       && !/破壊されない|破壊された/.test(B)) {
     add('destroy', { side: /自分の/.test(B) && !/相手の/.test(B) ? 'own' : 'opponent', ...parseTargetSpec(B) });
   }

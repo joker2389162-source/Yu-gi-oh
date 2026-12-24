@@ -1,12 +1,16 @@
 // 對戰畫面 UX 純邏輯：行動提示、手牌可打判斷、下一步按鈕文字、
 // 自動步驟、結算說明。不碰 DOM，可在 Node 測試直接 import。
 
-export const AUTO_STEPS = ['start', 'core', 'draw', 'refresh'];
+// 批次41 P0：'end' 也自動推進——舊版按「結束回合」只進結束步驟，
+// 還要再按一次才交給對手，玩家誤以為按鈕沒生效。結束步驟效果在
+// 進入時已觸發，待選/爆發未結算時 shouldAutoAdvance 仍會擋下。
+export const AUTO_STEPS = ['start', 'core', 'draw', 'refresh', 'end'];
 export const AUTO_STEP_MESSAGES = {
   start: '回合開始',
   core: '可用核心 +1',
   draw: '抽了 1 張牌',
-  refresh: '你的精靈回復、付掉的核心回到可用區',
+  refresh: '精靈回復、付掉的核心回到可用區',
+  end: '回合結束，交給對手',
 };
 export function isAutoStep(step) { return AUTO_STEPS.includes(step); }
 

@@ -171,7 +171,7 @@ function fakeStorage() {
   }
   // 批次40：story 在首屏相依鏈內保留 preload；deckTemplates/
   // replayAnalysis 只被延後分頁使用，首屏不 preload（省約55KB）。
-  assert.ok(html.includes('js/story.js'), 'index.html preload story.js');
+  assert.ok(html.includes('js/profileCore.js'), 'index.html preload profileCore.js（批次41 首屏拆分，story.js 移出）');
   for (const mod of ['deckTemplates.js', 'replayAnalysis.js']) {
     assert.ok(!preloads.includes(`js/${mod}`), `首屏不應 modulepreload ${mod}（批次40）`);
   }

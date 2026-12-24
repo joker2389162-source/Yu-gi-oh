@@ -1121,3 +1121,13 @@ attach/detach/move，但 UI 只在會被自動跳過的 Core 步驟綁了加核�
 - 玩家體驗總檢（靜態DOM/CSS稽核＋引擎走查替代 headless，四版面幾何推算）：對戰頁快速開始列置頂、對手預設不同預組/首局簡單AI/記住上次預組、重抽鈕48px、手機開始鈕黏底、首屏文案更新、直式短螢幕卡寬封頂、橫式手機手牌縮至23dvh。
 - 首屏體積：移除無用 modulepreload（-22.2KB gzip）、SW預快取瘦身（861→795KB gzip）、idle預熱playUI。
 - 限制：Brave單獨待機未建模；首屏預設分頁未改；真機觸控/瀏海需實測。
+
+## 改進批次41（玩家體驗深化，v43-improvements41）
+
+- Brave 單獨待機建模：合體中 Brave 被單獨破壞時 entry 掛 standby 留在宿主上，BP/顏色/符號/【合体中】效果加成即時停止（_activeBraves 統一排除），誘發結算完 sweep 才進棄牌區；宿主離場時待機 Brave 直接進目的地不留場，分離不能選待機 Brave。順帶修正解析 bug：「相手の合体スピリットのブレイヴ1つを破壊」舊解析誤判成破壞宿主，改 braveDestroy 專用動作（約 99 張卡文本），結算只破 Brave。盤面顯示「待機Brave（加成停止）」標籤。
+- profile.js 首屏拆分：暱稱＋收藏移至零相依 profileCore.js（6.1KB，自帶與 profileSync 相同 sanitize 規則，測試比對一致），app.js/cardsUI.js 改 import core；index.html preload 改 profileCore 並移除 season/achievements/story preload，首屏不再拉約 146KB 相依鏈（profileSync/story/season/achievements）。profile.js re-export 維持既有路徑，同步組裝不變；SW 預快取加 profileCore。
+- 對戰動畫與節奏：頂欄新增動畫速度設定（標準/快速/關閉，存 accessibility 設定，CSS --fx-scale 縮放全部對戰動畫時長，關閉與 reduced-motion 同效）。AI 回合改分步演出（每步驟/攻擊宣告 render 後停頓 620ms，快速 220ms，關閉同步結算），演出中顯示「⏩ 跳過 AI 演出」鈕；舊版 AI 整回合同步跑完、玩家只看到結果。
+- 線上對戰體驗：再戰邀請 30 秒逾時自動取消（server 權威 REMATCH_TIMEOUT_MS，雙方收到 reason:timeout，client 顯示逾時狀態可再邀請）；對手離開/房間關閉改非阻塞狀態提示（不再 alert 擋畫面），提示下一步（再配一場/開房）。
+- 四版面實測：本機無 headless 瀏覽器（chromium/playwright/jsdom 皆無），以本機 server 真抓頁面＋四版面（手機直式390x844/橫式844x390/電腦1440x900/800x1000）幾何稽核（結束回合/跳過AI/選單在畫面內、熱區>=44px、跳過鈕不擋結束回合）＋引擎玩家走局（猜拳/重抽/召喚/攻擊/AI分拍，第5回合分勝負）替代。真機觸控與動畫手感仍待使用者實測。
+- 限制：AI 主要步驟仍一拍內打完所有召喚（步驟間有停頓）；braveDestroy 挑選自動選 BP 加成最大者（未做玩家指定 UI）；同條款同時含 Brave 破壞與一般破壞時只結算 Brave 破壞。
+- P0 修復（玩家實測線上 v41 直式兩局軟卡死）：根因群為覆蓋層蓋住操作——引導卡（z80）/首次導覽卡（z320）蓋住手牌操作面板（z12）、結束回合/選單（z16）與我方場地，對話框堆疊非互動子元素 pointer-events:auto 擋場地點擊，場上卡圖 lazy 未載入時卡身無底色只剩核心按鈕浮在空場。修復：結束回合/選單/手牌面板 z 序拉到 95–97、對局中隱藏導覽卡、對話框容器不擋點擊（僅按鈕等互動元素 auto）、場上卡身加底色邊框與卡圖 eager 載入、Esc 一併取消搬核心/合體選擇狀態、引導卡直式縮為底部小卡（max-height 26dvh）、提示堆疊直式封頂不遮對手區、結束回合/選單移至手牌上方不遮最右手牌、手牌略縮、BP 徽章不換行。快速 PvE 舊版傳 tutorial:true 連帶跳過猜拳選先後攻與官方重抽，改走完整開局流程（先攻首回合抽牌經規則對照確認為官方流程：只跳 Core/攻擊/第二主要步驟，抽牌照常）。結束步驟加入自動推進，按一次「結束回合」即交給對手（待選效果/爆發未結算仍擋下）。＋核心在儲備只剩魂核心時停用並說明改用「🔴＋」。效果 log 動作標籤中文化（bpModify→BP 修正、mill→牌庫送棄牌區）。自動步驟訊息改中性視角且 AI 回合不顯示。雙方賽制不一致擋開局（隨機預組「全部賽制」最易踩到）。本機 PvE 自由狀態自動存續局快照，重新載入後對戰頁可「繼續上一場」或捨棄（引擎新增 snapshot/restore，uid 計數器掃描防撞號）。卡片搜尋輸入即時顯示「搜尋中…」與 aria-live 結果數。回歸測試併入 test-improvements41 第 6 組。

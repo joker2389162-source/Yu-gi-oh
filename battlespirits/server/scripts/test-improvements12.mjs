@@ -121,9 +121,9 @@ function fakeStorage() {
 
 // 5. UI 接線與版本
 {
-  assert.equal(APP_VERSION, 'v42-improvements40');
+  assert.equal(APP_VERSION, 'v43-improvements41');
   const sw = read('client/sw.js');
-  assert.match(sw, /bs-shell-v42/);
+  assert.match(sw, /bs-shell-v43/);
   for (const mod of ['tournament.js', 'dailyNotify.js', 'collection.js']) {
     assert.ok(sw.includes(mod), `SW 預快取 ${mod}`);
   }

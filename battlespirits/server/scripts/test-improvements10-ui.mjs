@@ -197,16 +197,16 @@ function fakeStorage() {
 
 // 5. 無障礙：設定清理/保存/套用、色弱形狀標籤
 {
-  assert.deepEqual(sanitizeAccessibility(null), { fontSize: 'medium', colorblind: false });
+  assert.deepEqual(sanitizeAccessibility(null), { fontSize: 'medium', colorblind: false, animSpeed: 'normal' });
   assert.deepEqual(sanitizeAccessibility({ fontSize: 'huge', colorblind: 'yes' }),
-    { fontSize: 'medium', colorblind: false });
+    { fontSize: 'medium', colorblind: false, animSpeed: 'normal' });
   const storage = fakeStorage();
-  saveAccessibility({ fontSize: 'large', colorblind: true }, storage);
-  assert.deepEqual(loadAccessibility(storage), { fontSize: 'large', colorblind: true });
+  saveAccessibility({ fontSize: 'large', colorblind: true, animSpeed: 'normal' }, storage);
+  assert.deepEqual(loadAccessibility(storage), { fontSize: 'large', colorblind: true, animSpeed: 'normal' });
 
   const vars = {};
   const fakeDoc = { documentElement: { dataset: {}, style: { setProperty: (k, v) => { vars[k] = v; } } } };
-  applyAccessibility({ fontSize: 'large', colorblind: true }, fakeDoc);
+  applyAccessibility({ fontSize: 'large', colorblind: true, animSpeed: 'normal' }, fakeDoc);
   assert.equal(fakeDoc.documentElement.dataset.fontSize, 'large');
   assert.equal(fakeDoc.documentElement.dataset.colorblind, 'on');
   assert.equal(vars['--font-scale'], String(FONT_SIZES.large.scale));

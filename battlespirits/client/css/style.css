@@ -347,6 +347,7 @@ code { background: var(--panel-2); padding: 1px 5px; border-radius: 4px; }
 .tag--soul { background: #7b1fa2; color: #fff; }
 .tag--mirage { background: #00838f; color: #fff; }
 .tag--brave { background: #ef6c00; color: #fff; }
+.tag--brave-standby { background: #616161; color: #fff; text-decoration: line-through; }
 @media (max-width: 760px) {
   .flash-box, .effect-choice-box, .soul-mirage-zone { padding: 8px; font-size: 13px; }
   .flash-box button, .effect-choice-box button, .soul-mirage-zone button {
@@ -1031,7 +1032,7 @@ body.in-battle .batch13-panel { display: none; }
   60% { opacity: 1; transform: translateY(-6px) scale(1.06) rotate(1deg); filter: brightness(1.25); }
   100% { opacity: 1; transform: translateY(0) scale(1) rotate(0); filter: none; }
 }
-.field-card--enter { animation: fx-enter .45s cubic-bezier(.2,.9,.3,1.2); z-index: 3; }
+.field-card--enter { animation: fx-enter calc(.45s * var(--fx-scale, 1)) cubic-bezier(.2,.9,.3,1.2); z-index: 3; }
 
 /* 攻擊衝刺：蓄力後衝向對方場地，帶速度感陰影 */
 @keyframes fx-attack-up {
@@ -1046,8 +1047,8 @@ body.in-battle .batch13-panel { display: none; }
   55% { transform: translateY(38px) scale(1.13); filter: drop-shadow(0 14px 10px rgba(0,0,0,.55)) brightness(1.15); }
   100% { transform: translateY(0) scale(1); filter: none; }
 }
-.field-card--attack-up { animation: fx-attack-up .5s ease-in-out; z-index: 4; }
-.field-card--attack-down { animation: fx-attack-down .5s ease-in-out; z-index: 4; }
+.field-card--attack-up { animation: fx-attack-up calc(.5s * var(--fx-scale, 1)) ease-in-out; z-index: 4; }
+.field-card--attack-down { animation: fx-attack-down calc(.5s * var(--fx-scale, 1)) ease-in-out; z-index: 4; }
 
 @keyframes fx-block-shake {
   0%, 100% { transform: translateX(0); }
@@ -1056,7 +1057,7 @@ body.in-battle .batch13-panel { display: none; }
   70% { transform: translateX(-3px); }
   88% { transform: translateX(2px); }
 }
-.field-card--block { animation: fx-block-shake .34s ease-in-out; }
+.field-card--block { animation: fx-block-shake calc(.34s * var(--fx-scale, 1)) ease-in-out; }
 
 /* 破壞/離場殘影：閃白→裂紋浮現→碎裂下沉淡出 */
 @keyframes fx-ghost-out {
@@ -1066,7 +1067,7 @@ body.in-battle .batch13-panel { display: none; }
 }
 .fx-ghost {
   position: fixed; z-index: 40; margin: 0; pointer-events: none;
-  animation: fx-ghost-out .58s ease-in forwards;
+  animation: fx-ghost-out calc(.58s * var(--fx-scale, 1)) ease-in forwards;
 }
 .fx-ghost::after {
   content: ''; position: absolute; inset: 0; border-radius: 6px;
@@ -1074,7 +1075,7 @@ body.in-battle .batch13-panel { display: none; }
     linear-gradient(115deg, transparent 46%, rgba(255,255,255,.85) 47%, transparent 49%),
     linear-gradient(35deg, transparent 58%, rgba(255,255,255,.7) 59%, transparent 61%),
     linear-gradient(160deg, transparent 30%, rgba(0,0,0,.55) 31%, transparent 33%);
-  animation: fx-cracks .58s ease-out forwards;
+  animation: fx-cracks calc(.58s * var(--fx-scale, 1)) ease-out forwards;
 }
 @keyframes fx-cracks { from { opacity: 0; } 35% { opacity: 1; } to { opacity: 0; } }
 
@@ -1084,26 +1085,41 @@ body.in-battle .batch13-panel { display: none; }
   100% { transform: scale(1); color: inherit; }
 }
 .life-value { display: inline-block; font-weight: 700; }
-.life-value--hit { animation: fx-life-hit .5s ease-out; }
+.life-value--hit { animation: fx-life-hit calc(.5s * var(--fx-scale, 1)) ease-out; }
 /* 生命水晶碎裂：剛被打掉的那顆閃白、裂開、縮小變灰 */
 @keyframes fx-crystal-shatter {
   0% { transform: scale(1.5) rotate(0); filter: brightness(2.6); opacity: 1; }
   40% { transform: scale(1.25) rotate(-14deg); filter: brightness(1.4) hue-rotate(-30deg); opacity: .9; }
   100% { transform: scale(.7) rotate(10deg); filter: grayscale(1); opacity: .35; }
 }
-.bf-crystal--shatter { animation: fx-crystal-shatter .65s ease-out; }
+.bf-crystal--shatter { animation: fx-crystal-shatter calc(.65s * var(--fx-scale, 1)) ease-out; }
 
 @keyframes fx-draw-in {
   from { opacity: 0; transform: translateX(28px) rotate(2deg); }
   to { opacity: 1; transform: translateX(0) rotate(0); }
 }
-.hand-card--drawn { animation: fx-draw-in .3s ease-out backwards; }
+.hand-card--drawn { animation: fx-draw-in calc(.3s * var(--fx-scale, 1)) ease-out backwards; }
 
 @keyframes fx-pop {
   from { opacity: 0; transform: scale(.94); }
   to { opacity: 1; transform: scale(1); }
 }
-.game-over--pop { animation: fx-pop .35s ease-out; }
+.game-over--pop { animation: fx-pop calc(.35s * var(--fx-scale, 1)) ease-out; }
+
+/* 批次41：動畫速度「關閉」——與 reduced-motion 同等效果 */
+html[data-anim-speed="off"] .field-card--enter,
+html[data-anim-speed="off"] .field-card--attack-up,
+html[data-anim-speed="off"] .field-card--attack-down,
+html[data-anim-speed="off"] .field-card--block,
+html[data-anim-speed="off"] .fx-ghost,
+html[data-anim-speed="off"] .fx-ghost::after,
+html[data-anim-speed="off"] .life-value--hit,
+html[data-anim-speed="off"] .bf-crystal--shatter,
+html[data-anim-speed="off"] .hand-card--drawn,
+html[data-anim-speed="off"] .game-over--pop { animation: none !important; }
+html[data-anim-speed="off"] .fx-ghost { display: none; }
+.ai-skip-btn { position: absolute; right: 12px; bottom: 84px; z-index: 18; min-height: 44px;
+  padding: 10px 14px; border-radius: 999px; pointer-events: auto; }
 
 /* 尊重系統「減少動態效果」設定：全部對戰動畫關閉 */
 @media (prefers-reduced-motion: reduce) {
@@ -2114,4 +2130,40 @@ main, .tab-panel, .toolbar, .adv-filter, .offline-art-pack, .bs-card-grid { widt
 /* 橫式手機：手牌卡縮一點，少遮我方場地中央（27dvh→23dvh） */
 @media (orientation:landscape) and (max-height:450px){
   .battlefield .bf-fan .hand-card{width:clamp(72px,23dvh,168px)}
+}
+
+/* ---- 批次41 P0：玩家實測軟卡死/看不見精靈/直式重疊修復 ----
+   根因群：引導卡(z80)/首次導覽卡(z320) 蓋住手牌操作面板(z12)、
+   結束回合/選單(z16) 與我方場地；對話框堆疊的非互動子元素
+   (effect-log 等) pointer-events:auto 擋場地點擊；場上卡圖 lazy
+   載入未完成時卡身無底色、名稱/BP 絕對定位疊在核心按鈕上，
+   看起來只剩 -/+/搬 按鈕浮在空場。 */
+.battlefield > .bf-next, .battlefield > .bf-menu-btn { z-index: 96; }
+.battlefield > .bf-menu { z-index: 97; }
+.battlefield > .hand-sheet { z-index: 95; }
+body.in-battle .onboarding-card { display: none; }
+.bf-dialogs > * { pointer-events: none; }
+.bf-dialogs > * button, .bf-dialogs > * a, .bf-dialogs > * input,
+.bf-dialogs > * select, .bf-dialogs > * label { pointer-events: auto; }
+.battlefield .field-card {
+  background: rgba(16,19,25,.55); border: 1px solid rgba(255,255,255,.28);
+  border-radius: 8px; min-height: 72px;
+}
+.battlefield .field-card .bs-card-art { min-height: 64px; }
+.battlefield .fc-name, .battlefield .fc-badges { z-index: 2; }
+.battlefield .fc-badges { white-space: nowrap; overflow: hidden; }
+.battlefield .fc-bp { white-space: nowrap; }
+@media (orientation: portrait) {
+  /* 引導卡縮成底部小卡，不再蓋住我方場地與手牌面板 */
+  .guided-tutorial-card { max-height: 26dvh; }
+  /* 提示堆疊封頂，不遮對手區 */
+  .battlefield--portrait .bf-topstack { max-height: 212px; }
+  .battlefield--portrait .bf-dialogs { max-height: 108px; }
+  /* 結束回合/選單移到手牌上方右側，不遮最右手牌 */
+  .battlefield--portrait .bf-next { bottom: calc(300px + env(safe-area-inset-bottom)); }
+  .battlefield--portrait .bf-menu-btn { bottom: calc(368px + env(safe-area-inset-bottom)); }
+  .battlefield--portrait .bf-menu { bottom: calc(420px + env(safe-area-inset-bottom)); }
+  /* 手牌略縮，少遮生命/儲備標籤 */
+  .battlefield--portrait .bf-fan .hand-card { width: clamp(56px, 18vw, 88px); }
+  .battlefield--portrait .hand-sheet { bottom: calc(300px + env(safe-area-inset-bottom)); }
 }

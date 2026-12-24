@@ -12,7 +12,7 @@ import { initSoundControls, setBgmScene } from './sound.js';
 import { initPwa, APP_VERSION } from './pwa.js';
 import { buildDiagnosticReport, recoveryHint } from './diagnostics.js'; // 批次26
 import { initAccessibility } from './accessibility.js';
-import { loadNickname } from './profile.js';
+import { loadNickname } from './profileCore.js'; // 批次41 首屏輕量
 
 // 音效控制（頂欄靜音/音量）與首次互動解鎖 AudioContext，
 // 在資料載入前就綁好，使用者第一下點擊就能解鎖。

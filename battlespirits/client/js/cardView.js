@@ -82,14 +82,14 @@ if (typeof window !== 'undefined') window.__bsCardArtFallback = function bsCardA
 // 批次31 卡圖稽核（抽查 3,603 張）：官方目錄確定缺圖的 5 張，替代 URL 全測皆無，
 // 直接用自製卡面，不發注定失敗的請求。其餘 99.86% 官方 .webp 正常。
 export const MISSING_OFFICIAL_ART = new Set(['EX027', 'EX028', 'EX029', 'EX030', 'EX031']);
-export function cardArtHtml(card, { small, priority, deferSrc } = {}) {
+export function cardArtHtml(card, { small, priority, deferSrc, eager } = {}) {
   if (card.image && !MISSING_OFFICIAL_ART.has(card.id)) {
     // 官方圖片伺服器會依 Referer 擋掉非官方網域的請求（防盜連結），
     // 不送 Referer 就能正常載入；少數卡片的圖檔本身在官方伺服器上就載不出來，
     // 這種情況用 onerror 退回佔位卡框，而不是顯示壞掉的圖示。
     const srcAttr = deferSrc ? `data-src="${card.image}"` : `src="${card.image}"`;
     const priorityAttr = priority ? ` fetchpriority="${priority}"` : '';
-    return `<img class="bs-card-art" ${srcAttr} alt="${cardDisplayName(card)}" loading="lazy" decoding="async"${priorityAttr} referrerpolicy="no-referrer"
+    return `<img class="bs-card-art" ${srcAttr} alt="${cardDisplayName(card)}" loading="${eager ? 'eager' : 'lazy'}" decoding="async"${priorityAttr} referrerpolicy="no-referrer"
       data-card-name="${cardDisplayName(card)}" data-card-id="${card.id || ''}" data-card-set="${card.set || ''}" data-card-bp="${card.bp ?? ''}" data-card-type="${card.type}" data-card-colors="${(card.colors || []).join(',')}"
       data-small="${small ? '1' : '0'}" onerror="window.__bsCardArtFallback(this)" />`;
   }

@@ -419,6 +419,7 @@ const rankMatchTimer = setInterval(() => {
 rankMatchTimer.unref?.();
 
 const RECONNECT_GRACE_MS = Number(process.env.RECONNECT_GRACE_MS) || 10 * 60 * 1000;
+const REMATCH_TIMEOUT_MS = Number(process.env.REMATCH_TIMEOUT_MS) || 30 * 1000; // 批次41 再戰邀請逾時
 
 // 牌組雲端同步儲存：檔案優先（DECK_SYNC_FILE 可指定路徑），寫檔失敗退回記憶體。
 // 注意部署平台（如 Render free）檔案系統可能不持久，重啟/重新部署可能清空。
@@ -1788,6 +1789,7 @@ wss.on('connection', (ws, req) => {
         const otherIdx = idx === 0 ? 1 : 0;
         if (msg.type === 'rematch_decline') {
           room.rematchVotes = [false, false];
+          if (room.rematchTimer) { clearTimeout(room.rematchTimer); room.rematchTimer = null; }
           const other = room.sockets[otherIdx];
           if (other) send(other, { type: 'rematch_declined' });
           return;
@@ -1796,11 +1798,23 @@ wss.on('connection', (ws, req) => {
         room.rematchVotes[idx] = true;
         if (!room.rematchVotes[otherIdx]) {
           // 還沒湊齊雙方同意：通知對手有人邀請，自己進等待狀態。
-          send(ws, { type: 'rematch_waiting' });
+          // 批次41：30 秒逾時自動取消（舊版對手掛機就永遠等下去）。
+          send(ws, { type: 'rematch_waiting', timeoutMs: REMATCH_TIMEOUT_MS });
           const other = room.sockets[otherIdx];
-          if (other) send(other, { type: 'rematch_requested', from: idx });
+          if (other) send(other, { type: 'rematch_requested', from: idx, timeoutMs: REMATCH_TIMEOUT_MS });
+          if (room.rematchTimer) clearTimeout(room.rematchTimer);
+          room.rematchTimer = setTimeout(() => {
+            room.rematchTimer = null;
+            if (!room.rematchVotes.some(Boolean)) return;
+            room.rematchVotes = [false, false];
+            for (const sock of room.sockets) {
+              if (sock) send(sock, { type: 'rematch_declined', reason: 'timeout' });
+            }
+          }, REMATCH_TIMEOUT_MS);
+          room.rematchTimer.unref?.();
           return;
         }
+        if (room.rematchTimer) { clearTimeout(room.rematchTimer); room.rematchTimer = null; }
         // 雙方同意：同房同牌組開新局，交換先後攻（sockets/decks/tokens 一起換，
         // 重連 token 跟著人走；client 收到 rematch_started 後更新 playerIndex/session）。
         room.rematchVotes = [false, false];

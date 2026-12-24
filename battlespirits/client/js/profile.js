@@ -8,8 +8,7 @@
 // 以及把雲端合併結果寫回本機（聯集合併，不覆蓋較新紀錄）。
 // storage 可注入假物件，方便 Node 測試。
 import {
-  sanitizeNickname, validateNickname, sanitizeProfile, mergeProfiles,
-  sanitizeFavoriteCards, favoriteCardIds,
+  sanitizeProfile, mergeProfiles,
   sanitizeFriendsSync, sanitizeWeeklyPassSync, sanitizeWeeklyEventSync,
   sanitizeDeckHistorySync, sanitizeDailyPuzzleSync,
 } from '../../shared/engine/profileSync.js';
@@ -120,108 +119,16 @@ function replaceDailyPuzzleFromSync(dailyPuzzleSync, storage) {
   return clean;
 }
 
-export const NICKNAME_KEY = 'bs_nickname_v1';
-export const FAVORITE_CARDS_KEY = 'bs_favorite_cards_v1';
-export { validateNickname };
+// 批次41：暱稱/收藏移至 profileCore.js（首屏輕量、零相依），
+// 本檔 re-export 維持既有 import 路徑；同步組裝仍在此檔。
+export {
+  NICKNAME_KEY, FAVORITE_CARDS_KEY, validateNickname, sanitizeNickname,
+  loadNickname, saveNickname, loadFavoriteCards, loadFavoriteCardIdSet,
+  isFavoriteCard, toggleFavoriteCard, replaceFavoriteCards,
+} from './profileCore.js';
+import { loadNickname, loadFavoriteCards, replaceFavoriteCards, writeNickname,
+  defaultProfileStorage as defaultStorage } from './profileCore.js';
 
-function defaultStorage() {
-  try {
-    return typeof localStorage !== 'undefined' ? localStorage : null;
-  } catch {
-    return null; // 隱私模式等存取 localStorage 直接拋錯的環境
-  }
-}
-
-/** 讀暱稱設定：{ name, updatedAt }。未設定回 { name:'', updatedAt:0 }。 */
-export function loadNickname(storage = defaultStorage()) {
-  if (!storage) return { name: '', updatedAt: 0 };
-  try {
-    const parsed = JSON.parse(storage.getItem(NICKNAME_KEY) || 'null');
-    if (!parsed || typeof parsed !== 'object') return { name: '', updatedAt: 0 };
-    return {
-      name: sanitizeNickname(parsed.name),
-      updatedAt: Number.isFinite(parsed.updatedAt) && parsed.updatedAt > 0
-        ? Math.floor(parsed.updatedAt) : 0,
-    };
-  } catch {
-    return { name: '', updatedAt: 0 };
-  }
-}
-
-function writeNickname(name, updatedAt, storage) {
-  if (!storage) return false;
-  try {
-    storage.setItem(NICKNAME_KEY, JSON.stringify({ name, updatedAt }));
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-/**
- * 設定暱稱（線上對戰/大廳顯示）。回傳 { ok, name, error }。
- * 內容沒變時不更新 updatedAt，避免無意義地在合併時壓過其他裝置的新暱稱。
- */
-export function saveNickname(raw, storage = defaultStorage(), now = Date.now()) {
-  const error = validateNickname(raw);
-  if (error) return { ok: false, name: loadNickname(storage).name, error };
-  const name = sanitizeNickname(raw);
-  const current = loadNickname(storage);
-  if (name === current.name) return { ok: true, name, error: null };
-  writeNickname(name, now, storage);
-  return { ok: true, name, error: null };
-}
-
-/** 讀卡片收藏原始表 { [cardId]: { starred, updatedAt } }（含取消墓碑）。 */
-export function loadFavoriteCards(storage = defaultStorage()) {
-  if (!storage) return {};
-  try {
-    return sanitizeFavoriteCards(JSON.parse(storage.getItem(FAVORITE_CARDS_KEY) || 'null'));
-  } catch {
-    return {};
-  }
-}
-
-function writeFavoriteCards(favoriteCards, storage) {
-  if (!storage) return false;
-  try {
-    storage.setItem(FAVORITE_CARDS_KEY, JSON.stringify(sanitizeFavoriteCards(favoriteCards)));
-    return true;
-  } catch {
-    return false; // 配額滿/隱私模式：收藏寫不進去不影響查卡
-  }
-}
-
-/** 目前收藏中的卡 id 集合（篩選/星號顯示用）。 */
-export function loadFavoriteCardIdSet(storage = defaultStorage()) {
-  return new Set(favoriteCardIds(loadFavoriteCards(storage)));
-}
-
-export function isFavoriteCard(cardId, storage = defaultStorage()) {
-  return loadFavoriteCards(storage)[cardId]?.starred === true;
-}
-
-/**
- * 標星/取消收藏一張卡。取消寫墓碑（starred:false＋時間），同步時能
- * 傳播到其他裝置、不會被舊收藏復活。回傳切換後是否收藏中。
- */
-export function toggleFavoriteCard(cardId, storage = defaultStorage(), now = Date.now()) {
-  if (typeof cardId !== 'string' || !cardId) return false;
-  const favorites = loadFavoriteCards(storage);
-  const starred = favorites[cardId]?.starred !== true;
-  favorites[cardId] = { starred, updatedAt: now };
-  writeFavoriteCards(favorites, storage);
-  return starred;
-}
-
-/** 整包取代本機收藏（雲端合併結果寫回用）。 */
-export function replaceFavoriteCards(favoriteCards, storage = defaultStorage()) {
-  const cleaned = sanitizeFavoriteCards(favoriteCards);
-  writeFavoriteCards(cleaned, storage);
-  return cleaned;
-}
-
-/** 組裝上傳用 profile：暱稱＋戰績＋每日挑戰＋段位分＋卡片收藏＋故事進度＋好友列表＋每週歷史＋限時活動戰績＋牌組版本歷史。 */
 export function exportProfilePayload(storage = defaultStorage()) {
   const { name, updatedAt } = loadNickname(storage);
   return sanitizeProfile({
