@@ -217,7 +217,7 @@ function fakeStorage() {
   assert.match(swSource, /bs-shell-v\d+/, 'shell 快取版本化（版本號由主代理統一升）');
   assert.ok(swSource.includes("'./js/friends.js'"), 'SW 預快取 friends.js');
   assert.match(swSource, /CARD_ART_CACHE = 'bs-card-art-v1'/);
-  assert.match(swSource, /CARD_ART_MAX_ENTRIES = 400/);
+  assert.match(swSource, /CARD_ART_MAX_ENTRIES = 1200/);
 
   const handlers = {};
   const cacheStores = new Map();
@@ -282,12 +282,12 @@ function fakeStorage() {
   assert.equal(await swFetch('https://evil.example.com/images/cardlist/BS01-001.webp'), null);
   assert.equal(await swFetch('https://www.battlespirits.com/other/BS01-001.webp'), null);
   // 容量上限：塞滿 405 張後再抓新圖，清理到 400（批次20 離線包）
-  for (let i = 0; i < 405; i++) {
+  for (let i = 0; i < 1205; i++) {
     artCache.entries.set(`https://www.battlespirits.com/images/cardlist/OLD-${i}.webp`, { ok: true, type: 'opaque' });
   }
   fetchImpl = async () => ({ ok: true, type: 'basic', status: 200, clone() { return this; } });
   await swFetch('https://www.battlespirits.com/images/cardlist/BS99-999.webp');
-  assert.ok(artCache.entries.size <= 400, `卡圖快取上限 400（實際 ${artCache.entries.size}）`);
+  assert.ok(artCache.entries.size <= 1200, `卡圖快取上限 1200（實際 ${artCache.entries.size}）`);
   assert.ok(artCache.entries.has('https://www.battlespirits.com/images/cardlist/BS99-999.webp'));
   ok('SW 卡圖 runtime cache SWR/離線命中/只收官方卡圖/容量上限清理');
 }

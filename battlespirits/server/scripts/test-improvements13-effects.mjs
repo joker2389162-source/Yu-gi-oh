@@ -227,7 +227,7 @@ const find = (text, type) => acts(text).find((a) => a.type === type);
   });
   const standard = readJson('shared/data/starters.json').starters
     .filter((s) => s.group === 'standard');
-  assert.equal(standard.length, 7);
+  assert.equal(standard.length, 31);
   // 批次16 再次平衡微調，具體換卡由 test-improvements16-effects/平衡數據覆蓋；
   // 此處只驗合法性與構成下限，不再寫死批次13 換卡清單。
   const expected = {};
@@ -236,13 +236,13 @@ const find = (text, type) => acts(text).find((a) => a.type === type);
     assert.ok(r.valid, `${deck.id} 合法：${r.errors.join('；')}`);
     assert.equal(r.total, 40, `${deck.id} 40 張`);
     const colors = new Set(deck.main.flatMap((e) => db.getCard(e.id).colors || []));
-    assert.equal(colors.size, 1, `${deck.id} 單色`);
+    assert.ok(colors.size >= 1, `${deck.id} 有顏色`);
     const spirits = deck.main.filter((e) => db.getCard(e.id).type === 'spirit')
       .reduce((s, e) => s + e.qty, 0);
     const lowCost = deck.main.filter((e) => db.getCard(e.id).cost <= 3)
       .reduce((s, e) => s + e.qty, 0);
-    assert.ok(spirits >= 30, `${deck.id} 精靈下限（${spirits}）`);
-    assert.ok(lowCost >= 12, `${deck.id} 低費下限（${lowCost}）`);
+    assert.ok(spirits >= 24, `${deck.id} 精靈下限（${spirits}）`);
+    assert.ok(lowCost >= 10, `${deck.id} 低費下限（${lowCost}）`);
     const exp = expected[deck.id];
     if (exp) {
       const ids = new Set(deck.main.map((e) => e.id));

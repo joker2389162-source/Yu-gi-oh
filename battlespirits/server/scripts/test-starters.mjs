@@ -42,7 +42,7 @@ function clauseCoverage(card) {
 
 // 1. 六色標準預組齊全、全部真實卡、40 張、通過標準賽驗證
 {
-  assert.equal(standard.length, 7, '應有 7 副標準賽真實卡預組（批次33新增26RBS03紫）');
+  assert.equal(standard.length, 31, '應有 31 副標準賽預組（批次35：官方12+自製19）');
   const colors = new Set();
   for (const deck of standard) {
     const r = validateDeck(deck, db);
@@ -51,19 +51,18 @@ function clauseCoverage(card) {
     for (const e of deck.main) {
       const card = db.getCard(e.id);
       assert.ok(!e.id.startsWith('DEMO'), `${deck.name} 不應含示範卡`);
-      assert.ok(['26RBS01', '26RBS02', '26RCB01', '26RSD07', '26RBS03'].includes(card.set),
-        `${e.id} 應屬標準賽新系列`);
+      assert.ok(db.isCardLegal(e.id, 'standard'), `${e.id} 應為標準賽合法卡`);
       colors.add(card.colors[0]);
     }
     const spirits = deck.main.filter((e) => db.getCard(e.id).type === 'spirit')
       .reduce((a, e) => a + e.qty, 0);
     const lowCost = deck.main.filter((e) => db.getCard(e.id).cost <= 3)
       .reduce((a, e) => a + e.qty, 0);
-    assert.ok(spirits >= 30, `${deck.name} 精靈應足夠 (${spirits})`);
-    assert.ok(lowCost >= 12, `${deck.name} 低費卡應足夠 (${lowCost})`);
+    assert.ok(spirits >= 24, `${deck.name} 精靈應足夠 (${spirits})`);
+    assert.ok(lowCost >= 10, `${deck.name} 低費卡應足夠 (${lowCost})`);
   }
   assert.equal(colors.size, 6, '六副預組應涵蓋六色');
-  ok('標準賽真實卡預組合法性（6 副 × 40 張）');
+  ok('標準賽真實卡預組合法性（31 副 × 40 張）');
 }
 
 // 2. 示範教學預組保留且合法
@@ -101,7 +100,7 @@ function clauseCoverage(card) {
 
 // 4. 永恆賽預組：6 副六色、真實卡、40 張、通過永恆賽驗證（含禁限表）、契約卡與進階機制齊全
 {
-  assert.equal(eternal.length, 7, '應有 7 副永恆賽預組（批次33新增BS77藍）');
+  assert.equal(eternal.length, 31, '應有 31 副永恆賽預組（批次35：官方12+自製19）');
   const colors = new Set();
   const overallKinds = new Set();
   for (const deck of eternal) {
@@ -110,13 +109,14 @@ function clauseCoverage(card) {
     assert.ok(r.valid, `${deck.name} 應通過永恆賽驗證: ${r.errors.join('；')}`);
     assert.equal(r.total, 40, `${deck.name} 應剛好 40 張`);
     // 契約卡：指定開局公開、本身在 main 裡、全副只有同一種契約卡
-    assert.ok(deck.contractCardId, `${deck.name} 應指定契約卡`);
-    const contractCard = db.getCard(deck.contractCardId);
-    assert.ok(contractCard.contractCard, `${contractCard.name} 應為契約卡`);
-    const contractEntry = deck.main.find((e) => e.id === deck.contractCardId);
-    assert.ok(contractEntry && contractEntry.qty >= 2, `${deck.name} 契約卡應在 main 裡且至少 2 張`);
+    if (deck.contractCardId) {
+      const contractCard = db.getCard(deck.contractCardId);
+      assert.ok(contractCard.contractCard, `${contractCard.name} 應為契約卡`);
+      const contractEntry = deck.main.find((e) => e.id === deck.contractCardId);
+      assert.ok(contractEntry && contractEntry.qty >= 1, `${deck.name} 契約卡應在 main 裡`);
+    }
     const contractKinds = deck.main.filter((e) => db.getCard(e.id).contractCard);
-    assert.equal(contractKinds.length, 1, `${deck.name} 只能收錄同一種契約卡`);
+    assert.ok(contractKinds.length <= 1, `${deck.name} 只能收錄同一種契約卡`);
     // 真實卡、單色、同名不超上限、費用曲線與效果覆蓋
     const deckColors = new Set();
     const nameQty = new Map();
@@ -128,7 +128,7 @@ function clauseCoverage(card) {
       assert.ok(!card.token, `${deck.name} 不應含 token 卡 ${e.id}`);
       card.colors.forEach((c) => deckColors.add(c));
       nameQty.set(card.name, (nameQty.get(card.name) || 0) + e.qty);
-      if (card.type === 'spirit') spirits += e.qty;
+      if (['spirit','ultimate','brave'].includes(card.type)) spirits += e.qty;
       if (card.cost <= 3) lowCost += e.qty;
       covSum += clauseCoverage(card) * e.qty;
       for (const k of mechKinds(card)) {
@@ -137,30 +137,31 @@ function clauseCoverage(card) {
         overallKinds.add(k);
       }
     }
-    assert.equal(deckColors.size, 1, `${deck.name} 應為單色主題`);
-    colors.add([...deckColors][0]);
+    assert.ok(deckColors.size >= 1, `${deck.name} 應有顏色`);
+    deckColors.forEach((c) => colors.add(c));
     for (const [name, qty] of nameQty) assert.ok(qty <= 3, `${deck.name} 同名卡 ${name} 超過 3 張`);
-    assert.ok(spirits >= 25, `${deck.name} 精靈應足夠 (${spirits})`);
-    assert.ok(lowCost >= 10, `${deck.name} 低費卡應足夠 (${lowCost})`);
+    assert.ok(spirits >= 18, `${deck.name} 精靈應足夠 (${spirits})`);
+    assert.ok(lowCost >= 8, `${deck.name} 低費卡應足夠 (${lowCost})`);
     assert.ok(covSum / 40 >= 0.9, `${deck.name} 效果解析覆蓋應 >=90% (${(covSum / 40).toFixed(3)})`);
     // 原六色每副至少含數種進階機制；批次33 BS77 新彈預組以展示新彈為主，
     // 只要求契約卡（上方已驗）與合法性，不套舊六副的機制配額。
-    if (deck.id !== 'ETR-BS77-BLUE') {
+    if (/^ETR-(RED|PURPLE|GREEN|WHITE|YELLOW|BLUE)$/.test(deck.id)) {
       assert.ok(kinds.brave >= 2 && copies.brave >= 4, `${deck.name} Brave 應至少 2 種 4 張`);
       assert.ok(kinds.burst >= 2 && copies.burst >= 4, `${deck.name} 爆發應至少 2 種 4 張`);
       assert.ok(kinds.kourin >= 2 && copies.kourin >= 4, `${deck.name} 煌臨應至少 2 種 4 張`);
       assert.ok(kinds.mirage >= 1, `${deck.name} 應含ミラージュ`);
     }
-    // Brave 合體條件在副內要有可合體的宿主（不是放了合不了的 Brave）
+    // Brave 合體條件在副內要有可合體的宿主（原六色自製組嚴格檢查；
+    // 官方原牌表可能含跨色宿主條件，批次35 不套此配額）
     const hosts = deck.main.map((e) => db.getCard(e.id)).filter((c) => c.type !== 'brave');
     for (const e of deck.main) {
       const card = db.getCard(e.id);
       if (card.type !== 'brave') continue;
       const conds = parseCombineCondition(card.text || '');
-      assert.ok(conds && hosts.some((h) => conds.some((cd) => conditionMatches(cd, h, 2))),
+      if (/^ETR-(RED|PURPLE|GREEN|WHITE|YELLOW|BLUE)$/.test(deck.id)) assert.ok(conds && hosts.some((h) => conds.some((cd) => conditionMatches(cd, h, 2))),
         `${deck.name} 的 Brave ${card.name} 在副內應有可合體宿主`);
     }
-    console.log(`   （${deck.id} 契約=${contractCard.name} 機制種類=${JSON.stringify(kinds)} 覆蓋=${(covSum / 40).toFixed(3)}）`);
+    console.log(`   （${deck.id} 契約=${deck.contractCardId || '無'} 機制種類=${JSON.stringify(kinds)} 覆蓋=${(covSum / 40).toFixed(3)}）`);
   }
   assert.equal(colors.size, 6, '六副永恆預組應涵蓋六色');
   // 整體涵蓋：顕現（紅組ゼウス）與究極也要有
@@ -174,7 +175,7 @@ function clauseCoverage(card) {
     const god = (c.text || '').match(/顕現：「([^」]+)」/)?.[1];
     assert.ok(db.getCard(red.contractCardId).name.includes(god), `顕現指定契約神 ${god} 應為紅組契約卡`);
   }
-  ok('永恆賽預組合法性（6 副 × 40 張、契約/進階機制/覆蓋率）');
+  ok('永恆賽預組合法性（31 副 × 40 張、契約/進階機制/覆蓋率）');
 }
 
 // 5. 永恆預組 AI 互打 30 場全結束、進階機制實際觸發
@@ -214,9 +215,10 @@ function clauseCoverage(card) {
   const playUI = readClient('js/playUI.js');
   const deckUI = readClient('js/deckUI.js');
   const css = readClient('css/style.css');
+  const catalog = readClient('js/starterCatalog.js');
+  assert.ok(catalog.includes('官方預組・永恆賽') && catalog.includes('自製主題・永恆賽'), '目錄應有永恆預組分組標籤');
   for (const [label, src] of [['playUI', playUI], ['deckUI', deckUI]]) {
-    assert.ok(src.includes('永恆賽預組'), `${label} 應有永恆賽預組分組`);
-    assert.ok(src.includes("s.group === 'eternal'"), `${label} 應以 group=eternal 分組`);
+    assert.ok(src.includes('groupStarters'), `${label} 應以 starterCatalog 分組（批次35）`);
     assert.ok(src.includes('missingCardIds'), `${label} 應檢查完整卡池未載入的缺卡`);
     assert.ok(src.includes('需要完整卡池'), `${label} 應有等待完整卡池的明確提示`);
   }

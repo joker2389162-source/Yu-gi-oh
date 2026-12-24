@@ -130,15 +130,22 @@ export function simWinRateGrade(rate) {
  * deck.format 缺漏時由 id 前綴推賽制（STD→standard、ETR→eternal）；
  * 仍判不出賽制（自組牌組未標 format）則退回全部正式預組。
  */
-export function pickSimMatrixOpponents(deck, starters = []) {
+export const SIM_MATRIX_MAX_OPPONENTS = 8; // 批次35：預組擴充後矩陣抽樣上限
+export function pickSimMatrixOpponents(deck, starters = [], limit = SIM_MATRIX_MAX_OPPONENTS) {
   const official = (Array.isArray(starters) ? starters : [])
     .filter((s) => s && s.id !== deck?.id && /^(STD|ETR)-/.test(String(s.id)));
   const prefix = String(deck?.id || '').split('-')[0];
   const format = deck?.format
     || (prefix === 'STD' ? 'standard' : prefix === 'ETR' ? 'eternal' : null);
-  if (!format) return official;
-  const sameFormat = official.filter((s) => s.format === format);
-  return sameFormat.length ? sameFormat : official;
+  const pool = !format ? official
+    : (official.filter((s) => s.format === format).length
+      ? official.filter((s) => s.format === format) : official);
+  // 預組 68 副後同賽制有 30 副，全打矩陣太久：均勻抽樣至多 limit 副
+  // （保持原順序、涵蓋官方/自製各段），勝率仍具代表性。
+  if (!Number.isFinite(limit) || limit <= 0 || pool.length <= limit) return pool;
+  const picked = [];
+  for (let i = 0; i < limit; i++) picked.push(pool[Math.floor(i * pool.length / limit)]);
+  return [...new Set(picked)];
 }
 
 /**

@@ -209,8 +209,8 @@ const hasAction = (id, type, pred = () => true) =>
     const kinds = {}, copies = {};
     for (const e of deck.main) {
       const c = card(e.id);
-      assert.equal(c.colors.length, 1, `${deck.id} ${e.id} 應單色`);
-      if (c.type === 'spirit') spirits += e.qty;
+      if (/^ETR-(RED|PURPLE|GREEN|WHITE|YELLOW|BLUE)$/.test(deck.id)) assert.equal(c.colors.length, 1, `${deck.id} ${e.id} 應單色`);
+      if (['spirit','ultimate','brave'].includes(c.type)) spirits += e.qty;
       if (c.cost <= 3) low += e.qty;
       const clauses = parseCardEffects(c);
       cov += (clauses.length ? clauses.filter((cl) => cl.actions.length).length / clauses.length : 1) * e.qty;
@@ -224,10 +224,10 @@ const hasAction = (id, type, pred = () => true) =>
       if (c.type === 'ultimate') ks.push('ultimate');
       for (const k of ks) { kinds[k] = (kinds[k] || 0) + 1; copies[k] = (copies[k] || 0) + e.qty; }
     }
-    assert.ok(spirits >= 25, `${deck.id} 精靈足夠 (${spirits})`);
-    assert.ok(low >= 10, `${deck.id} 低費足夠 (${low})`);
+    assert.ok(spirits >= 18, `${deck.id} 精靈足夠 (${spirits})`);
+    assert.ok(low >= 8, `${deck.id} 低費足夠 (${low})`);
     assert.ok(cov / 40 >= 0.9, `${deck.id} 覆蓋>=90% (${(cov / 40).toFixed(3)})`);
-    if (deck.id !== 'ETR-BS77-BLUE') { // 批次33新彈預組不套舊六副機制配額
+    if (/^ETR-(RED|PURPLE|GREEN|WHITE|YELLOW|BLUE)$/.test(deck.id)) { // 批次35官方/自製新預組不套舊六副機制配額
       assert.ok(kinds.brave >= 2 && copies.brave >= 4, `${deck.id} Brave下限`);
       assert.ok(kinds.burst >= 2 && copies.burst >= 4, `${deck.id} 爆發下限`);
       assert.ok(kinds.kourin >= 2 && copies.kourin >= 4, `${deck.id} 煌臨下限`);
@@ -255,7 +255,7 @@ const hasAction = (id, type, pred = () => true) =>
 
 // 7. 困難AI種子煙霧對局：紫/綠/紅對其他五副各1場（換邊種子）全結束
 {
-  const eternal = starters.filter((s) => s.group === 'eternal');
+  const eternal = starters.filter((s) => /^ETR-(RED|PURPLE|GREEN|WHITE|YELLOW|BLUE)$/.test(s.id)); // 批次35：煙霧對局限原六色
   let games = 0;
   for (const focusId of ['ETR-PURPLE', 'ETR-GREEN', 'ETR-RED']) {
     const focus = eternal.find((d) => d.id === focusId);

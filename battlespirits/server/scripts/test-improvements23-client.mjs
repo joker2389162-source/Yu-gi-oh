@@ -226,16 +226,16 @@ const progressWith = (...ids) => ({
 {
   const stdRed = starters.find((s) => s.id === 'STD-RED');
   const foes = pickSimMatrixOpponents(stdRed, starters);
-  assert.deepEqual(foes.map((s) => s.id),
-    ['STD-PURPLE', 'STD-GREEN', 'STD-WHITE', 'STD-YELLOW', 'STD-BLUE', 'STD-26RBS03-PURPLE'],
-    '同賽制正式預組、排除自己、不含示範預組');
+  assert.equal(foes.length, 8, '批次35：矩陣對手抽樣上限 8 副');
+  assert.ok(foes.every((s) => s.format === 'standard' && s.id !== 'STD-RED'
+    && /^(STD|ETR)-/.test(s.id)), '同賽制正式預組、排除自己、不含示範預組');
   const etrBlue = starters.find((s) => s.id === 'ETR-BLUE');
-  assert.equal(pickSimMatrixOpponents(etrBlue, starters).length, 6);
+  assert.equal(pickSimMatrixOpponents(etrBlue, starters).length, 8);
   assert.ok(pickSimMatrixOpponents(etrBlue, starters)
     .every((s) => s.format === 'eternal'));
-  // 自組牌組（無正式 id、有 format）：同賽制正式預組全打
+  // 自組牌組（無正式 id、有 format）：同賽制正式預組抽樣 8 副
   assert.equal(pickSimMatrixOpponents(
-    { id: 'my-deck-1', format: 'standard' }, starters).length, 7);
+    { id: 'my-deck-1', format: 'standard' }, starters).length, 8);
   ok('矩陣對手挑選（同賽制 STD/ETR、排除自己）');
 }
 
@@ -254,10 +254,10 @@ const progressWith = (...ids) => ({
     gamesPerOpponent: 2, seedBase: 23000,
     onProgress: (done, total) => { progressCalls++; lastProgress = [done, total]; },
   });
-  assert.equal(matrix.rows.length, 6, '對 6 副同賽制正式預組');
-  assert.equal(matrix.totalGames, 12);
-  assert.equal(progressCalls, 12);
-  assert.deepEqual(lastProgress, [12, 12]);
+  assert.equal(matrix.rows.length, 8, '對 8 副同賽制正式預組（抽樣）');
+  assert.equal(matrix.totalGames, 16);
+  assert.equal(progressCalls, 16);
+  assert.deepEqual(lastProgress, [16, 16]);
   for (const row of matrix.rows) {
     assert.equal(row.games, 2);
     assert.equal(row.wins + row.losses + row.draws, 2);
@@ -265,8 +265,8 @@ const progressWith = (...ids) => ({
     assert.ok(row.avgTurns > 0);
     assert.ok(row.opponentId && row.opponentName);
   }
-  assert.equal(matrix.wins + matrix.losses + matrix.draws, 12);
-  assert.equal(matrix.winRate, matrix.wins / 12);
+  assert.equal(matrix.wins + matrix.losses + matrix.draws, 16);
+  assert.equal(matrix.winRate, matrix.wins / 16);
   assert.ok(matrix.best.winRate >= matrix.worst.winRate);
   assert.ok(matrix.rows.includes(matrix.best) && matrix.rows.includes(matrix.worst));
   console.log(`  矩陣實跑：${simMatrixText(matrix)}`);

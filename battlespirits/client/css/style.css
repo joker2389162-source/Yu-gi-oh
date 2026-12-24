@@ -2049,3 +2049,12 @@ main, .tab-panel, .toolbar, .adv-filter, .offline-art-pack, .bs-card-grid { widt
   .bs-card-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .bs-card { min-width: 0; }
 }
+
+/* 批次35：預組篩選列與 VS 介紹 */
+.starter-filter { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin:10px 0; padding:10px; background:var(--panel-2); border:1px solid var(--border); border-radius:12px; }
+.starter-filter label { display:flex; gap:4px; align-items:center; font-size:13px; }
+.starter-filter select { min-height:44px; max-width:11em; }
+.starter-count { font-weight:700; }
+.starter-random-btn { min-height:44px; margin:4px 0 10px; padding:8px 14px; border-radius:10px; border:1px solid var(--border); background:var(--panel-2); color:var(--text); cursor:pointer; font-weight:700; }
+.vs-deck-meta { font-size:12px; color:var(--text-dim); margin-top:4px; }
+.vs-deck-desc { font-size:12px; line-height:1.5; margin-top:4px; text-align:left; }

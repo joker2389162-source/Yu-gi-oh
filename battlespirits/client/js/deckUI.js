@@ -1,3 +1,4 @@
+import { groupStarters } from './starterCatalog.js'; // 批次35：預組依來源分組
 import { savedOrDefaultServerUrl } from './serverUrl.js';
 import { validateDeck, FORMATS } from '../../shared/engine/format.js';
 import { analyzeDeck, TYPE_LABELS } from '../../shared/engine/deckAnalysis.js';
@@ -60,11 +61,8 @@ export function initDeckTab({ db, deckStore, startersData, setEditingDeckId, get
         <div class="starter-import">
           <h4>從現行預組匯入</h4>
           <select id="starter-select">
-            ${[['標準賽真實卡預組', startersData.starters.filter((s) => s.group === 'standard')],
-               ['永恆賽預組（全卡池・契約/Brave/爆發/煌臨）', startersData.starters.filter((s) => s.group === 'eternal')],
-               ['示範教學預組', startersData.starters.filter((s) => s.group !== 'standard' && s.group !== 'eternal')]]
-              .filter(([, list]) => list.length)
-              .map(([label, list]) => `<optgroup label="${label}">${list.map((s) => `<option value="${s.id}">${escHtml(s.name)}</option>`).join('')}</optgroup>`).join('')}
+            ${groupStarters(startersData.starters)
+              .map((g) => `<optgroup label="${escHtml(g.label)}（${g.list.length} 副）">${g.list.map((s) => `<option value="${s.id}">${escHtml(s.name)}</option>`).join('')}</optgroup>`).join('')}
           </select>
           <p class="hint-small eternal-wait-hint" id="starter-wait-hint"></p>
           <button id="starter-import-btn">複製為我的卡組</button>

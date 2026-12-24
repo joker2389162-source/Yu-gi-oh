@@ -207,7 +207,7 @@ const hasAction = (id, type, pred = () => true) =>
 
 // 7. 藍預組困難AI煙霧對局（對其他五副各2場、換邊）全結束
 {
-  const eternal = starters.filter((s) => s.group === 'eternal');
+  const eternal = starters.filter((s) => /^ETR-(RED|PURPLE|GREEN|WHITE|YELLOW|BLUE)$/.test(s.id)); // 批次35：煙霧對局限原六色
   const blue = eternal.find((s) => s.id === 'ETR-BLUE');
   let blueWins = 0, games = 0;
   for (const opp of eternal.filter((s) => s.id !== 'ETR-BLUE')) {

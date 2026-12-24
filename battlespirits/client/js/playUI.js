@@ -48,6 +48,10 @@ import {
 } from './weeklyEvent.js';
 import { recommendOpponent, RECOMMEND_DIFFICULTY_LABELS } from './matchRecommend.js';
 import {
+  starterMeta, starterThemes, filterStarters, randomStarter, groupStarters,
+  starterCounts, STARTER_COLORS, STARTER_SOURCES, STARTER_FORMATS, DIFFICULTY_LABELS,
+} from './starterCatalog.js'; // 批次35：預組目錄篩選/隨機/介紹
+import {
   createMatchTimer, timerObserve, timerSnapshot, formatClock,
   slowReminder, timerDismiss, thinkingPlayerOf,
 } from './matchTimer.js';
@@ -650,12 +654,32 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
     const body = root.querySelector('#mode-body');
     const buttons = root.querySelectorAll('.mode-btn');
 
-    function starterOptions(prefix) {
-      const group = (label, list) => list.length
-        ? `<optgroup label="${label}">${list.map((s) => `<option value="${prefix}${s.id}">${escHtml(s.name)}</option>`).join('')}</optgroup>` : '';
-      return group('標準賽真實卡預組', startersData.starters.filter((s) => s.group === 'standard'))
-        + group('永恆賽預組（全卡池・契約/Brave/爆發/煌臨）', startersData.starters.filter((s) => s.group === 'eternal'))
-        + group('示範教學預組', startersData.starters.filter((s) => s.group !== 'standard' && s.group !== 'eternal'));
+    // 批次35：預組依來源（官方/自製/示範）×賽制分組；可傳入篩選後清單。
+    function starterOptions(prefix, list = startersData.starters) {
+      return groupStarters(list).map((g) =>
+        `<optgroup label="${escHtml(g.label)}（${g.list.length} 副）">${g.list.map((s) => `<option value="${prefix}${s.id}">${escHtml(s.name)}</option>`).join('')}</optgroup>`).join('');
+    }
+    function starterFilterBarHtml() {
+      const counts = starterCounts(startersData.starters);
+      const opts = (items) => items.map((x) => `<option value="${x.id}">${escHtml(x.label)}</option>`).join('');
+      const themes = [{ id: 'all', label: '全部主題' },
+        ...starterThemes(startersData.starters).map((t) => ({ id: t, label: t }))];
+      return `<div class="starter-filter" aria-label="預組篩選">
+        <span class="starter-count">🃏 預組共 ${counts.total} 副（官方 ${counts.official}・自製 ${counts.custom}・示範 ${counts.demo}）</span>
+        <label>賽制 <select id="starter-filter-format">${opts(STARTER_FORMATS)}</select></label>
+        <label>顏色 <select id="starter-filter-color">${opts(STARTER_COLORS)}</select></label>
+        <label>主題 <select id="starter-filter-theme">${opts(themes)}</select></label>
+        <label>來源 <select id="starter-filter-source">${opts(STARTER_SOURCES)}</select></label>
+        <span class="hint-small" id="starter-filter-count"></span>
+      </div>`;
+    }
+    function readStarterFilter(scope) {
+      return {
+        format: scope.querySelector('#starter-filter-format')?.value || 'all',
+        color: scope.querySelector('#starter-filter-color')?.value || 'all',
+        theme: scope.querySelector('#starter-filter-theme')?.value || 'all',
+        source: scope.querySelector('#starter-filter-source')?.value || 'all',
+      };
     }
 
     // 兩階段載入：永恆賽預組的卡不在精簡標準包裡，完整卡池背景載入完成前
@@ -698,11 +722,14 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
     function renderPve() {
       let aiDifficulty = storedAiDifficulty();
       body.innerHTML = `
-        <p class="hint">選擇你要出戰的卡組（必須合法），電腦對手使用預組之一（標準賽真實卡、永恆賽全卡池或示範教學）。選永恆賽預組會自動以永恆賽驗證。</p>
+        <p class="hint">選擇你要出戰的卡組（必須合法），電腦對手使用預組之一（官方預組還原、自製主題或示範教學）。選永恆賽預組會自動以永恆賽驗證。可用下方篩選依賽制/顏色/主題/來源縮小預組清單（自組卡組不受篩選影響）。</p>
+        ${starterFilterBarHtml()}
         <label>我的卡組 <select id="pve-my-deck">${deckSelectOptions()}</select></label>
+        <button type="button" id="pve-random-my" class="starter-random-btn">🎲 隨機選我的預組</button>
         <label>電腦對手卡組
           <select id="pve-ai-deck">${starterOptions('')}</select>
         </label>
+        <button type="button" id="pve-random-ai" class="starter-random-btn">🎲 隨機選對手預組</button>
         <div class="difficulty-field">
           <span class="difficulty-label">電腦難度</span>
           <div class="difficulty-row" role="group" aria-label="電腦難度">
@@ -732,11 +759,16 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
       const aiDeckSel = body.querySelector('#pve-ai-deck');
       const statusEl = body.querySelector('#pve-deck-status');
       function vsHtml(deck, label) {
-        const firstId = deck?.main?.[0]?.id;
-        const card = firstId && db.hasCard(firstId) ? db.getCard(firstId) : null;
+        // 批次35：核心卡圖＋主題/難度/來源/玩法一句話（自組卡組無 meta 時不顯示）。
+        const isStarter = deck && startersData.starters.some((s) => s.id === deck.id);
+        const meta = isStarter ? starterMeta(deck) : null;
+        const coreId = meta?.coreCardId || deck?.main?.[0]?.id;
+        const card = coreId && db.hasCard(coreId) ? db.getCard(coreId) : null;
+        const info = meta ? `<div class="vs-deck-meta">${escHtml(meta.theme)}・難度 ${DIFFICULTY_LABELS[meta.difficulty]}${meta.sourceSet ? `・官方 ${escHtml(meta.sourceSet)}` : ''}</div>
+          ${meta.desc ? `<div class="vs-deck-desc">${escHtml(meta.desc)}</div>` : ''}` : '';
         return `<div class="vs-side"><div class="vs-who">${label}</div>
           ${card ? cardArtHtml(card, { small: true }) : '<div class="vs-noart">🂠</div>'}
-          <div class="vs-deck-name">${escHtml(deck?.name || '未選擇')}</div></div>`;
+          <div class="vs-deck-name">${escHtml(deck?.name || '未選擇')}</div>${info}</div>`;
       }
       function checkStatus() {
         const myDeck = resolveDeck(myDeckSel.value);
@@ -752,6 +784,37 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
       myDeckSel.onchange = checkStatus;
       aiDeckSel.onchange = checkStatus;
       checkStatus();
+      // 批次35：預組篩選（重建我的/對手預組選項，保留目前選擇與自組卡組）
+      // 與隨機選一副（在篩選結果內隨機）。
+      const applyStarterFilter = () => {
+        const filter = readStarterFilter(body);
+        const list = filterStarters(startersData.starters, filter);
+        const countEl = body.querySelector('#starter-filter-count');
+        if (countEl) countEl.textContent = `符合 ${list.length} 副`;
+        const myVal = myDeckSel.value;
+        const aiVal = aiDeckSel.value;
+        const own = deckStore.all().map((d) => `<option value="own:${d.id}">${escHtml(d.name)}</option>`).join('');
+        myDeckSel.innerHTML = (own ? `<optgroup label="我的卡組">${own}</optgroup>` : '')
+          + starterOptions('starter:', list);
+        aiDeckSel.innerHTML = starterOptions('', list);
+        if ([...myDeckSel.options].some((o) => o.value === myVal)) myDeckSel.value = myVal;
+        if ([...aiDeckSel.options].some((o) => o.value === aiVal)) aiDeckSel.value = aiVal;
+        checkStatus();
+      };
+      body.querySelectorAll('.starter-filter select').forEach((sel) => {
+        sel.addEventListener('change', applyStarterFilter);
+      });
+      applyStarterFilter();
+      body.querySelector('#pve-random-my')?.addEventListener('click', () => {
+        const deck = randomStarter(startersData.starters, readStarterFilter(body),
+          { excludeId: resolveDeck(myDeckSel.value)?.id || null });
+        if (deck) { myDeckSel.value = `starter:${deck.id}`; checkStatus(); }
+      });
+      body.querySelector('#pve-random-ai')?.addEventListener('click', () => {
+        const deck = randomStarter(startersData.starters, readStarterFilter(body),
+          { excludeId: aiDeckSel.value || null });
+        if (deck) { aiDeckSel.value = deck.id; checkStatus(); }
+      });
       // 配對推薦（批次19）：依段位＋近期勝率推薦 AI 難度與對手預組，
       // 一鍵套用；不強制，套用後仍可手動改。
       const renderRecommend = () => {

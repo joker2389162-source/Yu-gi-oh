@@ -1,5 +1,5 @@
 {
-  "_readme": "預組牌組。group=standard 為標準賽真實卡預組（26RBS01/26RBS02/26RCB01/26RSD07 六色單色各一副，40張；這四個系列沒有契約卡/爆發/Brave，故 contractCardId=null）。group=eternal 為永恆賽真實卡預組（全卡池組牌，六色各一副、40張、format=eternal：紅=雷霆契約神ゼウス/皇獣眷属含顕現、紫=血契約バット/血晶、綠=雷契約ランポ/碧雷、白=機契約プチスターク/銀零、黃=雲契約フェニル/金雲、藍=蒼契約シャック/蒼波；每副含契約卡2-3張（藍組平衡後x2，其餘x3；contractCardId 指定開局公開）與 Brave/爆發/煌臨/ミラージュ等進階機制，紅組另含顕現、黃藍含究極。永恆預組卡不在 cards-standard.json 精簡包內，client 需等完整卡池背景載入完成才能開局/匯入，UI 會提示等待）。group=demo 為示範卡教學預組。欄位格式 name/format/main/contractCardId 與自組牌組相同；契約卡是 main 裡的一張，開局可公開加入起始手牌，null 代表不使用此特性。 批次33新增2副新彈預組：STD-26RBS03-PURPLE（標準、26RBS03紫單色，AI對既有標準六色各20場總勝率51.7%）與ETR-BS77-BLUE（永恆、BS77藍海契約/旗種，總勝率44.2%），皆40張、validateDeck合法；卡在cards-supplement.json，client需完整卡池載入後開局。",
+  "_readme": "預組牌組。group=standard 為標準賽真實卡預組（26RBS01/26RBS02/26RCB01/26RSD07 六色單色各一副，40張；這四個系列沒有契約卡/爆發/Brave，故 contractCardId=null）。group=eternal 為永恆賽真實卡預組（全卡池組牌，六色各一副、40張、format=eternal：紅=雷霆契約神ゼウス/皇獣眷属含顕現、紫=血契約バット/血晶、綠=雷契約ランポ/碧雷、白=機契約プチスターク/銀零、黃=雲契約フェニル/金雲、藍=蒼契約シャック/蒼波；每副含契約卡2-3張（藍組平衡後x2，其餘x3；contractCardId 指定開局公開）與 Brave/爆發/煌臨/ミラージュ等進階機制，紅組另含顕現、黃藍含究極。永恆預組卡不在 cards-standard.json 精簡包內，client 需等完整卡池背景載入完成才能開局/匯入，UI 會提示等待）。group=demo 為示範卡教學預組。欄位格式 name/format/main/contractCardId 與自組牌組相同；契約卡是 main 裡的一張，開局可公開加入起始手牌，null 代表不使用此特性。 批次33新增2副新彈預組：STD-26RBS03-PURPLE（標準、26RBS03紫單色，AI對既有標準六色各20場總勝率51.7%）與ETR-BS77-BLUE（永恆、BS77藍海契約/旗種，總勝率44.2%），皆40張、validateDeck合法；卡在cards-supplement.json，client需完整卡池載入後開局。 批次35預組擴充：新增官方預組還原24副（26RSD01-12標準、SD59-70永恆，牌表數量依官方商品頁/Wiki核對，盒內extra/bonus不計入40張）與自製主題24副（標準每色2副、永恆每色2副契約主題，tools/build-starter-decks.mjs確定性產生）；每副meta含color/theme/source/difficulty/desc/coreCardId供VS篩選與介紹。",
   "starters": [
     {
       "id": "STD-RED",
@@ -64,7 +64,15 @@
           "id": "26RBS02-CP01",
           "qty": 3
         }
-      ]
+      ],
+      "meta": {
+        "color": "red",
+        "theme": "紅雲",
+        "source": "custom",
+        "difficulty": 1,
+        "desc": "紅雲速攻：低費鋪場吃折抵，中盤連續攻擊壓生命。",
+        "coreCardId": "26RBS01-001"
+      }
     },
     {
       "id": "STD-PURPLE",
@@ -129,7 +137,15 @@
           "id": "26RBS02-X04",
           "qty": 3
         }
-      ]
+      ],
+      "meta": {
+        "color": "purple",
+        "theme": "暗紫",
+        "source": "custom",
+        "difficulty": 2,
+        "desc": "暗紫消耗控制：站場交換、慢慢磨掉對手資源。",
+        "coreCardId": "26RBS01-025"
+      }
     },
     {
       "id": "STD-GREEN",
@@ -198,7 +214,15 @@
           "id": "26RBS02-089",
           "qty": 3
         }
-      ]
+      ],
+      "meta": {
+        "color": "green",
+        "theme": "海緑",
+        "source": "custom",
+        "difficulty": 1,
+        "desc": "海緑展開：低費展開快、核心運轉順，數量壓制。",
+        "coreCardId": "26RBS01-031"
+      }
     },
     {
       "id": "STD-WHITE",
@@ -267,7 +291,15 @@
           "id": "26RBS02-090",
           "qty": 3
         }
-      ]
+      ],
+      "meta": {
+        "color": "white",
+        "theme": "白妙",
+        "source": "custom",
+        "difficulty": 1,
+        "desc": "白妙堅守：防守站場厚實，守住後高費反推。",
+        "coreCardId": "26RBS01-046"
+      }
     },
     {
       "id": "STD-YELLOW",
@@ -332,7 +364,15 @@
           "id": "26RBS01-122",
           "qty": 3
         }
-      ]
+      ],
+      "meta": {
+        "color": "yellow",
+        "theme": "黄玉",
+        "source": "custom",
+        "difficulty": 1,
+        "desc": "黄玉節奏：曲線平滑，每回合都有事做。",
+        "coreCardId": "26RBS01-061"
+      }
     },
     {
       "id": "STD-BLUE",
@@ -397,7 +437,1972 @@
           "id": "26RCB01-040",
           "qty": 3
         }
-      ]
+      ],
+      "meta": {
+        "color": "blue",
+        "theme": "青樹",
+        "source": "custom",
+        "difficulty": 2,
+        "desc": "青樹壓制：中高費 BP 扎實，站場逐步壓制。",
+        "coreCardId": "26RBS01-077"
+      }
+    },
+    {
+      "id": "STD-26RBS03-PURPLE",
+      "name": "標準預組：暗紫核奪（26RBS03・紫單色）",
+      "group": "standard",
+      "format": "standard",
+      "contractCardId": null,
+      "main": [
+        {
+          "id": "26RBS03-009",
+          "qty": 3
+        },
+        {
+          "id": "26RBS03-010",
+          "qty": 2
+        },
+        {
+          "id": "26RBS03-011",
+          "qty": 3
+        },
+        {
+          "id": "26RBS03-012",
+          "qty": 3
+        },
+        {
+          "id": "26RBS03-013",
+          "qty": 2
+        },
+        {
+          "id": "26RBS03-076",
+          "qty": 2
+        },
+        {
+          "id": "26RBS03-014",
+          "qty": 3
+        },
+        {
+          "id": "26RBS03-015",
+          "qty": 2
+        },
+        {
+          "id": "26RBS03-016",
+          "qty": 3
+        },
+        {
+          "id": "26RBS03-077",
+          "qty": 2
+        },
+        {
+          "id": "26RBS03-088",
+          "qty": 2
+        },
+        {
+          "id": "26RBS03-018",
+          "qty": 2
+        },
+        {
+          "id": "26RBS03-X04",
+          "qty": 2
+        },
+        {
+          "id": "26RBS03-019",
+          "qty": 2
+        },
+        {
+          "id": "26RBS03-020",
+          "qty": 2
+        },
+        {
+          "id": "26RBS03-021",
+          "qty": 2
+        },
+        {
+          "id": "26RBS03-X05",
+          "qty": 2
+        },
+        {
+          "id": "26RBS03-022",
+          "qty": 1
+        }
+      ],
+      "meta": {
+        "color": "purple",
+        "theme": "暗紫核奪",
+        "source": "custom",
+        "difficulty": 2,
+        "desc": "26RBS03 紫單色：奪取核心、壓制對手展開。",
+        "coreCardId": "26RBS03-009"
+      }
+    },
+    {
+      "id": "STD-OFF-26RSD01",
+      "name": "官方預組：赫焔風牙（26RSD01）",
+      "group": "standard",
+      "format": "standard",
+      "contractCardId": null,
+      "main": [
+        {
+          "id": "26RSD01-001",
+          "qty": 3
+        },
+        {
+          "id": "26RSD01-002",
+          "qty": 3
+        },
+        {
+          "id": "26RSD01-003",
+          "qty": 2
+        },
+        {
+          "id": "26RSD01-004",
+          "qty": 3
+        },
+        {
+          "id": "26RSD01-005",
+          "qty": 3
+        },
+        {
+          "id": "26RSD01-006",
+          "qty": 2
+        },
+        {
+          "id": "26RSD01-007",
+          "qty": 2
+        },
+        {
+          "id": "26RSD01-008",
+          "qty": 2
+        },
+        {
+          "id": "26RSD01-009",
+          "qty": 2
+        },
+        {
+          "id": "26RSD01-010",
+          "qty": 3
+        },
+        {
+          "id": "26RSD01-011",
+          "qty": 3
+        },
+        {
+          "id": "26RSD01-012",
+          "qty": 3
+        },
+        {
+          "id": "26RSD01-013",
+          "qty": 3
+        },
+        {
+          "id": "26RSD01-014",
+          "qty": 2
+        },
+        {
+          "id": "26RSD01-X01",
+          "qty": 2
+        },
+        {
+          "id": "26RSD01-X02",
+          "qty": 2
+        }
+      ],
+      "meta": {
+        "color": "red",
+        "theme": "官方入門",
+        "source": "official",
+        "sourceSet": "26RSD01",
+        "difficulty": 1,
+        "desc": "官方入門預組：增手牌、連續進攻的赤色風牙。 原名：バトスピエントリーデッキ 赫焔ノ風牙。",
+        "coreCardId": "26RSD01-X02"
+      }
+    },
+    {
+      "id": "STD-OFF-26RSD02",
+      "name": "官方預組：紫幻血醒（26RSD02）",
+      "group": "standard",
+      "format": "standard",
+      "contractCardId": null,
+      "main": [
+        {
+          "id": "26RSD02-001",
+          "qty": 3
+        },
+        {
+          "id": "26RSD02-002",
+          "qty": 3
+        },
+        {
+          "id": "26RSD02-003",
+          "qty": 3
+        },
+        {
+          "id": "26RSD02-004",
+          "qty": 2
+        },
+        {
+          "id": "26RSD02-005",
+          "qty": 3
+        },
+        {
+          "id": "26RSD02-006",
+          "qty": 2
+        },
+        {
+          "id": "26RSD02-007",
+          "qty": 2
+        },
+        {
+          "id": "26RSD02-008",
+          "qty": 3
+        },
+        {
+          "id": "26RSD02-009",
+          "qty": 3
+        },
+        {
+          "id": "26RSD02-010",
+          "qty": 3
+        },
+        {
+          "id": "26RSD02-011",
+          "qty": 3
+        },
+        {
+          "id": "26RSD02-012",
+          "qty": 2
+        },
+        {
+          "id": "26RSD02-013",
+          "qty": 2
+        },
+        {
+          "id": "26RSD02-014",
+          "qty": 2
+        },
+        {
+          "id": "26RSD02-X01",
+          "qty": 2
+        },
+        {
+          "id": "26RSD02-X02",
+          "qty": 2
+        }
+      ],
+      "meta": {
+        "color": "purple",
+        "theme": "官方入門",
+        "source": "official",
+        "sourceSet": "26RSD02",
+        "difficulty": 1,
+        "desc": "官方入門預組：移除對手精靈的紫色血醒。 原名：バトスピエントリーデッキ 紫幻ノ血醒。",
+        "coreCardId": "26RSD02-X02"
+      }
+    },
+    {
+      "id": "STD-OFF-26RSD03",
+      "name": "官方預組：翠海甲魚（26RSD03）",
+      "group": "standard",
+      "format": "standard",
+      "contractCardId": null,
+      "main": [
+        {
+          "id": "26RSD03-001",
+          "qty": 2
+        },
+        {
+          "id": "26RSD03-002",
+          "qty": 3
+        },
+        {
+          "id": "26RSD03-003",
+          "qty": 2
+        },
+        {
+          "id": "26RSD03-004",
+          "qty": 3
+        },
+        {
+          "id": "26RSD03-005",
+          "qty": 3
+        },
+        {
+          "id": "26RSD03-006",
+          "qty": 2
+        },
+        {
+          "id": "26RSD03-007",
+          "qty": 2
+        },
+        {
+          "id": "26RSD03-008",
+          "qty": 3
+        },
+        {
+          "id": "26RSD03-009",
+          "qty": 2
+        },
+        {
+          "id": "26RSD03-010",
+          "qty": 3
+        },
+        {
+          "id": "26RSD03-011",
+          "qty": 3
+        },
+        {
+          "id": "26RSD03-012",
+          "qty": 3
+        },
+        {
+          "id": "26RSD03-013",
+          "qty": 3
+        },
+        {
+          "id": "26RSD03-014",
+          "qty": 2
+        },
+        {
+          "id": "26RSD03-X01",
+          "qty": 2
+        },
+        {
+          "id": "26RSD03-X02",
+          "qty": 2
+        }
+      ],
+      "meta": {
+        "color": "green",
+        "theme": "官方入門",
+        "source": "official",
+        "sourceSet": "26RSD03",
+        "difficulty": 1,
+        "desc": "官方入門預組：增核心、早決著的綠色甲魚。 原名：バトスピエントリーデッキ 翆海ノ甲魚。",
+        "coreCardId": "26RSD03-009"
+      }
+    },
+    {
+      "id": "STD-OFF-26RSD04",
+      "name": "官方預組：白命鉱人（26RSD04）",
+      "group": "standard",
+      "format": "standard",
+      "contractCardId": null,
+      "main": [
+        {
+          "id": "26RSD04-001",
+          "qty": 3
+        },
+        {
+          "id": "26RSD04-002",
+          "qty": 3
+        },
+        {
+          "id": "26RSD04-003",
+          "qty": 3
+        },
+        {
+          "id": "26RSD04-004",
+          "qty": 2
+        },
+        {
+          "id": "26RSD04-005",
+          "qty": 3
+        },
+        {
+          "id": "26RSD04-006",
+          "qty": 2
+        },
+        {
+          "id": "26RSD04-007",
+          "qty": 2
+        },
+        {
+          "id": "26RSD04-008",
+          "qty": 2
+        },
+        {
+          "id": "26RSD04-009",
+          "qty": 3
+        },
+        {
+          "id": "26RSD04-010",
+          "qty": 3
+        },
+        {
+          "id": "26RSD04-011",
+          "qty": 2
+        },
+        {
+          "id": "26RSD04-012",
+          "qty": 3
+        },
+        {
+          "id": "26RSD04-013",
+          "qty": 3
+        },
+        {
+          "id": "26RSD04-014",
+          "qty": 2
+        },
+        {
+          "id": "26RSD04-X01",
+          "qty": 2
+        },
+        {
+          "id": "26RSD04-X02",
+          "qty": 2
+        }
+      ],
+      "meta": {
+        "color": "white",
+        "theme": "官方入門",
+        "source": "official",
+        "sourceSet": "26RSD04",
+        "difficulty": 1,
+        "desc": "官方入門預組：彈回對手、大型決勝的白色鉱人。 原名：バトスピエントリーデッキ 白命ノ鉱人。",
+        "coreCardId": "26RSD04-X02"
+      }
+    },
+    {
+      "id": "STD-OFF-26RSD05",
+      "name": "官方預組：煌陽雷竜（26RSD05）",
+      "group": "standard",
+      "format": "standard",
+      "contractCardId": null,
+      "main": [
+        {
+          "id": "26RSD05-001",
+          "qty": 3
+        },
+        {
+          "id": "26RSD05-002",
+          "qty": 3
+        },
+        {
+          "id": "26RSD05-003",
+          "qty": 2
+        },
+        {
+          "id": "26RSD05-004",
+          "qty": 3
+        },
+        {
+          "id": "26RSD05-005",
+          "qty": 3
+        },
+        {
+          "id": "26RSD05-006",
+          "qty": 2
+        },
+        {
+          "id": "26RSD05-007",
+          "qty": 2
+        },
+        {
+          "id": "26RSD05-008",
+          "qty": 2
+        },
+        {
+          "id": "26RSD05-009",
+          "qty": 3
+        },
+        {
+          "id": "26RSD05-010",
+          "qty": 3
+        },
+        {
+          "id": "26RSD05-011",
+          "qty": 3
+        },
+        {
+          "id": "26RSD05-012",
+          "qty": 3
+        },
+        {
+          "id": "26RSD05-013",
+          "qty": 2
+        },
+        {
+          "id": "26RSD05-014",
+          "qty": 2
+        },
+        {
+          "id": "26RSD05-X01",
+          "qty": 2
+        },
+        {
+          "id": "26RSD05-X02",
+          "qty": 2
+        }
+      ],
+      "meta": {
+        "color": "yellow",
+        "theme": "官方入門",
+        "source": "official",
+        "sourceSet": "26RSD05",
+        "difficulty": 1,
+        "desc": "官方入門預組：降低對手 BP 的黃色雷竜。 原名：バトスピエントリーデッキ 煌陽ノ雷竜。",
+        "coreCardId": "26RSD05-X01"
+      }
+    },
+    {
+      "id": "STD-OFF-26RSD06",
+      "name": "官方預組：蒼淵凶獣（26RSD06）",
+      "group": "standard",
+      "format": "standard",
+      "contractCardId": null,
+      "main": [
+        {
+          "id": "26RSD06-001",
+          "qty": 3
+        },
+        {
+          "id": "26RSD06-002",
+          "qty": 3
+        },
+        {
+          "id": "26RSD06-003",
+          "qty": 2
+        },
+        {
+          "id": "26RSD06-004",
+          "qty": 2
+        },
+        {
+          "id": "26RSD06-005",
+          "qty": 3
+        },
+        {
+          "id": "26RSD06-006",
+          "qty": 2
+        },
+        {
+          "id": "26RSD06-007",
+          "qty": 3
+        },
+        {
+          "id": "26RSD06-008",
+          "qty": 2
+        },
+        {
+          "id": "26RSD06-009",
+          "qty": 3
+        },
+        {
+          "id": "26RSD06-010",
+          "qty": 3
+        },
+        {
+          "id": "26RSD06-011",
+          "qty": 3
+        },
+        {
+          "id": "26RSD06-012",
+          "qty": 3
+        },
+        {
+          "id": "26RSD06-013",
+          "qty": 2
+        },
+        {
+          "id": "26RSD06-014",
+          "qty": 2
+        },
+        {
+          "id": "26RSD06-X01",
+          "qty": 2
+        },
+        {
+          "id": "26RSD06-X02",
+          "qty": 2
+        }
+      ],
+      "meta": {
+        "color": "blue",
+        "theme": "官方入門",
+        "source": "official",
+        "sourceSet": "26RSD06",
+        "difficulty": 1,
+        "desc": "官方入門預組：據點連動的藍色凶獣。 原名：バトスピエントリーデッキ 蒼淵ノ凶獣。",
+        "coreCardId": "26RSD06-X02"
+      }
+    },
+    {
+      "id": "STD-OFF-26RSD07",
+      "name": "官方預組：假面騎士 AGENT OF DREAM（26RSD07）",
+      "group": "standard",
+      "format": "standard",
+      "contractCardId": null,
+      "main": [
+        {
+          "id": "26RSD07-001",
+          "qty": 2
+        },
+        {
+          "id": "26RSD07-002",
+          "qty": 2
+        },
+        {
+          "id": "26RSD07-003",
+          "qty": 3
+        },
+        {
+          "id": "26RSD07-004",
+          "qty": 3
+        },
+        {
+          "id": "26RSD07-005",
+          "qty": 3
+        },
+        {
+          "id": "26RSD07-006",
+          "qty": 3
+        },
+        {
+          "id": "26RSD07-007",
+          "qty": 3
+        },
+        {
+          "id": "26RSD07-008",
+          "qty": 3
+        },
+        {
+          "id": "26RSD07-009",
+          "qty": 2
+        },
+        {
+          "id": "26RSD07-010",
+          "qty": 2
+        },
+        {
+          "id": "26RSD07-011",
+          "qty": 2
+        },
+        {
+          "id": "26RSD07-012",
+          "qty": 3
+        },
+        {
+          "id": "26RSD07-013",
+          "qty": 2
+        },
+        {
+          "id": "26RSD07-014",
+          "qty": 3
+        },
+        {
+          "id": "26RSD07-X01",
+          "qty": 2
+        },
+        {
+          "id": "26RSD07-X02",
+          "qty": 2
+        }
+      ],
+      "meta": {
+        "color": "purple",
+        "theme": "官方合作",
+        "source": "official",
+        "sourceSet": "26RSD07",
+        "difficulty": 2,
+        "desc": "官方合作預組：假面騎士 ZEZTZ 主題紫色構築。 原名：コラボスターター 仮面ライダー AGENT OF DREAM。",
+        "coreCardId": "26RSD07-X01"
+      }
+    },
+    {
+      "id": "STD-OFF-26RSD08",
+      "name": "官方預組：始まりのシンフォニー（26RSD08）",
+      "group": "standard",
+      "format": "standard",
+      "contractCardId": null,
+      "main": [
+        {
+          "id": "26RSD08-001",
+          "qty": 3
+        },
+        {
+          "id": "26RSD08-002",
+          "qty": 2
+        },
+        {
+          "id": "26RSD08-003",
+          "qty": 3
+        },
+        {
+          "id": "26RSD08-004",
+          "qty": 3
+        },
+        {
+          "id": "26RSD08-005",
+          "qty": 3
+        },
+        {
+          "id": "26RSD08-006",
+          "qty": 2
+        },
+        {
+          "id": "26RSD08-007",
+          "qty": 2
+        },
+        {
+          "id": "26RSD08-008",
+          "qty": 2
+        },
+        {
+          "id": "26RSD08-009",
+          "qty": 2
+        },
+        {
+          "id": "26RSD08-010",
+          "qty": 3
+        },
+        {
+          "id": "26RSD08-011",
+          "qty": 3
+        },
+        {
+          "id": "26RSD08-012",
+          "qty": 3
+        },
+        {
+          "id": "26RSD08-013",
+          "qty": 3
+        },
+        {
+          "id": "26RSD08-014",
+          "qty": 2
+        },
+        {
+          "id": "26RSD08-X01",
+          "qty": 2
+        },
+        {
+          "id": "26RSD08-X02",
+          "qty": 2
+        }
+      ],
+      "meta": {
+        "color": "yellow",
+        "theme": "官方詩姫",
+        "source": "official",
+        "sourceSet": "26RSD08",
+        "difficulty": 2,
+        "desc": "官方詩姫預組：黃色詩姫展開構築。 原名：ディーバスターター 始まりのシンフォニー。",
+        "coreCardId": "26RSD08-X02"
+      }
+    },
+    {
+      "id": "STD-OFF-26RSD09",
+      "name": "官方預組：覚醒の煉凰（26RSD09）",
+      "group": "standard",
+      "format": "standard",
+      "contractCardId": null,
+      "main": [
+        {
+          "id": "26RSD09-001",
+          "qty": 3
+        },
+        {
+          "id": "26RSD09-002",
+          "qty": 3
+        },
+        {
+          "id": "26RSD09-003",
+          "qty": 3
+        },
+        {
+          "id": "26RSD09-004",
+          "qty": 2
+        },
+        {
+          "id": "26RSD09-005",
+          "qty": 3
+        },
+        {
+          "id": "26RSD09-006",
+          "qty": 3
+        },
+        {
+          "id": "26RSD09-007",
+          "qty": 2
+        },
+        {
+          "id": "26RSD09-008",
+          "qty": 2
+        },
+        {
+          "id": "26RSD09-009",
+          "qty": 2
+        },
+        {
+          "id": "26RSD09-010",
+          "qty": 3
+        },
+        {
+          "id": "26RSD09-011",
+          "qty": 3
+        },
+        {
+          "id": "26RSD09-012",
+          "qty": 2
+        },
+        {
+          "id": "26RSD09-013",
+          "qty": 3
+        },
+        {
+          "id": "26RSD09-X01",
+          "qty": 2
+        },
+        {
+          "id": "26RSD09-X02",
+          "qty": 2
+        },
+        {
+          "id": "26RSD01-014",
+          "qty": 2
+        }
+      ],
+      "meta": {
+        "color": "red",
+        "theme": "官方動畫",
+        "source": "official",
+        "sourceSet": "26RSD09",
+        "difficulty": 2,
+        "desc": "官方動畫預組：赤色煉翼構築。 原名：アニメスターター 覚醒の煉凰。",
+        "coreCardId": "26RSD09-X02"
+      }
+    },
+    {
+      "id": "STD-OFF-26RSD10",
+      "name": "官方預組：深淵の怪鯨（26RSD10）",
+      "group": "standard",
+      "format": "standard",
+      "contractCardId": null,
+      "main": [
+        {
+          "id": "26RSD10-001",
+          "qty": 3
+        },
+        {
+          "id": "26RSD10-002",
+          "qty": 3
+        },
+        {
+          "id": "26RSD10-003",
+          "qty": 2
+        },
+        {
+          "id": "26RSD10-004",
+          "qty": 3
+        },
+        {
+          "id": "26RSD10-005",
+          "qty": 3
+        },
+        {
+          "id": "26RSD10-006",
+          "qty": 3
+        },
+        {
+          "id": "26RSD10-007",
+          "qty": 2
+        },
+        {
+          "id": "26RSD10-008",
+          "qty": 2
+        },
+        {
+          "id": "26RSD10-009",
+          "qty": 2
+        },
+        {
+          "id": "26RSD10-010",
+          "qty": 3
+        },
+        {
+          "id": "26RSD10-011",
+          "qty": 3
+        },
+        {
+          "id": "26RSD10-012",
+          "qty": 2
+        },
+        {
+          "id": "26RSD10-013",
+          "qty": 3
+        },
+        {
+          "id": "26RSD10-X01",
+          "qty": 2
+        },
+        {
+          "id": "26RSD10-X02",
+          "qty": 2
+        },
+        {
+          "id": "26RSD03-014",
+          "qty": 2
+        }
+      ],
+      "meta": {
+        "color": "green",
+        "theme": "官方動畫",
+        "source": "official",
+        "sourceSet": "26RSD10",
+        "difficulty": 2,
+        "desc": "官方動畫預組：綠色深淵大怪構築（含 Token）。 原名：アニメスターター 深淵の怪鯨。",
+        "coreCardId": "26RSD10-009"
+      }
+    },
+    {
+      "id": "STD-OFF-26RSD11",
+      "name": "官方預組：蒼風の剣豪（26RSD11）",
+      "group": "standard",
+      "format": "standard",
+      "contractCardId": null,
+      "main": [
+        {
+          "id": "26RSD11-001",
+          "qty": 3
+        },
+        {
+          "id": "26RSD11-002",
+          "qty": 3
+        },
+        {
+          "id": "26RSD11-003",
+          "qty": 3
+        },
+        {
+          "id": "26RSD11-004",
+          "qty": 3
+        },
+        {
+          "id": "26RSD11-005",
+          "qty": 2
+        },
+        {
+          "id": "26RSD11-006",
+          "qty": 2
+        },
+        {
+          "id": "26RSD11-007",
+          "qty": 2
+        },
+        {
+          "id": "26RSD11-008",
+          "qty": 3
+        },
+        {
+          "id": "26RSD11-009",
+          "qty": 2
+        },
+        {
+          "id": "26RSD11-010",
+          "qty": 3
+        },
+        {
+          "id": "26RSD11-011",
+          "qty": 3
+        },
+        {
+          "id": "26RSD11-012",
+          "qty": 3
+        },
+        {
+          "id": "26RSD11-X01",
+          "qty": 2
+        },
+        {
+          "id": "26RSD11-X02",
+          "qty": 2
+        },
+        {
+          "id": "26RBS01-107",
+          "qty": 2
+        },
+        {
+          "id": "26RSD06-013",
+          "qty": 2
+        }
+      ],
+      "meta": {
+        "color": "blue",
+        "theme": "官方動畫",
+        "source": "official",
+        "sourceSet": "26RSD11",
+        "difficulty": 2,
+        "desc": "官方動畫預組：破壞與削牌庫的藍色劍豪構築。 原名：アニメスターター 蒼風の剣豪。",
+        "coreCardId": "26RSD11-008"
+      }
+    },
+    {
+      "id": "STD-OFF-26RSD12",
+      "name": "官方預組：アイカツ！ スタンダードステージ！（26RSD12）",
+      "group": "standard",
+      "format": "standard",
+      "contractCardId": null,
+      "main": [
+        {
+          "id": "26RSD12-001",
+          "qty": 3
+        },
+        {
+          "id": "26RSD12-002",
+          "qty": 2
+        },
+        {
+          "id": "26RSD12-003",
+          "qty": 3
+        },
+        {
+          "id": "26RSD12-004",
+          "qty": 2
+        },
+        {
+          "id": "26RSD12-005",
+          "qty": 3
+        },
+        {
+          "id": "26RSD12-006",
+          "qty": 2
+        },
+        {
+          "id": "26RSD12-007",
+          "qty": 2
+        },
+        {
+          "id": "26RSD12-008",
+          "qty": 2
+        },
+        {
+          "id": "26RSD12-009",
+          "qty": 2
+        },
+        {
+          "id": "26RSD12-010",
+          "qty": 2
+        },
+        {
+          "id": "26RSD12-011",
+          "qty": 2
+        },
+        {
+          "id": "26RSD12-012",
+          "qty": 2
+        },
+        {
+          "id": "26RSD12-013",
+          "qty": 3
+        },
+        {
+          "id": "26RSD12-014",
+          "qty": 2
+        },
+        {
+          "id": "26RSD12-015",
+          "qty": 2
+        },
+        {
+          "id": "26RSD12-X01",
+          "qty": 2
+        },
+        {
+          "id": "26RSD12-X02",
+          "qty": 2
+        },
+        {
+          "id": "26RSD12-X03",
+          "qty": 2
+        }
+      ],
+      "meta": {
+        "color": "yellow",
+        "theme": "官方合作",
+        "source": "official",
+        "sourceSet": "26RSD12",
+        "difficulty": 2,
+        "desc": "官方合作預組：偶像活動黃色星麗構築（2026-12-26 發售）。 原名：コラボスターター アイカツ！ スタンダードステージ！。",
+        "coreCardId": "26RSD12-X03"
+      }
+    },
+    {
+      "id": "STD-CUS-RED-FANG",
+      "name": "自製預組：風牙疾走（赤・風牙快攻）",
+      "group": "standard",
+      "format": "standard",
+      "contractCardId": null,
+      "main": [
+        {
+          "id": "26RSD09-001",
+          "qty": 3
+        },
+        {
+          "id": "26RBS02-003",
+          "qty": 3
+        },
+        {
+          "id": "26RBS02-004",
+          "qty": 3
+        },
+        {
+          "id": "26RSD01-001",
+          "qty": 3
+        },
+        {
+          "id": "26RSD01-002",
+          "qty": 3
+        },
+        {
+          "id": "26RSD01-003",
+          "qty": 3
+        },
+        {
+          "id": "26RSD01-010",
+          "qty": 3
+        },
+        {
+          "id": "26RSD01-012",
+          "qty": 2
+        },
+        {
+          "id": "26RBS03-004",
+          "qty": 3
+        },
+        {
+          "id": "26RSD01-004",
+          "qty": 3
+        },
+        {
+          "id": "26RSD01-005",
+          "qty": 3
+        },
+        {
+          "id": "26RSD01-007",
+          "qty": 3
+        },
+        {
+          "id": "26RSD01-008",
+          "qty": 3
+        },
+        {
+          "id": "26RSD01-009",
+          "qty": 2
+        }
+      ],
+      "meta": {
+        "color": "red",
+        "theme": "快攻",
+        "source": "custom",
+        "difficulty": 1,
+        "desc": "風牙低費連續登場、手牌補充不斷，靠速度搶生命的赤快攻。",
+        "coreCardId": "26RSD01-008"
+      }
+    },
+    {
+      "id": "STD-CUS-RED-GAIM",
+      "name": "自製預組：鎧武極武裝（赤・GAIM）",
+      "group": "standard",
+      "format": "standard",
+      "contractCardId": null,
+      "main": [
+        {
+          "id": "26RSD09-001",
+          "qty": 3
+        },
+        {
+          "id": "26RCB01-001",
+          "qty": 3
+        },
+        {
+          "id": "26RCB01-002",
+          "qty": 3
+        },
+        {
+          "id": "26RCB01-003",
+          "qty": 3
+        },
+        {
+          "id": "26RCB01-004",
+          "qty": 3
+        },
+        {
+          "id": "26RCB01-056",
+          "qty": 3
+        },
+        {
+          "id": "26RDB01-002",
+          "qty": 3
+        },
+        {
+          "id": "26RCB01-006",
+          "qty": 3
+        },
+        {
+          "id": "26RCB01-007",
+          "qty": 3
+        },
+        {
+          "id": "26RCB01-008",
+          "qty": 3
+        },
+        {
+          "id": "26RCB01-010",
+          "qty": 3
+        },
+        {
+          "id": "26RCB01-062",
+          "qty": 2
+        },
+        {
+          "id": "26RCB01-X01",
+          "qty": 3
+        },
+        {
+          "id": "26RCB01-X02",
+          "qty": 2
+        }
+      ],
+      "meta": {
+        "color": "red",
+        "theme": "合作主題",
+        "source": "custom",
+        "difficulty": 2,
+        "desc": "假面騎士鎧武主題：中高費武裝精靈站場，後盤大型精靈決勝。",
+        "coreCardId": "26RCB01-X02"
+      }
+    },
+    {
+      "id": "STD-CUS-PURPLE-BLOOD",
+      "name": "自製預組：血醒貴族（紫・血醒）",
+      "group": "standard",
+      "format": "standard",
+      "contractCardId": null,
+      "main": [
+        {
+          "id": "26RSD02-001",
+          "qty": 3
+        },
+        {
+          "id": "26RBS01-019",
+          "qty": 3
+        },
+        {
+          "id": "26RBS02-014",
+          "qty": 3
+        },
+        {
+          "id": "26RBS03-011",
+          "qty": 3
+        },
+        {
+          "id": "26RSD02-002",
+          "qty": 3
+        },
+        {
+          "id": "26RSD02-003",
+          "qty": 3
+        },
+        {
+          "id": "26RSD02-009",
+          "qty": 3
+        },
+        {
+          "id": "26RSD02-005",
+          "qty": 3
+        },
+        {
+          "id": "26RSD02-011",
+          "qty": 2
+        },
+        {
+          "id": "26RBS01-023",
+          "qty": 3
+        },
+        {
+          "id": "26RBS03-X04",
+          "qty": 3
+        },
+        {
+          "id": "26RSD02-006",
+          "qty": 3
+        },
+        {
+          "id": "26RSD02-X01",
+          "qty": 3
+        },
+        {
+          "id": "26RBS01-X06",
+          "qty": 2
+        }
+      ],
+      "meta": {
+        "color": "purple",
+        "theme": "控制",
+        "source": "custom",
+        "difficulty": 2,
+        "desc": "血醒系統中速控制，移除對手精靈、慢慢磨掉資源。",
+        "coreCardId": "26RBS01-X06"
+      }
+    },
+    {
+      "id": "STD-CUS-PURPLE-ZEZTZ",
+      "name": "自製預組：傑茲夢境（紫・ZEZTZ）",
+      "group": "standard",
+      "format": "standard",
+      "contractCardId": null,
+      "main": [
+        {
+          "id": "26RSD07-001",
+          "qty": 3
+        },
+        {
+          "id": "26RBS01-019",
+          "qty": 3
+        },
+        {
+          "id": "26RBS03-011",
+          "qty": 3
+        },
+        {
+          "id": "26RCB01-018",
+          "qty": 3
+        },
+        {
+          "id": "26RSD07-003",
+          "qty": 3
+        },
+        {
+          "id": "26RSD07-004",
+          "qty": 3
+        },
+        {
+          "id": "26RSD07-011",
+          "qty": 3
+        },
+        {
+          "id": "26RBS01-X04",
+          "qty": 3
+        },
+        {
+          "id": "26RCB01-019",
+          "qty": 3
+        },
+        {
+          "id": "26RSD07-006",
+          "qty": 3
+        },
+        {
+          "id": "26RCB01-020",
+          "qty": 3
+        },
+        {
+          "id": "26RCB01-063",
+          "qty": 2
+        },
+        {
+          "id": "26RSD07-X01",
+          "qty": 3
+        },
+        {
+          "id": "26RSD07-X02",
+          "qty": 2
+        }
+      ],
+      "meta": {
+        "color": "purple",
+        "theme": "合作主題",
+        "source": "custom",
+        "difficulty": 2,
+        "desc": "假面騎士 ZEZTZ 主題：配置與回收交錯，節奏型紫色構築。",
+        "coreCardId": "26RSD07-X01"
+      }
+    },
+    {
+      "id": "STD-CUS-GREEN-TURTLE",
+      "name": "自製預組：甲魚堅壁（綠・甲魚）",
+      "group": "standard",
+      "format": "standard",
+      "contractCardId": null,
+      "main": [
+        {
+          "id": "26RBS01-032",
+          "qty": 3
+        },
+        {
+          "id": "26RDB01-015",
+          "qty": 3
+        },
+        {
+          "id": "26RSD03-001",
+          "qty": 3
+        },
+        {
+          "id": "26RSD03-002",
+          "qty": 3
+        },
+        {
+          "id": "26RSD03-003",
+          "qty": 3
+        },
+        {
+          "id": "26RSD03-004",
+          "qty": 3
+        },
+        {
+          "id": "26RSD03-010",
+          "qty": 3
+        },
+        {
+          "id": "26RBS01-039",
+          "qty": 3
+        },
+        {
+          "id": "26RBS01-X07",
+          "qty": 3
+        },
+        {
+          "id": "26RSD03-005",
+          "qty": 3
+        },
+        {
+          "id": "26RSD03-012",
+          "qty": 2
+        },
+        {
+          "id": "26RSD03-X01",
+          "qty": 3
+        },
+        {
+          "id": "26RBS02-034",
+          "qty": 2
+        },
+        {
+          "id": "26RSD03-X02",
+          "qty": 3
+        }
+      ],
+      "meta": {
+        "color": "green",
+        "theme": "防守反擊",
+        "source": "custom",
+        "difficulty": 1,
+        "desc": "甲魚系統防守站場、核心運轉順，守住後反推的綠色構築。",
+        "coreCardId": "26RSD03-X02"
+      }
+    },
+    {
+      "id": "STD-CUS-GREEN-ABYSS",
+      "name": "自製預組：深淵怪鯨（綠・深淵）",
+      "group": "standard",
+      "format": "standard",
+      "contractCardId": null,
+      "main": [
+        {
+          "id": "26RSD10-002",
+          "qty": 3
+        },
+        {
+          "id": "26RBS01-034",
+          "qty": 3
+        },
+        {
+          "id": "26RBS01-035",
+          "qty": 3
+        },
+        {
+          "id": "26RBS01-036",
+          "qty": 3
+        },
+        {
+          "id": "26RSD03-004",
+          "qty": 3
+        },
+        {
+          "id": "26RSD10-003",
+          "qty": 3
+        },
+        {
+          "id": "26RSD10-010",
+          "qty": 3
+        },
+        {
+          "id": "26RSD10-012",
+          "qty": 2
+        },
+        {
+          "id": "26RSD10-X01",
+          "qty": 3
+        },
+        {
+          "id": "26RBS03-029",
+          "qty": 3
+        },
+        {
+          "id": "26RBS03-X07",
+          "qty": 3
+        },
+        {
+          "id": "26RSD10-007",
+          "qty": 3
+        },
+        {
+          "id": "26RSD10-008",
+          "qty": 2
+        },
+        {
+          "id": "26RSD10-X02",
+          "qty": 3
+        }
+      ],
+      "meta": {
+        "color": "green",
+        "theme": "大型中速",
+        "source": "custom",
+        "difficulty": 2,
+        "desc": "深淵大怪中速：前期海綠低費鋪場，中後盤怪鯨級大型精靈壓場。",
+        "coreCardId": "26RSD10-X02"
+      }
+    },
+    {
+      "id": "STD-CUS-WHITE-MINER",
+      "name": "自製預組：鉱人重工（白・鉱人）",
+      "group": "standard",
+      "format": "standard",
+      "contractCardId": null,
+      "main": [
+        {
+          "id": "26RBS01-047",
+          "qty": 3
+        },
+        {
+          "id": "26RSD04-001",
+          "qty": 3
+        },
+        {
+          "id": "26RSD04-012",
+          "qty": 2
+        },
+        {
+          "id": "26RBS01-049",
+          "qty": 3
+        },
+        {
+          "id": "26RBS01-101",
+          "qty": 3
+        },
+        {
+          "id": "26RBS03-033",
+          "qty": 3
+        },
+        {
+          "id": "26RCB01-028",
+          "qty": 3
+        },
+        {
+          "id": "26RSD04-002",
+          "qty": 3
+        },
+        {
+          "id": "26RBS01-052",
+          "qty": 3
+        },
+        {
+          "id": "26RSD04-005",
+          "qty": 3
+        },
+        {
+          "id": "26RBS03-038",
+          "qty": 3
+        },
+        {
+          "id": "26RSD04-006",
+          "qty": 3
+        },
+        {
+          "id": "26RSD04-X01",
+          "qty": 3
+        },
+        {
+          "id": "26RSD04-X02",
+          "qty": 2
+        }
+      ],
+      "meta": {
+        "color": "white",
+        "theme": "防守反擊",
+        "source": "custom",
+        "difficulty": 1,
+        "desc": "鉱人系統低費充足、站場厚實，彈回對手後大型決勝。",
+        "coreCardId": "26RSD04-X02"
+      }
+    },
+    {
+      "id": "STD-CUS-WHITE-RYUKI",
+      "name": "自製預組：龍騎鏡界（白・RYUKI）",
+      "group": "standard",
+      "format": "standard",
+      "contractCardId": null,
+      "main": [
+        {
+          "id": "26RBS01-049",
+          "qty": 3
+        },
+        {
+          "id": "26RBS03-033",
+          "qty": 3
+        },
+        {
+          "id": "26RCB01-025",
+          "qty": 3
+        },
+        {
+          "id": "26RCB01-026",
+          "qty": 3
+        },
+        {
+          "id": "26RCB01-027",
+          "qty": 3
+        },
+        {
+          "id": "26RCB01-028",
+          "qty": 3
+        },
+        {
+          "id": "26RCB01-029",
+          "qty": 3
+        },
+        {
+          "id": "26RCB01-030",
+          "qty": 3
+        },
+        {
+          "id": "26RCB01-031",
+          "qty": 3
+        },
+        {
+          "id": "26RCB01-058",
+          "qty": 3
+        },
+        {
+          "id": "26RCB01-033",
+          "qty": 3
+        },
+        {
+          "id": "26RCB01-068",
+          "qty": 2
+        },
+        {
+          "id": "26RCB01-X04",
+          "qty": 3
+        },
+        {
+          "id": "26RCB01-X05",
+          "qty": 2
+        }
+      ],
+      "meta": {
+        "color": "white",
+        "theme": "合作主題",
+        "source": "custom",
+        "difficulty": 2,
+        "desc": "假面騎士龍騎主題：魔法比例高，靠解場與節奏取勝。",
+        "coreCardId": "26RCB01-X05"
+      }
+    },
+    {
+      "id": "STD-CUS-YELLOW-DRAGON",
+      "name": "自製預組：雷竜轟鳴（黃・雷竜）",
+      "group": "standard",
+      "format": "standard",
+      "contractCardId": null,
+      "main": [
+        {
+          "id": "26RBS03-047",
+          "qty": 3
+        },
+        {
+          "id": "26RSD05-001",
+          "qty": 3
+        },
+        {
+          "id": "26RBS01-063",
+          "qty": 3
+        },
+        {
+          "id": "26RDB01-030",
+          "qty": 3
+        },
+        {
+          "id": "26RSD05-002",
+          "qty": 3
+        },
+        {
+          "id": "26RSD05-003",
+          "qty": 3
+        },
+        {
+          "id": "26RSD05-009",
+          "qty": 3
+        },
+        {
+          "id": "26RSD05-011",
+          "qty": 2
+        },
+        {
+          "id": "26RBS01-066",
+          "qty": 3
+        },
+        {
+          "id": "26RBS02-053",
+          "qty": 3
+        },
+        {
+          "id": "26RBS01-069",
+          "qty": 3
+        },
+        {
+          "id": "26RBS02-055",
+          "qty": 3
+        },
+        {
+          "id": "26RSD05-X01",
+          "qty": 3
+        },
+        {
+          "id": "26RSD05-X02",
+          "qty": 2
+        }
+      ],
+      "meta": {
+        "color": "yellow",
+        "theme": "快攻",
+        "source": "custom",
+        "difficulty": 1,
+        "desc": "雷竜中速快攻，降低對手 BP 後連續攻擊。",
+        "coreCardId": "26RSD05-X01"
+      }
+    },
+    {
+      "id": "STD-CUS-YELLOW-DIVA",
+      "name": "自製預組：詩姫瞳剣（黃・詩姫）",
+      "group": "standard",
+      "format": "standard",
+      "contractCardId": null,
+      "main": [
+        {
+          "id": "26RBS03-047",
+          "qty": 3
+        },
+        {
+          "id": "26RBS01-063",
+          "qty": 3
+        },
+        {
+          "id": "26RDB01-030",
+          "qty": 3
+        },
+        {
+          "id": "26RSD08-001",
+          "qty": 3
+        },
+        {
+          "id": "26RSD08-002",
+          "qty": 3
+        },
+        {
+          "id": "26RSD08-003",
+          "qty": 3
+        },
+        {
+          "id": "26RSD08-010",
+          "qty": 3
+        },
+        {
+          "id": "26RSD08-005",
+          "qty": 3
+        },
+        {
+          "id": "26RDB01-031",
+          "qty": 3
+        },
+        {
+          "id": "26RDB01-060",
+          "qty": 2
+        },
+        {
+          "id": "26RSD08-006",
+          "qty": 3
+        },
+        {
+          "id": "26RSD08-007",
+          "qty": 3
+        },
+        {
+          "id": "26RSD08-X02",
+          "qty": 3
+        },
+        {
+          "id": "26RDB01-X05",
+          "qty": 2
+        }
+      ],
+      "meta": {
+        "color": "yellow",
+        "theme": "展開",
+        "source": "custom",
+        "difficulty": 2,
+        "desc": "詩姫瞳剣展開型：隊伍連動鋪場，數量優勢滾起場面。",
+        "coreCardId": "26RDB01-X05"
+      }
+    },
+    {
+      "id": "STD-CUS-BLUE-BEAST",
+      "name": "自製預組：凶獣蒼淵（藍・凶獣）",
+      "group": "standard",
+      "format": "standard",
+      "contractCardId": null,
+      "main": [
+        {
+          "id": "26RSD06-001",
+          "qty": 3
+        },
+        {
+          "id": "26RBS02-064",
+          "qty": 3
+        },
+        {
+          "id": "26RBS03-064",
+          "qty": 3
+        },
+        {
+          "id": "26RBS03-066",
+          "qty": 3
+        },
+        {
+          "id": "26RSD06-002",
+          "qty": 3
+        },
+        {
+          "id": "26RSD06-003",
+          "qty": 3
+        },
+        {
+          "id": "26RSD06-009",
+          "qty": 3
+        },
+        {
+          "id": "26RSD06-012",
+          "qty": 2
+        },
+        {
+          "id": "26RBS01-080",
+          "qty": 3
+        },
+        {
+          "id": "26RSD06-004",
+          "qty": 3
+        },
+        {
+          "id": "26RSD06-005",
+          "qty": 3
+        },
+        {
+          "id": "26RBS01-085",
+          "qty": 3
+        },
+        {
+          "id": "26RBS02-X17",
+          "qty": 2
+        },
+        {
+          "id": "26RSD06-X01",
+          "qty": 3
+        }
+      ],
+      "meta": {
+        "color": "blue",
+        "theme": "快攻",
+        "source": "custom",
+        "difficulty": 1,
+        "desc": "凶獣低費最充足，據點連動的藍色快攻。",
+        "coreCardId": "26RSD06-X01"
+      }
+    },
+    {
+      "id": "STD-CUS-BLUE-EXAID",
+      "name": "自製預組：艾克賽德遊戲（藍・EX-AID）",
+      "group": "standard",
+      "format": "standard",
+      "contractCardId": null,
+      "main": [
+        {
+          "id": "26RCB01-040",
+          "qty": 3
+        },
+        {
+          "id": "26RBS01-078",
+          "qty": 3
+        },
+        {
+          "id": "26RBS03-065",
+          "qty": 3
+        },
+        {
+          "id": "26RCB01-042",
+          "qty": 3
+        },
+        {
+          "id": "26RCB01-043",
+          "qty": 3
+        },
+        {
+          "id": "26RCB01-044",
+          "qty": 3
+        },
+        {
+          "id": "26RCB01-059",
+          "qty": 3
+        },
+        {
+          "id": "26RBS01-X16",
+          "qty": 3
+        },
+        {
+          "id": "26RBS02-X16",
+          "qty": 3
+        },
+        {
+          "id": "26RCB01-048",
+          "qty": 3
+        },
+        {
+          "id": "26RCB01-050",
+          "qty": 3
+        },
+        {
+          "id": "26RCB01-071",
+          "qty": 2
+        },
+        {
+          "id": "26RCB01-X06",
+          "qty": 3
+        },
+        {
+          "id": "26RCB01-X07",
+          "qty": 2
+        }
+      ],
+      "meta": {
+        "color": "blue",
+        "theme": "合作主題",
+        "source": "custom",
+        "difficulty": 1,
+        "desc": "假面騎士 Ex-Aid 主題：曲線平滑的藍色快攻。",
+        "coreCardId": "26RCB01-X06"
+      }
     },
     {
       "id": "ETR-RED",
@@ -486,7 +2491,15 @@
           "id": "BS34-001",
           "qty": 2
         }
-      ]
+      ],
+      "meta": {
+        "color": "red",
+        "theme": "契約・皇獣",
+        "source": "custom",
+        "difficulty": 2,
+        "desc": "雷霆契約神ゼウス與皇獣眷属，含顕現的大型構築。",
+        "coreCardId": "BS71-CX01"
+      }
     },
     {
       "id": "ETR-PURPLE",
@@ -567,7 +2580,15 @@
           "id": "BSC42-015",
           "qty": 2
         }
-      ]
+      ],
+      "meta": {
+        "color": "purple",
+        "theme": "契約・血晶",
+        "source": "custom",
+        "difficulty": 2,
+        "desc": "血契約バット與血晶系統，墓地與移除的控制構築。",
+        "coreCardId": "BS60-CX02"
+      }
     },
     {
       "id": "ETR-GREEN",
@@ -652,7 +2673,15 @@
           "id": "BS65-021",
           "qty": 3
         }
-      ]
+      ],
+      "meta": {
+        "color": "green",
+        "theme": "契約・碧雷",
+        "source": "custom",
+        "difficulty": 2,
+        "desc": "雷契約ランポ與碧雷系統，展開與核心運轉。",
+        "coreCardId": "BS60-CX03"
+      }
     },
     {
       "id": "ETR-WHITE",
@@ -737,7 +2766,15 @@
           "id": "BS63-X05",
           "qty": 1
         }
-      ]
+      ],
+      "meta": {
+        "color": "white",
+        "theme": "契約・銀零",
+        "source": "custom",
+        "difficulty": 2,
+        "desc": "機契約プチスターク與銀零系統，防守反擊。",
+        "coreCardId": "BS67-CX02"
+      }
     },
     {
       "id": "ETR-YELLOW",
@@ -830,7 +2867,15 @@
           "id": "BS71-X07",
           "qty": 1
         }
-      ]
+      ],
+      "meta": {
+        "color": "yellow",
+        "theme": "契約・金雲",
+        "source": "custom",
+        "difficulty": 2,
+        "desc": "雲契約フェニル與金雲系統，節奏與究極。",
+        "coreCardId": "BS60-CX05"
+      }
     },
     {
       "id": "ETR-BLUE",
@@ -959,478 +3004,15 @@
           "id": "BS66-087",
           "qty": 1
         }
-      ]
-    },
-    {
-      "id": "STARTER-A",
-      "name": "示範預組 A：聖光豐穰（白／黃 主軸）",
-      "format": "standard",
-      "contractCardId": "DEMO-014",
-      "main": [
-        {
-          "id": "DEMO-001",
-          "qty": 3
-        },
-        {
-          "id": "DEMO-002",
-          "qty": 3
-        },
-        {
-          "id": "DEMO-003",
-          "qty": 3
-        },
-        {
-          "id": "DEMO-004",
-          "qty": 3
-        },
-        {
-          "id": "DEMO-005",
-          "qty": 3
-        },
-        {
-          "id": "DEMO-011",
-          "qty": 3
-        },
-        {
-          "id": "DEMO-012",
-          "qty": 3
-        },
-        {
-          "id": "DEMO-013",
-          "qty": 3
-        },
-        {
-          "id": "DEMO-014",
-          "qty": 3
-        },
-        {
-          "id": "DEMO-032",
-          "qty": 3
-        },
-        {
-          "id": "DEMO-034",
-          "qty": 3
-        },
-        {
-          "id": "DEMO-017",
-          "qty": 3
-        },
-        {
-          "id": "DEMO-021",
-          "qty": 3
-        },
-        {
-          "id": "DEMO-039",
-          "qty": 1
-        }
       ],
-      "group": "demo"
-    },
-    {
-      "id": "STARTER-B",
-      "name": "示範預組 B：焰嵐巨獸（赤／綠 主軸）",
-      "format": "standard",
-      "contractCardId": "DEMO-027",
-      "main": [
-        {
-          "id": "DEMO-006",
-          "qty": 3
-        },
-        {
-          "id": "DEMO-007",
-          "qty": 3
-        },
-        {
-          "id": "DEMO-008",
-          "qty": 3
-        },
-        {
-          "id": "DEMO-009",
-          "qty": 3
-        },
-        {
-          "id": "DEMO-010",
-          "qty": 3
-        },
-        {
-          "id": "DEMO-019",
-          "qty": 3
-        },
-        {
-          "id": "DEMO-020",
-          "qty": 3
-        },
-        {
-          "id": "DEMO-021",
-          "qty": 3
-        },
-        {
-          "id": "DEMO-022",
-          "qty": 3
-        },
-        {
-          "id": "DEMO-027",
-          "qty": 3
-        },
-        {
-          "id": "DEMO-032",
-          "qty": 3
-        },
-        {
-          "id": "DEMO-033",
-          "qty": 3
-        },
-        {
-          "id": "DEMO-024",
-          "qty": 3
-        },
-        {
-          "id": "DEMO-039",
-          "qty": 1
-        }
-      ],
-      "group": "demo"
-    },
-    {
-      "id": "STARTER-C",
-      "name": "示範預組 C：深淵詭計（藍／紫 主軸）",
-      "format": "standard",
-      "contractCardId": "DEMO-027",
-      "main": [
-        {
-          "id": "DEMO-015",
-          "qty": 3
-        },
-        {
-          "id": "DEMO-016",
-          "qty": 3
-        },
-        {
-          "id": "DEMO-017",
-          "qty": 3
-        },
-        {
-          "id": "DEMO-018",
-          "qty": 3
-        },
-        {
-          "id": "DEMO-023",
-          "qty": 3
-        },
-        {
-          "id": "DEMO-024",
-          "qty": 3
-        },
-        {
-          "id": "DEMO-025",
-          "qty": 3
-        },
-        {
-          "id": "DEMO-026",
-          "qty": 3
-        },
-        {
-          "id": "DEMO-027",
-          "qty": 3
-        },
-        {
-          "id": "DEMO-032",
-          "qty": 3
-        },
-        {
-          "id": "DEMO-033",
-          "qty": 3
-        },
-        {
-          "id": "DEMO-009",
-          "qty": 3
-        },
-        {
-          "id": "DEMO-003",
-          "qty": 3
-        },
-        {
-          "id": "DEMO-039",
-          "qty": 1
-        }
-      ],
-      "group": "demo"
-    },
-    {
-      "id": "STARTER-D",
-      "name": "示範預組 D：彩虹契約使者（六色泛用）",
-      "format": "standard",
-      "contractCardId": "DEMO-027",
-      "main": [
-        {
-          "id": "DEMO-001",
-          "qty": 3
-        },
-        {
-          "id": "DEMO-006",
-          "qty": 3
-        },
-        {
-          "id": "DEMO-011",
-          "qty": 3
-        },
-        {
-          "id": "DEMO-015",
-          "qty": 3
-        },
-        {
-          "id": "DEMO-019",
-          "qty": 3
-        },
-        {
-          "id": "DEMO-023",
-          "qty": 3
-        },
-        {
-          "id": "DEMO-002",
-          "qty": 3
-        },
-        {
-          "id": "DEMO-007",
-          "qty": 3
-        },
-        {
-          "id": "DEMO-012",
-          "qty": 3
-        },
-        {
-          "id": "DEMO-016",
-          "qty": 3
-        },
-        {
-          "id": "DEMO-020",
-          "qty": 3
-        },
-        {
-          "id": "DEMO-024",
-          "qty": 3
-        },
-        {
-          "id": "DEMO-027",
-          "qty": 3
-        },
-        {
-          "id": "DEMO-039",
-          "qty": 1
-        }
-      ],
-      "group": "demo"
-    },
-    {
-      "id": "STARTER-COLLAB",
-      "name": "示範合作預組：銀河守護隊（虛構聯名示範，展示合作卡收錄機制）",
-      "format": "standard",
-      "contractCardId": "DEMO-027",
-      "main": [
-        {
-          "id": "DEMO-028",
-          "qty": 3
-        },
-        {
-          "id": "DEMO-029",
-          "qty": 3
-        },
-        {
-          "id": "DEMO-030",
-          "qty": 3
-        },
-        {
-          "id": "DEMO-015",
-          "qty": 3
-        },
-        {
-          "id": "DEMO-016",
-          "qty": 3
-        },
-        {
-          "id": "DEMO-017",
-          "qty": 3
-        },
-        {
-          "id": "DEMO-018",
-          "qty": 3
-        },
-        {
-          "id": "DEMO-001",
-          "qty": 3
-        },
-        {
-          "id": "DEMO-002",
-          "qty": 3
-        },
-        {
-          "id": "DEMO-003",
-          "qty": 3
-        },
-        {
-          "id": "DEMO-004",
-          "qty": 3
-        },
-        {
-          "id": "DEMO-027",
-          "qty": 3
-        },
-        {
-          "id": "DEMO-032",
-          "qty": 3
-        },
-        {
-          "id": "DEMO-039",
-          "qty": 1
-        }
-      ],
-      "group": "demo"
-    },
-    {
-      "id": "STARTER-ADVANCED",
-      "name": "示範預組 E：轉醒・煌臨・究極（進階系統展示）",
-      "format": "standard",
-      "contractCardId": "DEMO-027",
-      "main": [
-        {
-          "id": "DEMO-035",
-          "qty": 3
-        },
-        {
-          "id": "DEMO-037",
-          "qty": 3
-        },
-        {
-          "id": "DEMO-038",
-          "qty": 2
-        },
-        {
-          "id": "DEMO-040",
-          "qty": 2
-        },
-        {
-          "id": "DEMO-001",
-          "qty": 3
-        },
-        {
-          "id": "DEMO-006",
-          "qty": 3
-        },
-        {
-          "id": "DEMO-011",
-          "qty": 3
-        },
-        {
-          "id": "DEMO-015",
-          "qty": 3
-        },
-        {
-          "id": "DEMO-019",
-          "qty": 3
-        },
-        {
-          "id": "DEMO-023",
-          "qty": 3
-        },
-        {
-          "id": "DEMO-027",
-          "qty": 3
-        },
-        {
-          "id": "DEMO-032",
-          "qty": 3
-        },
-        {
-          "id": "DEMO-039",
-          "qty": 3
-        },
-        {
-          "id": "DEMO-034",
-          "qty": 3
-        }
-      ],
-      "group": "demo"
-    },
-    {
-      "id": "STD-26RBS03-PURPLE",
-      "name": "標準預組：暗紫核奪（26RBS03・紫單色）",
-      "group": "standard",
-      "format": "standard",
-      "contractCardId": null,
-      "main": [
-        {
-          "id": "26RBS03-009",
-          "qty": 3
-        },
-        {
-          "id": "26RBS03-010",
-          "qty": 2
-        },
-        {
-          "id": "26RBS03-011",
-          "qty": 3
-        },
-        {
-          "id": "26RBS03-012",
-          "qty": 3
-        },
-        {
-          "id": "26RBS03-013",
-          "qty": 2
-        },
-        {
-          "id": "26RBS03-076",
-          "qty": 2
-        },
-        {
-          "id": "26RBS03-014",
-          "qty": 3
-        },
-        {
-          "id": "26RBS03-015",
-          "qty": 2
-        },
-        {
-          "id": "26RBS03-016",
-          "qty": 3
-        },
-        {
-          "id": "26RBS03-077",
-          "qty": 2
-        },
-        {
-          "id": "26RBS03-088",
-          "qty": 2
-        },
-        {
-          "id": "26RBS03-018",
-          "qty": 2
-        },
-        {
-          "id": "26RBS03-X04",
-          "qty": 2
-        },
-        {
-          "id": "26RBS03-019",
-          "qty": 2
-        },
-        {
-          "id": "26RBS03-020",
-          "qty": 2
-        },
-        {
-          "id": "26RBS03-021",
-          "qty": 2
-        },
-        {
-          "id": "26RBS03-X05",
-          "qty": 2
-        },
-        {
-          "id": "26RBS03-022",
-          "qty": 1
-        }
-      ]
+      "meta": {
+        "color": "blue",
+        "theme": "契約・蒼波",
+        "source": "custom",
+        "difficulty": 2,
+        "desc": "蒼契約シャック與蒼波系統，場面壓制。",
+        "coreCardId": "BS60-CX06"
+      }
     },
     {
       "id": "ETR-BS77-BLUE",
@@ -1511,7 +3093,2357 @@
           "id": "BS77-AX03",
           "qty": 1
         }
-      ]
+      ],
+      "meta": {
+        "color": "blue",
+        "theme": "旗種",
+        "source": "custom",
+        "difficulty": 2,
+        "desc": "BS77 藍海契約/旗種：旗種回收展開。",
+        "coreCardId": "BS77-CX03"
+      }
+    },
+    {
+      "id": "ETR-OFF-SD59",
+      "name": "官方預組：革命の竜騎士（SD59）",
+      "group": "eternal",
+      "format": "eternal",
+      "contractCardId": null,
+      "main": [
+        {
+          "id": "SD59-001",
+          "qty": 2
+        },
+        {
+          "id": "SD59-002",
+          "qty": 2
+        },
+        {
+          "id": "SD59-003",
+          "qty": 2
+        },
+        {
+          "id": "SD59-004",
+          "qty": 2
+        },
+        {
+          "id": "SD59-005",
+          "qty": 3
+        },
+        {
+          "id": "SD59-006",
+          "qty": 3
+        },
+        {
+          "id": "SD59-007",
+          "qty": 3
+        },
+        {
+          "id": "SD59-RV001",
+          "qty": 2
+        },
+        {
+          "id": "SD59-RV002",
+          "qty": 3
+        },
+        {
+          "id": "SD59-RV003",
+          "qty": 3
+        },
+        {
+          "id": "SD59-RV004",
+          "qty": 2
+        },
+        {
+          "id": "SD59-RV005",
+          "qty": 3
+        },
+        {
+          "id": "SD59-X01",
+          "qty": 2
+        },
+        {
+          "id": "SD59-TX01",
+          "qty": 2
+        },
+        {
+          "id": "BS53-011",
+          "qty": 3
+        },
+        {
+          "id": "BS53-013",
+          "qty": 3
+        }
+      ],
+      "meta": {
+        "color": "purple",
+        "theme": "官方預組",
+        "source": "official",
+        "sourceSet": "SD59",
+        "difficulty": 2,
+        "desc": "官方永恆預組：紫色轉醒竜騎士構築。 原名：バトスピダッシュデッキ 革命の竜騎士。",
+        "coreCardId": "SD59-003"
+      }
+    },
+    {
+      "id": "ETR-OFF-SD60",
+      "name": "官方預組：紫翼の未来（SD60）",
+      "group": "eternal",
+      "format": "eternal",
+      "contractCardId": null,
+      "main": [
+        {
+          "id": "SD60-001",
+          "qty": 3
+        },
+        {
+          "id": "SD60-002",
+          "qty": 3
+        },
+        {
+          "id": "SD60-003",
+          "qty": 2
+        },
+        {
+          "id": "SD60-004",
+          "qty": 3
+        },
+        {
+          "id": "SD60-005",
+          "qty": 3
+        },
+        {
+          "id": "SD60-006",
+          "qty": 2
+        },
+        {
+          "id": "SD60-007",
+          "qty": 2
+        },
+        {
+          "id": "SD60-008",
+          "qty": 2
+        },
+        {
+          "id": "SD60-009",
+          "qty": 2
+        },
+        {
+          "id": "SD60-010",
+          "qty": 3
+        },
+        {
+          "id": "SD60-RV001",
+          "qty": 3
+        },
+        {
+          "id": "SD60-RV002",
+          "qty": 3
+        },
+        {
+          "id": "SD60-RV003",
+          "qty": 3
+        },
+        {
+          "id": "SD60-X01",
+          "qty": 2
+        },
+        {
+          "id": "SD60-TX01",
+          "qty": 2
+        },
+        {
+          "id": "SD56-RV009",
+          "qty": 2
+        }
+      ],
+      "meta": {
+        "color": "purple",
+        "theme": "官方預組",
+        "source": "official",
+        "sourceSet": "SD60",
+        "difficulty": 1,
+        "desc": "官方永恆預組：紫翼入門構築。 原名：バトスピエントリーデッキ 紫翼の未来。",
+        "coreCardId": "SD60-X01"
+      }
+    },
+    {
+      "id": "ETR-OFF-SD61",
+      "name": "官方預組：白銀の記憶（SD61）",
+      "group": "eternal",
+      "format": "eternal",
+      "contractCardId": null,
+      "main": [
+        {
+          "id": "SD61-001",
+          "qty": 3
+        },
+        {
+          "id": "SD61-002",
+          "qty": 3
+        },
+        {
+          "id": "SD61-003",
+          "qty": 3
+        },
+        {
+          "id": "SD61-004",
+          "qty": 3
+        },
+        {
+          "id": "SD61-005",
+          "qty": 2
+        },
+        {
+          "id": "SD61-006",
+          "qty": 3
+        },
+        {
+          "id": "SD61-007",
+          "qty": 2
+        },
+        {
+          "id": "SD61-008",
+          "qty": 2
+        },
+        {
+          "id": "SD61-009",
+          "qty": 3
+        },
+        {
+          "id": "SD61-010",
+          "qty": 2
+        },
+        {
+          "id": "SD61-RV001",
+          "qty": 3
+        },
+        {
+          "id": "SD61-RV002",
+          "qty": 2
+        },
+        {
+          "id": "SD61-X01",
+          "qty": 2
+        },
+        {
+          "id": "SD61-TX01",
+          "qty": 2
+        },
+        {
+          "id": "BS52-RV007",
+          "qty": 2
+        },
+        {
+          "id": "BS43-085",
+          "qty": 3
+        }
+      ],
+      "meta": {
+        "color": "white",
+        "theme": "官方預組",
+        "source": "official",
+        "sourceSet": "SD61",
+        "difficulty": 1,
+        "desc": "官方永恆預組：白銀入門構築。 原名：バトスピエントリーデッキ 白銀の記憶。",
+        "coreCardId": "SD61-X01"
+      }
+    },
+    {
+      "id": "ETR-OFF-SD62",
+      "name": "官方預組：エヴァンゲリオン 目醒めの刻（SD62）",
+      "group": "eternal",
+      "format": "eternal",
+      "contractCardId": null,
+      "main": [
+        {
+          "id": "SD62-001",
+          "qty": 2
+        },
+        {
+          "id": "SD62-002",
+          "qty": 3
+        },
+        {
+          "id": "SD62-003",
+          "qty": 2
+        },
+        {
+          "id": "SD62-004",
+          "qty": 3
+        },
+        {
+          "id": "SD62-005",
+          "qty": 3
+        },
+        {
+          "id": "SD62-006",
+          "qty": 2
+        },
+        {
+          "id": "SD62-007",
+          "qty": 2
+        },
+        {
+          "id": "SD62-008",
+          "qty": 2
+        },
+        {
+          "id": "SD62-009",
+          "qty": 2
+        },
+        {
+          "id": "SD62-010",
+          "qty": 2
+        },
+        {
+          "id": "SD62-011",
+          "qty": 2
+        },
+        {
+          "id": "SD62-012",
+          "qty": 2
+        },
+        {
+          "id": "SD62-013",
+          "qty": 2
+        },
+        {
+          "id": "SD62-014",
+          "qty": 3
+        },
+        {
+          "id": "SD62-015",
+          "qty": 2
+        },
+        {
+          "id": "SD62-016",
+          "qty": 2
+        },
+        {
+          "id": "SD62-X01",
+          "qty": 2
+        },
+        {
+          "id": "SD62-TX01",
+          "qty": 2
+        }
+      ],
+      "meta": {
+        "color": "multi",
+        "theme": "官方合作",
+        "source": "official",
+        "sourceSet": "SD62",
+        "difficulty": 2,
+        "desc": "官方合作預組：新世紀福音戰士多色構築。 原名：コラボスターター エヴァンゲリオン 目醒めの刻。",
+        "coreCardId": "SD62-X01"
+      }
+    },
+    {
+      "id": "ETR-OFF-SD63",
+      "name": "官方預組：光主の共鳴（SD63）",
+      "group": "eternal",
+      "format": "eternal",
+      "contractCardId": null,
+      "main": [
+        {
+          "id": "SD63-001",
+          "qty": 3
+        },
+        {
+          "id": "SD63-002",
+          "qty": 2
+        },
+        {
+          "id": "SD63-003",
+          "qty": 3
+        },
+        {
+          "id": "SD63-004",
+          "qty": 2
+        },
+        {
+          "id": "SD63-RV001",
+          "qty": 2
+        },
+        {
+          "id": "SD63-X01",
+          "qty": 2
+        },
+        {
+          "id": "SD63-TX01",
+          "qty": 2
+        },
+        {
+          "id": "BS51-002",
+          "qty": 3
+        },
+        {
+          "id": "BS51-012",
+          "qty": 2
+        },
+        {
+          "id": "BS51-047",
+          "qty": 3
+        },
+        {
+          "id": "BS51-052",
+          "qty": 2
+        },
+        {
+          "id": "BS51-087",
+          "qty": 2
+        },
+        {
+          "id": "BS51-090",
+          "qty": 3
+        },
+        {
+          "id": "BS51-X01",
+          "qty": 1
+        },
+        {
+          "id": "BS51-X04",
+          "qty": 1
+        },
+        {
+          "id": "BS51-X08",
+          "qty": 2
+        },
+        {
+          "id": "BS52-036",
+          "qty": 2
+        },
+        {
+          "id": "BS52-TX01",
+          "qty": 1
+        },
+        {
+          "id": "BS52-TX02",
+          "qty": 1
+        },
+        {
+          "id": "BS39-054",
+          "qty": 1
+        }
+      ],
+      "meta": {
+        "color": "multi",
+        "theme": "官方預組",
+        "source": "official",
+        "sourceSet": "SD63",
+        "difficulty": 3,
+        "desc": "官方永恆預組：光主共鳴紅白構築。 原名：メガデッキ 光主の共鳴。",
+        "coreCardId": "SD63-004"
+      }
+    },
+    {
+      "id": "ETR-OFF-SD64",
+      "name": "官方預組：無限の絆（SD64）",
+      "group": "eternal",
+      "format": "eternal",
+      "contractCardId": "SD64-CX01",
+      "main": [
+        {
+          "id": "SD64-001",
+          "qty": 2
+        },
+        {
+          "id": "SD64-002",
+          "qty": 2
+        },
+        {
+          "id": "SD64-003",
+          "qty": 2
+        },
+        {
+          "id": "SD64-RV001",
+          "qty": 3
+        },
+        {
+          "id": "SD64-RV002",
+          "qty": 3
+        },
+        {
+          "id": "SD64-RV003",
+          "qty": 3
+        },
+        {
+          "id": "SD64-RV004",
+          "qty": 3
+        },
+        {
+          "id": "SD64-RV005",
+          "qty": 3
+        },
+        {
+          "id": "SD64-RV006",
+          "qty": 2
+        },
+        {
+          "id": "SD64-RV007",
+          "qty": 3
+        },
+        {
+          "id": "SD64-RV008",
+          "qty": 3
+        },
+        {
+          "id": "SD64-RV009",
+          "qty": 2
+        },
+        {
+          "id": "SD64-RV010",
+          "qty": 3
+        },
+        {
+          "id": "SD64-CX01",
+          "qty": 2
+        },
+        {
+          "id": "SD64-X01",
+          "qty": 2
+        },
+        {
+          "id": "BS52-RV007",
+          "qty": 2
+        }
+      ],
+      "meta": {
+        "color": "red",
+        "theme": "官方契約",
+        "source": "official",
+        "sourceSet": "SD64",
+        "difficulty": 2,
+        "desc": "官方永恆預組：ムゲンドラゴン契約構築。 原名：バトスピダッシュデッキ 無限の絆。",
+        "coreCardId": "SD64-CX01"
+      }
+    },
+    {
+      "id": "ETR-OFF-SD65",
+      "name": "官方預組：ニュージェネレーション（SD65）",
+      "group": "eternal",
+      "format": "eternal",
+      "contractCardId": "SD65-CX01",
+      "main": [
+        {
+          "id": "SD65-001",
+          "qty": 2
+        },
+        {
+          "id": "SD65-002",
+          "qty": 2
+        },
+        {
+          "id": "SD65-003",
+          "qty": 2
+        },
+        {
+          "id": "SD65-004",
+          "qty": 2
+        },
+        {
+          "id": "SD65-005",
+          "qty": 3
+        },
+        {
+          "id": "SD65-006",
+          "qty": 3
+        },
+        {
+          "id": "SD65-RV001",
+          "qty": 3
+        },
+        {
+          "id": "SD65-RV002",
+          "qty": 3
+        },
+        {
+          "id": "SD65-RV003",
+          "qty": 2
+        },
+        {
+          "id": "SD65-CX01",
+          "qty": 1
+        },
+        {
+          "id": "SD65-X01",
+          "qty": 2
+        },
+        {
+          "id": "SD65-X02",
+          "qty": 2
+        },
+        {
+          "id": "SD65-X03",
+          "qty": 2
+        },
+        {
+          "id": "SD65-X04",
+          "qty": 2
+        },
+        {
+          "id": "SD65-RVX01",
+          "qty": 2
+        },
+        {
+          "id": "BS26-075",
+          "qty": 1
+        },
+        {
+          "id": "BS38-CP05",
+          "qty": 2
+        },
+        {
+          "id": "SD36-X03",
+          "qty": 2
+        },
+        {
+          "id": "SD56-RV009",
+          "qty": 2
+        }
+      ],
+      "meta": {
+        "color": "multi",
+        "theme": "官方究極",
+        "source": "official",
+        "sourceSet": "SD65",
+        "difficulty": 3,
+        "desc": "官方永恆預組：新生究極卡主題構築。 原名：メガデッキ ニュージェネレーション。",
+        "coreCardId": "SD65-CX01"
+      }
+    },
+    {
+      "id": "ETR-OFF-SD66",
+      "name": "官方預組：紅蓮の異世界（SD66）",
+      "group": "eternal",
+      "format": "eternal",
+      "contractCardId": "SD66-CX01",
+      "main": [
+        {
+          "id": "SD66-001",
+          "qty": 3
+        },
+        {
+          "id": "SD66-002",
+          "qty": 2
+        },
+        {
+          "id": "SD66-003",
+          "qty": 3
+        },
+        {
+          "id": "SD66-004",
+          "qty": 2
+        },
+        {
+          "id": "SD66-005",
+          "qty": 2
+        },
+        {
+          "id": "SD66-006",
+          "qty": 2
+        },
+        {
+          "id": "SD66-007",
+          "qty": 3
+        },
+        {
+          "id": "SD66-008",
+          "qty": 2
+        },
+        {
+          "id": "SD66-009",
+          "qty": 2
+        },
+        {
+          "id": "SD66-RV001",
+          "qty": 3
+        },
+        {
+          "id": "SD66-RV002",
+          "qty": 3
+        },
+        {
+          "id": "SD66-RV003",
+          "qty": 3
+        },
+        {
+          "id": "SD66-RV004",
+          "qty": 3
+        },
+        {
+          "id": "SD66-RV005",
+          "qty": 3
+        },
+        {
+          "id": "SD66-CX01",
+          "qty": 2
+        },
+        {
+          "id": "SD66-X01",
+          "qty": 2
+        }
+      ],
+      "meta": {
+        "color": "red",
+        "theme": "官方契約",
+        "source": "official",
+        "sourceSet": "SD66",
+        "difficulty": 2,
+        "desc": "官方永恆預組：緋炎契約紅蓮構築。 原名：バトスピドリームデッキ 紅蓮の異世界。",
+        "coreCardId": "SD66-CX01"
+      }
+    },
+    {
+      "id": "ETR-OFF-SD67",
+      "name": "官方預組：究極の新星（SD67）",
+      "group": "eternal",
+      "format": "eternal",
+      "contractCardId": "SD67-CX01",
+      "main": [
+        {
+          "id": "SD67-001",
+          "qty": 2
+        },
+        {
+          "id": "SD67-002",
+          "qty": 2
+        },
+        {
+          "id": "SD67-003",
+          "qty": 2
+        },
+        {
+          "id": "SD67-004",
+          "qty": 2
+        },
+        {
+          "id": "SD67-005",
+          "qty": 2
+        },
+        {
+          "id": "SD67-006",
+          "qty": 2
+        },
+        {
+          "id": "SD67-007",
+          "qty": 3
+        },
+        {
+          "id": "SD67-008",
+          "qty": 3
+        },
+        {
+          "id": "SD67-RV001",
+          "qty": 3
+        },
+        {
+          "id": "SD67-RV002",
+          "qty": 3
+        },
+        {
+          "id": "SD67-RV003",
+          "qty": 3
+        },
+        {
+          "id": "SD67-RV004",
+          "qty": 3
+        },
+        {
+          "id": "SD67-RV005",
+          "qty": 3
+        },
+        {
+          "id": "SD67-RV006",
+          "qty": 3
+        },
+        {
+          "id": "SD67-CX01",
+          "qty": 2
+        },
+        {
+          "id": "SD67-X01",
+          "qty": 2
+        }
+      ],
+      "meta": {
+        "color": "multi",
+        "theme": "官方究極",
+        "source": "official",
+        "sourceSet": "SD67",
+        "difficulty": 3,
+        "desc": "官方永恆預組：究極卡集中的多色構築。 原名：バトスピドリームデッキ 究極の新星。",
+        "coreCardId": "SD67-CX01"
+      }
+    },
+    {
+      "id": "ETR-OFF-SD68",
+      "name": "官方預組：太陽神の顕現（SD68）",
+      "group": "eternal",
+      "format": "eternal",
+      "contractCardId": "SD68-CX01",
+      "main": [
+        {
+          "id": "SD68-001",
+          "qty": 3
+        },
+        {
+          "id": "SD68-002",
+          "qty": 3
+        },
+        {
+          "id": "SD68-003",
+          "qty": 3
+        },
+        {
+          "id": "SD68-004",
+          "qty": 2
+        },
+        {
+          "id": "SD68-005",
+          "qty": 3
+        },
+        {
+          "id": "SD68-006",
+          "qty": 3
+        },
+        {
+          "id": "SD68-RV001",
+          "qty": 3
+        },
+        {
+          "id": "SD68-RV002",
+          "qty": 3
+        },
+        {
+          "id": "SD68-RV003",
+          "qty": 2
+        },
+        {
+          "id": "SD68-RV004",
+          "qty": 3
+        },
+        {
+          "id": "SD68-X01",
+          "qty": 2
+        },
+        {
+          "id": "SD68-RVX01",
+          "qty": 2
+        },
+        {
+          "id": "SD68-CX01",
+          "qty": 2
+        },
+        {
+          "id": "SD56-RV009",
+          "qty": 3
+        },
+        {
+          "id": "BS44-X07",
+          "qty": 1
+        },
+        {
+          "id": "BS45-X01",
+          "qty": 1
+        },
+        {
+          "id": "SD51-X03",
+          "qty": 1
+        }
+      ],
+      "meta": {
+        "color": "red",
+        "theme": "官方創界神",
+        "source": "official",
+        "sourceSet": "SD68",
+        "difficulty": 3,
+        "desc": "官方永恆預組：太陽神アポローン創界神構築。 原名：メガデッキ 太陽神の顕現。",
+        "coreCardId": "SD68-CX01"
+      }
+    },
+    {
+      "id": "ETR-OFF-SD69",
+      "name": "官方預組：豪炎の創世主（SD69）",
+      "group": "eternal",
+      "format": "eternal",
+      "contractCardId": "SD69-CX01",
+      "main": [
+        {
+          "id": "SD69-001",
+          "qty": 3
+        },
+        {
+          "id": "SD69-002",
+          "qty": 3
+        },
+        {
+          "id": "SD69-003",
+          "qty": 2
+        },
+        {
+          "id": "SD69-004",
+          "qty": 3
+        },
+        {
+          "id": "SD69-005",
+          "qty": 2
+        },
+        {
+          "id": "SD69-006",
+          "qty": 3
+        },
+        {
+          "id": "SD69-RV001",
+          "qty": 2
+        },
+        {
+          "id": "SD69-RV002",
+          "qty": 2
+        },
+        {
+          "id": "SD69-X01",
+          "qty": 2
+        },
+        {
+          "id": "SD69-X02",
+          "qty": 2
+        },
+        {
+          "id": "SD69-RVX01",
+          "qty": 2
+        },
+        {
+          "id": "SD69-RVX02",
+          "qty": 2
+        },
+        {
+          "id": "SD69-CX01",
+          "qty": 2
+        },
+        {
+          "id": "SD48-002",
+          "qty": 3
+        },
+        {
+          "id": "BS48-088",
+          "qty": 2
+        },
+        {
+          "id": "SD56-RV009",
+          "qty": 3
+        },
+        {
+          "id": "SD48-X03",
+          "qty": 2
+        }
+      ],
+      "meta": {
+        "color": "red",
+        "theme": "官方創界神",
+        "source": "official",
+        "sourceSet": "SD69",
+        "difficulty": 3,
+        "desc": "官方永恆預組：創聖ブラフマー創界神構築。 原名：メガデッキ 豪炎の創世主。",
+        "coreCardId": "SD69-CX01"
+      }
+    },
+    {
+      "id": "ETR-OFF-SD70",
+      "name": "官方預組：ペルソナ３ リロード（SD70）",
+      "group": "eternal",
+      "format": "eternal",
+      "contractCardId": "SD70-CX01",
+      "main": [
+        {
+          "id": "SD70-001",
+          "qty": 3
+        },
+        {
+          "id": "SD70-002",
+          "qty": 3
+        },
+        {
+          "id": "SD70-003",
+          "qty": 2
+        },
+        {
+          "id": "SD70-004",
+          "qty": 3
+        },
+        {
+          "id": "SD70-005",
+          "qty": 2
+        },
+        {
+          "id": "SD70-006",
+          "qty": 3
+        },
+        {
+          "id": "SD70-007",
+          "qty": 2
+        },
+        {
+          "id": "SD70-008",
+          "qty": 3
+        },
+        {
+          "id": "SD70-009",
+          "qty": 2
+        },
+        {
+          "id": "SD70-010",
+          "qty": 3
+        },
+        {
+          "id": "SD70-011",
+          "qty": 2
+        },
+        {
+          "id": "SD70-012",
+          "qty": 2
+        },
+        {
+          "id": "SD70-CX01",
+          "qty": 2
+        },
+        {
+          "id": "SD70-X01",
+          "qty": 2
+        },
+        {
+          "id": "SD56-RV009",
+          "qty": 3
+        },
+        {
+          "id": "BS63-CP12",
+          "qty": 3
+        }
+      ],
+      "meta": {
+        "color": "blue",
+        "theme": "官方合作",
+        "source": "official",
+        "sourceSet": "SD70",
+        "difficulty": 2,
+        "desc": "官方合作預組：女神異聞錄3 Reload 藍色構築。 原名：コラボスターター ペルソナ３ リロード。",
+        "coreCardId": "SD70-CX01"
+      }
+    },
+    {
+      "id": "ETR-CUS-RED-HIEN",
+      "name": "自製預組：緋炎相棒龍（紅・緋炎契約）",
+      "group": "eternal",
+      "format": "eternal",
+      "contractCardId": "BS60-CX01",
+      "main": [
+        {
+          "id": "BS61-X01",
+          "qty": 3
+        },
+        {
+          "id": "BS60-CX01",
+          "qty": 3
+        },
+        {
+          "id": "BS61-CP04",
+          "qty": 3
+        },
+        {
+          "id": "BS63-006",
+          "qty": 3
+        },
+        {
+          "id": "BS64-063",
+          "qty": 3
+        },
+        {
+          "id": "P22-13",
+          "qty": 3
+        },
+        {
+          "id": "SD66-CP01",
+          "qty": 3
+        },
+        {
+          "id": "BS61-067",
+          "qty": 3
+        },
+        {
+          "id": "BS64-X07",
+          "qty": 3
+        },
+        {
+          "id": "BS66-062",
+          "qty": 3
+        },
+        {
+          "id": "BS66-X09",
+          "qty": 3
+        },
+        {
+          "id": "BS62-008",
+          "qty": 2
+        },
+        {
+          "id": "BS62-X01",
+          "qty": 2
+        },
+        {
+          "id": "SD64-CP01",
+          "qty": 3
+        }
+      ],
+      "meta": {
+        "color": "red",
+        "theme": "緋炎契約",
+        "source": "custom",
+        "difficulty": 2,
+        "desc": "經典緋炎契約煌臨：相棒龍グロウ帶領緋炎精靈連續煌臨攻擊。",
+        "coreCardId": "BS60-CX01"
+      }
+    },
+    {
+      "id": "ETR-CUS-RED-APOLLON",
+      "name": "自製預組：紅蓮雷皇龍（紅・紅蓮契約）",
+      "group": "eternal",
+      "format": "eternal",
+      "contractCardId": "BS75-CX01",
+      "main": [
+        {
+          "id": "CB01-002",
+          "qty": 3
+        },
+        {
+          "id": "P21-G01",
+          "qty": 3
+        },
+        {
+          "id": "BS68-069",
+          "qty": 3
+        },
+        {
+          "id": "BS69-003",
+          "qty": 3
+        },
+        {
+          "id": "CB01-004",
+          "qty": 3
+        },
+        {
+          "id": "CP14-X03",
+          "qty": 3
+        },
+        {
+          "id": "BS75-073",
+          "qty": 3
+        },
+        {
+          "id": "BS22-055",
+          "qty": 3
+        },
+        {
+          "id": "BS45-069",
+          "qty": 2
+        },
+        {
+          "id": "BS58-X01",
+          "qty": 3
+        },
+        {
+          "id": "SD68-004",
+          "qty": 3
+        },
+        {
+          "id": "BS75-CX01",
+          "qty": 3
+        },
+        {
+          "id": "BS25-X03",
+          "qty": 3
+        },
+        {
+          "id": "BS26-X03",
+          "qty": 2
+        }
+      ],
+      "meta": {
+        "color": "red",
+        "theme": "紅蓮契約",
+        "source": "custom",
+        "difficulty": 3,
+        "desc": "紅蓮契約ジークヴルム與締皇/星竜：大型龍族煌臨決勝。",
+        "coreCardId": "BS75-CX01"
+      }
+    },
+    {
+      "id": "ETR-CUS-PURPLE-FLAG",
+      "name": "自製預組：魔軍旗手（紫・旗種）",
+      "group": "eternal",
+      "format": "eternal",
+      "contractCardId": "BS76-CX01",
+      "main": [
+        {
+          "id": "BS76-010",
+          "qty": 3
+        },
+        {
+          "id": "BS76-011",
+          "qty": 3
+        },
+        {
+          "id": "BS77-010",
+          "qty": 3
+        },
+        {
+          "id": "BS76-012",
+          "qty": 3
+        },
+        {
+          "id": "BS76-013",
+          "qty": 3
+        },
+        {
+          "id": "BS76-070",
+          "qty": 3
+        },
+        {
+          "id": "BS76-CX01",
+          "qty": 3
+        },
+        {
+          "id": "BS76-X15",
+          "qty": 3
+        },
+        {
+          "id": "BS77-052",
+          "qty": 2
+        },
+        {
+          "id": "BS76-X14",
+          "qty": 3
+        },
+        {
+          "id": "BS77-X03",
+          "qty": 3
+        },
+        {
+          "id": "BS77-X15",
+          "qty": 3
+        },
+        {
+          "id": "BS76-X03",
+          "qty": 3
+        },
+        {
+          "id": "BS76-X04",
+          "qty": 2
+        }
+      ],
+      "meta": {
+        "color": "purple",
+        "theme": "旗種",
+        "source": "custom",
+        "difficulty": 2,
+        "desc": "旗種棄牌回收：把旗種精靈送進棄牌區再回收展開。",
+        "coreCardId": "BS76-CX01"
+      }
+    },
+    {
+      "id": "ETR-CUS-PURPLE-HADES",
+      "name": "自製預組：魔導契約神（紫・創界神）",
+      "group": "eternal",
+      "format": "eternal",
+      "contractCardId": "BS68-CX01",
+      "main": [
+        {
+          "id": "BSC42-013",
+          "qty": 3
+        },
+        {
+          "id": "BSC22-027",
+          "qty": 3
+        },
+        {
+          "id": "BS46-X10",
+          "qty": 3
+        },
+        {
+          "id": "BS53-X08",
+          "qty": 3
+        },
+        {
+          "id": "BS68-CX01",
+          "qty": 3
+        },
+        {
+          "id": "BS67-X10",
+          "qty": 3
+        },
+        {
+          "id": "SD27-006",
+          "qty": 3
+        },
+        {
+          "id": "BS51-X07",
+          "qty": 3
+        },
+        {
+          "id": "BS54-X09",
+          "qty": 3
+        },
+        {
+          "id": "BS70-X08",
+          "qty": 2
+        },
+        {
+          "id": "BS76-X14",
+          "qty": 3
+        },
+        {
+          "id": "BS77-X15",
+          "qty": 3
+        },
+        {
+          "id": "BS28-X04",
+          "qty": 3
+        },
+        {
+          "id": "BS39-X02",
+          "qty": 2
+        }
+      ],
+      "meta": {
+        "color": "purple",
+        "theme": "創界神",
+        "source": "custom",
+        "difficulty": 3,
+        "desc": "創界神ハデス魔導眷屬：墓地利用與移除的紫色控制。",
+        "coreCardId": "BS68-CX01"
+      }
+    },
+    {
+      "id": "ETR-CUS-GREEN-FLAG",
+      "name": "自製預組：冒險旗手（綠・旗種）",
+      "group": "eternal",
+      "format": "eternal",
+      "contractCardId": "BS76-CX02",
+      "main": [
+        {
+          "id": "BS76-021",
+          "qty": 3
+        },
+        {
+          "id": "BS76-022",
+          "qty": 3
+        },
+        {
+          "id": "BS77-019",
+          "qty": 3
+        },
+        {
+          "id": "BS76-023",
+          "qty": 3
+        },
+        {
+          "id": "BS76-025",
+          "qty": 3
+        },
+        {
+          "id": "BS76-071",
+          "qty": 3
+        },
+        {
+          "id": "BS76-CX02",
+          "qty": 3
+        },
+        {
+          "id": "BS76-X15",
+          "qty": 3
+        },
+        {
+          "id": "BS77-X05",
+          "qty": 3
+        },
+        {
+          "id": "BS76-X05",
+          "qty": 2
+        },
+        {
+          "id": "BS76-X14",
+          "qty": 3
+        },
+        {
+          "id": "BS77-X15",
+          "qty": 3
+        },
+        {
+          "id": "BS76-X06",
+          "qty": 3
+        },
+        {
+          "id": "BS77-X07",
+          "qty": 2
+        }
+      ],
+      "meta": {
+        "color": "green",
+        "theme": "旗種",
+        "source": "custom",
+        "difficulty": 2,
+        "desc": "旗種池最大的綠色旗手，中費主力連續登場。",
+        "coreCardId": "BS76-CX02"
+      }
+    },
+    {
+      "id": "ETR-CUS-GREEN-HERMES",
+      "name": "自製預組：俊足契約神（綠・創界神）",
+      "group": "eternal",
+      "format": "eternal",
+      "contractCardId": "BS69-CX02",
+      "main": [
+        {
+          "id": "BS17-057",
+          "qty": 3
+        },
+        {
+          "id": "BS45-X07",
+          "qty": 3
+        },
+        {
+          "id": "BS53-X08",
+          "qty": 3
+        },
+        {
+          "id": "BS69-CX02",
+          "qty": 3
+        },
+        {
+          "id": "CB30-058",
+          "qty": 3
+        },
+        {
+          "id": "PB39-X04",
+          "qty": 3
+        },
+        {
+          "id": "SD27-006",
+          "qty": 3
+        },
+        {
+          "id": "BS51-X07",
+          "qty": 2
+        },
+        {
+          "id": "BS54-X09",
+          "qty": 3
+        },
+        {
+          "id": "BS76-X14",
+          "qty": 3
+        },
+        {
+          "id": "BS77-X15",
+          "qty": 3
+        },
+        {
+          "id": "SD28-X01",
+          "qty": 3
+        },
+        {
+          "id": "SD65-X03",
+          "qty": 3
+        },
+        {
+          "id": "SD36-X03",
+          "qty": 2
+        }
+      ],
+      "meta": {
+        "color": "green",
+        "theme": "創界神",
+        "source": "custom",
+        "difficulty": 3,
+        "desc": "創界神ヘルメス勇士眷屬：3–4 費密集的節奏構築。",
+        "coreCardId": "BS69-CX02"
+      }
+    },
+    {
+      "id": "ETR-CUS-WHITE-KNIGHT",
+      "name": "自製預組：白銀鐵騎皇（白・戦騎）",
+      "group": "eternal",
+      "format": "eternal",
+      "contractCardId": "BS75-CX02",
+      "main": [
+        {
+          "id": "BSC22-074",
+          "qty": 3
+        },
+        {
+          "id": "BSC22-075",
+          "qty": 3
+        },
+        {
+          "id": "BS02-038",
+          "qty": 3
+        },
+        {
+          "id": "BSC19-029",
+          "qty": 3
+        },
+        {
+          "id": "BS73-068",
+          "qty": 3
+        },
+        {
+          "id": "BS75-079",
+          "qty": 3
+        },
+        {
+          "id": "BSC49-065",
+          "qty": 3
+        },
+        {
+          "id": "BS11-056",
+          "qty": 3
+        },
+        {
+          "id": "BS74-X09",
+          "qty": 2
+        },
+        {
+          "id": "BS76-X14",
+          "qty": 3
+        },
+        {
+          "id": "BSC50-027",
+          "qty": 3
+        },
+        {
+          "id": "BS42-075",
+          "qty": 2
+        },
+        {
+          "id": "BS75-CX02",
+          "qty": 3
+        },
+        {
+          "id": "BS26-X04",
+          "qty": 3
+        }
+      ],
+      "meta": {
+        "color": "white",
+        "theme": "契約煌臨",
+        "source": "custom",
+        "difficulty": 2,
+        "desc": "白銀鐵騎皇契約煌臨：疲勞解場後鐵騎連續攻擊。",
+        "coreCardId": "BS75-CX02"
+      }
+    },
+    {
+      "id": "ETR-CUS-WHITE-ATHENA",
+      "name": "自製預組：鋼鐵契約神（白・創界神）",
+      "group": "eternal",
+      "format": "eternal",
+      "contractCardId": "BS68-CX02",
+      "main": [
+        {
+          "id": "BS31-XX02",
+          "qty": 3
+        },
+        {
+          "id": "BS44-X09",
+          "qty": 3
+        },
+        {
+          "id": "BS53-X08",
+          "qty": 3
+        },
+        {
+          "id": "BS68-CX02",
+          "qty": 3
+        },
+        {
+          "id": "BS64-X09",
+          "qty": 3
+        },
+        {
+          "id": "BS76-063",
+          "qty": 3
+        },
+        {
+          "id": "SD27-006",
+          "qty": 3
+        },
+        {
+          "id": "BS49-X07",
+          "qty": 3
+        },
+        {
+          "id": "BS51-X07",
+          "qty": 2
+        },
+        {
+          "id": "BS54-X09",
+          "qty": 3
+        },
+        {
+          "id": "BS76-X14",
+          "qty": 3
+        },
+        {
+          "id": "BS77-X15",
+          "qty": 3
+        },
+        {
+          "id": "BS48-X04",
+          "qty": 2
+        },
+        {
+          "id": "BS25-X06",
+          "qty": 3
+        }
+      ],
+      "meta": {
+        "color": "white",
+        "theme": "創界神",
+        "source": "custom",
+        "difficulty": 3,
+        "desc": "創界神アテナ鋼鐵乙女眷屬：防守站場厚的白色控制。",
+        "coreCardId": "BS68-CX02"
+      }
+    },
+    {
+      "id": "ETR-CUS-YELLOW-DIVA",
+      "name": "自製預組：詩姫絕對舞台（黃・詩姫）",
+      "group": "eternal",
+      "format": "eternal",
+      "contractCardId": "BSC40-CX01",
+      "main": [
+        {
+          "id": "BSC16-010",
+          "qty": 3
+        },
+        {
+          "id": "BSC18-014",
+          "qty": 3
+        },
+        {
+          "id": "BSC23-004",
+          "qty": 3
+        },
+        {
+          "id": "BSC39-011",
+          "qty": 3
+        },
+        {
+          "id": "26RSD08-010",
+          "qty": 3
+        },
+        {
+          "id": "BSC40-CX01",
+          "qty": 3
+        },
+        {
+          "id": "BSC43-010",
+          "qty": 3
+        },
+        {
+          "id": "BSC33-019",
+          "qty": 3
+        },
+        {
+          "id": "BSC40-018",
+          "qty": 2
+        },
+        {
+          "id": "26RSD08-012",
+          "qty": 3
+        },
+        {
+          "id": "PB15-D10",
+          "qty": 3
+        },
+        {
+          "id": "PB44-008",
+          "qty": 3
+        },
+        {
+          "id": "BSC35-002",
+          "qty": 2
+        },
+        {
+          "id": "PC08-003",
+          "qty": 3
+        }
+      ],
+      "meta": {
+        "color": "yellow",
+        "theme": "展開",
+        "source": "custom",
+        "difficulty": 2,
+        "desc": "詩姫隊伍展開：大量詩姫精靈鋪場連動，舞台一開就停不下來。",
+        "coreCardId": "BSC40-CX01"
+      }
+    },
+    {
+      "id": "ETR-CUS-YELLOW-FLAG",
+      "name": "自製預組：至皇旗手（黃・旗種）",
+      "group": "eternal",
+      "format": "eternal",
+      "contractCardId": "BS77-CX02",
+      "main": [
+        {
+          "id": "BS02-050",
+          "qty": 3
+        },
+        {
+          "id": "BS77-033",
+          "qty": 3
+        },
+        {
+          "id": "BS77-034",
+          "qty": 3
+        },
+        {
+          "id": "BS76-X15",
+          "qty": 3
+        },
+        {
+          "id": "BS77-035",
+          "qty": 3
+        },
+        {
+          "id": "BS77-036",
+          "qty": 3
+        },
+        {
+          "id": "BS77-CX02",
+          "qty": 3
+        },
+        {
+          "id": "BS77-066",
+          "qty": 3
+        },
+        {
+          "id": "BS77-RV005",
+          "qty": 2
+        },
+        {
+          "id": "BS77-X10",
+          "qty": 3
+        },
+        {
+          "id": "BS76-X14",
+          "qty": 3
+        },
+        {
+          "id": "BS77-X15",
+          "qty": 3
+        },
+        {
+          "id": "BS77-058",
+          "qty": 2
+        },
+        {
+          "id": "BS77-X11",
+          "qty": 3
+        }
+      ],
+      "meta": {
+        "color": "yellow",
+        "theme": "旗種",
+        "source": "custom",
+        "difficulty": 3,
+        "desc": "至皇旗手エンキ：旗種回收與高費旗種精靈的爆發構築。",
+        "coreCardId": "BS77-CX02"
+      }
+    },
+    {
+      "id": "ETR-CUS-BLUE-CHRONOS",
+      "name": "自製預組：時空契約神（藍・時冠）",
+      "group": "eternal",
+      "format": "eternal",
+      "contractCardId": "BSC47-CX04",
+      "main": [
+        {
+          "id": "BSC47-CX04",
+          "qty": 3
+        },
+        {
+          "id": "BS55-RV006",
+          "qty": 3
+        },
+        {
+          "id": "BS56-055",
+          "qty": 3
+        },
+        {
+          "id": "BS59-049",
+          "qty": 3
+        },
+        {
+          "id": "BS59-050",
+          "qty": 3
+        },
+        {
+          "id": "BSC47-009",
+          "qty": 3
+        },
+        {
+          "id": "BS54-X09",
+          "qty": 3
+        },
+        {
+          "id": "BS55-060",
+          "qty": 2
+        },
+        {
+          "id": "BS59-X09",
+          "qty": 3
+        },
+        {
+          "id": "BS73-056",
+          "qty": 3
+        },
+        {
+          "id": "SD55-TX01",
+          "qty": 3
+        },
+        {
+          "id": "BS74-063",
+          "qty": 3
+        },
+        {
+          "id": "BSC47-010",
+          "qty": 2
+        },
+        {
+          "id": "BS59-X07",
+          "qty": 3
+        }
+      ],
+      "meta": {
+        "color": "blue",
+        "theme": "創界神",
+        "source": "custom",
+        "difficulty": 3,
+        "desc": "時空契約神クロノス與時冠眷屬：控制節奏的藍色構築。",
+        "coreCardId": "BSC47-CX04"
+      }
+    },
+    {
+      "id": "ETR-CUS-BLUE-SEES",
+      "name": "自製預組：S.E.E.S. 制壓（藍・合作）",
+      "group": "eternal",
+      "format": "eternal",
+      "contractCardId": "CB33-CX01",
+      "main": [
+        {
+          "id": "BS65-038",
+          "qty": 3
+        },
+        {
+          "id": "CB33-CX01",
+          "qty": 3
+        },
+        {
+          "id": "CB33-005",
+          "qty": 3
+        },
+        {
+          "id": "CB33-060",
+          "qty": 3
+        },
+        {
+          "id": "CB33-X09",
+          "qty": 3
+        },
+        {
+          "id": "P24-11",
+          "qty": 3
+        },
+        {
+          "id": "SD70-003",
+          "qty": 3
+        },
+        {
+          "id": "SD70-007",
+          "qty": 3
+        },
+        {
+          "id": "CB33-001",
+          "qty": 2
+        },
+        {
+          "id": "CB33-010",
+          "qty": 3
+        },
+        {
+          "id": "CB33-015",
+          "qty": 3
+        },
+        {
+          "id": "BS65-X09",
+          "qty": 3
+        },
+        {
+          "id": "PC01-CP01",
+          "qty": 2
+        },
+        {
+          "id": "PC01-X01",
+          "qty": 3
+        }
+      ],
+      "meta": {
+        "color": "blue",
+        "theme": "合作主題",
+        "source": "custom",
+        "difficulty": 1,
+        "desc": "女神異聞錄3 S.E.E.S. 主題：曲線極低的快攻合作組。",
+        "coreCardId": "CB33-CX01"
+      }
+    },
+    {
+      "id": "STARTER-A",
+      "name": "示範預組 A：聖光豐穰（白／黃 主軸）",
+      "format": "standard",
+      "contractCardId": "DEMO-014",
+      "main": [
+        {
+          "id": "DEMO-001",
+          "qty": 3
+        },
+        {
+          "id": "DEMO-002",
+          "qty": 3
+        },
+        {
+          "id": "DEMO-003",
+          "qty": 3
+        },
+        {
+          "id": "DEMO-004",
+          "qty": 3
+        },
+        {
+          "id": "DEMO-005",
+          "qty": 3
+        },
+        {
+          "id": "DEMO-011",
+          "qty": 3
+        },
+        {
+          "id": "DEMO-012",
+          "qty": 3
+        },
+        {
+          "id": "DEMO-013",
+          "qty": 3
+        },
+        {
+          "id": "DEMO-014",
+          "qty": 3
+        },
+        {
+          "id": "DEMO-032",
+          "qty": 3
+        },
+        {
+          "id": "DEMO-034",
+          "qty": 3
+        },
+        {
+          "id": "DEMO-017",
+          "qty": 3
+        },
+        {
+          "id": "DEMO-021",
+          "qty": 3
+        },
+        {
+          "id": "DEMO-039",
+          "qty": 1
+        }
+      ],
+      "group": "demo",
+      "meta": {
+        "color": "multi",
+        "theme": "教學",
+        "source": "demo",
+        "difficulty": 1,
+        "desc": "示範教學預組，熟悉基本流程用。",
+        "coreCardId": "DEMO-014"
+      }
+    },
+    {
+      "id": "STARTER-B",
+      "name": "示範預組 B：焰嵐巨獸（赤／綠 主軸）",
+      "format": "standard",
+      "contractCardId": "DEMO-027",
+      "main": [
+        {
+          "id": "DEMO-006",
+          "qty": 3
+        },
+        {
+          "id": "DEMO-007",
+          "qty": 3
+        },
+        {
+          "id": "DEMO-008",
+          "qty": 3
+        },
+        {
+          "id": "DEMO-009",
+          "qty": 3
+        },
+        {
+          "id": "DEMO-010",
+          "qty": 3
+        },
+        {
+          "id": "DEMO-019",
+          "qty": 3
+        },
+        {
+          "id": "DEMO-020",
+          "qty": 3
+        },
+        {
+          "id": "DEMO-021",
+          "qty": 3
+        },
+        {
+          "id": "DEMO-022",
+          "qty": 3
+        },
+        {
+          "id": "DEMO-027",
+          "qty": 3
+        },
+        {
+          "id": "DEMO-032",
+          "qty": 3
+        },
+        {
+          "id": "DEMO-033",
+          "qty": 3
+        },
+        {
+          "id": "DEMO-024",
+          "qty": 3
+        },
+        {
+          "id": "DEMO-039",
+          "qty": 1
+        }
+      ],
+      "group": "demo",
+      "meta": {
+        "color": "multi",
+        "theme": "教學",
+        "source": "demo",
+        "difficulty": 1,
+        "desc": "示範教學預組，熟悉基本流程用。",
+        "coreCardId": "DEMO-027"
+      }
+    },
+    {
+      "id": "STARTER-C",
+      "name": "示範預組 C：深淵詭計（藍／紫 主軸）",
+      "format": "standard",
+      "contractCardId": "DEMO-027",
+      "main": [
+        {
+          "id": "DEMO-015",
+          "qty": 3
+        },
+        {
+          "id": "DEMO-016",
+          "qty": 3
+        },
+        {
+          "id": "DEMO-017",
+          "qty": 3
+        },
+        {
+          "id": "DEMO-018",
+          "qty": 3
+        },
+        {
+          "id": "DEMO-023",
+          "qty": 3
+        },
+        {
+          "id": "DEMO-024",
+          "qty": 3
+        },
+        {
+          "id": "DEMO-025",
+          "qty": 3
+        },
+        {
+          "id": "DEMO-026",
+          "qty": 3
+        },
+        {
+          "id": "DEMO-027",
+          "qty": 3
+        },
+        {
+          "id": "DEMO-032",
+          "qty": 3
+        },
+        {
+          "id": "DEMO-033",
+          "qty": 3
+        },
+        {
+          "id": "DEMO-009",
+          "qty": 3
+        },
+        {
+          "id": "DEMO-003",
+          "qty": 3
+        },
+        {
+          "id": "DEMO-039",
+          "qty": 1
+        }
+      ],
+      "group": "demo",
+      "meta": {
+        "color": "multi",
+        "theme": "教學",
+        "source": "demo",
+        "difficulty": 1,
+        "desc": "示範教學預組，熟悉基本流程用。",
+        "coreCardId": "DEMO-027"
+      }
+    },
+    {
+      "id": "STARTER-D",
+      "name": "示範預組 D：彩虹契約使者（六色泛用）",
+      "format": "standard",
+      "contractCardId": "DEMO-027",
+      "main": [
+        {
+          "id": "DEMO-001",
+          "qty": 3
+        },
+        {
+          "id": "DEMO-006",
+          "qty": 3
+        },
+        {
+          "id": "DEMO-011",
+          "qty": 3
+        },
+        {
+          "id": "DEMO-015",
+          "qty": 3
+        },
+        {
+          "id": "DEMO-019",
+          "qty": 3
+        },
+        {
+          "id": "DEMO-023",
+          "qty": 3
+        },
+        {
+          "id": "DEMO-002",
+          "qty": 3
+        },
+        {
+          "id": "DEMO-007",
+          "qty": 3
+        },
+        {
+          "id": "DEMO-012",
+          "qty": 3
+        },
+        {
+          "id": "DEMO-016",
+          "qty": 3
+        },
+        {
+          "id": "DEMO-020",
+          "qty": 3
+        },
+        {
+          "id": "DEMO-024",
+          "qty": 3
+        },
+        {
+          "id": "DEMO-027",
+          "qty": 3
+        },
+        {
+          "id": "DEMO-039",
+          "qty": 1
+        }
+      ],
+      "group": "demo",
+      "meta": {
+        "color": "multi",
+        "theme": "教學",
+        "source": "demo",
+        "difficulty": 1,
+        "desc": "示範教學預組，熟悉基本流程用。",
+        "coreCardId": "DEMO-027"
+      }
+    },
+    {
+      "id": "STARTER-COLLAB",
+      "name": "示範合作預組：銀河守護隊（虛構聯名示範，展示合作卡收錄機制）",
+      "format": "standard",
+      "contractCardId": "DEMO-027",
+      "main": [
+        {
+          "id": "DEMO-028",
+          "qty": 3
+        },
+        {
+          "id": "DEMO-029",
+          "qty": 3
+        },
+        {
+          "id": "DEMO-030",
+          "qty": 3
+        },
+        {
+          "id": "DEMO-015",
+          "qty": 3
+        },
+        {
+          "id": "DEMO-016",
+          "qty": 3
+        },
+        {
+          "id": "DEMO-017",
+          "qty": 3
+        },
+        {
+          "id": "DEMO-018",
+          "qty": 3
+        },
+        {
+          "id": "DEMO-001",
+          "qty": 3
+        },
+        {
+          "id": "DEMO-002",
+          "qty": 3
+        },
+        {
+          "id": "DEMO-003",
+          "qty": 3
+        },
+        {
+          "id": "DEMO-004",
+          "qty": 3
+        },
+        {
+          "id": "DEMO-027",
+          "qty": 3
+        },
+        {
+          "id": "DEMO-032",
+          "qty": 3
+        },
+        {
+          "id": "DEMO-039",
+          "qty": 1
+        }
+      ],
+      "group": "demo",
+      "meta": {
+        "color": "multi",
+        "theme": "教學",
+        "source": "demo",
+        "difficulty": 1,
+        "desc": "示範教學預組，熟悉基本流程用。",
+        "coreCardId": "DEMO-027"
+      }
+    },
+    {
+      "id": "STARTER-ADVANCED",
+      "name": "示範預組 E：轉醒・煌臨・究極（進階系統展示）",
+      "format": "standard",
+      "contractCardId": "DEMO-027",
+      "main": [
+        {
+          "id": "DEMO-035",
+          "qty": 3
+        },
+        {
+          "id": "DEMO-037",
+          "qty": 3
+        },
+        {
+          "id": "DEMO-038",
+          "qty": 2
+        },
+        {
+          "id": "DEMO-040",
+          "qty": 2
+        },
+        {
+          "id": "DEMO-001",
+          "qty": 3
+        },
+        {
+          "id": "DEMO-006",
+          "qty": 3
+        },
+        {
+          "id": "DEMO-011",
+          "qty": 3
+        },
+        {
+          "id": "DEMO-015",
+          "qty": 3
+        },
+        {
+          "id": "DEMO-019",
+          "qty": 3
+        },
+        {
+          "id": "DEMO-023",
+          "qty": 3
+        },
+        {
+          "id": "DEMO-027",
+          "qty": 3
+        },
+        {
+          "id": "DEMO-032",
+          "qty": 3
+        },
+        {
+          "id": "DEMO-039",
+          "qty": 3
+        },
+        {
+          "id": "DEMO-034",
+          "qty": 3
+        }
+      ],
+      "group": "demo",
+      "meta": {
+        "color": "multi",
+        "theme": "教學",
+        "source": "demo",
+        "difficulty": 1,
+        "desc": "示範教學預組，熟悉基本流程用。",
+        "coreCardId": "DEMO-027"
+      }
     }
   ]
 }

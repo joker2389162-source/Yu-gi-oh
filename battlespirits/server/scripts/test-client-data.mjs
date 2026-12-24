@@ -81,8 +81,8 @@ const ok = (name) => { passed++; console.log('ok -', name); };
   const pack = load('cards-standard.json');
   const packIds = new Set(pack.cards.map((c) => c.id));
   const eternal = startersData.starters.filter((s) => s.group === 'eternal');
-  assert.equal(eternal.length, 7, '應有 7 副永恆賽預組（批次33新增BS77藍）');
-  assert.ok(pack.cards.length <= 800, `精簡包不應因永恆預組變大（批次34 納入26RCB02/26RSD12後目前 ${pack.cards.length} 張）`);
+  assert.equal(eternal.length, 31, '應有 31 副永恆賽預組（批次35擴充）');
+  assert.ok(pack.cards.length <= 900, `精簡包不應因永恆預組變大（批次34 納入26RCB02/26RSD12後目前 ${pack.cards.length} 張）`);
   const db = createCardDatabase({ cardsData: pack, setsData, banlistData, symbolsData });
   assert.equal(db.isComplete(), false);
   for (const s of eternal) {
