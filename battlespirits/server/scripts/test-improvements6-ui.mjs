@@ -337,14 +337,23 @@ try {
   assert.equal(newA.state.winner, null, '新局未結束');
   assert.equal(newA.state.turnNumber, 1);
   assert.equal(newB.state.activePlayerIndex, 0);
-  // 新局手牌視角正確：B（新 player 0）看得到自己手牌、A 手牌被遮
-  assert.ok(newB.state.players[0].hand.every((id) => id !== null));
-  assert.ok(newB.state.players[1].hand.every((id) => id === null));
+  assert.ok(newB.state.pendingFirstPlayer, '新局先猜拳決定先後攻（批次38）');
   ok('rematch：雙方同意開新局＋交換先後攻＋新 token');
+
+  // 批次38：猜拳（B石頭勝A剪刀）→B選先攻，選完先後攻才發手牌
+  b.send({ type: 'action', name: 'rps', payload: { choice: 'rock' } });
+  await a.next('state'); await b.next('state');
+  a.send({ type: 'action', name: 'rps', payload: { choice: 'scissors' } });
+  await a.next('state'); await b.next('state');
+  b.send({ type: 'action', name: 'choose-first', payload: { first: 'me' } });
+  const dealtB = await b.next('state'); await a.next('state');
+  assert.ok(dealtB.state.players[0].hand.every((id) => id !== null), '選完先後攻才發手牌');
+  assert.ok(dealtB.state.players[1].hand.every((id) => id === null));
+  ok('rematch 後新局猜拳選先攻（批次38）');
 
   // 批次36：新局開啟官方重抽，兩邊（先攻B→後攻A）各決定一次（都保留手牌）
   // 才會離開 pendingMulligan、真正進入開始步驟，之後才能推進步驟。
-  assert.equal(newA.state.pendingMulligan?.playerIdx, 0, '新局先攻（B）先決定重抽');
+  assert.equal(dealtB.state.pendingMulligan?.playerIdx, 0, '新局先攻（B）先決定重抽');
   b.send({ type: 'action', name: 'mulligan', payload: { redraw: false } });
   await a.next('state'); await b.next('state');
   a.send({ type: 'action', name: 'mulligan', payload: { redraw: false } });

@@ -415,6 +415,14 @@ try {
   assert.ok(infoLive, '大廳列出可觀戰進行中對局');
   ok('暱稱顯示於對戰/大廳可觀戰列表');
 
+  // 批次38：先猜拳決定先後攻（host石頭勝guest剪刀，host選先攻）才發手牌
+  host.send({ type: 'action', name: 'rps', payload: { choice: 'rock' } });
+  await host.next('state'); await guest.next('state');
+  guest.send({ type: 'action', name: 'rps', payload: { choice: 'scissors' } });
+  await host.next('state'); await guest.next('state');
+  host.send({ type: 'action', name: 'choose-first', payload: { first: 'me' } });
+  await host.next('state'); await guest.next('state');
+
   const spec = client(); await spec.ready;
   spec.send({ type: 'spectate_room', code: created.code, nickname: '觀眾' });
   const specJoined = await spec.next('spectator_joined');

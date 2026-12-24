@@ -367,7 +367,7 @@ function startQueueMatch(format, first, second) {
     type: 'match_found', code, playerIndex: 1, token: room.tokens[1], format,
     nicknames: [...room.nicknames], friendIds: [...room.friendIds], ranked: true, ratings: [...room.ratings],
   });
-  room.game = new Game(room.decks, db, { humanPlayers: [0, 1], mulliganPhase: true });
+  room.game = new Game(room.decks, db, { humanPlayers: [0, 1], mulliganPhase: true, firstPlayerChoice: true });
   room.game.start();
   room.broadcastState();
   scheduleLobbyBroadcast();
@@ -595,6 +595,17 @@ function assertCanAct(game, idx, name, payload = {}) {
     if (game.winner !== null) throw new Error('對局已經結束');
     return;
   }
+  // 批次38 先後攻選擇：猜拳雙方可出拳/擲幣，勝者選先後攻，其他擋下
+  if (game.pendingFirstPlayer) {
+    if (!['rps', 'coin-toss', 'choose-first'].includes(name)) throw new Error('請先決定先後攻');
+    if (name === 'choose-first') {
+      if (game.pendingFirstPlayer.phase !== 'choose' || game.pendingFirstPlayer.chooser !== idx) throw new Error('由猜拳勝者選擇先後攻');
+      if (!['me', 'opp'].includes(payload.first)) throw new Error('choose-first 需要 first=me/opp');
+    } else if (game.pendingFirstPlayer.phase !== 'rps') throw new Error('現在不是猜拳階段');
+    if (name === 'rps' && !['rock', 'scissors', 'paper'].includes(payload.choice)) throw new Error('猜拳選項不合法');
+    return;
+  }
+  if (['rps', 'coin-toss', 'choose-first'].includes(name)) throw new Error('目前不是決定先後攻階段');
   // 批次36 開局重抽：只有輪到的玩家能決定，其他動作（投降除外）擋下
   if (game.pendingMulligan) {
     if (name !== 'mulligan') throw new Error('請先完成開局重抽決定');
@@ -732,6 +743,9 @@ const ACTION_HANDLERS = {
   'separate-brave': (game, idx, payload) => game.separateBrave(idx, payload.hostUid, payload.braveCardId || null),
   'next-step': (game) => game.nextStep(),
   mulligan: (game, idx, payload) => game.mulliganDecision(idx, payload.redraw),
+  rps: (game, idx, payload) => game.rpsChoice(idx, payload.choice),
+  'coin-toss': (game, idx) => game.coinToss(idx),
+  'choose-first': (game, idx, payload) => game.chooseFirstPlayer(idx, payload.first === 'me' ? idx : game.opponentIndex(idx)),
   surrender: (game, idx) => game.surrender(idx),
   'choose-effect': (game, idx, payload) => game.chooseEffectTarget(idx, payload.targetKey),
   'skip-effect': (game, idx) => game.skipEffectChoice(idx),
@@ -1072,6 +1086,7 @@ function createTournamentBattleRoom(t, match) {
     humanPlayers,
     aiDifficulties: room.aiIndex !== null ? { [room.aiIndex]: room.aiDifficulty } : {},
     mulliganPhase: true,
+    firstPlayerChoice: true,
   });
   room.game.start();
   if (room.aiIndex !== null) driveServerAi(room.game, room.aiIndex, room.aiDifficulty);
@@ -1650,7 +1665,7 @@ wss.on('connection', (ws, req) => {
         send(ws, { type: 'joined', code: room.code, playerIndex: 1, token: room.tokens[1], nicknames: [...room.nicknames], friendIds: [...room.friendIds], hasPassword: !!room.passwordHash });
         send(room.sockets[0], { type: 'opponent_joined', nicknames: [...room.nicknames], friendIds: [...room.friendIds] });
 
-        room.game = new Game(room.decks, db, { humanPlayers: [0, 1], mulliganPhase: true });
+        room.game = new Game(room.decks, db, { humanPlayers: [0, 1], mulliganPhase: true, firstPlayerChoice: true });
         room.game.start();
         room.broadcastState();
         scheduleLobbyBroadcast();
@@ -1792,7 +1807,7 @@ wss.on('connection', (ws, req) => {
             send(spec, { type: 'spectator_rematch', nicknames: [...room.nicknames], friendIds: [...room.friendIds] });
           }
         }
-        room.game = new Game(room.decks, db, { humanPlayers: [0, 1], mulliganPhase: true });
+        room.game = new Game(room.decks, db, { humanPlayers: [0, 1], mulliganPhase: true, firstPlayerChoice: true });
         room.game.start();
         room.broadcastState();
         scheduleLobbyBroadcast();

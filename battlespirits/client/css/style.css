@@ -2076,3 +2076,15 @@ main, .tab-panel, .toolbar, .adv-filter, .offline-art-pack, .bs-card-grid { widt
   .battlefield--portrait .bf-fan .hand-card { width: clamp(96px, 13vw, 140px); }
   .battlefield--portrait .bf-field { left: 24px; right: 24px; }
 }
+
+/* 批次38：付費來源點選面板＋待機徽章＋猜拳 */
+.pay-source-overlay{position:fixed;inset:0;z-index:120;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.55);padding:16px}
+.pay-source-panel{background:var(--panel,#1c2333);color:#fff;border-radius:14px;padding:18px;max-width:440px;width:100%;max-height:86vh;overflow:auto}
+.pay-source-row{display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid rgba(255,255,255,.12)}
+.pay-source-name{flex:1;min-width:0}
+.pay-source-btn{min-width:44px;min-height:44px;font-size:20px;border-radius:10px}
+.pay-source-count{min-width:28px;text-align:center;font-weight:700}
+.pay-source-actions{display:flex;gap:10px;margin-top:14px;flex-wrap:wrap}
+.pay-source-actions button{min-height:44px;padding:0 16px;border-radius:10px}
+.fc-standby{background:#8a6d1f;color:#fff;border-radius:6px;padding:1px 6px;font-size:11px}
+.rps-btn,.coin-btn,.first-choice-btn{min-height:44px;padding:0 14px;margin:4px;border-radius:10px}

@@ -17,8 +17,8 @@ let n = 0;
 const ok = (v, m) => { assert.ok(v, m); n++; };
 const eq = (a, b, m) => { assert.equal(a, b, m); n++; };
 
-eq(APP_VERSION, 'v39-improvements37', '版本號 v34');
-ok(readFileSync(new URL('../../client/sw.js', import.meta.url), 'utf8').includes('bs-shell-v39'), 'SW v34');
+eq(APP_VERSION, 'v40-improvements38', '版本號 v34');
+ok(readFileSync(new URL('../../client/sw.js', import.meta.url), 'utf8').includes('bs-shell-v40'), 'SW v34');
 
 const pool = load('cards.json').cards;
 const supplement = load('cards-supplement.json').cards;

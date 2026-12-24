@@ -28,7 +28,7 @@ export function shouldShowRotateHint({ width, height, dismissed = false } = {}) 
 // 批次29/30：效果選擇種類（引擎契約 pendingEffectChoice.kind）。
 // 舊狀態/舊引擎沒有 kind 時一律視為既有 'target'，面板與提示不變。
 // search 另有 phase（destination/pick/order）與 destination 去向。
-export const EFFECT_CHOICE_KINDS = ['target', 'search', 'optional', 'chooseEffect', 'opponentDiscard'];
+export const EFFECT_CHOICE_KINDS = ['target', 'search', 'optional', 'chooseEffect', 'opponentDiscard', 'triggerOrder'];
 export const SEARCH_DESTINATIONS = ['hand', 'summon', 'deploy', 'trash', 'top', 'bottom', 'summonOrDeploy', 'topOrBottom'];
 export const SEARCH_DESTINATION_LABELS = {
   hand: '加入手牌', summon: '召喚上場', deploy: '配置上場', trash: '破棄',
@@ -100,6 +100,7 @@ export const STEP_PLAIN_LABELS = {
 export function actionPrompt(ctx) {
   if (!ctx) return null;
   if (ctx.winner !== null && ctx.winner !== undefined) {
+    if (ctx.winner === 'draw') return '🤝 平手！雙方同時達成勝利條件';
     return ctx.winner === ctx.viewer ? '🏆 你贏了！' : '對局結束，對手獲勝';
   }
   if (ctx.pendingEffectChoiceMine) {
@@ -123,6 +124,7 @@ export function actionPrompt(ctx) {
       case 'opponentDiscard': return '👉 對手效果：點選你要棄掉的手牌';
       case 'optional': return '👉 要發動這個效果嗎？按「發動」或「不發動」';
       case 'chooseEffect': return '👉 點一個選項，完成效果';
+      case 'triggerOrder': return '👉 同時誘發：點選下一個先結算的效果';
       default: return '👉 點一個目標，完成效果';
     }
   }

@@ -102,8 +102,11 @@ function nextUid() {
 }
 
 export class Game {
-  constructor(deckDefs, db, { seed, humanPlayers = [], aiDifficulties = {}, mulliganPhase = false } = {}) {
+  constructor(deckDefs, db, { seed, humanPlayers = [], aiDifficulties = {}, mulliganPhase = false, firstPlayerChoice = false } = {}) {
     this.mulliganPhase = !!mulliganPhase; // 批次36 官方重抽（6-2-1-6）
+    this.firstPlayerChoice = !!firstPlayerChoice; // 批次38 猜拳勝者選先後攻
+    this.firstPlayerIndex = 0;
+    this.pendingFirstPlayer = null; // {phase:'rps'|'choose', choices:{}, chooser, lastResult}
     // 亂數來源：有 seed（每日挑戰）時洗牌與引擎內隨機挑選都走同一條
     // 確定性亂數流，同一天重開手牌一致；沒 seed 維持 Math.random。
     // AI（ai.js）的隨機決策由呼叫端把 game.rng 以 { level, rng } 傳入共用。
@@ -121,7 +124,7 @@ export class Game {
     this.turnNumber = 1;
     this.turnCounter = 0; // 每位玩家回合遞增，供暫時效果到期判定
     this.stepIndex = 0;
-    this.activePlayerIndex = 0;
+    this.activePlayerIndex = 0; // 先後攻決定後改為 firstPlayerIndex
     this.pendingAttack = null; // { attackerUid, blockerUid }
     this.pendingBurstHint = null; // { ownerIdx, uids } - 剛觸發、還沒被消化的爆發發動機會
     this.pendingUTriggerResult = null; // 最近一次 U觸發 的結果，供 UI 顯示
@@ -238,6 +241,59 @@ export class Game {
   }
 
   start() {
+    // 批次38：先後攻選擇（官方：猜拳等決定勝者，由勝者選先攻或後攻）
+    // 在抽起始手牌之前進行；未開啟維持玩家0先攻（測試/模擬/教學）。
+    if (this.firstPlayerChoice) {
+      this.pendingFirstPlayer = { phase: 'rps', choices: {}, chooser: null, lastResult: null };
+      return;
+    }
+    this._setupAndStart();
+  }
+
+  // 猜拳：雙方各出 rock/scissors/paper，平手重猜，勝者進選擇階段。
+  rpsChoice(playerIdx, choice) {
+    if (!this.pendingFirstPlayer || this.pendingFirstPlayer.phase !== 'rps') throw new Error('現在不是猜拳階段');
+    if (!['rock', 'scissors', 'paper'].includes(choice)) throw new Error('猜拳選項不合法');
+    if (playerIdx !== 0 && playerIdx !== 1) throw new Error('玩家編號錯誤');
+    this.pendingFirstPlayer.choices[playerIdx] = choice;
+    const { choices } = this.pendingFirstPlayer;
+    if (choices[0] === undefined || choices[1] === undefined) return { waiting: true };
+    const beats = { rock: 'scissors', scissors: 'paper', paper: 'rock' };
+    if (choices[0] === choices[1]) {
+      this.pendingFirstPlayer.lastResult = { tie: true, choices: { ...choices } };
+      this.pendingFirstPlayer.choices = {};
+      this.log.push({ type: 'rps-tie', choices: { ...choices } });
+      return { tie: true };
+    }
+    const chooser = beats[choices[0]] === choices[1] ? 0 : 1;
+    this.pendingFirstPlayer = { phase: 'choose', choices: { ...choices }, chooser,
+      lastResult: { tie: false, choices: { ...choices }, chooser } };
+    this.log.push({ type: 'rps', choices: { ...choices }, chooser });
+    return { chooser };
+  }
+
+  // 擲幣替代：任一玩家觸發，隨機決定選擇權（seed 對局走確定性 rng）。
+  coinToss(playerIdx) {
+    if (!this.pendingFirstPlayer || this.pendingFirstPlayer.phase !== 'rps') throw new Error('現在不是決定先後攻階段');
+    const chooser = this.rng() < 0.5 ? 0 : 1;
+    this.pendingFirstPlayer = { phase: 'choose', choices: {}, chooser,
+      lastResult: { coin: true, chooser } };
+    this.log.push({ type: 'coin-toss', by: playerIdx, chooser });
+    return { chooser };
+  }
+
+  chooseFirstPlayer(playerIdx, firstIdx) {
+    if (!this.pendingFirstPlayer || this.pendingFirstPlayer.phase !== 'choose') throw new Error('現在不是選擇先後攻階段');
+    if (this.pendingFirstPlayer.chooser !== playerIdx) throw new Error('由猜拳勝者選擇先後攻');
+    if (firstIdx !== 0 && firstIdx !== 1) throw new Error('先攻玩家編號錯誤');
+    this.firstPlayerIndex = firstIdx;
+    this.activePlayerIndex = firstIdx;
+    this.pendingFirstPlayer = null;
+    this.log.push({ type: 'first-player', firstPlayer: firstIdx, chooser: playerIdx });
+    this._setupAndStart();
+  }
+
+  _setupAndStart() {
     for (const p of this.players) {
       p.life = RULES.startingLifeCores;
       p.reserve = RULES.startingReserveCores + RULES.startingSoulCores;
@@ -257,7 +313,7 @@ export class Game {
     // 重抽1次：手牌全回牌庫洗牌再抽4張。mulliganPhase 開啟時先停在
     // 開局前，等雙方決定完才進開始步驟；未開啟維持舊行為（測試/模擬）。
     if (this.mulliganPhase) {
-      this.pendingMulligan = { order: [0, 1], index: 0 };
+      this.pendingMulligan = { order: [this.firstPlayerIndex, this.opponentIndex(this.firstPlayerIndex)], index: 0 };
       return;
     }
     this._runStepEntry();
@@ -388,9 +444,8 @@ export class Game {
       this._vanishedThisTurn = {};
       this._eventCounts = {};
       this._eventCards = {};
-      if (this._p(active).deck.length === 0) {
-        this._endGame(this.opponentIndex(active), '開始步驟時牌組為0張（deck-out）');
-      }
+      // 批次38：牌庫歸零統一判定（開始步驟檢查；雙方同時為0平手）
+      this._checkGameEnd('deck-out');
     }
     if (step === 'end' && this.winner === null) {
       for (let idx = 0; idx < 2; idx++) {
@@ -441,7 +496,7 @@ export class Game {
   }
 
   _isFirstTurnOfGame() {
-    return this.turnNumber === 1 && this.activePlayerIndex === 0;
+    return this.turnNumber === 1 && this.activePlayerIndex === this.firstPlayerIndex;
   }
 
   _stepSkipped(step) {
@@ -460,6 +515,7 @@ export class Game {
   }
 
   nextStep() {
+    if (this.pendingFirstPlayer) throw new Error('先後攻尚未決定，不能推進步驟');
     if (this.pendingMulligan) throw new Error('重抽決定尚未完成，不能推進步驟');
     this._assertNoPendingChoice();
     if (this.winner !== null) return;
@@ -523,6 +579,7 @@ export class Game {
             && this._endCurrentStepTurn === this.turnCounter
             && this._endCurrentStep === 'attack'))) return false;
     const card = this.db.getCard(instance.cardId);
+    if (instance.standby) return false; // 批次38 待機狀態不能攻擊/攔截
     if ((!Game.COMBAT_TYPES.includes(card.type) && !instance.animated) || instance.exhausted) return false;
     if (this._combatRestricted(instance, mode)) return false;
     // 批次8：付費攻防限制，付不起就不能攻/攔
@@ -1582,16 +1639,14 @@ export class Game {
         this._destroy(playerIdx, uid, 'effect');
         return;
       }
-      const idx = p.field.findIndex((c) => c.uid === uid);
-      p.field.splice(idx, 1);
-      p.reserve += inst.cores.length; // 離場卡片身上的核心回儲備區
-      this._returnSoulCore(p, inst);
-      this._releaseBraves(playerIdx, inst);
-      p.cardTrash.push(inst.cardId);
+      // 批次38 待機狀態：消滅先留場待機，誘發結算完才離場（核心屆時回儲備）
+      inst.standby = { destination: 'vanish', reason: 'below-min-level' };
       this._vanishedThisTurn = this._vanishedThisTurn || {};
       this._vanishedThisTurn[playerIdx] = (this._vanishedThisTurn[playerIdx] || 0) + 1;
       this._bumpEvent('vanished', playerIdx, 1, inst.cardId);
       this.log.push({ type: 'vanish', player: playerIdx, cardId: inst.cardId, uid, reason: 'below-min-level' });
+      this._fireEffects(playerIdx, inst, ['vanished'], { vanishReason: 'below-min-level' });
+      if (!this._inCombat) this._sweepStandby();
     }
   }
 
@@ -6336,7 +6391,16 @@ export class Game {
 
   _enqueueClause(playerIdx, sourceInst, clause, context = {}) {
     if (!clause.actions.length) return;
-    this.effectQueue.push({ playerIdx, sourceInst, clause, actionIndex: 0, context });
+    const job = { playerIdx, sourceInst, clause, actionIndex: 0, context };
+    // 批次38：新誘發優先——效果結算中新產生的誘發排在目前結算條款之後、
+    // 既有等待佇列之前（官方同時誘發處理：新誘發先於舊等待處理）。
+    if (this._processingEffects && this.effectQueue.length > 1) {
+      this._newTriggerInsertAt = Math.max(1, this._newTriggerInsertAt || 1);
+      this.effectQueue.splice(this._newTriggerInsertAt, 0, job);
+      this._newTriggerInsertAt++;
+    } else {
+      this.effectQueue.push(job);
+    }
   }
 
   // ---- 批次5 輔助：魂核心 / 效果無效 / 生命保護 / 事件條款 ----
@@ -6705,6 +6769,54 @@ export class Game {
     return this._conditionMet(job.clause, job.playerIdx, job.sourceInst, job.context);
   }
 
+  // 批次38：同時誘發順序玩家選擇。佇列頭連續同玩家、未開始結算的
+  // 誘發 >=2 且該玩家為人類時暫停，讓玩家選下一個先結算哪個。
+  _maybePauseForTriggerOrder() {
+    if (this.pendingEffectChoice || this.winner !== null) return false;
+    const head = this.effectQueue[0];
+    if (!head || head.actionIndex > 0 || head.orderDecided) return false;
+    if (!this.humanPlayers.includes(head.playerIdx)) return false;
+    const group = [];
+    for (const job of this.effectQueue) {
+      if (job.playerIdx !== head.playerIdx || job.actionIndex > 0 || job.orderDecided) break;
+      group.push(job);
+    }
+    if (group.length < 2) return false;
+    // 同一張卡的多條款依印刷順序結算，不打斷玩家；不同來源同時誘發才選序
+    if (new Set(group.map((j) => j.sourceInst?.uid)).size < 2) return false;
+    this.pendingEffectChoice = {
+      kind: 'triggerOrder', phase: 'pick', playerIdx: head.playerIdx,
+      sourcePlayerIdx: head.playerIdx,
+      sourceCardId: head.sourceInst?.cardId,
+      label: '同時誘發：選擇下一個先結算的效果',
+      remaining: 1, optional: false, chosenKeys: [],
+      candidates: group.map((job, i) => ({
+        key: `trigger:${i}`, cardId: job.sourceInst?.cardId,
+        label: `${this._cardLabel(job.sourceInst?.cardId)}：${(job.clause.body || '').slice(0, 40)}`,
+        zone: 'field', ownerIdx: job.playerIdx,
+      })),
+      _triggerGroup: group,
+    };
+    return true;
+  }
+
+  resolveTriggerOrder(playerIdx, key) {
+    const pending = this.pendingEffectChoice;
+    if (!pending || pending.kind !== 'triggerOrder') throw new Error('現在不是誘發順序選擇階段');
+    if (pending.playerIdx !== playerIdx) throw new Error('還沒輪到你選擇誘發順序');
+    const m = /^trigger:(\d+)$/.exec(key || '');
+    const group = pending._triggerGroup || [];
+    const chosen = m ? group[Number(m[1])] : null;
+    if (!chosen) throw new Error('誘發順序選項不合法');
+    // 選中的移到佇列頭並標記已決定；其餘維持等待，結算完再選下一個。
+    const qi = this.effectQueue.indexOf(chosen);
+    if (qi > 0) { this.effectQueue.splice(qi, 1); this.effectQueue.unshift(chosen); }
+    chosen.orderDecided = true;
+    this.pendingEffectChoice = null;
+    this.log.push({ type: 'trigger-order', player: playerIdx, cardId: chosen.sourceInst?.cardId });
+    this._processEffects();
+  }
+
   _processEffects() {
     if (this._processingEffects || this._inCombat || this.pendingEffectChoice) return;
     // 批次5：事件條款連鎖預算，避免召喚→召喚事件無限遞迴
@@ -6715,6 +6827,7 @@ export class Game {
     try {
       while (this.effectQueue.length && this.winner === null) {
         if (this._effectBudget-- <= 0) { this.effectQueue.length = 0; break; }
+        if (this._maybePauseForTriggerOrder()) return;
         const job = this.effectQueue[0];
         if (!this._deferredConditionOk(job)) { this.effectQueue.shift(); continue; }
         // 批次29：可選發動確認/chooseEffect 選項（在效果使用付費與 actions
@@ -6766,6 +6879,9 @@ export class Game {
         this.effectQueue.shift();
       }
       if (!this.effectQueue.length && !this.pendingEffectChoice) {
+        this._newTriggerInsertAt = 1;
+        this._sweepStandby();
+        this._checkGameEnd('life-zero');
         const callbacks = this.afterEffectQueue.splice(0);
         for (const cb of callbacks) cb();
       }
@@ -6774,6 +6890,7 @@ export class Game {
       while (this.effectQueue.length && !this.pendingEffectChoice && !this._inCombat
           && this.winner === null && guard++ < 50) {
         if (this._effectBudget-- <= 0) { this.effectQueue.length = 0; break; }
+        if (this._maybePauseForTriggerOrder()) return;
         const job = this.effectQueue[0];
         if (!this._deferredConditionOk(job)) { this.effectQueue.shift(); continue; }
         // 批次29：可選發動確認/chooseEffect 選項（在效果使用付費與 actions
@@ -6818,6 +6935,9 @@ export class Game {
         if (paused) return;
         this.effectQueue.shift();
         if (!this.effectQueue.length && !this.pendingEffectChoice) {
+          this._newTriggerInsertAt = 1;
+          this._sweepStandby();
+          this._checkGameEnd('life-zero');
           const callbacks = this.afterEffectQueue.splice(0);
           for (const cb of callbacks) cb();
         }
@@ -7618,6 +7738,7 @@ export class Game {
     if (!pending) throw new Error('目前沒有等待選擇的效果');
     if (pending.playerIdx !== playerIdx) throw new Error('不是你選擇效果目標的時機');
     const kind = pending.kind || 'target';
+    if (kind === 'triggerOrder') return this.resolveTriggerOrder(playerIdx, targetKey);
     if (kind === 'optional') {
       if (targetKey !== 'accept' && targetKey !== 'decline') {
         throw new Error('不合法的效果目標');
@@ -8933,7 +9054,7 @@ export class Game {
         else this._placeReturnedCores(oppIdx, lost, 'life');
         this._recordLifeLost(oppIdx, lost);
         logEffect({ count: lost });
-        if (opp.life <= 0) this._endGame(playerIdx, '效果使對手生命核心歸零');
+        this._checkGameEnd('life-zero'); // 批次38 即時統一判定（含同時歸零平手）
         break;
       }
       case 'summonToken': {
@@ -12555,6 +12676,7 @@ export class Game {
     const p = this._p(playerIdx);
     const idx = p.field.findIndex((c) => c.uid === uid);
     if (idx === -1) return;
+    if (p.field[idx].standby) return; // 批次38 已待機中，不重複破壞
     const inst0 = p.field[idx];
     // 批次5：留場/破壞時回手優先於破壞結算
     if (this._trySurvive(playerIdx, inst0, reason)) return;
@@ -12563,19 +12685,16 @@ export class Game {
       && clause.actions.some((a) => a.type === 'returnToHand' && a.onDestroy
         && (!a.battleOnly || reason === 'battle'))); // 批次11
     if (returnClause) {
-      p.field.splice(idx, 1);
-      p.reserve += inst0.cores.length;
-      this._returnSoulCore(p, inst0);
-      this._releaseBraves(playerIdx, inst0);
-      p.hand.push(inst0.cardId);
+      inst0.standby = { destination: 'hand', reason };
       this.log.push({ type: 'return-to-hand-instead', player: playerIdx, cardId: inst0.cardId, uid });
+      this._fireEffects(playerIdx, inst0, ['destroyed'], { destroyReason: reason });
+      if (!this._inCombat) this._sweepStandby();
       return;
     }
     this._destroyedThisTurn = this._destroyedThisTurn || {};
     this._destroyedThisTurn[playerIdx] = (this._destroyedThisTurn[playerIdx] || 0) + 1;
     this._bumpEvent('destroyed', playerIdx, 1, inst0.cardId);
-    const [inst] = p.field.splice(idx, 1);
-    this._returnSoulCore(p, inst);
+    const inst = p.field[idx]; // 批次38 待機狀態：先留場，誘發結算完才離場
     const card = this.db.getCard(inst.cardId);
     const bravesToRelease = inst.bravedWith?.length ? [...inst.bravedWith] : null;
     if (bravesToRelease) inst.bravedWith = [];
@@ -12589,27 +12708,18 @@ export class Game {
     // 自身代價/自己效果破壞不魂狀態，照常進棄卻區並觸發破壞時效果。
     const byOpponent = opts.byOpponent ?? (reason === 'battle');
     if (card.contractCard && byOpponent) {
-      p.reserve += inst.cores.length;
-      if (bravesToRelease) { inst.bravedWith = bravesToRelease; this._releaseBraves(playerIdx, inst); }
-      p.soulStateZone.push({ uid: inst.uid, cardId: inst.cardId });
+      inst.standby = { destination: 'soul', reason, bravesToRelease };
       this._bumpEvent('soulState', playerIdx, 1, inst.cardId);
       this.log.push({ type: 'contract-soul-state', player: playerIdx, cardId: inst.cardId, uid });
-      return;
-    }
-
-    // Encore：可支付1核心讓卡片回手牌而非棄卻區（自動嘗試，核心不足則進棄卻區）
-    if ((card.keywords || []).includes('encore') && p.reserve >= 1) {
+    } else if ((card.keywords || []).includes('encore') && p.reserve >= 1) {
+      // Encore：可支付1核心讓卡片回手牌而非棄卻區（自動嘗試，核心不足則進棄卻區）
       this.spendReserve(p, 1, { to: 'trash', soulCountedInReserve: false });
-      p.reserve += inst.cores.length;
-      if (bravesToRelease) { inst.bravedWith = bravesToRelease; this._releaseBraves(playerIdx, inst); }
-      p.hand.push(inst.cardId);
+      inst.standby = { destination: 'hand', reason, bravesToRelease };
       this.log.push({ type: 'encore-return', player: playerIdx, cardId: inst.cardId });
-      return;
+    } else {
+      inst.standby = { destination: 'trash', reason, bravesToRelease };
+      this.log.push({ type: 'destroy', player: playerIdx, cardId: inst.cardId, uid });
     }
-    this._placeReturnedCores(playerIdx, inst.cores.length, 'destroyed'); // 被破壞卡片身上的核心回儲備區（批次11：可被轉向）
-    if (bravesToRelease) { inst.bravedWith = bravesToRelease; this._releaseBraves(playerIdx, inst); }
-    p.cardTrash.push(inst.cardId);
-    this.log.push({ type: 'destroy', player: playerIdx, cardId: inst.cardId, uid });
     const wasBlocked = !!this.pendingAttack && (
       this.pendingAttack.blockerUid === uid ||
       (this.pendingAttack.attackerUid === uid && !!this.pendingAttack.blockerUid));
@@ -12621,6 +12731,7 @@ export class Game {
       const uids = this._fireBurstEvent(playerIdx, 'own-spirit-destroyed').map((b) => b.uid);
       if (uids.length) this.pendingBurstHint = { ownerIdx: playerIdx, uids };
     }
+    if (!this._inCombat) this._sweepStandby();
   }
 
   _resolveCombat() {
@@ -12636,6 +12747,8 @@ export class Game {
     } finally {
       this._inCombat = false;
       this._processEffects(); // 戰鬥中排隊的破壞時效果在戰鬥後結算
+      this._sweepStandby(); // 批次38 待機卡在誘發結算完後離場
+      this._checkGameEnd('life-zero');
     }
   }
 
@@ -12805,9 +12918,7 @@ export class Game {
       }
     }
     this._fireBattleEndEvents(attackerIdx, defenderIdx, attacker);
-    if (defP.life <= 0) {
-      this._endGame(attackerIdx, '對手生命核心歸零');
-    }
+    this._checkGameEnd('life-zero'); // 批次38 即時統一判定
     return result;
   }
 
@@ -12840,8 +12951,87 @@ export class Game {
     return this._fireBurstEvent(this.opponentIndex(playerIdx), 'opponent-spirit-summoned');
   }
 
+  // 批次38：生命/牌庫歸零統一即時判定＋同時勝利平手（綜合規則1-3-3）。
+  // 生命歸零：任一時刻雙方同時<=0 為平手，單方<=0 對方勝（敗北迴避先結算）。
+  // 牌庫歸零：官方於自己開始步驟判定；雙方同時為0平手，僅回合玩家為0判負。
+  _checkGameEnd(kind = 'life-zero') {
+    if (this.winner !== null || this.pendingFirstPlayer) return;
+    if (kind === 'deck-out') {
+      if (this.currentStep !== 'start') return;
+      const active = this.activePlayerIndex;
+      if (this._p(active).deck.length > 0) return;
+      if (this._p(this.opponentIndex(active)).deck.length === 0) {
+        this._endGame('draw', '雙方牌組同時為0張（deck-out平手）');
+      } else {
+        this._endGame(this.opponentIndex(active), '開始步驟時牌組為0張（deck-out）');
+      }
+      return;
+    }
+    let zero = [0, 1].filter((i) => this._p(i).life <= 0);
+    if (!zero.length) return;
+    // 敗北迴避逐方結算：能迴避者生命補1，不計入歸零。
+    zero = zero.filter((i) => {
+      if (this._loseAvoidApplies(i)) {
+        this._p(i).life = 1;
+        this.log.push({ type: 'lose-avoided', player: i, reason: 'life-zero' });
+        return false;
+      }
+      return true;
+    });
+    if (zero.length === 2) this._endGame('draw', '雙方生命核心同時歸零（平手）');
+    else if (zero.length === 1) this._endGame(this.opponentIndex(zero[0]), '生命核心歸零');
+  }
+
+  _loseAvoidApplies(loserIdx) {
+    return this._scanFieldActions('loseAvoid')
+      .some(({ idx, action }) => idx === loserIdx
+        && (!action.color || this._p(loserIdx).field.every((c) =>
+          this.instanceSymbolCount(c) === 0
+          || this.instanceColors(c).every((col) => col === action.color))));
+  }
+
+  // 批次38：待機狀態（5-17）結算——破壞/消滅的卡先以 standby 留場，
+  // 相關誘發效果結算完（佇列清空）才正式離場進棄牌區/魂狀態/回手。
+  _sweepStandby() {
+    if (this.effectQueue.length || this.pendingEffectChoice) return;
+    for (let idx = 0; idx < 2; idx++) {
+      const p = this._p(idx);
+      for (const inst of [...p.field]) {
+        if (!inst.standby) continue;
+        const dest = inst.standby.destination || 'trash';
+        const braves = inst.standby.bravesToRelease;
+        p.field.splice(p.field.indexOf(inst), 1);
+        delete inst.standby;
+        this._returnSoulCore(p, inst);
+        if (dest === 'soul') {
+          p.reserve += inst.cores.length;
+          if (braves) { inst.bravedWith = braves; this._releaseBraves(idx, inst); }
+          p.soulStateZone.push({ uid: inst.uid, cardId: inst.cardId });
+        } else if (dest === 'hand') {
+          p.reserve += inst.cores.length;
+          if (braves) { inst.bravedWith = braves; this._releaseBraves(idx, inst); }
+          p.hand.push(inst.cardId);
+        } else if (dest === 'vanish') {
+          p.reserve += inst.cores.length;
+          this._releaseBraves(idx, inst);
+          p.cardTrash.push(inst.cardId);
+        } else {
+          this._placeReturnedCores(idx, inst.cores.length, 'destroyed');
+          if (braves) { inst.bravedWith = braves; this._releaseBraves(idx, inst); }
+          p.cardTrash.push(inst.cardId);
+        }
+        this.log.push({ type: 'standby-leave', player: idx, cardId: inst.cardId, uid: inst.uid, destination: dest });
+      }
+    }
+  }
+
   _endGame(winnerIdx, reason) {
     if (this.winner !== null) return; // 已結束就不再重複判定／記錄
+    if (winnerIdx === 'draw') {
+      this.winner = 'draw';
+      this.log.push({ type: 'game-end', winner: 'draw', reason });
+      return;
+    }
     // 批次16：敗北迴避（ライフが0になっても敗北しない，生命補1繼續）
     const loserIdx = this.opponentIndex(winnerIdx);
     const loseAvoid = this._scanFieldActions('loseAvoid')
@@ -12900,6 +13090,13 @@ export class Game {
       burstSetThisTurn: this.burstSetThisTurn,
       winner: this.winner,
       pendingMulligan: this.pendingMulligan ? { playerIdx: this.mulliganPlayerIdx } : null,
+      firstPlayerIndex: this.firstPlayerIndex,
+      pendingFirstPlayer: this.pendingFirstPlayer ? {
+        phase: this.pendingFirstPlayer.phase,
+        chooser: this.pendingFirstPlayer.chooser,
+        chosen: [0, 1].filter((i) => this.pendingFirstPlayer.choices?.[i] !== undefined),
+        lastResult: this.pendingFirstPlayer.lastResult,
+      } : null,
       recentLog: this.log.slice(-10),
       // 批次29/30 契約：kind（target/search/optional/chooseEffect/
       // opponentDiscard）、phase（destination/pick/order）、destination/

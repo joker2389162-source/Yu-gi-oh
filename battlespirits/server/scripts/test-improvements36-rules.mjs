@@ -138,7 +138,7 @@ ok('版本號格式');
       `${vp.name} 結束回合鈕在畫面內 ${JSON.stringify(btn)}`);
     assert.ok(btn.w >= 44 && btn.h >= 44, `${vp.name} 熱區>=44`);
   }
-  assert.ok(css.includes('@media (orientation: portrait) {'), '直式媒體查詢'); // 批次37：移除 max-width 900px 限制
+  assert.ok(css.includes('@media (orientation: portrait)'), '直式媒體查詢'); // 批次37：移除 max-width 900px 限制
   // 實際走局：重抽→推進到主要步驟→召喚→攻擊步驟（玩家視角流程）
   const [a, b] = starters.filter((s) => s.group === 'standard').slice(0, 2);
   const g = new Game([a, b], db, { seed: 7, humanPlayers: [0, 1], mulliganPhase: true });

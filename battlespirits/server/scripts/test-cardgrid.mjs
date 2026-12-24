@@ -49,8 +49,8 @@ const ok = (n) => { passed++; console.log('ok -', n); };
 // 4. 直式戰場 CSS 不重疊稽核
 {
   const css = read('client/css/style.css');
-  const block = css.slice(css.indexOf('直式戰場'), css.indexOf('對戰動畫'));
-  for (const kw of ['@media (orientation: portrait) {', // 批次37：移除 max-width 900px 限制，電腦直式窄窗也套用
+  const _bs = css.indexOf('直式戰場'); const block = css.slice(_bs, css.indexOf('對戰動畫', _bs));
+  for (const kw of ['@media (orientation: portrait)', // 批次37：移除 max-width 900px 限制，電腦直式窄窗也套用
     '.battlefield--portrait .bf-field', '.battlefield--portrait .bf-corner',
     '.battlefield--portrait .bf-hand', '.battlefield--portrait .bf-dialogs',
     '.battlefield--portrait .bf-mission', 'width: clamp(62px, 21vw, 96px)']) {

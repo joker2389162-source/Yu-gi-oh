@@ -165,7 +165,7 @@ export function boardAriaSummary(state, { viewer = 0, prompt = '', stepLabel = '
   const opp = state.players[viewer === 0 ? 1 : 0];
   const plainPrompt = String(prompt || '').replace(/<[^>]*>/g, '').trim();
   if (state.winner !== null && state.winner !== undefined) {
-    return `對局結束，${state.winner === viewer ? '你獲勝' : '對手獲勝'}。你的生命 ${me.life}，對手生命 ${opp.life}。`;
+    return `對局結束，${state.winner === 'draw' ? '平手' : state.winner === viewer ? '你獲勝' : '對手獲勝'}。你的生命 ${me.life}，對手生命 ${opp.life}。`;
   }
   const parts = [
     `第 ${state.turnNumber} 回合${stepLabel ? `，${stepLabel}` : ''}`,

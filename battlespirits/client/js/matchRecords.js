@@ -49,7 +49,7 @@ export function buildMatchRecord(input = {}) {
   if (!input || typeof input !== 'object') return null;
   const mode = MATCH_MODES.includes(input.mode) ? input.mode : null;
   if (!mode) return null;
-  const winnerIndex = input.winnerIndex === 0 || input.winnerIndex === 1 ? input.winnerIndex : null;
+  const winnerIndex = input.winnerIndex === 0 || input.winnerIndex === 1 || input.winnerIndex === 'draw' ? input.winnerIndex : null; // 批次38 平手
   if (winnerIndex === null) return null; // 未結束／無勝負，不記錄
 
   const deckNames = Array.isArray(input.deckNames)
@@ -80,7 +80,7 @@ export function buildMatchRecord(input = {}) {
     id: typeof input.id === 'string' && input.id ? input.id : makeMatchRecordId(mode),
     finishedAt: Number.isNaN(when.getTime()) ? new Date().toISOString() : when.toISOString(),
     mode,
-    result: effectiveMyIndex === null ? null : (winnerIndex === effectiveMyIndex ? 'win' : 'loss'),
+    result: winnerIndex === 'draw' ? 'draw' : effectiveMyIndex === null ? null : (winnerIndex === effectiveMyIndex ? 'win' : 'loss'),
     winnerIndex,
     myIndex: effectiveMyIndex,
     deckNames,

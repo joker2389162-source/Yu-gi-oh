@@ -1379,6 +1379,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
       aiDifficulties: mode === 'pve' ? { [aiIndex]: aiDifficulty } : {},
       // 批次36 官方重抽：一般對局開啟；教學/故事/每日/合作固定情境不開
       mulliganPhase: !tutorial && !story && !daily && !chapter2 && !coop,
+      firstPlayerChoice: !tutorial && !story && !daily && !chapter2 && !coop, // 批次38 猜拳選先後攻
     });
     game.start();
     preloadDeckArt([deckA, deckB], db); // 開局預載雙方牌組卡圖（背景、省流量跳過）
@@ -1537,6 +1538,10 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
 
   function controllingIndex(lm) {
     const g = lm.game;
+    if (g.pendingFirstPlayer) {
+      if (g.pendingFirstPlayer.phase === 'choose') return g.pendingFirstPlayer.chooser;
+      return g.pendingFirstPlayer.choices[0] === undefined ? 0 : 1;
+    }
     if (g.pendingEffectChoice) return g.pendingEffectChoice.playerIdx;
     if (g.pendingAttack && ['preBlock', 'postBlock'].includes(g.pendingAttack.flashPhase)) {
       return g.pendingAttack.flashPriority;
@@ -1568,7 +1573,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
       deckIds: lm.deckIds,
       deckColors: lm.deckColors,
       deckKinds: lm.deckKinds,
-      firstPlayerIndex: 0, // 引擎固定玩家1（index 0）先攻
+      firstPlayerIndex: lm.game.firstPlayerIndex ?? 0, // 批次38 猜拳決定
       turns: lm.game.turnNumber,
       aiDifficulty: lm.aiDifficulty,
       endReason,
@@ -1849,11 +1854,11 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
     playSoundBatch(fx.sounds);
     wireBoardControls({
       ...viewFlags,
-      onPlay: (handIndex) => {
+      onPlay: async (handIndex) => {
         const playedType = g.players[viewer].hand[handIndex]
           ? db.getCard(g.players[viewer].hand[handIndex])?.type : null;
         const wasFlash = !!g.pendingAttack;
-        const paySources = promptPaySources(g.players[viewer],
+        const paySources = await promptPaySources(g.players[viewer],
           db.getCard(g.players[viewer].hand[handIndex]));
         if (paySources === false) return;
         try {
@@ -2135,6 +2140,48 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
         if (lm.mode === 'pve' && g.pendingMulligan && g.mulliganPlayerIdx === lm.aiIndex) {
           g.mulliganDecision(lm.aiIndex, aiShouldMulligan(g, lm.aiIndex, aiDiffArg(lm)));
         }
+        if (lm.mode === 'pve' && !g.pendingMulligan && !g.pendingFirstPlayer && g.activePlayerIndex === lm.aiIndex) runAiUntilBlocked();
+        renderBoard();
+      },
+      onRps: (choice) => {
+        try {
+          const meIdx = lm.mode === 'pve' ? 0 : controllingIndex(lm);
+          g.rpsChoice(meIdx, choice);
+          if (lm.mode === 'pve' && g.pendingFirstPlayer?.phase === 'rps'
+              && g.pendingFirstPlayer.choices[lm.aiIndex] === undefined) {
+            g.rpsChoice(lm.aiIndex, ['rock', 'scissors', 'paper'][Math.floor(Math.random() * 3)]);
+          }
+          if (lm.mode === 'pve' && g.pendingFirstPlayer?.phase === 'choose'
+              && g.pendingFirstPlayer.chooser === lm.aiIndex) {
+            g.chooseFirstPlayer(lm.aiIndex, lm.aiIndex); // AI 選先攻
+          }
+          if (lm.mode === 'pve' && g.pendingMulligan && g.mulliganPlayerIdx === lm.aiIndex) {
+            g.mulliganDecision(lm.aiIndex, aiShouldMulligan(g, lm.aiIndex, aiDiffArg(lm)));
+          }
+        } catch (e) { return alert(e.message); }
+        renderBoard();
+      },
+      onCoinToss: () => {
+        try {
+          g.coinToss(lm.mode === 'pve' ? 0 : controllingIndex(lm));
+          if (lm.mode === 'pve' && g.pendingFirstPlayer?.phase === 'choose'
+              && g.pendingFirstPlayer.chooser === lm.aiIndex) {
+            g.chooseFirstPlayer(lm.aiIndex, lm.aiIndex);
+          }
+          if (lm.mode === 'pve' && g.pendingMulligan && g.mulliganPlayerIdx === lm.aiIndex) {
+            g.mulliganDecision(lm.aiIndex, aiShouldMulligan(g, lm.aiIndex, aiDiffArg(lm)));
+          }
+        } catch (e) { return alert(e.message); }
+        renderBoard();
+      },
+      onChooseFirst: (first) => {
+        try {
+          const chooser = g.pendingFirstPlayer?.chooser;
+          g.chooseFirstPlayer(chooser, first === 'me' ? chooser : g.opponentIndex(chooser));
+          if (lm.mode === 'pve' && g.pendingMulligan && g.mulliganPlayerIdx === lm.aiIndex) {
+            g.mulliganDecision(lm.aiIndex, aiShouldMulligan(g, lm.aiIndex, aiDiffArg(lm)));
+          }
+        } catch (e) { return alert(e.message); }
         renderBoard();
       },
       onNextStep: () => {
@@ -2358,9 +2405,9 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
       quitWarning: net.ranked && !spectator && state.winner === null
         ? '這是排位場：中途離開會記錄為敗場並扣段位分。確定離開對局？'
         : null,
-      onPlay: (handIndex) => {
+      onPlay: async (handIndex) => {
         const me = state.players[viewer];
-        const paySources = promptPaySources(me, db.getCard(me.hand?.[handIndex]));
+        const paySources = await promptPaySources(me, db.getCard(me.hand?.[handIndex]));
         if (paySources === false) return;
         net.action('play', { handIndex, paySources });
       },
@@ -2446,6 +2493,9 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
         renderBoard();
       },
       onMulligan: (redraw) => net.action('mulligan', { redraw: !!redraw }),
+      onRps: (choice) => net.action('rps', { choice }),
+      onCoinToss: () => net.action('coin-toss'),
+      onChooseFirst: (first) => net.action('choose-first', { first }),
       onNextStep: () => {
         selectionMode = null;
         net.action('next-step');
@@ -3074,35 +3124,61 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
     document.body.appendChild(overlay);
   }
 
-  // 批次37：付費來源選擇 UI。儲備不足以支付費用＋最低 Lv 核心、但
-  // 場上超額核心足夠時，讓玩家指定場上來源（輸入「編號:顆數」逗號
-  // 分隔，留空＝自動用核心最多的卡）。回傳 null=自動、false=取消、
-  // 陣列=指定來源。引擎/伺服器會再驗證合法性。
+  // 批次38：付費來源點選式面板（取代 prompt 輸入）。儲備不足時逐張
+  // 點 +/- 指定場上來源顆數，湊滿所需才可確認；也可自動選擇或取消。
+  // 回傳 Promise<null=自動|false=取消|[{uid,count}]>，引擎/伺服器再驗證。
   function promptPaySources(me, card) {
-    if (!me || !card) return null;
+    if (!me || !card) return Promise.resolve(null);
     const minCores = ['spirit', 'nexus', 'ultimate', 'brave'].includes(card.type)
       ? (card.bpLevels?.[0]?.cores || 0) : 0;
     const total = (card.cost || 0) + minCores;
-    if ((me.reserve || 0) >= total) return null;
+    const need = total - (me.reserve || 0);
+    if (need <= 0) return Promise.resolve(null);
     const sources = (me.field || [])
-      .map((c, i) => ({ c, i, excess: Math.max(0, (c.cores || []).length - 1) }))
-      .filter((x) => x.excess > 0);
-    if (!sources.length) return null;
-    const list = sources.map((x, j) =>
-      `${j + 1}. ${db.getCard(x.c.cardId).nameZh || db.getCard(x.c.cardId).name}（可付 ${x.excess} 顆）`).join('\n');
-    const input = prompt(
-      `儲備核心不足，需用場上核心支付。\n${list}\n輸入來源編號:顆數（例 1:2,2:1），留空自動選擇，取消則不打出：`, '');
-    if (input === null) return false;
-    if (!input.trim()) return null;
-    const out = [];
-    for (const part of input.split(',')) {
-      const m = part.trim().match(/^(\d+)\s*[:：]\s*(\d+)$/);
-      if (!m) { alert('付費來源格式不正確'); return false; }
-      const src = sources[Number(m[1]) - 1];
-      if (!src) { alert('付費來源編號不正確'); return false; }
-      out.push({ uid: src.c.uid, count: Number(m[2]) });
-    }
-    return out;
+      .map((c) => {
+        const sc = db.getCard(c.cardId);
+        const keep = sc.bpLevels?.[0]?.cores || 1;
+        return { c, excess: Math.max(0, (c.cores || []).length - keep), picked: 0 };
+      })
+      .filter((x) => x.excess > 0 && !x.c.standby);
+    if (!sources.length) return Promise.resolve(null);
+    return new Promise((resolve) => {
+      document.querySelector('.pay-source-overlay')?.remove();
+      const overlay = document.createElement('div');
+      overlay.className = 'pay-source-overlay';
+      overlay.setAttribute('role', 'dialog');
+      overlay.setAttribute('aria-label', '選擇付費來源');
+      const render = () => {
+        const pickedTotal = sources.reduce((sum, x) => sum + x.picked, 0);
+        overlay.innerHTML = `<div class="pay-source-panel">
+          <h3>◆ 選擇付費來源</h3>
+          <p>儲備核心不足，還需從場上支付 <strong>${need}</strong> 顆（已選 ${pickedTotal}/${need}）。點 +/- 指定每張卡出幾顆（保留最低 Lv 核心）。</p>
+          ${sources.map((x, j) => `<div class="pay-source-row">
+            <span class="pay-source-name">${escHtml(db.getCard(x.c.cardId).nameZh || db.getCard(x.c.cardId).name)}（可付 ${x.excess}）</span>
+            <button type="button" class="pay-source-btn" data-j="${j}" data-d="-1" ${x.picked <= 0 ? 'disabled' : ''} aria-label="減少">−</button>
+            <span class="pay-source-count">${x.picked}</span>
+            <button type="button" class="pay-source-btn" data-j="${j}" data-d="1" ${x.picked >= x.excess || pickedTotal >= need ? 'disabled' : ''} aria-label="增加">＋</button>
+          </div>`).join('')}
+          <div class="pay-source-actions">
+            <button type="button" class="pay-source-confirm" ${pickedTotal !== need ? 'disabled' : ''}>確認打出</button>
+            <button type="button" class="pay-source-auto">自動選擇</button>
+            <button type="button" class="pay-source-cancel">取消</button>
+          </div></div>`;
+        overlay.querySelectorAll('.pay-source-btn').forEach((b) => b.addEventListener('click', () => {
+          const x = sources[Number(b.dataset.j)];
+          x.picked = Math.min(x.excess, Math.max(0, x.picked + Number(b.dataset.d)));
+          render();
+        }));
+        overlay.querySelector('.pay-source-confirm').addEventListener('click', () => {
+          overlay.remove();
+          resolve(sources.filter((x) => x.picked > 0).map((x) => ({ uid: x.c.uid, count: x.picked })));
+        });
+        overlay.querySelector('.pay-source-auto').addEventListener('click', () => { overlay.remove(); resolve(null); });
+        overlay.querySelector('.pay-source-cancel').addEventListener('click', () => { overlay.remove(); resolve(false); });
+      };
+      render();
+      document.body.appendChild(overlay);
+    });
   }
 
   function boardHtml(state, ctx, roomCode) {
@@ -3179,7 +3255,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
         ${cardArtHtml(card, { small: true })}
         <div class="fc-name">${escHtml(card.nameZh || card.name)}</div>
         ${colorBadgesHtml(card.colors)}
-        <div class="fc-badges"><span class="fc-bp">BP ${c.bp}</span><span class="fc-cores" title="身上的核心">◆${(c.cores || []).length}</span>${c.soulCore ? '<span class="fc-soul-core" title="魂核心在這張卡上">🔴魂核心</span>' : ''}${/\[Lv2\]《真界放》/.test(db.getCard(c.cardId).text || '') && (c.soulCore || (c.cores || []).length >= (db.getCard(c.cardId).bpLevels?.find((l) => l.lv === 2)?.cores || 99)) ? '<span class="fc-shin-kaihou" title="真界放狀態（Lv2）">真界放</span>' : ''}</div>
+        <div class="fc-badges"><span class="fc-bp">BP ${c.bp}</span><span class="fc-cores" title="身上的核心">◆${(c.cores || []).length}</span>${c.standby ? '<span class="fc-standby" title="待機狀態：誘發效果結算完才離場">待機</span>' : ''}${c.soulCore ? '<span class="fc-soul-core" title="魂核心在這張卡上">🔴魂核心</span>' : ''}${/\[Lv2\]《真界放》/.test(db.getCard(c.cardId).text || '') && (c.soulCore || (c.cores || []).length >= (db.getCard(c.cardId).bpLevels?.find((l) => l.lv === 2)?.cores || 99)) ? '<span class="fc-shin-kaihou" title="真界放狀態（Lv2）">真界放</span>' : ''}</div>
         ${owner === 'me' && ctx.canMoveCore && !sel ? (() => {
           const cores = (c.cores || []).length;
           const minus = coreMovePreview(card, cores, -1);
@@ -3357,6 +3433,12 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
             ${pending.optional ? '<button type="button" id="skip-effect-btn">就這樣（不再棄）</button>' : ''}
           </div>`;
       }
+      if (kind === 'triggerOrder') {
+        return `<div class="effect-choice-box effect-choice-box--trigger-order" role="dialog" aria-label="同時誘發順序選擇">
+          <p>⏳ 同時誘發：選擇下一個先結算的效果</p>
+          ${candidates.map((c) => `<button type="button" class="effect-choice-btn" data-key="${escHtml(c.key)}">${escHtml(c.label || c.key)}</button>`).join('')}
+        </div>`;
+      }
       if (kind === 'chooseEffect') {
         const options = candidates.length ? candidates
           : (Array.isArray(pending.options) ? pending.options : []);
@@ -3414,6 +3496,21 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
         </div>
 
         <div class="bf-dialogs">
+        ${state.pendingFirstPlayer ? `<div class="mulligan-box first-player-box" role="dialog" aria-label="決定先後攻">
+          ${state.pendingFirstPlayer.phase === 'rps'
+            ? (state.pendingFirstPlayer.chosen.includes(ctx.viewer) && !ctx.spectator
+              ? '<p>✊ 已出拳，等待對手出拳…</p>'
+              : `<p>✊✌️✋ 猜拳決定先後攻：勝者選擇先攻或後攻${state.pendingFirstPlayer.lastResult?.tie ? '（平手，再猜一次）' : ''}</p>
+                 <button type="button" class="rps-btn" data-rps="rock">✊ 石頭</button>
+                 <button type="button" class="rps-btn" data-rps="scissors">✌️ 剪刀</button>
+                 <button type="button" class="rps-btn" data-rps="paper">✋ 布</button>
+                 <button type="button" class="coin-btn">🪙 改擲幣</button>`)
+            : (state.pendingFirstPlayer.chooser === ctx.viewer && !ctx.spectator
+              ? `<p>🎉 你贏得選擇權，要先攻還是後攻？</p>
+                 <button type="button" class="first-choice-btn" data-first="me">我先攻</button>
+                 <button type="button" class="first-choice-btn" data-first="opp">我後攻</button>`
+              : '<p>⏳ 等待對手選擇先攻或後攻…</p>')}
+        </div>` : ''}
         ${state.pendingMulligan ? `<div class="mulligan-box" role="dialog" aria-label="開局重抽">
           ${state.pendingMulligan.playerIdx === ctx.viewer
             ? `<p>🃏 開局重抽（官方規則：先攻→後攻各一次）：看一下手牌，要全部回牌庫洗牌重抽 4 張嗎？</p>
@@ -3422,7 +3519,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
             : '<p>🃏 等待對手決定是否重抽手牌…</p>'}
         </div>` : ''}
         ${state.winner !== null ? `<div class="game-over${fx?.diff.winnerChanged ? ' game-over--pop' : ''}" role="alert">
-          <span>🏆 對局結束，${ctx.spectator || ctx.playerNames ? escHtml(playerName(state.winner)) : state.winner === ctx.viewer ? '你' : '對手'}獲勝！</span>
+          <span>${state.winner === 'draw' ? '🤝 對局結束，平手！' : `🏆 對局結束，${ctx.spectator || ctx.playerNames ? escHtml(playerName(state.winner)) : state.winner === ctx.viewer ? '你' : '對手'}獲勝！`}</span>
           ${ctx.gameOverExtra ? `<span class="game-over-extra">${escHtml(ctx.gameOverExtra)}</span>` : ''}
           ${ctx.rematchState === 'local' ? '<button id="rematch-btn" type="button">🔁 再來一場</button>' : ''}
           ${ctx.mode === 'online' && !ctx.spectator && (ctx.rematchState === 'idle' || !ctx.rematchState) ? '<button id="rematch-btn" type="button">🔁 再戰一場</button>' : ''}
@@ -3599,6 +3696,9 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
     });
     root.querySelector('#next-step-btn')?.addEventListener('click', cb.onNextStep);
     root.querySelectorAll('.mulligan-btn').forEach((b) => b.addEventListener('click', () => cb.onMulligan?.(b.dataset.redraw === '1')));
+    root.querySelectorAll('.rps-btn').forEach((b) => b.addEventListener('click', () => cb.onRps?.(b.dataset.rps)));
+    root.querySelector('.coin-btn')?.addEventListener('click', () => cb.onCoinToss?.());
+    root.querySelectorAll('.first-choice-btn').forEach((b) => b.addEventListener('click', () => cb.onChooseFirst?.(b.dataset.first)));
     root.querySelector('#quit-btn-2')?.addEventListener('click', () => cb.onQuit());
     root.querySelector('#surrender-btn')?.addEventListener('click', () => {
       // 投降加確認：防誤觸，投降後對手直接獲勝、本場記敗場。

@@ -71,6 +71,13 @@ const weakSpirit = () => findCard((c) => c.type === 'spirit' && (c.bp || 0) > 0 
   assert.equal(g.pendingAttack, null, '戰鬥已結算完');
   assert.throws(() => g.skipEffectChoice(0), /必須選擇/);
   g.chooseEffectTarget(0, 'weak3');
+  // 批次38：同時誘發順序選擇/待機結算，逐一完成後才離場
+  let guard38 = 0;
+  while (g.pendingEffectChoice && guard38++ < 10) {
+    const c = g.pendingEffectChoice.candidates?.[0];
+    if (!c) break;
+    g.chooseEffectTarget(g.pendingEffectChoice.playerIdx, c.key);
+  }
   assert.ok(g._p(1).field.some((c) => c.uid === 'weak2'), '沒選的留著');
   assert.ok(!g._p(1).field.some((c) => c.uid === 'weak3'), '選的被破壞');
   ok('破壞時選目標（不可略過）');
@@ -96,7 +103,12 @@ const weakSpirit = () => findCard((c) => c.type === 'spirit' && (c.bp || 0) > 0 
   const cand = g.pendingEffectChoice.candidates.find((c) => c.uid === 'bystander')
     || g.pendingEffectChoice.candidates[0];
   g.chooseEffectTarget(1, cand.key);
-  g.passFlash(1); g.passFlash(0);
+  // 批次38：同時誘發順序選擇先完成，再繼續 Flash
+  let guard38b = 0;
+  while (g.pendingEffectChoice && guard38b++ < 10) {
+    g.chooseEffectTarget(g.pendingEffectChoice.playerIdx, g.pendingEffectChoice.candidates[0].key);
+  }
+  if (g.pendingAttack) { g.passFlash(1); g.passFlash(0); }
   assert.equal(g.pendingAttack, null, '選完後戰鬥結算完成');
   ok(`攔截效果延遲戰鬥結算 (${blockDestroy.id})`);
 }
