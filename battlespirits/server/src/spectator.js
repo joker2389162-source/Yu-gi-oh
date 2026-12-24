@@ -35,7 +35,13 @@ export function maskStateForSpectator(state) {
     })),
     pendingEffectChoice: state.pendingEffectChoice
       ? {
+          // kind/phase/destination 是公開資訊（效果文本可見），候選卡面移除。
+          kind: state.pendingEffectChoice.kind || 'target',
+          phase: state.pendingEffectChoice.phase || 'pick',
+          destination: state.pendingEffectChoice.destination ?? null,
           playerIdx: state.pendingEffectChoice.playerIdx,
+          sourcePlayerIdx: state.pendingEffectChoice.sourcePlayerIdx
+            ?? state.pendingEffectChoice.playerIdx,
           sourceCardId: state.pendingEffectChoice.sourceCardId,
           actionType: state.pendingEffectChoice.actionType,
           waiting: true,

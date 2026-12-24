@@ -6707,18 +6707,39 @@ export class Game {
       return p.hand.map((cardId, i) => ({ key: `hand:${i}`, cardId, zone: 'hand', index: i }));
     }
     if (action.type === 'trashToHand' || action.type === 'deployFree'
+        || action.type === 'exileTrash'
         || ((action.type === 'summonFree' || action.type === 'summonPaid') && action.from !== 'self')) {
       if (action.type === 'deployFree' && action.from === 'soul') {
-        return p.soulStateZone.map((c, i) => ({ key: `soul:${i}`, cardId: c.cardId, zone: 'soul', index: i }));
+        return p.soulStateZone.map((c, i) => ({ key: `soul:${i}`, cardId: c.cardId, zone: 'soul', index: i, ownerIdx: playerIdx }));
       }
-      const zoneName = action.type === 'trashToHand' || action.from === 'trash'
-        ? 'trash' : action.from === 'deckTop' ? 'deckTop' : 'hand';
-      const zone = zoneName === 'trash' ? p.cardTrash
-        : zoneName === 'deckTop' ? p.deck.slice(0, 3) : p.hand;
+      // 批次30：區域選卡——exileTrash 可選自己/對手棄牌區；
+      // trashToHand/summonFree/deployFree 支援 from:'exile'（除外區來源）。
+      const ownerIdx = action.type === 'exileTrash' && action.side === 'opponent'
+        ? oppIdx : playerIdx;
+      if (action.type === 'exileTrash' && action.side === 'both') {
+        // お互いのトラッシュ：兩邊棄牌區都是候選（ownerIdx 逐張標示）。
+        if (this._trashProtected(playerIdx)) return [];
+        return [playerIdx, oppIdx].flatMap((oi) =>
+          this._p(oi).cardTrash.map((cardId, i) => ({
+            key: `trash:${oi}:${i}`, cardId, zone: 'trash', index: i, ownerIdx: oi,
+          }))).filter(({ cardId }) => {
+            const card = this.db.getCard(cardId);
+            if (action.family && !(card.family || []).includes(action.family)) return false;
+            return this._matchesSpec({ cardId, cores: [] }, action);
+          });
+      }
+      const owner = this._p(ownerIdx);
+      const zoneName = action.type === 'exileTrash' ? 'trash'
+        : action.from === 'exile' ? 'exile'
+          : action.type === 'trashToHand' || action.from === 'trash'
+            ? 'trash' : action.from === 'deckTop' ? 'deckTop' : 'hand';
+      const zone = zoneName === 'trash' ? owner.cardTrash
+        : zoneName === 'exile' ? (owner.exileZone || [])
+          : zoneName === 'deckTop' ? owner.deck.slice(0, 3) : owner.hand;
       // 批次9：棄卻區保護（一切の効果を受けず）時棄卻區卡不能被效果選取
       if (zoneName === 'trash' && this._trashProtected(playerIdx)) return [];
       return zone
-        .map((cardId, i) => ({ key: `${zoneName}:${i}`, cardId, zone: zoneName, index: i }))
+        .map((cardId, i) => ({ key: `${zoneName}:${ownerIdx}:${i}`, cardId, zone: zoneName, index: i, ownerIdx }))
         .filter(({ cardId }) => {
           const card = this.db.getCard(cardId);
           if ((action.type === 'summonFree' || action.type === 'summonPaid' || action.type === 'deployFree')
@@ -6757,7 +6778,7 @@ export class Game {
     return pool.map((c) => ({ key: c.uid, uid: c.uid, cardId: c.cardId, bp: this.effectiveBp(c), ownerIdx: sideIdx }));
   }
 
-  static CHOICE_ACTIONS = ['destroy', 'exhaust', 'refresh', 'bounce', 'bottomDeck', 'topDeck', 'bpModify', 'coreRemove', 'unblockable', 'trashToHand', 'summonFree', 'summonPaid', 'discardOwnHand', 'coreToOwnSpirit', 'deployFree', 'coreFromTrash', 'coreFromReserve', 'bpSet', 'forcedAttack', 'effectLoss', 'symbolSet', 'combatLock', 'lifeBlockTarget', 'costUpNamed', 'designateTarget'];
+  static CHOICE_ACTIONS = ['destroy', 'exhaust', 'refresh', 'bounce', 'bottomDeck', 'topDeck', 'bpModify', 'coreRemove', 'unblockable', 'trashToHand', 'summonFree', 'summonPaid', 'discardOwnHand', 'coreToOwnSpirit', 'deployFree', 'coreFromTrash', 'coreFromReserve', 'bpSet', 'forcedAttack', 'effectLoss', 'symbolSet', 'combatLock', 'lifeBlockTarget', 'costUpNamed', 'designateTarget', 'exileTrash'];
 
   // 批次29：pendingEffectChoice.kind 分類（UI 契約）：
   //   'target'       既有效果選目標（chooseEffectTarget 逐張選、skip 略過）
@@ -6765,9 +6786,18 @@ export class Game {
   //   'optional'     可選發動確認（resolveOptionalChoice(playerIdx, accept)，
   //                  或 chooseEffectTarget('accept'/'decline')、skip=不發動）
   //   'chooseEffect' 「次の効果の内どれか1つ」選項（chooseEffectTarget(key)）
+  // 批次30 擴充：
+  //   'opponentDiscard' discardOpponentHand 由對手（人類）自己選棄手牌，
+  //                  pending.playerIdx=對手、sourcePlayerIdx=發動者
+  //   search 另有 phase（'destination' 先選去向／'pick' 選卡／'order'
+  //   未選卡排序放回）與 destination（hand/summon/deploy/trash/top/
+  //   bottom/summonOrDeploy/topOrBottom），去向二選一時 destinations 列出選項
+  //   target 區域選卡（exileTrash/trashToHand from exile 等）候選帶
+  //   zone（trash/exile/hand…）與 ownerIdx，UI 據此標示區域
   // getState 對選擇者暴露 kind/playerIdx/sourceCardId/actionType/candidates
-  // （含 key/cardId/label）/remaining/optional；對手/觀戰者只看得到
-  // waiting:true 與 kind 等公開資訊，看不到候選卡面（search 牌庫內容保密）。
+  // （含 key/cardId/label）/remaining/optional/phase/destination；對手/觀戰者
+  // 只看得到 waiting:true 與 kind 等公開資訊，看不到候選卡面
+  // （search 牌庫內容、對手手牌保密）。
 
   _cardLabel(cardId) {
     if (!cardId) return '';
@@ -6779,7 +6809,8 @@ export class Game {
     const labels = {
       destroy: '破壞', exhaust: '疲勞', refresh: '回復', bounce: '回手牌',
       bottomDeck: '回牌庫底', topDeck: '回牌庫頂', draw: '抽牌',
-      search: '搜尋加入手牌', lifeDamage: '生命傷害', mill: '破棄牌庫',
+      search: '搜尋選卡', lifeDamage: '生命傷害', mill: '破棄牌庫',
+      exileTrash: '除外棄牌區卡片',
       discardOpponentHand: '對手棄手牌', discardOwnHand: '棄手牌',
       coreToReserve: '核心放儲備', coreToSelf: '核心放自身',
       coreToLife: '核心放生命', coreRemove: '移除核心',
@@ -6812,10 +6843,17 @@ export class Game {
     // 只認 targets，否則會要玩家選錯數量的目標。
     const valueCountTypes = ['coreRemove', 'coreToOwnSpirit', 'coreFromTrash', 'coreFromReserve', 'symbolSet'];
     const count = action.targets || (valueCountTypes.includes(action.type) ? 1 : action.count || 1);
-    const optional = clause.optional || /まで/.test(clause.body);
+    // 批次30：exileTrash 的可少選只認解析器標記（N枚まで…除外/除外できる），
+    // 避免條款其他處的「まで」誤判成可不除外。
+    const optional = action.type === 'exileTrash'
+      ? !!action.optional
+      : clause.optional || /まで/.test(clause.body);
     if (!optional && candidates.length <= count) return false; // 沒得選，自動全套用
     this.pendingEffectChoice = {
       kind: 'target',
+      phase: 'pick',
+      destination: null,
+      sourcePlayerIdx: playerIdx,
       playerIdx,
       sourceCardId: sourceInst?.cardId,
       trigger: clause.trigger,
@@ -7040,42 +7078,116 @@ export class Game {
     } else if (action.openCount) {
       openCount = action.openCount;
     }
-    const pickM = body.match(/(\d+)枚(まで)?(?:を|ずつを)?手札に加える/);
-    const pickOptional = !!(pickM && pickM[2])
+    const sentences = body.split('。').map((s) => s.trim()).filter(Boolean);
+    // 批次30：去向分流。挑牌句（その中…/オープンしたカードは…）決定
+    // destination；「手札に加えるか、召喚する」型給 destinations 二選一。
+    // 残り/残った/それ以外/もう1枚 句是未選卡去向（leftover），不算挑牌句。
+    let destination = 'hand';
+    let destinations = null;
+    let pickSentence = '';
+    for (const s of sentences) {
+      if (!/その中|オープンしたカード/.test(s)) continue;
+      if (/^(?:その後、)?(?:残り|残った|それ以外|もう1枚)/.test(s)) continue;
+      // 「オープンしたカードはデッキの下/上に戻す」は未選卡去向，不是挑牌句。
+      if (/^オープンしたカードは[^。]*デッキの[上下]に戻す/.test(s)) continue;
+      let dest = null;
+      let dests = null;
+      if (/手札に加えるか/.test(s) && /召喚\/配置/.test(s)) dests = ['hand', 'summonOrDeploy'];
+      else if (/手札に加えるか/.test(s) && /召喚/.test(s)) dests = ['hand', 'summon'];
+      else if (/召喚するか/.test(s) && /手札に加える/.test(s)) dests = ['summon', 'hand'];
+      else if (/配置するか/.test(s) && /手札に加える/.test(s)) dests = ['deploy', 'hand'];
+      else if (/手札に加えるか/.test(s) && /配置/.test(s)) dests = ['hand', 'deploy'];
+      else if (/手札に加えるか破棄する/.test(s)) dests = ['hand', 'trash'];
+      else if (/召喚\/配置/.test(s)) dest = 'summonOrDeploy';
+      else if (/召喚(?:する|できる|し)/.test(s)) dest = 'summon';
+      else if (/配置(?:する|できる|し)/.test(s)) dest = 'deploy';
+      else if (/破棄する/.test(s) && !/につき/.test(s)) dest = 'trash';
+      else if (/デッキの上に戻す/.test(s)) dest = 'top';
+      else if (/デッキの下に戻す/.test(s)) dest = 'bottom';
+      else if (/手札に加え/.test(s)) dest = 'hand';
+      if (dest || dests) {
+        destination = dest || dests[0];
+        destinations = dests;
+        pickSentence = s;
+        break;
+      }
+    }
+    // 挑牌張數依去向句判定：N枚/N体（まで可少選）、好きなだけ、すべて。
+    const pickSrc = pickSentence || body;
+    const pickM = pickSrc.match(/(\d+)[枚体](まで)?[^。]*?(?:手札に加える|召喚|配置|破棄する|デッキの[上下]に戻す)/)
+      || body.match(/(\d+)枚(まで)?(?:を|ずつを)?手札に加える/);
+    const anyAmount = !!pickSentence && /好きなだけ/.test(pickSrc);
+    const pickOptional = !!(pickM && pickM[2]) || anyAmount
+      || /(?:召喚|配置)できる/.test(pickSrc)
       || /好きなだけ[^。]*手札に加える/.test(body);
-    const all = !!action.all && /すべて[^。]*手札に加える/.test(body);
-    const leftover = /残ったカードは破棄|残りは[^。]*破棄/.test(body) ? 'trash'
-      : /残りは[^。]*デッキの下|残ったカードは[^。]*デッキの下|オープンしたカードは[^。]*デッキの下/.test(body) ? 'bottom'
-        : null;
+    const all = (!!action.all && /すべて[^。]*手札に加える/.test(body))
+      || (/すべて/.test(pickSrc) && !anyAmount && !!pickSentence);
+    const payM = pickSrc.match(/(\d+)コスト支払って召喚/);
+    // 未選卡去向（leftover）與排序（好きな順でデッキの下/上/上か下）。
+    const leftoverSentence = sentences.find((s) =>
+      (/残りは|残ったカードは|残った[^。]*は|それ以外は|もう1枚は/.test(s)
+        || /オープンしたカードは[^。]*デッキの[上下]/.test(s))
+      && /デッキの[上下]|破棄|手札に加える|ゲームから除外/.test(s)
+      && s !== pickSentence) || '';
+    let leftover = null;
+    if (leftoverSentence) {
+      if (/デッキの上か下/.test(leftoverSentence)) leftover = 'topOrBottom';
+      else if (/デッキの下/.test(leftoverSentence)) leftover = 'bottom';
+      else if (/デッキの上/.test(leftoverSentence)) leftover = 'top';
+      else if (/ゲームから除外/.test(leftoverSentence)) leftover = 'exile';
+      else if (/手札に加える/.test(leftoverSentence)) leftover = 'hand';
+      else if (/破棄/.test(leftoverSentence)) leftover = 'trash';
+    }
+    // 上か下は好きな順の記載がなくても逐張選頂/底，視同排序階段。
+    const leftoverOrder = !!leftoverSentence
+      && ((/好きな順/.test(leftoverSentence)
+        && ['bottom', 'top', 'topOrBottom'].includes(leftover))
+        || leftover === 'topOrBottom');
     return {
       openCount,
-      pickCount: pickM ? Number(pickM[1]) : 1,
+      pickCount: anyAmount ? 99 : (pickM ? Number(pickM[1]) : 1),
       pickOptional,
       all,
       leftover,
+      leftoverOrder,
+      destination,
+      destinations,
+      payCost: payM ? Number(payM[1]) : null,
     };
   }
 
-  _searchCandidates(playerIdx, action, plan, chosenCount = 0) {
+  _searchCandidates(playerIdx, action, plan, chosenCount = 0, destination = null) {
     const p = this._p(playerIdx);
+    const dest = destination || plan.destination || 'hand';
+    if (dest === 'hand' && this._handGainLocked(playerIdx)) return [];
     const poolSize = plan.openCount != null
       ? Math.max(0, Math.min(plan.openCount - chosenCount, p.deck.length))
       : p.deck.length;
     return p.deck.slice(0, poolSize)
       .map((cardId, i) => ({
-        key: `search:${i}`, cardId, zone: 'deck', index: i,
+        key: `search:${i}`, cardId, zone: 'deck', index: i, destination: dest,
         label: this._cardLabel(cardId),
       }))
       .filter(({ cardId }) => {
         const card = this.db.getCard(cardId);
+        // 去向的卡種限制：召喚=精靈/究極/Brave、配置=據點、
+        // 召喚/配置=兩者皆可（依卡種分流）、入手/破棄/回頂底不限。
+        if (dest === 'summon' && !['spirit', 'ultimate', 'brave'].includes(card.type)) return false;
+        if (dest === 'deploy' && card.type !== 'nexus') return false;
+        if (dest === 'summonOrDeploy'
+            && !['spirit', 'ultimate', 'brave', 'nexus'].includes(card.type)) return false;
+        if (['summon', 'deploy', 'summonOrDeploy'].includes(dest)
+            && !plan.payCost && this._freeSummonBlocked(playerIdx, card.type)) return false;
+        if (dest === 'summon' && plan.payCost && p.reserve < plan.payCost) return false;
         if (action.name && !card.name.includes(action.name)) return false;
         if (action.nameContains && !card.name.includes(action.nameContains)) return false;
         return this._matchesSpec({ cardId, cores: [] }, action);
       });
   }
 
-  _applySearchPick(playerIdx, sourceInst, clause, candidate, plan, chosenCount) {
+  _applySearchPick(playerIdx, sourceInst, clause, candidate, plan, chosenCount, ctx = {}) {
     const p = this._p(playerIdx);
+    const dest = ctx.destination || plan.destination || 'hand';
     const poolSize = plan.openCount != null
       ? Math.max(0, Math.min(plan.openCount - chosenCount, p.deck.length))
       : p.deck.length;
@@ -7084,102 +7196,278 @@ export class Game {
       idx = p.deck.slice(0, poolSize).indexOf(candidate.cardId);
     }
     if (idx === -1) return false;
-    p.deck.splice(idx, 1);
-    p.hand.push(candidate.cardId);
-    this._bumpEvent('handAdded', playerIdx, 1, candidate.cardId);
-    this._bumpEvent('placed', playerIdx, 1, candidate.cardId);
+    const card = this.db.getCard(candidate.cardId);
+    if (['summon', 'deploy', 'summonOrDeploy'].includes(dest)) {
+      // 批次30：召喚/配置去向真的放場上，比照既有 summonFree 路徑
+      // （核心放置、summon 事件、免費召喚封鎖檢查都在 _applyOneTarget）。
+      if (!plan.payCost && this._freeSummonBlocked(playerIdx, card.type)) return false;
+      if (plan.payCost && p.reserve < plan.payCost) return false;
+      const type = plan.payCost ? 'summonPaid'
+        : card.type === 'nexus' ? 'deployFree' : 'summonFree';
+      this._applyOneTarget(playerIdx, sourceInst, clause,
+        { type, from: 'deck', payCost: plan.payCost },
+        { ...candidate, zone: 'deck', index: idx });
+      if (p.deck[idx] === candidate.cardId
+          && !p.field.some((c) => c.cardId === candidate.cardId)) return false;
+    } else {
+      p.deck.splice(idx, 1);
+      if (dest === 'trash') {
+        p.cardTrash.push(candidate.cardId);
+        this._bumpEvent('milled', playerIdx, 1, candidate.cardId);
+      } else if (dest === 'top') {
+        // 先收集、leftover 處理完再放回頂，避免污染開啟池的索引。
+        (ctx.topPicks = ctx.topPicks || []).push(candidate.cardId);
+      } else if (dest === 'bottom') {
+        (ctx.bottomPicks = ctx.bottomPicks || []).push(candidate.cardId);
+      } else {
+        p.hand.push(candidate.cardId);
+        this._bumpEvent('handAdded', playerIdx, 1, candidate.cardId);
+        this._bumpEvent('placed', playerIdx, 1, candidate.cardId);
+      }
+    }
     this._lastOpenedCard = this._lastOpenedCard || {};
     this._lastOpenedCard[playerIdx] = { cardId: candidate.cardId, turn: this.turnCounter };
     this.log.push({
       type: 'effect', player: playerIdx, cardId: sourceInst?.cardId,
       trigger: clause.trigger, action: 'search', target: candidate.cardId,
+      destination: dest,
     });
     return true;
   }
 
-  _finishSearchLeftover(playerIdx, sourceInst, clause, plan, chosenCount) {
-    if (plan.openCount == null || !plan.leftover) return;
+  _searchLeftoverCards(playerIdx, plan, chosenCount) {
+    if (plan.openCount == null || !plan.leftover) return [];
     const p = this._p(playerIdx);
     const count = Math.max(0, Math.min(plan.openCount - chosenCount, p.deck.length));
-    if (!count) return;
-    const cards = p.deck.splice(0, count);
-    if (plan.leftover === 'trash') p.cardTrash.push(...cards);
-    else p.deck.push(...cards);
-    this.log.push({
-      type: 'search-leftover', player: playerIdx, cardId: sourceInst?.cardId,
-      trigger: clause.trigger, action: 'search', count, leftover: plan.leftover,
-    });
+    return p.deck.slice(0, count);
+  }
+
+  // 未選卡去向結算。ordered={top:[],bottom:[]} 為排序階段玩家點選順序：
+  // bottom 先點的排在較上面（較先抽到）、最後點的最底；
+  // top 先點的放最上面（最先抽到）；未點的維持原序接在後面
+  // （topOrBottom 未點的維持原序留在牌庫頂）。
+  _applySearchLeftover(playerIdx, sourceInst, clause, plan, chosenCount, ctx = {}) {
+    const p = this._p(playerIdx);
+    const cards = this._searchLeftoverCards(playerIdx, plan, chosenCount);
+    if (cards.length) {
+      p.deck.splice(0, cards.length);
+      const ordered = ctx.ordered || { top: [], bottom: [] };
+      const rest = [...cards];
+      for (const id of [...(ordered.top || []), ...(ordered.bottom || [])]) {
+        const i = rest.indexOf(id);
+        if (i !== -1) rest.splice(i, 1);
+      }
+      if (plan.leftover === 'trash') p.cardTrash.push(...cards);
+      else if (plan.leftover === 'exile') p.exileZone = [...(p.exileZone || []), ...cards];
+      else if (plan.leftover === 'hand') {
+        if (!this._handGainLocked(playerIdx)) {
+          p.hand.push(...cards);
+          for (const id of cards) this._bumpEvent('handAdded', playerIdx, 1, id);
+        } else p.deck.unshift(...cards);
+      } else if (plan.leftover === 'top') {
+        p.deck.unshift(...(ordered.top || []), ...rest);
+      } else if (plan.leftover === 'topOrBottom') {
+        p.deck.unshift(...(ordered.top || []), ...rest);
+        p.deck.push(...(ordered.bottom || []));
+      } else p.deck.push(...(ordered.bottom || []), ...rest);
+      this.log.push({
+        type: 'search-leftover', player: playerIdx, cardId: sourceInst?.cardId,
+        trigger: clause.trigger, action: 'search', count: cards.length,
+        leftover: plan.leftover,
+      });
+    }
+    if (ctx.topPicks?.length) p.deck.unshift(...ctx.topPicks);
+    if (ctx.bottomPicks?.length) p.deck.push(...ctx.bottomPicks);
+  }
+
+  _finishSearchLeftover(playerIdx, sourceInst, clause, plan, chosenCount) {
+    this._applySearchLeftover(playerIdx, sourceInst, clause, plan, chosenCount, {});
+  }
+
+  // search 收尾：需要排序（好きな順回底/回頂且剩>1）時把 pending 轉成
+  // phase:'order' 等玩家依序點選（可跳過維持原序），回傳 'pending'；
+  // 否則結算 leftover。advanceJob=true 時（choose/skip 入口）推進佇列；
+  // 從 _resolveAction 自動結算進來時 advanceJob=false，由佇列迴圈推進。
+  _completeSearch(playerIdx, sourceInst, clause, action, ctx, { advanceJob = false } = {}) {
+    const plan = ctx.plan;
+    const leftoverCards = this._searchLeftoverCards(playerIdx, plan, ctx.chosenCount);
+    if (!ctx.orderDone && plan.leftoverOrder
+        && (leftoverCards.length > 1
+          || (plan.leftover === 'topOrBottom' && leftoverCards.length >= 1))
+        && this.humanPlayers.includes(playerIdx)) {
+      const candidates = [];
+      leftoverCards.forEach((cardId, i) => {
+        if (plan.leftover === 'topOrBottom') {
+          candidates.push({ key: `order-top:${i}`, cardId, zone: 'deck', index: i, destination: 'top', label: `${this._cardLabel(cardId)}（放牌庫頂）` });
+          candidates.push({ key: `order-bottom:${i}`, cardId, zone: 'deck', index: i, destination: 'bottom', label: `${this._cardLabel(cardId)}（放牌庫底）` });
+        } else {
+          candidates.push({ key: `order:${i}`, cardId, zone: 'deck', index: i, destination: plan.leftover, label: this._cardLabel(cardId) });
+        }
+      });
+      this.pendingEffectChoice = {
+        kind: 'search',
+        phase: 'order',
+        destination: plan.leftover,
+        destinations: null,
+        sourcePlayerIdx: playerIdx,
+        playerIdx,
+        sourceCardId: sourceInst?.cardId,
+        trigger: clause.trigger,
+        actionType: 'search',
+        label: '排序放回',
+        action,
+        clause,
+        sourceInst,
+        candidates,
+        remaining: leftoverCards.length,
+        optional: true,
+        chosenKeys: [],
+        search: ctx,
+      };
+      return 'pending';
+    }
+    this._applySearchLeftover(playerIdx, sourceInst, clause, plan, ctx.chosenCount, ctx);
+    this.pendingEffectChoice = null;
+    if (advanceJob) {
+      const job = this.effectQueue[0];
+      if (job) job.actionIndex++;
+      this._processEffects();
+    }
+    return undefined;
   }
 
   _resolveSearch(playerIdx, sourceInst, clause, action) {
     const p = this._p(playerIdx);
+    const plan = this._searchPlan(clause, action);
     const logEffect = (extra = {}) => this.log.push({
       type: 'effect', player: playerIdx, cardId: sourceInst?.cardId,
       trigger: clause.trigger, action: 'search', ...extra,
     });
-    // 批次16：手札增益封鎖時搜尋不入手
-    if (this._handGainLocked(playerIdx)) {
+    // 批次16/30：手札增益封鎖只擋入手去向，召喚/配置/破棄去向照常。
+    const destOptions = plan.destinations || [plan.destination];
+    if (destOptions.every((d) => d === 'hand') && this._handGainLocked(playerIdx)) {
       logEffect({ count: 0, blockedByProtection: true });
       return undefined;
     }
     if (!this.humanPlayers.includes(playerIdx)) {
-      // AI 維持既有自動挑法：全牌庫符合規格費用最高（簡單 AI 有時隨機），
-      // 找不到抽 1，未選卡不動。
-      const candidates = p.deck
-        .map((id, i) => ({ id, i, card: this.db.getCard(id) }))
-        .filter(({ card }) => this._matchesSpec({ cardId: card.id, cores: [] }, action))
-        .sort((a, b) => b.card.cost - a.card.cost);
-      const pick = this.aiDifficulties?.[playerIdx] === 'easy' && candidates.length > 1 && this.rng() < 0.6
-        ? candidates[Math.floor(this.rng() * candidates.length)]
-        : candidates[0];
-      if (pick) {
-        p.deck.splice(pick.i, 1);
-        p.hand.push(pick.id);
-        this._bumpEvent('handAdded', playerIdx, 1, pick.id);
-        this._bumpEvent('placed', playerIdx, 1, pick.id);
-        this._lastOpenedCard = this._lastOpenedCard || {};
-        this._lastOpenedCard[playerIdx] = { cardId: pick.id, turn: this.turnCounter };
-        logEffect({ target: pick.id });
-      } else {
-        this._drawCard(playerIdx, 1);
-        logEffect({ count: 1 });
+      // AI 維持自動不暫停。入手去向維持既有挑法（全牌庫費用最高、
+      // 找不到抽1、未選卡不動）；召喚/配置/破棄等去向依開啟池挑
+      // 費用最高的可行卡真的放場上/進棄牌區，二選一優先召喚/配置。
+      const aiDest = destOptions.find((d) => d !== 'hand'
+        && this._searchCandidates(playerIdx, action, plan, 0, d).length)
+        || destOptions[0];
+      const ctx = { plan, chosenCount: 0, destination: aiDest, topPicks: [], bottomPicks: [] };
+      if (aiDest === 'hand' && plan.openCount == null && !plan.destinations) {
+        const candidates = p.deck
+          .map((id, i) => ({ id, i, card: this.db.getCard(id) }))
+          .filter(({ card }) => this._matchesSpec({ cardId: card.id, cores: [] }, action))
+          .sort((a, b) => b.card.cost - a.card.cost);
+        const pick = this.aiDifficulties?.[playerIdx] === 'easy' && candidates.length > 1 && this.rng() < 0.6
+          ? candidates[Math.floor(this.rng() * candidates.length)]
+          : candidates[0];
+        if (pick) {
+          this._applySearchPick(playerIdx, sourceInst, clause,
+            { key: `search:${pick.i}`, cardId: pick.id, zone: 'deck', index: pick.i },
+            plan, 0, ctx);
+        } else {
+          this._drawCard(playerIdx, 1);
+          logEffect({ count: 1 });
+        }
+        return undefined;
       }
+      const candidates = this._searchCandidates(playerIdx, action, plan, 0, aiDest)
+        .sort((a, b) => this.db.getCard(b.cardId).cost - this.db.getCard(a.cardId).cost);
+      const want = plan.all || plan.pickCount >= 99
+        ? candidates.length : Math.min(plan.pickCount, candidates.length);
+      let chosen = 0;
+      for (const cand of candidates.slice(0, want)) {
+        if (this._applySearchPick(playerIdx, sourceInst, clause, cand, plan, chosen, ctx)) chosen++;
+      }
+      ctx.chosenCount = chosen;
+      if (!chosen) {
+        if (aiDest === 'hand' && plan.openCount == null) {
+          this._drawCard(playerIdx, 1);
+          logEffect({ count: 1 });
+        } else logEffect({ count: 0, destination: aiDest });
+      }
+      // AI 未選卡維持不動（批次29 行為），只放回頂/底去向的挑選卡。
+      if (ctx.topPicks.length) p.deck.unshift(...ctx.topPicks);
+      if (ctx.bottomPicks.length) p.deck.push(...ctx.bottomPicks);
       return undefined;
     }
-    const plan = this._searchPlan(clause, action);
-    const candidates = this._searchCandidates(playerIdx, action, plan, 0);
-    if (plan.all) {
-      let chosen = 0;
-      for (const cand of [...candidates]) {
-        if (this._applySearchPick(playerIdx, sourceInst, clause, cand, plan, chosen)) chosen++;
+    const ctx = {
+      plan, chosenCount: 0, destination: plan.destination,
+      topPicks: [], bottomPicks: [], ordered: { top: [], bottom: [] },
+    };
+    // 去向二選一：先過濾掉無可行候選的去向，只剩一個就直接進選卡。
+    const viableDests = destOptions.filter((d) =>
+      this._searchCandidates(playerIdx, action, plan, 0, d).length > 0);
+    if (plan.destinations && viableDests.length > 1) {
+      this.pendingEffectChoice = {
+        kind: 'search',
+        phase: 'destination',
+        destination: null,
+        destinations: viableDests,
+        sourcePlayerIdx: playerIdx,
+        playerIdx,
+        sourceCardId: sourceInst?.cardId,
+        trigger: clause.trigger,
+        actionType: 'search',
+        label: '選擇去向',
+        action,
+        clause,
+        sourceInst,
+        candidates: viableDests.map((d) => ({
+          key: `dest:${d}`, cardId: sourceInst?.cardId || null, zone: 'deck',
+          destination: d,
+          label: { hand: '加入手牌', summon: '召喚上場', deploy: '配置上場', trash: '破棄', summonOrDeploy: '召喚/配置上場' }[d] || d,
+        })),
+        remaining: 1,
+        optional: plan.pickOptional,
+        chosenKeys: [],
+        search: ctx,
+      };
+      return 'pending';
+    }
+    if (viableDests.length === 1) ctx.destination = viableDests[0];
+    return this._startSearchPick(playerIdx, sourceInst, clause, action, ctx, logEffect);
+  }
+
+  // 人類 search 選卡階段起點（去向已定）：無候選/全拿/沒得選自動結算，
+  // 否則暫停 phase:'pick'。收尾一律走 _completeSearch（可能再進排序）。
+  _startSearchPick(playerIdx, sourceInst, clause, action, ctx, logEffect, advanceJob = false) {
+    const plan = ctx.plan;
+    const candidates = this._searchCandidates(playerIdx, action, plan, 0, ctx.destination);
+    if (!candidates.length) {
+      if (plan.openCount == null && ctx.destination === 'hand' && !plan.destinations) {
+        this._drawCard(playerIdx, 1);
+        logEffect({ count: 1 });
+        if (advanceJob) {
+          this.pendingEffectChoice = null;
+          const job = this.effectQueue[0];
+          if (job) job.actionIndex++;
+          this._processEffects();
+        }
+        return undefined;
       }
-      this._finishSearchLeftover(playerIdx, sourceInst, clause, plan, chosen);
-      if (!chosen) logEffect({ count: 0 });
-      return undefined;
+      logEffect({ count: 0, destination: ctx.destination });
+      return this._completeSearch(playerIdx, sourceInst, clause, action, ctx, { advanceJob });
     }
     const remaining = Math.min(plan.pickCount, candidates.length);
-    if (!candidates.length) {
-      if (plan.openCount != null) {
-        // 開啟後無符合卡：不入手（不套用全牌庫搜尋的抽1補償），未選卡照條款處理。
-        this._finishSearchLeftover(playerIdx, sourceInst, clause, plan, 0);
-        logEffect({ count: 0 });
-      } else {
-        this._drawCard(playerIdx, 1);
-        logEffect({ count: 1 });
-      }
-      return undefined;
-    }
-    if (candidates.length <= remaining && !plan.pickOptional) {
-      // 沒得選（必選且候選不超過拿取數）：自動全拿，不暫停。
+    if (plan.all || (candidates.length <= remaining && !plan.pickOptional)) {
       let chosen = 0;
-      for (const cand of candidates.slice(0, remaining)) {
-        if (this._applySearchPick(playerIdx, sourceInst, clause, cand, plan, chosen)) chosen++;
+      for (const cand of [...candidates].slice(0, plan.all ? candidates.length : remaining)) {
+        if (this._applySearchPick(playerIdx, sourceInst, clause, cand, plan, chosen, ctx)) chosen++;
       }
-      this._finishSearchLeftover(playerIdx, sourceInst, clause, plan, chosen);
-      return undefined;
+      ctx.chosenCount = chosen;
+      return this._completeSearch(playerIdx, sourceInst, clause, action, ctx, { advanceJob });
     }
     this.pendingEffectChoice = {
       kind: 'search',
+      phase: 'pick',
+      destination: ctx.destination,
+      destinations: plan.destinations,
+      sourcePlayerIdx: playerIdx,
       playerIdx,
       sourceCardId: sourceInst?.cardId,
       trigger: clause.trigger,
@@ -7192,7 +7480,7 @@ export class Game {
       remaining,
       optional: plan.pickOptional,
       chosenKeys: [],
-      search: { plan, chosenCount: 0 },
+      search: ctx,
     };
     return 'pending';
   }
@@ -7224,24 +7512,56 @@ export class Game {
       return null;
     }
     if (kind === 'search') {
-      const { plan } = pending.search;
-      const chosenBefore = pending.search.chosenCount;
+      const ctx = pending.search;
+      const { plan } = ctx;
+      if (pending.phase === 'destination') {
+        ctx.destination = candidate.destination;
+        const logEffect = (extra = {}) => this.log.push({
+          type: 'effect', player: playerIdx, cardId: pending.sourceCardId,
+          trigger: pending.clause.trigger, action: 'search', ...extra,
+        });
+        this._startSearchPick(playerIdx, pending.sourceInst, pending.clause,
+          pending.action, ctx, logEffect, true);
+        return this.pendingEffectChoice;
+      }
+      if (pending.phase === 'order') {
+        ctx.ordered = ctx.ordered || { top: [], bottom: [] };
+        if (candidate.destination === 'top') ctx.ordered.top.push(candidate.cardId);
+        else ctx.ordered.bottom.push(candidate.cardId);
+        pending.chosenKeys.push(targetKey);
+        pending.candidates = pending.candidates
+          .filter((c) => c.index !== candidate.index);
+        pending.remaining--;
+        if (pending.candidates.length) return pending;
+        ctx.orderDone = true;
+        this._completeSearch(playerIdx, pending.sourceInst, pending.clause,
+          pending.action, ctx, { advanceJob: true });
+        return null;
+      }
+      const chosenBefore = ctx.chosenCount;
       if (!this._applySearchPick(playerIdx, pending.sourceInst, pending.clause,
-        candidate, plan, chosenBefore)) {
+        candidate, plan, chosenBefore, ctx)) {
         throw new Error('不合法的效果目標');
       }
       pending.chosenKeys.push(targetKey);
-      pending.search.chosenCount++;
+      ctx.chosenCount++;
       pending.remaining--;
       pending.candidates = this._searchCandidates(playerIdx, pending.action,
-        plan, pending.search.chosenCount);
+        plan, ctx.chosenCount, ctx.destination);
       if (pending.remaining > 0 && pending.candidates.length) return pending;
-      this._finishSearchLeftover(playerIdx, pending.sourceInst, pending.clause,
-        plan, pending.search.chosenCount);
-      this.pendingEffectChoice = null;
-      const job = this.effectQueue[0];
-      if (job) job.actionIndex++;
-      this._processEffects();
+      this._completeSearch(playerIdx, pending.sourceInst, pending.clause,
+        pending.action, ctx, { advanceJob: true });
+      return this.pendingEffectChoice;
+    }
+    if (kind === 'opponentDiscard') {
+      // 批次30：對手自己選棄（pending.playerIdx=對手，已在入口驗證身分）。
+      this._applyOpponentDiscardPick(pending, candidate);
+      pending.chosenKeys.push(targetKey);
+      pending.remaining--;
+      pending.candidates = this._opponentDiscardCandidates(
+        pending.sourcePlayerIdx, pending.action);
+      if (pending.remaining > 0 && pending.candidates.length) return pending;
+      this._finishOpponentDiscard(pending);
       return null;
     }
     this._applyOneTarget(playerIdx, pending.sourceInst, pending.clause, pending.action, candidate);
@@ -7249,7 +7569,9 @@ export class Game {
     pending.remaining--;
     pending.candidates = this._choiceCandidates(playerIdx, pending.sourceInst, pending.action)
       .map((c) => ({ ...c, label: c.label || this._cardLabel(c.cardId) }))
-      .filter((c) => !pending.chosenKeys.includes(c.key));
+      // 區域候選已從區域移除、索引會重編，不可用舊 key 過濾（會誤殺
+      // 新編號的另一張卡）；場上目標才需排除已選 uid。
+      .filter((c) => !c.uid || !pending.chosenKeys.includes(c.key));
     if (pending.remaining > 0 && pending.candidates.length) return pending;
     this.pendingEffectChoice = null;
     const job = this.effectQueue[0];
@@ -7279,9 +7601,18 @@ export class Game {
       return null;
     }
     if (kind === 'search') {
-      // 少選/不選結束：未選的開啟卡依條款回牌庫底/破棄。
-      this._finishSearchLeftover(playerIdx, pending.sourceInst, pending.clause,
-        pending.search.plan, pending.search.chosenCount);
+      // 少選/不選結束：未選的開啟卡依條款處理；排序階段跳過＝
+      // 已點的照點選順序、未點的維持原序（phase order 的 optional=true）。
+      if (pending.phase === 'order') pending.search.orderDone = true;
+      this._completeSearch(playerIdx, pending.sourceInst, pending.clause,
+        pending.action, pending.search, { advanceJob: true });
+      this.log.push({ type: 'effect-skipped', player: playerIdx, cardId: pending.sourceCardId, action: pending.actionType });
+      return this.pendingEffectChoice;
+    }
+    if (kind === 'opponentDiscard') {
+      // 可少棄（まで）或已棄一部分時 skip 結束，結算已棄的。
+      this._finishOpponentDiscard(pending);
+      return null;
     }
     this.pendingEffectChoice = null;
     const job = this.effectQueue[0];
@@ -7289,6 +7620,92 @@ export class Game {
     this.log.push({ type: 'effect-skipped', player: playerIdx, cardId: pending.sourceCardId, action: pending.actionType });
     this._processEffects();
     return null;
+  }
+
+  // ---- 批次30：對手選棄（discardOpponentHand）----
+  // 官方由對手自己選棄哪張：對手是人類時 pending.playerIdx=對手，
+  // 發動者（sourcePlayerIdx）看不到候選（getState 遮蔽）；對手 AI
+  // 維持既有自動棄法。filterType/保護/破棄置換邏輯保留。
+  _opponentDiscardCandidates(playerIdx, action) {
+    const oppIdx = this.opponentIndex(playerIdx);
+    return this._p(oppIdx).hand
+      .map((cardId, i) => ({
+        key: `oppHand:${i}`, cardId, zone: 'hand', index: i, ownerIdx: oppIdx,
+        label: this._cardLabel(cardId),
+      }))
+      .filter(({ cardId }) => !action.filterType
+        || this.db.getCard(cardId).type === action.filterType);
+  }
+
+  _applyOpponentDiscardPick(pending, candidate) {
+    const oppIdx = pending.playerIdx;
+    const opp = this._p(oppIdx);
+    let idx = candidate.index;
+    if (opp.hand[idx] !== candidate.cardId) idx = opp.hand.indexOf(candidate.cardId);
+    if (idx === -1) throw new Error('不合法的效果目標');
+    opp.hand.splice(idx, 1);
+    pending.discard = pending.discard || { discarded: [], kept: 0 };
+    if (this._discardReplacement(candidate.cardId)) {
+      // 破棄置換：留在手牌（手元以手牌近似，比照既有自動路徑）
+      opp.hand.push(candidate.cardId);
+      pending.discard.kept++;
+    } else {
+      opp.cardTrash.push(candidate.cardId);
+      this._bumpEvent('milled', oppIdx, 1, candidate.cardId);
+      pending.discard.discarded.push(candidate.cardId);
+    }
+  }
+
+  _finishOpponentDiscard(pending) {
+    const oppIdx = pending.playerIdx;
+    const discarded = pending.discard?.discarded || [];
+    this.log.push({
+      type: 'effect', player: pending.sourcePlayerIdx,
+      cardId: pending.sourceCardId, trigger: pending.clause.trigger,
+      action: 'discardOpponentHand', count: discarded.length,
+      kept: pending.discard?.kept || 0,
+    });
+    this.pendingEffectChoice = null;
+    const job = this.effectQueue[0];
+    if (job) job.actionIndex++;
+    if (discarded.length) {
+      this._fireZoneCardClauses(oppIdx, discarded,
+        /(?:このカード|このスピリットカード)[^。]{0,50}破棄されたとき/,
+        { milledCards: discarded });
+    }
+    this._processEffects();
+  }
+
+  // 回傳 'pending' 表示已暫停等對手選棄；false 表示走既有自動棄法。
+  _maybePauseForOpponentDiscard(playerIdx, sourceInst, clause, action) {
+    const oppIdx = this.opponentIndex(playerIdx);
+    if (!this.humanPlayers.includes(oppIdx)) return false;
+    const candidates = this._opponentDiscardCandidates(playerIdx, action);
+    const count = action.count || 1;
+    const optional = !!action.optional
+      || new RegExp(`手札${count}枚までを破棄|手札を${count}枚まで破棄`).test(clause.body || '');
+    if (!candidates.length) return false;
+    if (!optional && candidates.length <= count) return false; // 沒得選，自動全棄
+    this.pendingEffectChoice = {
+      kind: 'opponentDiscard',
+      phase: 'pick',
+      destination: 'trash',
+      sourcePlayerIdx: playerIdx,
+      playerIdx: oppIdx,
+      sourceCardId: sourceInst?.cardId,
+      trigger: clause.trigger,
+      actionType: 'discardOpponentHand',
+      label: '選棄手牌',
+      action,
+      clause,
+      sourceInst,
+      candidates,
+      remaining: Math.min(count, candidates.length),
+      optional,
+      chosenKeys: [],
+      discard: { discarded: [], kept: 0 },
+    };
+    return true;
   }
 
   _applyOneTarget(playerIdx, sourceInst, clause, action, candidate) {
@@ -7317,13 +7734,25 @@ export class Game {
         this._afterSummon(playerIdx, instance);
         return;
       }
-      const zone = candidate.zone === 'trash' ? p.cardTrash
-        : candidate.zone === 'deckTop' ? p.deck : p.hand;
+      // 批次30：區域擁有者（exileTrash 對手棄牌區）與除外區/牌庫來源。
+      const zoneOwnerIdx = candidate.ownerIdx ?? playerIdx;
+      const zoneOwner = this._p(zoneOwnerIdx);
+      const zone = candidate.zone === 'trash' ? zoneOwner.cardTrash
+        : candidate.zone === 'exile' ? (zoneOwner.exileZone = zoneOwner.exileZone || [])
+          : candidate.zone === 'deckTop' || candidate.zone === 'deck' ? zoneOwner.deck
+            : zoneOwner.hand;
       let idx = candidate.index;
       if (zone[idx] !== candidate.cardId) idx = zone.indexOf(candidate.cardId);
       if (idx === -1) return;
       zone.splice(idx, 1);
-      if (action.type === 'trashToHand') {
+      if (action.type === 'exileTrash') {
+        // 除外替代（除外するかわりに召喚/手札に戻す）保留，見 _tryExileReplacement。
+        if (!this._tryExileReplacement(zoneOwnerIdx, candidate.cardId)) {
+          zoneOwner.exileZone = [...(zoneOwner.exileZone || []), candidate.cardId];
+          this._bumpEvent('exiled', playerIdx, 1, candidate.cardId);
+        }
+        logEffect({ target: candidate.cardId });
+      } else if (action.type === 'trashToHand') {
         // 批次16：手札增益/回手封鎖
         if (this._handGainLocked(playerIdx)
             || this._handReturnLocked(playerIdx, candidate.cardId)) {
@@ -7842,14 +8271,46 @@ export class Game {
       return undefined;
     }
 
-    // 批次29：search 條款的「残りはデッキの下に戻す」被解析成
-    // bottomDeck(own)（此型 306 條款），那是未選開啟卡的去向、不是把自己
-    // 場上精靈回牌庫底；未選卡已由 _resolveSearch 的 leftover 處理
-    // （人類），AI 則維持未選卡不動。此 action 直接略過，避免誤彈場上卡。
-    if (action.type === 'bottomDeck' && action.side === 'own'
-        && clause.actions.some((a) => a.type === 'search')
-        && /残りは[^。]*デッキの下|残ったカードは[^。]*デッキの下|オープンしたカードは[^。]*デッキの下/.test(clause.body || '')) {
-      return undefined;
+    // 批次29/30：search 同條款 co-action 避免重複結算。
+    // 「残りはデッキの下に戻す」被解析成 bottomDeck(own)（此型 306 條款），
+    // 那是未選開啟卡的去向、不是把自己場上精靈回牌庫底；未選卡已由
+    // _resolveSearch 的 leftover 處理（人類），AI 維持未選卡不動。
+    // 同理：開啟卡召喚/配置被解析成 summonFree/deployFree、未選卡入手
+    // 被解析成 trashToHand、未選卡除外被解析成 exileTrash 時，search
+    // 本身已依 destination/leftover 結算，這些 co-action 直接略過。
+    {
+      const searchAction = clause?.actions?.find((a) => a.type === 'search');
+      // 除外區來源句被解析器同時產出 search（手札に加える）時，
+      // 真正來源是除外區，search 略過避免從牌庫誤拿。
+      if (action.type === 'search' && clause
+          && /除外されている/.test(clause.body || '')
+          && clause.actions.some((a) => a.from === 'exile')) {
+        return undefined;
+      }
+      if (searchAction && action.type !== 'search') {
+        const plan = this._searchPlan(clause, searchAction);
+        const body = clause.body || '';
+        const dests = plan.destinations || [plan.destination];
+        if ((action.type === 'bottomDeck' || action.type === 'topDeck')
+            && action.side === 'own'
+            && /残りは[^。]*デッキの[上下]|残ったカードは[^。]*デッキの[上下]|オープンしたカードは[^。]*デッキの[上下]|それ以外は[^。]*デッキの[上下]/.test(body)) {
+          return undefined;
+        }
+        if (['summonFree', 'deployFree', 'summonPaid'].includes(action.type)
+            && action.from !== 'self'
+            && dests.some((d) => ['summon', 'deploy', 'summonOrDeploy'].includes(d))
+            && /(?:その中|オープンしたカード)[^。]*(?:召喚|配置)/.test(body)) {
+          return undefined;
+        }
+        if (action.type === 'trashToHand' && plan.leftover === 'hand'
+            && /残ったカードは手札に加える/.test(body)) {
+          return undefined;
+        }
+        if (action.type === 'exileTrash' && plan.leftover === 'exile'
+            && /残ったカードは[^。]*ゲームから除外/.test(body)) {
+          return undefined;
+        }
+      }
     }
 
     // 需要選目標的動作：人類玩家先暫停等選擇，AI／無選擇餘地時自動挑
@@ -7875,6 +8336,9 @@ export class Game {
           return bpB - bpA;
         });
         if (action.side === 'own' && action.type === 'destroy') sorted.reverse();
+        // 批次30：除外自己棄牌區自動挑費用最低（保留回收價值高的卡）；
+        // 除外對手棄牌區維持費用最高（斷對手回收）。
+        if (action.type === 'exileTrash' && action.side !== 'opponent') sorted.reverse();
       }
       const valueCountTypes = ['coreRemove', 'coreToOwnSpirit', 'coreFromTrash', 'coreFromReserve', 'symbolSet'];
       const picks = sorted.slice(0, (action.all || action.each)
@@ -8225,6 +8689,11 @@ export class Game {
         if (action.perBrave) {
           const host = p.field.find((c) => c.bravedWith?.length);
           action = { ...action, count: host ? host.bravedWith.length : 0 };
+        }
+        // 批次30：對手是人類時由對手自己選棄（kind:'opponentDiscard'），
+        // 對手 AI 維持下方自動棄法（困難 AI 棄最高費）。
+        if (this._maybePauseForOpponentDiscard(playerIdx, sourceInst, clause, action)) {
+          return 'pending';
         }
         let discarded;
         if (action.filterType) {
@@ -12145,15 +12614,21 @@ export class Game {
       burstSetThisTurn: this.burstSetThisTurn,
       winner: this.winner,
       recentLog: this.log.slice(-10),
-      // 批次29 契約：kind（target/search/optional/chooseEffect）、playerIdx、
-      // sourceCardId、actionType、candidates（key/cardId/label）、remaining、
+      // 批次29/30 契約：kind（target/search/optional/chooseEffect/
+      // opponentDiscard）、phase（destination/pick/order）、destination/
+      // destinations、playerIdx、sourcePlayerIdx、sourceCardId、actionType、
+      // candidates（key/cardId/label/zone/ownerIdx/destination）、remaining、
       // optional。對手/觀戰者（forPlayerIdx 非選擇者）只看得到 waiting 與
-      // 公開欄位，看不到候選清單（search 候選卡面保密）。
+      // 公開欄位，看不到候選清單（search 候選卡面、對手手牌保密）。
       pendingEffectChoice: this.pendingEffectChoice ? (
         (forPlayerIdx === null || forPlayerIdx === this.pendingEffectChoice.playerIdx)
           ? {
               kind: this.pendingEffectChoice.kind || 'target',
+              phase: this.pendingEffectChoice.phase || 'pick',
+              destination: this.pendingEffectChoice.destination ?? null,
+              destinations: this.pendingEffectChoice.destinations ?? null,
               playerIdx: this.pendingEffectChoice.playerIdx,
+              sourcePlayerIdx: this.pendingEffectChoice.sourcePlayerIdx ?? this.pendingEffectChoice.playerIdx,
               sourceCardId: this.pendingEffectChoice.sourceCardId,
               trigger: this.pendingEffectChoice.trigger,
               actionType: this.pendingEffectChoice.actionType,
@@ -12165,13 +12640,17 @@ export class Game {
                 return { key: c.key, cardId: c.cardId,
                   label: c.label || this._cardLabel(c.cardId),
                   bp: c.bp ?? null, zone: c.zone || 'field',
-                  ownerIdx: c.ownerIdx ?? null, cores: inst ? inst.cores.length : null,
+                  ownerIdx: c.ownerIdx ?? null, destination: c.destination ?? null,
+                  cores: inst ? inst.cores.length : null,
                   exhausted: inst ? !!inst.exhausted : null };
               }),
             }
           : {
               kind: this.pendingEffectChoice.kind || 'target',
+              phase: this.pendingEffectChoice.phase || 'pick',
+              destination: this.pendingEffectChoice.destination ?? null,
               playerIdx: this.pendingEffectChoice.playerIdx,
+              sourcePlayerIdx: this.pendingEffectChoice.sourcePlayerIdx ?? this.pendingEffectChoice.playerIdx,
               sourceCardId: this.pendingEffectChoice.sourceCardId,
               actionType: this.pendingEffectChoice.actionType,
               remaining: this.pendingEffectChoice.remaining,

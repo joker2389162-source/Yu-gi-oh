@@ -28,7 +28,7 @@ import {
 import { ensureOwnFriendIdentity } from './friends.js';
 import { colorBadgesHtml, battleKeyAction, boardAriaSummary, handCardAriaLabel, fieldCardAriaLabel } from './accessibility.js';
 import { recordSeasonRating } from './season.js';
-import { actionPrompt, handCardStatus, nextStepLabel, shouldAutoAdvance, AUTO_STEP_MESSAGES, STEP_PLAIN_LABELS, combatSummary, nextMission, TUTORIAL_MISSIONS, opponentThinking, boardViewFlags, coreMovePreview, soulCoreStatusLabel, effectChoiceKind } from './boardUx.js';
+import { actionPrompt, handCardStatus, nextStepLabel, shouldAutoAdvance, AUTO_STEP_MESSAGES, STEP_PLAIN_LABELS, combatSummary, nextMission, TUTORIAL_MISSIONS, opponentThinking, boardViewFlags, coreMovePreview, soulCoreStatusLabel, effectChoiceKind, SEARCH_DESTINATION_LABELS } from './boardUx.js';
 import { fanTransform, fanOverlap, lifeCrystals, shouldShowRotateOverlay, isPortraitViewport, logLine } from './battlefield.js';
 import { loadRank, applyRankResult, rankTierFor, rankResultText, RANK_WIN_POINTS, RANK_LOSS_POINTS } from '../../shared/engine/rank.js';
 import { preloadDeckArt, preloadStateArt } from './cardArtPreload.js';
@@ -66,7 +66,21 @@ const EFFECT_ACTION_LABELS = {
   coreFromReserve: '儲備核心移動', bpSet: 'BP 設定', forcedAttack: '強制攻擊',
   effectLoss: '失去效果', symbolSet: '符號設定', combatLock: '攻防封鎖',
   lifeBlockTarget: '生命封鎖指定', costUpNamed: '費用修正指定', designateTarget: '指定對象',
+  search: '搜尋選卡', exileTrash: '除外棄牌區卡片', discardOpponentHand: '棄手牌',
 };
+// 批次30：候選區域標示（棄牌區/對手棄牌區/除外區/手牌…），ownerIdx
+// 與 viewer 不同時標「對手」。
+function effectZoneLabel(c, viewer) {
+  const opp = c.ownerIdx != null && c.ownerIdx !== viewer;
+  switch (c.zone) {
+    case 'trash': return opp ? '（對手棄牌區）' : '（棄牌區）';
+    case 'exile': return opp ? '（對手除外區）' : '（除外區）';
+    case 'hand': return opp ? '（對手手牌）' : '（手牌）';
+    case 'soul': return '（魂狀態）';
+    case 'deckTop': case 'deck': return '（開啟的卡）';
+    default: return '（場上）';
+  }
+}
 import { STEP_ACTION_AUDIT, BOARD_INFO_AUDIT } from './rulesAudit.js'; // 批次28：規則速查
 
 // 提示與自動步驟偏好：預設都開（新手打開就知道要做什麼），可關並記住。
@@ -3165,8 +3179,11 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
         || db.getCard(pending.sourceCardId)?.name) || '';
       const mine = !ctx.spectator && !pending.waiting && pending.playerIdx === ctx.viewer;
       if (!mine) {
+        const waitingText = pending.kind === 'opponentDiscard'
+          ? `對手正在選要棄掉的手牌（「${sourceName}」效果）...`
+          : `對手正在處理「${sourceName}」的效果選擇...`;
         return `<div class="effect-choice-box" role="status">
-            <p>✨ 對手正在處理「${escHtml(sourceName)}」的效果選擇...</p>
+            <p>✨ ${escHtml(waitingText)}</p>
           </div>`;
       }
       const kind = effectChoiceKind(pending);
@@ -3181,18 +3198,50 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
           </div>`;
       }
       if (kind === 'search') {
+        if (pending.phase === 'destination') {
+          const buttons = candidates.map((c) =>
+            `<button type="button" class="effect-choice-btn effect-option-btn" data-key="${escHtml(c.key)}">${escHtml(c.label || SEARCH_DESTINATION_LABELS[c.destination] || c.key)}</button>`).join('');
+          return `<div class="effect-choice-box effect-choice-box--search" role="dialog" aria-label="選擇開啟卡片去向">
+            <p>✨ 「${escHtml(sourceName)}」效果：開啟的卡片要怎麼處理？先選去向</p>
+            ${buttons}
+            ${pending.optional ? '<button type="button" id="skip-effect-btn">不發動這個效果</button>' : ''}
+          </div>`;
+        }
         const cards = candidates.map((c) => {
           const card = c.cardId ? db.getCard(c.cardId) : null;
           const name = (card?.nameZh || card?.name) || c.cardId || c.key;
-          return `<button type="button" class="effect-choice-btn effect-search-card" data-key="${escHtml(c.key)}" aria-label="選「${escHtml(name)}」">
+          const suffix = pending.phase === 'order' && pending.destination === 'topOrBottom'
+            ? (c.destination === 'top' ? '（放牌庫頂）' : '（放牌庫底）') : '';
+          return `<button type="button" class="effect-choice-btn effect-search-card" data-key="${escHtml(c.key)}" aria-label="選「${escHtml(name)}」${suffix}">
               ${card ? cardArtHtml(card, { small: true }) : ''}
-              <span class="effect-search-name">${escHtml(name)}</span>
+              <span class="effect-search-name">${escHtml(name)}${suffix}</span>
             </button>`;
         }).join('');
+        if (pending.phase === 'order') {
+          const orderText = pending.destination === 'top'
+            ? '依序點選放回牌庫頂的順序：先點的放最上面（最先抽到），最後點的在最下面'
+            : pending.destination === 'topOrBottom'
+              ? '依序點選每張卡放牌庫頂或底：先點的排在較外側（頂的最上面／底的最下面）'
+              : '依序點選放回牌庫底的順序：先點的排在上面（較先抽到），最後點的在最底';
+          return `<div class="effect-choice-box effect-choice-box--search" role="dialog" aria-label="未選卡排序放回">
+            <p>✨ 「${escHtml(sourceName)}」效果：${orderText}（還剩 ${remaining} 張）</p>
+            <div class="effect-search-grid">${cards}</div>
+            <button type="button" id="skip-effect-btn">跳過排序（維持原序）</button>
+          </div>`;
+        }
+        const destLabel = SEARCH_DESTINATION_LABELS[pending.destination] || '拿';
         return `<div class="effect-choice-box effect-choice-box--search" role="dialog" aria-label="牌庫搜尋選卡">
-            <p>✨ 「${escHtml(sourceName)}」效果（${escHtml(actionLabel)}）：點選要拿的卡（還需選 ${remaining} 個）</p>
+            <p>✨ 「${escHtml(sourceName)}」效果（${escHtml(actionLabel)}）：點選要${escHtml(destLabel)}的卡（還需選 ${remaining} 個）</p>
             <div class="effect-search-grid">${cards}</div>
             ${pending.optional ? '<button type="button" id="skip-effect-btn">就這樣（不再選）</button>' : ''}
+          </div>`;
+      }
+      if (kind === 'opponentDiscard') {
+        // 對手效果由我自己選棄：候選是我的手牌（發動者看不到，引擎遮蔽）。
+        return `<div class="effect-choice-box" role="dialog" aria-label="選棄手牌">
+            <p>✨ 對手「${escHtml(sourceName)}」效果：點選你要棄掉的手牌（還需棄 ${remaining} 張）</p>
+            ${candidates.map((c) => `<button type="button" class="effect-choice-btn" data-key="${escHtml(c.key)}">${escHtml((db.getCard(c.cardId)?.nameZh || db.getCard(c.cardId)?.name) || c.cardId || c.key)}${effectZoneLabel(c, ctx.viewer)}</button>`).join('')}
+            ${pending.optional ? '<button type="button" id="skip-effect-btn">就這樣（不再棄）</button>' : ''}
           </div>`;
       }
       if (kind === 'chooseEffect') {
@@ -3213,7 +3262,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
       // kind === 'target'（既有行為；無 kind 的舊狀態也走這裡）
       return `<div class="effect-choice-box" role="dialog" aria-label="效果目標選擇">
             <p>✨ 「${escHtml(sourceName)}」效果（${escHtml(actionLabel)}）：點一個目標（還需選 ${remaining} 個）</p>
-            ${candidates.map((c) => `<button type="button" class="effect-choice-btn" data-key="${escHtml(c.key)}">${c.ownerIdx != null ? (c.ownerIdx === ctx.viewer ? '自己・' : '對手・') : ''}${escHtml((db.getCard(c.cardId)?.nameZh || db.getCard(c.cardId)?.name) || c.cardId || c.key)}${c.bp != null ? `（BP ${c.bp}）` : ''}${c.cores != null ? ` ◆${c.cores}` : ''}${c.exhausted ? ' 疲勞中' : ''}${c.zone === 'trash' ? '（棄牌區）' : c.zone === 'hand' ? '（手牌）' : c.zone === 'soul' ? '（魂狀態）' : c.zone === 'deckTop' ? '（牌庫上方）' : '（場上）'}</button>`).join('')}
+            ${candidates.map((c) => `<button type="button" class="effect-choice-btn" data-key="${escHtml(c.key)}">${c.ownerIdx != null ? (c.ownerIdx === ctx.viewer ? '自己・' : '對手・') : ''}${escHtml((db.getCard(c.cardId)?.nameZh || db.getCard(c.cardId)?.name) || c.cardId || c.key)}${c.bp != null ? `（BP ${c.bp}）` : ''}${c.cores != null ? ` ◆${c.cores}` : ''}${c.exhausted ? ' 疲勞中' : ''}${effectZoneLabel(c, ctx.viewer)}</button>`).join('')}
             ${pending.optional ? '<button type="button" id="skip-effect-btn">不發動這個效果</button>' : ''}
           </div>`;
     })();

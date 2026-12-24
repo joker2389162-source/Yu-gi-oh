@@ -50,7 +50,7 @@ export const STEP_ACTION_AUDIT = [
       { name: '契約煌臨／重新召喚（魂狀態）', ui: '魂狀態標籤旁「契約煌臨／重新召喚」', engine: 'kourinFromSoul/summonFromSoul' },
       { name: '設置幻影（ミラージュ）', ui: '點手牌 →「設置幻影」', engine: 'setMirage' },
       { name: '顯現召喚（顕現）', ui: '點手牌 →「顯現召喚」', engine: 'manifestSummon' },
-      { name: '查看棄牌區內容', ui: '點四角 Trash 棄牌區「看內容」', engine: 'getState.cardTrash' },
+      { name: '查看棄牌區內容', ui: '點四角 Trash 棄牌區「看內容」', engine: 'getState' },
       { name: '推進到攻擊步驟', ui: '右上推進按鈕', engine: 'nextStep' },
     ],
   },

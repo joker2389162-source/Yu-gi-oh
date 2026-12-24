@@ -581,9 +581,12 @@ function assertCanAct(game, idx, name, payload = {}) {
     return;
   }
   const active = game.activePlayerIndex;
-  // 效果選擇等待中（批次29：target/search/chooseEffect 走 choose/skip，
-  // optional 可選發動確認走 resolve-optional）：只有選擇者能送出對應
-  // 選擇，其他動作一律擋下；kind 與 action 不符也擋（防繞過確認）。
+  // 效果選擇等待中（批次29/30：target/search（含 destination/pick/order
+  // 三階段）/chooseEffect/opponentDiscard 走 choose/skip，optional 可選
+  // 發動確認走 resolve-optional）：只有選擇者（pendingEffectChoice.playerIdx，
+  // opponentDiscard 時為被棄牌的對手）能送出對應選擇，其他動作一律擋下；
+  // kind 與 action 不符也擋（防繞過確認）。候選合法性由引擎
+  // chooseEffectTarget 權威驗證（key 不在候選清單即擋）。
   // 觀戰者在 action 入口已擋（ws.spectatingRoomCode），到不了這裡。
   if (game.pendingEffectChoice) {
     if (!['choose-effect', 'skip-effect', 'resolve-optional'].includes(name)) {

@@ -25,9 +25,16 @@ export function shouldShowRotateHint({ width, height, dismissed = false } = {}) 
   return height > width && width <= 820;
 }
 
-// 批次29：效果選擇種類（引擎契約 pendingEffectChoice.kind）。
+// 批次29/30：效果選擇種類（引擎契約 pendingEffectChoice.kind）。
 // 舊狀態/舊引擎沒有 kind 時一律視為既有 'target'，面板與提示不變。
-export const EFFECT_CHOICE_KINDS = ['target', 'search', 'optional', 'chooseEffect'];
+// search 另有 phase（destination/pick/order）與 destination 去向。
+export const EFFECT_CHOICE_KINDS = ['target', 'search', 'optional', 'chooseEffect', 'opponentDiscard'];
+export const SEARCH_DESTINATIONS = ['hand', 'summon', 'deploy', 'trash', 'top', 'bottom', 'summonOrDeploy', 'topOrBottom'];
+export const SEARCH_DESTINATION_LABELS = {
+  hand: '加入手牌', summon: '召喚上場', deploy: '配置上場', trash: '破棄',
+  top: '放回牌庫頂', bottom: '放回牌庫底', summonOrDeploy: '召喚/配置上場',
+  topOrBottom: '放回牌庫頂或底',
+};
 export function effectChoiceKind(pending) {
   return EFFECT_CHOICE_KINDS.includes(pending?.kind) ? pending.kind : 'target';
 }
@@ -98,7 +105,22 @@ export function actionPrompt(ctx) {
   if (ctx.pendingEffectChoiceMine) {
     // 批次29：依 kind 給對應指示（search 選卡/optional 確認/chooseEffect 選項）。
     switch (effectChoiceKind(ctx.pendingEffectChoice)) {
-      case 'search': return '👉 從開啟的卡片中點選要拿的卡，完成效果';
+      case 'search': {
+        const pending = ctx.pendingEffectChoice;
+        if (pending.phase === 'destination') return '👉 先選開啟卡片的去向（加入手牌或上場）';
+        if (pending.phase === 'order') {
+          return pending.destination === 'top'
+            ? '👉 依序點選放回牌庫頂的順序：先點的放最上面（最先抽到），可跳過維持原序'
+            : pending.destination === 'topOrBottom'
+              ? '👉 依序點選每張卡放牌庫頂或底：先點的排在較外側，可跳過維持原序'
+              : '👉 依序點選放回牌庫底的順序：先點的排在上面（較先抽到），最後點的在最底，可跳過維持原序';
+        }
+        const destLabel = SEARCH_DESTINATION_LABELS[pending.destination];
+        return destLabel
+          ? `👉 從開啟的卡片中點選要${destLabel}的卡，完成效果`
+          : '👉 從開啟的卡片中點選要拿的卡，完成效果';
+      }
+      case 'opponentDiscard': return '👉 對手效果：點選你要棄掉的手牌';
       case 'optional': return '👉 要發動這個效果嗎？按「發動」或「不發動」';
       case 'chooseEffect': return '👉 點一個選項，完成效果';
       default: return '👉 點一個目標，完成效果';

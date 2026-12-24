@@ -577,12 +577,13 @@ export function parseActions(clause) {
 
   // 棄卻區回手牌
   if (/トラッシュ/.test(body) && /手札に戻す|手札に加える/.test(body) && !/相手のトラッシュ/.test(body)) {
-    add('trashToHand', { ...parseTargetSpec(body) });
+    add('trashToHand', { ...parseTargetSpec(body),
+      ...(/除外されている[^。]*手札に加える/.test(body) ? { from: 'exile' } : {}) });
   }
 
   // 從棄卻區／手牌免費召喚
   if (/コストを支払わずに召喚|コストを支払わずに召喚\/配置/.test(body)) {
-    const from = /トラッシュ/.test(body) ? 'trash' : /手札/.test(body) ? 'hand' : 'self';
+    const from = /除外されている/.test(body) ? 'exile' : /トラッシュ/.test(body) ? 'trash' : /手札/.test(body) ? 'hand' : 'self';
     add('summonFree', { from, ...parseTargetSpec(body) });
   }
 
@@ -826,6 +827,15 @@ export function parseActions(clause) {
   // 裏返し／オープン破棄
   if (/裏返せる|裏返す/.test(body)) add('flipMarker', {});
   if (/オープンできる/.test(body) && !has('search')) add('search', { ...parseTargetSpec(body) });
+  // 批次30：開啟後召喚/配置/破棄去向（その中…召喚する/配置する/破棄する）
+  // 以前只有 summonFree:hand 誤來源或無動作；補 search 讓引擎依
+  // destination 從開啟池選卡（co-action summonFree 由引擎抑制）。
+  if (/デッキ[^。]*オープン/.test(body)
+      && /その中[^。]*(?:召喚|配置|破棄する)/.test(body) && !has('search')) {
+    const nameM = body.match(/その中[^。]*?(?:カードの|カード名：)「([^」]+)」/);
+    add('search', { ...parseTargetSpec(body),
+      ...(nameM ? { nameContains: nameM[1] } : {}) });
+  }
   // 手札加入變體
   if (/手札に加える/.test(body) && !has('search') && !has('trashToHand')) {
     add('search', { ...parseTargetSpec(body) });
@@ -1192,7 +1202,7 @@ export function parseActions(clause) {
   if (/魂状態のこのカードは配置できる/.test(B)) add('deploySoulSelf', {});
   else if (/配置(?:できる|する)/.test(B) && !has('summonFree') && !has('summonPaid')
       && !/配置できない|配置したとき/.test(B)) {
-    const from = /トラッシュ/.test(B) ? 'trash' : /魂状態/.test(B) ? 'soul' : 'hand';
+    const from = /除外されている/.test(B) ? 'exile' : /トラッシュ/.test(B) ? 'trash' : /魂状態/.test(B) ? 'soul' : 'hand';
     add('deployFree', { from, ...parseTargetSpec(B) });
   }
   // 指定攻擊變體
@@ -1498,9 +1508,39 @@ export function parseActions(clause) {
       count: 1, ...parseTargetSpec(B),
     });
   }
-  // 棄卻區除外
-  if (/トラッシュ[^。]{0,30}ゲームから除外/.test(B) && !has('exileTrash')) {
-    add('exileTrash', { side: /相手のトラッシュ/.test(B) ? 'opponent' : 'own', all: /すべて/.test(B), count: 99 });
+  // 棄卻區除外（批次30：張數/まで可少選/すべて不選/系統・色・費用規格
+  // 只取除外句本身，避免條款其他句的數字與「すべて」誤判）
+  if (/トラッシュ[^。]{0,40}ゲームから除外/.test(B) && !has('exileTrash')) {
+    const s = B.split('。').find((x) => /トラッシュ/.test(x) && /ゲームから除外/.test(x)) || B;
+    const cm = s.match(/(\d+)枚(まで)?[^。]*ゲームから除外/);
+    const fam = s.match(/系統[:：]?「([^」]+)」/);
+    const col = s.match(/(赤|緑|紫|白|青|黄)の(?:スピリット|ネクサス|カード)/);
+    const costMax = s.match(/コスト(\d+)以下/);
+    const costMin = s.match(/コスト(\d+)以上/);
+    add('exileTrash', {
+      side: /お互いのトラッシュ/.test(s) ? 'both'
+        : /相手のトラッシュ/.test(s) ? 'opponent' : 'own',
+      all: /トラッシュ[^。]*すべて[^。]*ゲームから除外|カードすべてをゲームから除外/.test(s),
+      count: cm ? Number(cm[1]) : 1,
+      optional: !!(cm && cm[2]) || /ゲームから除外できる/.test(s),
+      ...(fam ? { family: fam[1] } : {}),
+      ...(col ? { color: COLOR_JA[col[1]] } : {}),
+      ...(costMax ? { costMax: Number(costMax[1]) } : {}),
+      ...(costMin ? { costMin: Number(costMin[1]) } : {}),
+    });
+  }
+  // 除外區來源選卡（批次30）：「除外されている…手札に加える/召喚/配置」
+  // 全卡池此句型目前 0 條款（量化見批次30 回報），先支援解析與引擎
+  // zone='exile'，避免日後新卡落入 search/trashToHand 誤結算。
+  if (/除外されている[^。]*手札に加える/.test(B) && !has('trashToHand')) {
+    add('trashToHand', { from: 'exile', ...parseTargetSpec(B), all: false });
+  }
+  if (/除外されている[^。]*(?:召喚する|召喚できる)/.test(B)
+      && !has('summonFree') && !has('summonPaid')) {
+    add('summonFree', { from: 'exile', ...parseTargetSpec(B), all: false });
+  }
+  if (/除外されている[^。]*配置(?:する|できる)/.test(B) && !has('deployFree')) {
+    add('deployFree', { from: 'exile', ...parseTargetSpec(B), all: false });
   }
   // 對手場上魔法破棄
   if (/相手のフィールドにあるマジックカード(\d+)枚を破棄/.test(B) && !has('destroyOpponentBurst')) {

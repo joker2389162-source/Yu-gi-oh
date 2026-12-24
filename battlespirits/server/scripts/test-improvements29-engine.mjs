@@ -46,6 +46,9 @@ const weakSpirit = () => findCard((c) => c.type === 'spirit' && (c.bp || 0) > 0 
   assert.throws(() => g.chooseEffectTarget(1, pending.candidates[0].key), /不是你/);
   const handBefore = g._p(0).hand.length;
   g.chooseEffectTarget(0, pending.candidates[1].key); // 選開啟的第2張
+  // 批次30：未選卡「好きな順でデッキの下」進排序階段，跳過維持原序。
+  assert.equal(g.pendingEffectChoice?.phase, 'order');
+  g.skipEffectChoice(0);
   assert.equal(g.pendingEffectChoice, null);
   assert.equal(g._p(0).hand.length, handBefore + 1);
   assert.ok(g._p(0).hand.includes(top[1]), '選的卡入手牌');
@@ -70,7 +73,9 @@ const weakSpirit = () => findCard((c) => c.type === 'spirit' && (c.bp || 0) > 0 
   g.chooseEffectTarget(0, pending.candidates[0].key);
   assert.ok(g.pendingEffectChoice, '還可再選1張');
   assert.equal(g.pendingEffectChoice.remaining, 1);
-  g.skipEffectChoice(0); // 少選結束
+  g.skipEffectChoice(0); // 少選結束，進未選卡排序階段
+  assert.equal(g.pendingEffectChoice?.phase, 'order');
+  g.skipEffectChoice(0); // 跳過排序維持原序
   assert.equal(g.pendingEffectChoice, null);
   assert.deepEqual(g._p(0).deck.slice(-3), top.slice(1), '未選3張回牌庫底');
   ok('search 少選（まで）＋skip 結束');

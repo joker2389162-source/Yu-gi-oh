@@ -68,7 +68,10 @@ const clauseWith = (card, type) => parseCardEffects(card).find((cl) => cl.action
 
 // 4. exileTrash 真結算：對手棄卻區除外
 {
-  const card = findCard((c) => clauseWith(c, 'exileTrash'));
+  // 批次30：exileTrash 解析改取除外句本身張數/規格（不再一律全除外），
+  // 本測試挑「すべて除外」條款驗證清空行為。
+  const card = findCard((c) => clauseWith(c, 'exileTrash')
+    ?.actions.some((a) => a.type === 'exileTrash' && a.all));
   assert.ok(card);
   const spirit = findCard((c) => c.type === 'spirit');
   const g = new Game([starters[0], starters[1]], db); g.start();
