@@ -380,7 +380,7 @@ const playUiSrc = readFileSync(join(__dirname, '../../client/js/playUI.js'), 'ut
     "querySelectorAll('.combine-btn')", "querySelectorAll('.separate-btn')",
     // 攔截/不攔截、Flash pass、爆發發動/先不用
     'block-choice-btn--pass', '不攔截，承受', "querySelectorAll('.block-choice-btn')",
-    'id="pass-flash-btn"', '不用 Flash，繼續', "querySelector('#pass-flash-btn')",
+    'id="pass-flash-btn"', '不用 Flash（', "querySelector('#pass-flash-btn')",
     'burst-activate-btn', '發動爆發', 'id="skip-burst-btn"', '先不用',
     "querySelectorAll('.burst-activate-btn')", "querySelector('#skip-burst-btn')",
     // 效果選擇面板、投降選單、教學入口

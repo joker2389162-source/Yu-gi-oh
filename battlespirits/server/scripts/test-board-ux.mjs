@@ -85,7 +85,7 @@ const ok = (name) => { passed++; console.log('ok -', name); };
     '.hand-card--playable', '.card-zoom-overlay', 'overflow-x: auto', 'min-height: 56px']) {
     assert.ok(css.includes(kw), `CSS 應有 ${kw}`);
   }
-  for (const kw of ['actionPrompt', '不攔截，承受', '不用 Flash，繼續', '點我攻擊', '點我攔截',
+  for (const kw of ['actionPrompt', '不攔截，承受', '不用 Flash（', '點我攻擊', '點我攔截',
     '可用核心', 'data-zoom-card', 'autoAdvanceLocal', 'bs_hints_on']) {
     assert.ok(play.includes(kw), `playUI 應有 ${kw}`);
   }

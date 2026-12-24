@@ -32,7 +32,7 @@ ok(css.includes('touch-action: manipulation'), 'iOS 觸控不延遲/不雙擊縮
 ok(/body\.in-battle \.pwa-install-card \{ display: none; \}/.test(css), '對局中安裝引導卡不蓋按鈕');
 ok(css.includes('width: calc(100vw - 132px)'), '直式引導卡右側留給結束回合按鈕');
 ok(playUi.includes('id="next-step-btn" class="bf-next"'), '結束回合按鈕仍在盤面');
-ok(playUi.includes("root.querySelector('#next-step-btn')?.addEventListener('click', cb.onNextStep)"),
+ok(playUi.includes("root.querySelector('#next-step-btn')?.addEventListener('click'") && playUi.includes('cb.onNextStep()'),
   '結束回合 click 接線存在');
 
 // --- 2. 按鈕可用性矩陣：各步驟 × 我的/對手回合 × 待處理 × 結束 × 觀戰 ---
@@ -123,7 +123,7 @@ eq(markGuidedAutoStarted(gStore), false, '不重複記筆');
 ok(playUi.includes('shouldAutoStartFirstGuided({'), 'playUI 首局接線');
 
 // --- 版本 ---
-eq(APP_VERSION, 'v47-improvements45', '版本號 v27');
-ok(/bs-shell-v47/.test(sw), 'SW v27');
+eq(APP_VERSION, 'v48-improvements46', '版本號 v27');
+ok(/bs-shell-v48/.test(sw), 'SW v27');
 
 console.log(`\ntest-improvements25: ${passed} 項通過`);

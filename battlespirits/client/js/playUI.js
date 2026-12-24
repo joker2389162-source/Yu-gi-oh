@@ -30,7 +30,7 @@ import { colorBadgesHtml, battleKeyAction, boardAriaSummary, handCardAriaLabel, 
 import { recordSeasonRating } from './season.js';
 import { actionPrompt, handCardStatus, nextStepLabel, shouldAutoAdvance, AUTO_STEP_MESSAGES, STEP_PLAIN_LABELS, combatSummary, nextMission, TUTORIAL_MISSIONS, opponentThinking, aiNeedsDrive, boardViewFlags, coreMovePreview, soulCoreStatusLabel, effectChoiceKind, SEARCH_DESTINATION_LABELS } from './boardUx.js';
 import { fanTransform, fanOverlap, lifeCrystals, shouldShowRotateOverlay, isPortraitViewport, logLine, opponentSummary } from './battlefield.js';
-import { openingModeFor, pendingStates, progressSignature, isStuck, renderSafely } from './softLock.js'; // 批次45 防卡死
+import { openingModeFor, pendingStates, progressSignature, isStuck, renderSafely, stuckContext, attackPhaseGuide, costPreview } from './softLock.js'; // 批次45 防卡死＋46 線上/攻擊導引/費用預覽
 import { loadRank, applyRankResult, rankTierFor, rankResultText, RANK_WIN_POINTS, RANK_LOSS_POINTS } from '../../shared/engine/rank.js';
 import { preloadDeckArt, preloadStateArt } from './cardArtPreload.js';
 import { createTournament, loadTournament, saveTournament, clearTournament, loadChampions, recordMatchResult, yourNextMatch, entrantById, ROUND_NAMES, tournamentSummary } from './tournament.js';
@@ -504,6 +504,26 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
     } catch { /* 容量不足等情況忽略，續局是加分不是必要 */ }
   }
 
+  // 批次46 P0：開局入口永遠不靜默失敗。點擊立即回饋（停用＋開局中），
+  // handler 例外顯示錯誤並恢復按鈕；重複點擊保護。
+  function guardStart(btn, fn) {
+    if (!btn || btn.disabled) return;
+    const original = btn.textContent;
+    btn.disabled = true; btn.textContent = '⏳ 開局中…';
+    try {
+      const r = fn();
+      if (r && typeof r.catch === 'function') r.catch((e) => { throw e; });
+    } catch (e) {
+      console.error('[start-match]', e);
+      try { sessionStorage.setItem('bs_last_error', String(e?.stack || e)); } catch { /* ignore */ }
+      btn.disabled = false; btn.textContent = original;
+      alert(`開局失敗：${friendlyError(e)}。請換一副預組再試，或重新整理頁面。`);
+      return;
+    }
+    // 成功進對局畫面會整頁重繪；若仍停在選單（被阻擋訊息擋下）恢復按鈕。
+    setTimeout(() => { if (btn.isConnected) { btn.disabled = false; btn.textContent = original; } }, 1200);
+  }
+
   function renderSetup() {
     // 回選單＝離開對局，引導卡一併收掉（進度已存 localStorage）。
     if (guidedUi) { const ui = guidedUi; guidedUi = null; ui.close(); }
@@ -580,7 +600,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
       </div>
     `;
     root.querySelector('#quick-tutorial-btn').onclick = () => startTutorialMatch();
-    root.querySelector('#quick-pve-btn').onclick = () => {
+    root.querySelector('#quick-pve-btn').onclick = (e) => guardStart(e.currentTarget, () => {
       const last = loadLastPveDecks();
       const std = startersData.starters.filter((x) => x.group === 'standard');
       const myDeck = (last && resolveDeck(last.my)) || std[0] || startersData.starters[0];
@@ -595,7 +615,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
       // 一般對局，改 tutorial:false 走完整開局流程；行動提示仍預設開。
       startLocalMatch({ mode: 'pve', deckA: myDeck, deckB: aiDeck, aiIndex: 1,
         aiDifficulty: defaultAiDifficulty(), tutorial: false });
-    };
+    });
     root.querySelectorAll('.resume-discard-btn').forEach((btn) => btn.addEventListener('click', () => {
       clearLocalResume(btn.dataset.resumeSlot); renderSetup();
     }));
@@ -1011,7 +1031,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
       };
       renderRecommend();
       myDeckSel.addEventListener('change', renderRecommend);
-      body.querySelector('#pve-start').onclick = () => {
+      body.querySelector('#pve-start').onclick = (e) => guardStart(e.currentTarget, () => {
         const myDeck = resolveDeck(myDeckSel.value);
         const aiDeck = startersData.starters.find((s) => s.id === aiDeckSel.value);
         const block = deckBlockMessage(myDeck) || deckBlockMessage(aiDeck)
@@ -1019,7 +1039,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
         if (block) return alert(block);
         storeLastPveDecks(myDeckSel.value, aiDeckSel.value); // 批次40 記住選擇
         startLocalMatch({ mode: 'pve', deckA: myDeck, deckB: aiDeck, aiIndex: 1, aiDifficulty, hints: body.querySelector('#pve-tutorial').checked });
-      };
+      });
     }
 
     function renderHotseat() {
@@ -1537,7 +1557,20 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
     });
   }
 
-  function startLocalMatch({ mode, recordMode = null, deckA, deckB, aiIndex, aiDifficulty = 'normal', tutorial = false, hints = null, seed = null, daily = null, chapter2 = false, tournament = null, coop = null, story = null, weekly = null, playerNames = null }) {
+  function startLocalMatch(opts) {
+    try {
+      startLocalMatchInner(opts);
+    } catch (e) {
+      console.error('[startLocalMatch]', e);
+      try { sessionStorage.setItem('bs_last_error', String(e?.stack || e)); } catch { /* ignore */ }
+      match = null;
+      document.body.classList.remove('in-battle');
+      alert(`開局失敗：${friendlyError(e)}。請換一副預組再試，或重新整理頁面。`);
+      renderSetup();
+    }
+  }
+  function startLocalMatchInner({ mode, recordMode = null, deckA, deckB, aiIndex, aiDifficulty = 'normal', tutorial = false, hints = null, seed = null, daily = null, chapter2 = false, tournament = null, coop = null, story = null, weekly = null, playerNames = null }) {
+    if (!deckA || !deckB) throw new Error('牌組尚未載入完成');
     const game = new Game([deckA, deckB], db, {
       seed, // 每日挑戰固定種子洗牌；一般對局 null = 隨機
       humanPlayers: mode === 'pve' ? [0] : [0, 1],
@@ -1722,9 +1755,14 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
     // 玩家永遠知道現在在等什麼、怎麼離開，不會以為當機。
     setInterval(() => {
       const lm = match;
-      if (!lm || lm.kind !== 'local' || lm.stuckHint) return;
-      const waiting = pendingStates(lm.game).length > 0 && lm.game.winner === null;
-      if (isStuck({ now: Date.now(), lastProgressAt: lm.lastProgressAt, waiting })) {
+      if (!lm || lm.stuckHint) return;
+      // 批次46：線上對局也接卡住提示（批次45 只做本機）。線上等待
+      // 門檻拉長到 90 秒，避免對手正常思考就跳提示。
+      const g = lm.kind === 'local' ? lm.game : lm.net?.lastState;
+      if (!g) return;
+      const waiting = pendingStates(g).length > 0 && g.winner === null;
+      const thresholdMs = lm.kind === 'online' ? 90000 : 45000;
+      if (isStuck({ now: Date.now(), lastProgressAt: lm.lastProgressAt, waiting, thresholdMs })) {
         lm.stuckHint = true;
         renderBoard();
       }
@@ -2666,6 +2704,16 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
     }
     const viewer = net.playerIndex;
     const spectator = !!net.spectator;
+    // 批次46：線上進度簽章追蹤（卡住提示用），有進展就重置計時。
+    const onlineSig = progressSignature(state);
+    if (match.progressSig !== onlineSig) {
+      match.progressSig = onlineSig;
+      match.lastProgressAt = Date.now();
+      match.stuckHint = false;
+    } else if (!match.lastProgressAt) {
+      match.lastProgressAt = Date.now();
+    }
+    const onlineStuck = stuckContext(state, { online: true, ranked: !!net.ranked });
     const viewFlags = boardViewFlags({
       viewer, activePlayerIndex: state.activePlayerIndex, step: state.step,
       pendingAttack: state.pendingAttack, pendingEffectChoice: state.pendingEffectChoice,
@@ -2694,6 +2742,8 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
         ? '這是排位場：中途離開會記錄為敗場並扣段位分。確定離開對局？'
         : null,
       spectator, spectatorCount: net.spectatorCount || 0,
+      stuckHint: !!match.stuckHint && !spectator,
+      pendingLabel: onlineStuck?.label || null, pendingEscape: onlineStuck?.escape || null,
       playerNames: net.nicknames || [null, null],
       matchTimer: ensureOnlineTimer(net, state, viewer, spectator),
       ...viewFlags,
@@ -3227,7 +3277,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
     net.on('spectator_joined', (m) => {
       syncNames(m);
       net.roomCode = m.code;
-      match = { kind: 'online', net };
+      match = { kind: 'online', net, lastProgressAt: Date.now(), progressSig: null, stuckHint: false }; startAiWatchdog(); // 批次46 線上卡住提示
       if (statusEl) statusEl.textContent = m.started
         ? `👀 觀戰中：${net.nicknames[0] || '玩家1'} vs ${net.nicknames[1] || '玩家2'}（唯讀）`
         : `👀 已加入觀戰房 ${m.code}，等待對局開始…（唯讀）`;
@@ -3343,7 +3393,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
         const surrendered = (m.state.recentLog || []).some((e) => e.type === 'surrender');
         recordOnline(m.state.winner, surrendered ? 'surrender' : 'game-end');
       }
-      match = { kind: 'online', net };
+      match = { kind: 'online', net, lastProgressAt: Date.now(), progressSig: null, stuckHint: false }; startAiWatchdog(); // 批次46 線上卡住提示
       selectionMode = null;
       // 線上自動步驟：輪到我且在自動步驟就送 next-step（每步只送一次）。
       const st = m.state;
@@ -3661,7 +3711,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
       });
       handSheetHtml = `<div class="hand-sheet" role="dialog" aria-label="手牌操作">
         <div class="hand-sheet-head"><strong>${escHtml(card.nameZh || card.name)}</strong>
-          <span>費用 ${card.cost}（實付 ${costTotal}）${card.bp != null ? ` ・ BP ${card.bp}` : ''} ${colorBadgesHtml(card.colors)}</span>
+          <span>${escHtml(costPreview({ cost: card.cost, costTotal, reserve: me.reserve }).text)}${card.bp != null ? ` ・ BP ${card.bp}` : ''} ${colorBadgesHtml(card.colors)}</span>
           <button type="button" id="hand-sheet-close" aria-label="關閉">✕</button></div>
         ${status.playable ? '' : `<div class="hc-reason">${escHtml(status.reason)}</div>`}
         <div class="hand-sheet-actions">${handActionsHtml(card, selHand.index, status)}</div>
@@ -3847,16 +3897,17 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
 
         ${state.pendingAttack && ['preBlock', 'postBlock'].includes(state.pendingAttack.flashPhase) ? `
           <div class="flash-box">
-            ⚡ Flash 時機（${state.pendingAttack.flashPhase === 'preBlock' ? '攔截決定前' : '攔截決定後'}）：
+            ⚡ ${ctx.isFlashPriority ? '你的' : '對手的'} Flash 時機（${state.pendingAttack.flashPhase === 'preBlock' ? '攔截決定前' : '攔截決定後'}，雙方各有一次優先權）：
             ${ctx.isFlashPriority
-              ? '輪到你，可以點手牌用 Flash 魔法，或直接繼續。<button id="pass-flash-btn">不用 Flash，繼續 ▶</button>'
-              : '等待對手決定是否使用 Flash...'}
+              ? `輪到你，可以點手牌用 Flash 魔法，或直接繼續。<button id="pass-flash-btn">不用 Flash（${state.pendingAttack.flashPhase === 'preBlock' ? '攔截前' : '攔截後'}），繼續 ▶</button>`
+              : '等待對手決定是否使用 Flash，你先不用操作...'}
           </div>
         ` : ''}
 
         ${state.pendingAttack ? `
           <div class="combat-box">
             ⚔️ ${state.activePlayerIndex === ctx.viewer ? '你的' : '對手的'}「${attackerCard ? escHtml(attackerCard.nameZh || attackerCard.name) : ''}」（BP ${attackerInst?.bp ?? ''}）攻擊中！
+            ${(() => { const guide = attackPhaseGuide(state.pendingAttack); return guide ? `<div class="attack-guide" aria-label="攻擊流程進度">${guide.steps.map((st) => `<span class="attack-guide-step attack-guide-step--${st.state}">${st.state === 'done' ? '✓' : st.state === 'current' ? '▶' : '・'}${st.label}</span>`).join('')}<div class="hint-small">${escHtml(guide.hint)}</div></div>` : ''; })()}
             ${ctx.isBlockDecision ? `
               <div class="block-choices">
                 <p>點你場上發光的精靈攔截（比 BP，輸的被破壞），或：</p>
@@ -3996,8 +4047,8 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
               const drawnIdx = i - (me.hand.length - drawnCount);
               const drawnClass = drawnCount > 0 && drawnIdx >= 0 ? ' hand-card--drawn' : '';
               const selectedClass = selHand && selHand.index === i ? ' hand-card--selected' : '';
-              return `<div class="hand-card${status.playable ? ' hand-card--playable' : ' hand-card--unplayable'}${drawnClass}${selectedClass}" data-idx="${i}" data-card-id="${card.id}" ${fanStyle} title="${escHtml(card.nameZh || card.name)}（點一下操作）" tabindex="0" role="button" aria-pressed="${selHand && selHand.index === i ? 'true' : 'false'}" aria-label="${escHtml(handCardAriaLabel(card, { index: i, costTotal, playable: status.playable }))}">
-                ${cardArtHtml(card, { small: true })}
+              return `<div class="hand-card${status.playable ? ' hand-card--playable' : ' hand-card--unplayable'}${drawnClass}${selectedClass}" data-idx="${i}" data-card-id="${card.id}" ${fanStyle} title="${escHtml(card.nameZh || card.name)}（點一下操作、長按看效果）" tabindex="0" role="button" aria-pressed="${selHand && selHand.index === i ? 'true' : 'false'}" aria-label="${escHtml(handCardAriaLabel(card, { index: i, costTotal, playable: status.playable }))}">
+                ${cardArtHtml(card, { small: true, eager: true, priority: 'high' })}
                 <span class="hc-cost-badge" title="實付核心">${costTotal}</span>
                 <div class="hc-name">${escHtml(card.nameZh || card.name)}${card.contractCard ? ' <span class="tag tag--contract">契約</span>' : ''}</div>
                 ${colorBadgesHtml(card.colors)}
@@ -4025,7 +4076,14 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
     root.querySelector('#quit-btn')?.addEventListener('click', () => {
       if (confirm(cb.quitWarning || '確定離開對局？')) cb.onQuit();
     });
-    root.querySelector('#next-step-btn')?.addEventListener('click', cb.onNextStep);
+    root.querySelector('#next-step-btn')?.addEventListener('click', (e) => {
+      const btn = e.currentTarget;
+      if (btn.disabled) return; // 重複點擊保護：避免連按跳過自己攻擊步驟
+      btn.disabled = true; const orig = btn.textContent; btn.textContent = '⏳ 處理中…';
+      requestAnimationFrame(() => { try { cb.onNextStep(); } finally {
+        setTimeout(() => { if (btn.isConnected) { btn.disabled = false; btn.textContent = orig; } }, 600);
+      } });
+    });
     root.querySelectorAll('.mulligan-btn').forEach((b) => b.addEventListener('click', () => cb.onMulligan?.(b.dataset.redraw === '1')));
     root.querySelectorAll('.rps-btn').forEach((b) => b.addEventListener('click', () => cb.onRps?.(b.dataset.rps)));
     root.querySelector('.coin-btn')?.addEventListener('click', () => cb.onCoinToss?.());
@@ -4097,12 +4155,26 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
     root.querySelector('#rules-quick-btn')?.addEventListener('click', () => { menuOpen = false; openRulesQuickRef(); });
     root.querySelector('#hand-sheet-close')?.addEventListener('click', () => { selectedHand = null; renderBoard(); });
     root.querySelectorAll('.bf-fan .hand-card[data-card-id]').forEach((el) => {
+      // 批次46：長按（450ms）直接放大看效果，不必先點開面板再按看效果；
+      // 長按觸發後抑制接下來的 click，避免同時開操作面板。
+      let pressTimer = null; let longPressed = false;
+      el.addEventListener('pointerdown', () => {
+        longPressed = false;
+        pressTimer = setTimeout(() => { longPressed = true; openCardZoom(db.getCard(el.dataset.cardId)); }, 450);
+      });
+      const cancelPress = () => { if (pressTimer) clearTimeout(pressTimer); pressTimer = null; };
+      el.addEventListener('pointerup', cancelPress);
+      el.addEventListener('pointerleave', cancelPress);
+      el.addEventListener('pointercancel', cancelPress);
+      el.addEventListener('contextmenu', (e) => { if (longPressed) e.preventDefault(); });
       el.addEventListener('click', () => {
+        if (longPressed) { longPressed = false; return; }
         const idx = Number(el.dataset.idx);
         selectedHand = selectedHand && selectedHand.index === idx
           ? null : { index: idx, cardId: el.dataset.cardId };
+        el.classList.toggle('hand-card--selected', !!selectedHand); // 即時回饋先畫
         cb.onSelectHand?.(); // 引導教學「看手牌」事件（線上對局未提供此 cb）
-        renderBoard();
+        requestAnimationFrame(() => renderBoard());
       });
     });
     root.querySelector('#tutorial-hint-close')?.addEventListener('click', () => { setPref('bs_hints_on', false); cb.onCloseTutorialHint?.(); renderBoard(); });
@@ -4218,7 +4290,12 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
     root.querySelector('#skip-burst-btn')?.addEventListener('click', cb.onSkipBurst);
     root.querySelector('#soul-accept-btn')?.addEventListener('click', () => cb.onResolveSoulChoice?.(true));
     root.querySelector('#soul-decline-btn')?.addEventListener('click', () => cb.onResolveSoulChoice?.(false));
-    root.querySelector('#pass-flash-btn')?.addEventListener('click', cb.onPassFlash);
+    root.querySelector('#pass-flash-btn')?.addEventListener('click', (e) => {
+      const btn = e.currentTarget;
+      if (btn.disabled) return;
+      btn.disabled = true; btn.textContent = '⏳ 已放棄 Flash，等待結算…';
+      requestAnimationFrame(() => cb.onPassFlash());
+    });
     root.querySelectorAll('.soul-summon-btn').forEach((btn) => btn.addEventListener('click', () => cb.onSoulSummon(btn.dataset.uid)));
     root.querySelectorAll('.soul-kourin-btn').forEach((btn) => btn.addEventListener('click', () => {
       selectionMode = { type: 'soulKourin', soulUid: btn.dataset.uid };

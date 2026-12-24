@@ -2211,3 +2211,30 @@ body.in-battle .onboarding-card { display: none; }
 .battlefield .field-card { visibility: visible; }
 .battlefield .field-card .bs-card-art { display: block; opacity: 1; visibility: visible; }
 .battlefield .bf-half .field { overflow: visible; }
+
+/* 批次46：攻擊流程進度 chips */
+.attack-guide{display:flex;flex-wrap:wrap;gap:4px;margin:6px 0 2px}
+.attack-guide-step{font-size:11px;padding:2px 7px;border-radius:999px;border:1px solid var(--border,#8884);opacity:.55;white-space:nowrap}
+.attack-guide-step--done{opacity:.75}
+.attack-guide-step--current{opacity:1;font-weight:700;border-color:currentColor}
+.attack-guide .hint-small{flex-basis:100%}
+
+/* 批次46 P0 實測修正：核心控制列縮小半透明不蓋卡面主體 */
+.battlefield .fc-core-controls{
+  max-width:min(200px,52vw);background:rgba(10,14,24,.72);
+  bottom:-8px;padding:2px;gap:2px;backdrop-filter:blur(2px);
+}
+.battlefield .fc-core-controls button{
+  min-width:36px;min-height:36px;padding:2px 5px;font-size:12px;border-radius:8px;
+}
+.battlefield .fc-core-count{font-size:12px;min-width:1.8em}
+/* 結束回合鈕右側不切邊：移除 clip-path 斜切、留 safe-area */
+.bf-next{clip-path:none;right:max(8px,env(safe-area-inset-right));max-width:calc(100vw - 16px)}
+/* 提示橫幅不蓋場上卡：對話框更緊湊 */
+.battlefield .flash-box,.battlefield .combat-box{padding:6px 8px;font-size:13px}
+.battlefield .flash-box button,.battlefield .combat-box button{min-height:40px}
+/* 手牌底部不切截：扇形下沉減少＋safe-area */
+.battlefield .bf-fan .hand-card{transform:rotate(var(--fan-rot,0deg)) translateY(calc(6% + var(--fan-y,0px)))}
+.bf-hand{bottom:env(safe-area-inset-bottom)}
+/* 開局按鈕停用回饋 */
+.quick-start button:disabled,.begin-battle-btn:disabled{opacity:.6;cursor:wait}
