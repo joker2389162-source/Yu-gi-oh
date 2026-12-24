@@ -54,5 +54,7 @@ export function maskStateForSpectator(state) {
         }
       : null,
     recentLog: (state.recentLog || []).map(maskLogEntry),
+    // 批次50：logWindow 同 recentLog 遮罩（爆發卡/效果目標不洩漏）。
+    logWindow: (state.logWindow || state.recentLog || []).map(maskLogEntry),
   };
 }

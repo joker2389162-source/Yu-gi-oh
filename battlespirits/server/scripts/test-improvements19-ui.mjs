@@ -170,9 +170,9 @@ const starters = [
   const css = read('client/css/style.css');
   assert.ok(css.includes('.sr-only') && css.includes(':focus-visible')
     && css.includes('.weekly-event') && css.includes('.match-recommend'));
-  assert.equal(APP_VERSION, 'v51-improvements49');
+  assert.equal(APP_VERSION, 'v52-improvements50');
   const sw = read('client/sw.js');
-  assert.match(sw, /bs-shell-v51/);
+  assert.match(sw, /bs-shell-v52/);
   assert.ok(sw.includes('./js/weeklyEvent.js') && sw.includes('./js/matchRecommend.js'));
   const records = read('client/js/matchRecords.js');
   assert.ok(records.includes("'weekly'") && records.includes('限時活動'));

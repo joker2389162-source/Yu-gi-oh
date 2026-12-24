@@ -82,18 +82,38 @@ const LOG_TYPE_LABELS = {
 };
 
 // Log 抽屜一行文字：優先用卡名（中文）＋動作，未知型別退回型別名，不噴 JSON。
+// 批次50 P0：核心移動 log 的 target/source 是場上實例 uid（u16），
+// 不是 cardId；舊版直接 nameOf(uid) 查卡名拋「未知卡片編號」，
+// renderBoard 全崩、續局還原同一份 log 也救不回。uid 不查卡名，
+// nameOf 拋錯也吞掉退回無名（Log 永遠不能弄崩盤面）。
+const UID_LIKE = /^u\d+$/;
+function safeLogName(nameOf, id) {
+  if (!id || typeof id !== 'string' || UID_LIKE.test(id)) return null;
+  try { return nameOf(id) || null; } catch { return null; }
+}
+const LOG_ACTION_LABELS = {
+  clash: '強制攔截（CLASH）', destroy: '破壞', bounce: '回手牌',
+  bpModify: 'BP 修正', mill: '牌庫送棄牌區', draw: '抽牌',
+  coreToReserve: '核心回儲備', exhaust: '疲勞', refresh: '回復',
+};
 export function logLine(entry, nameOf = () => null) {
   if (!entry || typeof entry !== 'object') return '';
   const label = LOG_TYPE_LABELS[entry.type] || entry.type || '事件';
-  const cardName = entry.cardId ? nameOf(entry.cardId) : null;
-  const targetName = entry.target && typeof entry.target === 'string' ? nameOf(entry.target) : null;
+  const cardName = safeLogName(nameOf, entry.cardId);
+  // 引擎新 log 帶 targetCardId/sourceCardId；舊存檔只有 uid 時不顯示名字。
+  const targetName = safeLogName(nameOf, entry.targetCardId)
+    || safeLogName(nameOf, entry.target)
+    || safeLogName(nameOf, entry.sourceCardId);
   const who = entry.player === 0 || entry.player === 1 ? `P${entry.player + 1} ` : '';
   const parts = [who + label];
   if (cardName) parts.push(`「${cardName}」`);
-  if (entry.action) parts.push(String(entry.action));
+  if (entry.action) parts.push(LOG_ACTION_LABELS[entry.action] || String(entry.action));
   if (targetName) parts.push(`→「${targetName}」`);
   if (entry.count) parts.push(`×${entry.count}`);
-  if (entry.amount) parts.push(`BP${entry.amount > 0 ? '+' : ''}${entry.amount}`);
+  // 核心移動 amount 是核心數不是 BP（舊版誤標 BP+1）。
+  if (entry.amount && ['attach-core', 'detach-core', 'move-core'].includes(entry.type)) {
+    parts.push(`◆×${entry.amount}`);
+  } else if (entry.amount) parts.push(`BP${entry.amount > 0 ? '+' : ''}${entry.amount}`);
   if (entry.step) parts.push(String(entry.step));
   return parts.join(' ');
 }
@@ -154,11 +174,17 @@ export function groupLogByTurn(entries = []) {
     }
     ensure(current ? current.turn : null, current?.activePlayer ?? null).rows.push(e);
   }
-  return groups
-    .filter((g) => g.rows.length)
-    .map((g) => ({
+  const visible = groups.filter((g) => g.rows.length);
+  return visible
+    .map((g, i) => ({
       ...g,
-      label: g.turn === null ? '開局'
+      // 批次50 截斷修復：視窗從中途開始（第一組無回合歸屬且不是
+      // 真開局事件，或第一個 step 已是第 2 回合以後）時，舊事件
+      // 標「更早紀錄」而非誤標「開局」；真開局含 game-start/
+      // first-player/mulligan 才標開局。
+      label: g.turn === null
+        ? (g.rows.some((e) => ['game-start', 'first-player', 'mulligan'].includes(e.type))
+          ? '開局' : '更早紀錄（視窗外回合已省略）')
         : `第 ${g.turn} 回合${g.activePlayer === 0 || g.activePlayer === 1 ? `・P${g.activePlayer + 1}` : ''}`,
       rows: [...g.rows].reverse(),
     }))

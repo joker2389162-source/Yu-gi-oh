@@ -8,8 +8,8 @@
 import { loadDatabase } from './dataLoader.js';
 import { deckStore } from './deckStore.js';
 import { initCardsTab } from './cardsUI.js';
-import { initSoundControls, setBgmScene, getSoundSettings, setSoundSettings, isBgmEnabled, setBgmEnabled } from './sound.js';
-import { settingsSummary } from './settingsPanel.js'; // 批次49
+import { initSoundControls, setBgmScene, getSoundSettings, setSoundSettings, isBgmEnabled, setBgmEnabled, getBgmSettings, setBgmVolume } from './sound.js';
+import { settingsSummary, volumePercent, percentVolume } from './settingsPanel.js'; // 批次49/50
 import { initPwa, APP_VERSION } from './pwa.js';
 import { buildDiagnosticReport, recoveryHint } from './diagnostics.js'; // 批次26
 import { recordError, loadErrorLog, formatErrorLog } from './entryGuard.js'; // 批次47
@@ -93,11 +93,19 @@ const a11y = initAccessibility({
     if ($('settings-colorblind')) $('settings-colorblind').checked = !!a.colorblind;
     if ($('settings-muted')) $('settings-muted').checked = !!getSoundSettings().muted;
     if ($('settings-bgm')) $('settings-bgm').checked = isBgmEnabled();
+    // 批次50 音量鏡像：面板滑桿/百分比跟著 sound.js 單一來源走。
+    const sv = volumePercent(getSoundSettings().volume);
+    const bv = volumePercent(getBgmSettings().volume, 35);
+    if ($('settings-sound-volume')) $('settings-sound-volume').value = String(sv);
+    if ($('settings-sound-volume-pct')) $('settings-sound-volume-pct').textContent = `${sv}%`;
+    if ($('settings-bgm-volume')) $('settings-bgm-volume').value = String(bv);
+    if ($('settings-bgm-volume-pct')) $('settings-bgm-volume-pct').textContent = `${bv}%`;
     if ($('settings-hints')) $('settings-hints').checked = prefOn('bs_hints_on');
     if ($('settings-auto-steps')) $('settings-auto-steps').checked = prefOn('bs_auto_steps');
     if ($('settings-summary')) {
       $('settings-summary').textContent = '目前：' + settingsSummary({
         ...a, muted: getSoundSettings().muted, bgm: isBgmEnabled(),
+        soundVolume: getSoundSettings().volume, bgmVolume: getBgmSettings().volume,
         hints: prefOn('bs_hints_on'), autoSteps: prefOn('bs_auto_steps'),
       });
     }
@@ -113,6 +121,24 @@ const a11y = initAccessibility({
   $('settings-colorblind')?.addEventListener('change', (e) => { a11y?.update?.({ colorblind: e.target.checked }); syncSettingsPanel(); });
   $('settings-muted')?.addEventListener('change', (e) => { setSoundSettings({ muted: e.target.checked }); syncSettingsPanel(); });
   $('settings-bgm')?.addEventListener('change', (e) => { setBgmEnabled(e.target.checked); syncSettingsPanel(); });
+  // 批次50：面板拉音量＝頂欄同義（拉高自動取消靜音/開啟 BGM，與頂欄行為一致）；
+  // 頂欄拉音量時若面板開著也即時鏡像回來，避免兩邊數字不一致。
+  $('settings-sound-volume')?.addEventListener('input', (e) => {
+    const v = percentVolume(e.target.value);
+    setSoundSettings({ volume: v, muted: v <= 0 ? getSoundSettings().muted : false });
+    syncSettingsPanel();
+  });
+  $('settings-bgm-volume')?.addEventListener('input', (e) => {
+    const v = percentVolume(e.target.value, 0.35);
+    setBgmVolume(v);
+    if (v > 0 && !isBgmEnabled()) setBgmEnabled(true);
+    if (v <= 0 && isBgmEnabled()) setBgmEnabled(false);
+    syncSettingsPanel();
+  });
+  $('sound-volume')?.addEventListener('input', () => { if (panel && !panel.hidden) syncSettingsPanel(); });
+  $('bgm-volume')?.addEventListener('input', () => { if (panel && !panel.hidden) syncSettingsPanel(); });
+  $('sound-mute-btn')?.addEventListener('click', () => { if (panel && !panel.hidden) syncSettingsPanel(); });
+  $('bgm-toggle-btn')?.addEventListener('click', () => { if (panel && !panel.hidden) syncSettingsPanel(); });
   $('settings-hints')?.addEventListener('change', (e) => { setPref('bs_hints_on', e.target.checked); syncSettingsPanel(); });
   $('settings-auto-steps')?.addEventListener('change', (e) => { setPref('bs_auto_steps', e.target.checked); syncSettingsPanel(); });
 }

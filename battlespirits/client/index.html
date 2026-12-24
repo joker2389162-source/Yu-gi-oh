@@ -99,8 +99,10 @@
       </div>
       <div class="settings-group"><h3>🔊 音效</h3>
         <label><input id="settings-muted" type="checkbox" /> 音效靜音</label>
+        <label>音效音量 <input id="settings-sound-volume" type="range" min="0" max="100" step="1" value="70" aria-label="音效音量" /> <span id="settings-sound-volume-pct">70%</span></label>
         <label><input id="settings-bgm" type="checkbox" /> 背景音樂</label>
-        <span class="hint-small">音量在頂欄 🔊／🎵 旁的滑桿調整。</span>
+        <label>背景音樂音量 <input id="settings-bgm-volume" type="range" min="0" max="100" step="1" value="35" aria-label="背景音樂音量" /> <span id="settings-bgm-volume-pct">35%</span></label>
+        <span class="hint-small">與頂欄 🔊／🎵 滑桿同步，改哪邊都一樣；拉高音量會自動取消靜音／開啟音樂。</span>
       </div>
       <div class="settings-group"><h3>💡 提示</h3>
         <label><input id="settings-hints" type="checkbox" /> 行動提示（每步驟告訴你現在要做什麼）</label>

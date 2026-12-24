@@ -6,6 +6,19 @@ export function demoCardVisible(card, { showDemo = false, setFilter = 'all' } = 
   if (!isDemoCard(card)) return true;
   return showDemo || String(setFilter).startsWith('DEMO');
 }
+// ---- 批次50：卡表大量瀏覽分頁（純邏輯）----
+// 每批只畫 PAGE 張；「顯示更多」增量追加而非整批重畫（舊版 shownCount
+// 越大重畫越慢，捲到第 10 批要重建 600 個 DOM＋重綁事件）。
+export const CARD_PAGE_SIZE = 60;
+export function cardPageWindow(total, shownCount, pageSize = CARD_PAGE_SIZE) {
+  const totalN = Math.max(0, total | 0);
+  const shown = Math.min(totalN, Math.max(0, shownCount | 0));
+  return {
+    shown, remaining: totalN - shown,
+    nextShown: Math.min(totalN, shown + pageSize),
+    hasMore: shown < totalN,
+  };
+}
 import { loadFavoriteCardIdSet, toggleFavoriteCard, loadNickname } from './profileCore.js'; // 批次41 首屏輕量
 import { RARITY_GROUPS, rarityGroupOf, loadOwnedIds, toggleOwned, collectionProgress, collectionScore } from './collection.js';
 import {
@@ -218,14 +231,18 @@ export function initCardsTab({ db, setsData, startersData, getEditingDeckId, dec
     toastTimer = setTimeout(() => toastEl.classList.remove('add-card-toast--show'), 1400);
   }
 
-  const PAGE_SIZE = 60;
+  const PAGE_SIZE = CARD_PAGE_SIZE;
   let shownCount = PAGE_SIZE;
   let debounceTimer = null;
   // 卡圖懶載（批次8）：格子圖片先放 data-src，IntersectionObserver
   // 接近可視範圍（提前 400px）才真的載入；重繪前先斷開舊觀察。
   let disconnectLazyArt = null;
+  let lazyDisconnects = []; // 批次50：增量追加時舊批次觀察器不能斷（未載卡圖會永遠不載）
+  let cachedList = null; // 批次50：上次篩選結果，增量追加不重篩全卡池
+  let poolCollectionKey = null; // 批次50：poolStatus/收集冊快取鍵（卡池數＋已擁有集合）
+  let loadMoreObserver = null;
 
-  function renderNow() {
+  function renderNow(appendFrom = null) { // 批次50：appendFrom!=null＝增量追加下一批
     const q = searchEl.value.trim().toLowerCase();
     const type = typeEl.value;
     const color = colorEl.value;
@@ -238,6 +255,7 @@ export function initCardsTab({ db, setsData, startersData, getEditingDeckId, dec
     const ownedFilter = ownedEl.value;
     const showAwoken = awokenEl.checked;
     const editingId = getEditingDeckId();
+    const appending = appendFrom !== null && cachedList !== null;
 
     const terms = q.split(/\s+/).filter(Boolean);
     const effectTerms = effectSearchEl.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
@@ -245,7 +263,7 @@ export function initCardsTab({ db, setsData, startersData, getEditingDeckId, dec
     const [bpMin, bpMax] = clampRangePair(bpMinEl.value, bpMaxEl.value, 0, BP_SLIDER_MAX);
     const advState = { terms: effectTerms, chips: [...selectedChips], costMin, costMax, bpMin, bpMax };
     advClearEl.disabled = !advancedFilterActive(advState);
-    const list = db.allCards().filter((c) => {
+    const list = appending ? cachedList : db.allCards().filter((c) => {
       if (!showAwoken && c.awokenForm) return false;
       if (!demoCardVisible(c, { showDemo: demoEl?.checked, setFilter })) return false;
       if (type !== 'all' && c.type !== type) return false;
@@ -274,24 +292,31 @@ export function initCardsTab({ db, setsData, startersData, getEditingDeckId, dec
       return true;
     });
     const sortBy = sortEl.value;
-    if (sortBy === 'cost') list.sort((a, b) => (a.cost ?? 0) - (b.cost ?? 0) || a.id.localeCompare(b.id));
+    if (!appending) { if (sortBy === 'cost') list.sort((a, b) => (a.cost ?? 0) - (b.cost ?? 0) || a.id.localeCompare(b.id));
     else if (sortBy === 'bp') list.sort((a, b) => (b.bp ?? 0) - (a.bp ?? 0) || a.id.localeCompare(b.id));
     else if (sortBy === 'name') list.sort((a, b) => (a.nameZh || a.name).localeCompare(b.nameZh || b.name, 'zh-Hant'));
-    else list.sort((a, b) => (isDemoCard(a) - isDemoCard(b)) || a.id.localeCompare(b.id));
+    else list.sort((a, b) => (isDemoCard(a) - isDemoCard(b)) || a.id.localeCompare(b.id)); }
+    cachedList = list;
 
-    const visible = list.slice(0, shownCount);
+    const visible = appending ? list.slice(appendFrom, shownCount) : list.slice(0, shownCount);
     countHint.textContent =
-      `符合條件共 ${list.length} 張，目前顯示 ${visible.length} 張。` +
+      `符合條件共 ${list.length} 張，目前顯示 ${Math.min(shownCount, list.length)} 張。` +
       (editingId
         ? '點卡快速加入卡組，長按（或右鍵）放大看效果。'
         : '要加入卡組請先到「卡組編輯」分頁建立/選擇一副卡組（點卡可先放大看效果）。') +
       (db.isComplete() ? '' : '（完整卡池背景載入中，目前僅標準賽卡包）');
 
-    disconnectLazyArt?.();
-    grid.innerHTML = '';
+    if (!appending) {
+      lazyDisconnects.forEach((d) => d?.()); lazyDisconnects = [];
+      disconnectLazyArt?.(); disconnectLazyArt = null;
+      grid.innerHTML = '';
+    }
+    // 批次50：牌組數量查表一次建好（舊版每張卡 find 一次牌組清單）。
+    const deckOnce = editingId ? deckStore.get(editingId) : null;
+    const deckQty = new Map((deckOnce?.main || []).map((e) => [e.id, e.qty]));
     for (const card of visible) {
-      const deck = editingId ? deckStore.get(editingId) : null;
-      const entry = deck ? deck.main.find((e) => e.id === card.id) : null;
+      const deck = deckOnce;
+      const entry = deckQty.has(card.id) ? { qty: deckQty.get(card.id) } : null;
       const el = renderCardCard(card, {
         quickAdd: !!editingId, // 點卡快速加入；長按/右鍵放大（cardView 處理）
         showQty: entry ? entry.qty : editingId ? 0 : null,
@@ -378,28 +403,54 @@ export function initCardsTab({ db, setsData, startersData, getEditingDeckId, dec
       el.appendChild(ownedBtn);
       grid.appendChild(el);
     }
-    if (list.length === 0) {
+    if (list.length === 0 && !appending) {
       grid.innerHTML = favoriteOnly && favoriteIds.size === 0
         ? '<p class="hint">還沒有收藏的卡片。取消「只看收藏」，點卡片右上角的 ☆ 就能收藏愛用卡；收藏會隨同步碼雲端備份。</p>'
         : '<p class="hint">沒有符合條件的卡片。</p>';
     }
-    disconnectLazyArt = observeLazyCardArt(grid);
-    if (poolStatusEl) {
-      poolStatusEl.innerHTML = poolStatusHtml(computePoolStatus(db.allCards(), {
-        complete: typeof db.isComplete !== 'function' || db.isComplete(),
-      }));
+    // 批次50：追加只觀察新批次卡圖（已載入的 img 無 data-src 不受影響），
+    // 舊觀察器保留，捲回去未載的卡圖仍會載。
+    lazyDisconnects.push(observeLazyCardArt(grid));
+    disconnectLazyArt = lazyDisconnects[lazyDisconnects.length - 1];
+    // 批次50：poolStatus/收集冊要掃全卡池（15k），只在卡池數或
+    // 已擁有集合變了才重算；搜尋/翻頁不重算。
+    const pcKey = `${db.allCards().length}|${db.isComplete?.() ? 1 : 0}|${[...ownedIds].sort().join(',')}`;
+    if (pcKey !== poolCollectionKey) {
+      poolCollectionKey = pcKey;
+      if (poolStatusEl) {
+        poolStatusEl.innerHTML = poolStatusHtml(computePoolStatus(db.allCards(), {
+          complete: typeof db.isComplete !== 'function' || db.isComplete(),
+        }));
+      }
+      renderCollectionBook(ownedIds);
     }
-    renderCollectionBook(ownedIds);
 
     loadMoreWrap.innerHTML = '';
-    if (list.length > shownCount) {
+    loadMoreObserver?.disconnect(); loadMoreObserver = null;
+    const pageWin = cardPageWindow(list.length, shownCount, PAGE_SIZE);
+    if (pageWin.hasMore) {
       const btn = document.createElement('button');
-      btn.textContent = `顯示更多（還有 ${list.length - shownCount} 張）`;
-      btn.onclick = () => {
-        shownCount += PAGE_SIZE;
-        renderNow();
+      btn.type = 'button';
+      btn.className = 'card-load-more-btn';
+      btn.textContent = `顯示更多（還有 ${pageWin.remaining} 張，捲到底自動載入）`;
+      let loading = false;
+      const loadMore = () => {
+        if (loading) return; loading = true;
+        const from = shownCount;
+        shownCount = pageWin.nextShown;
+        renderNow(from); // 增量追加，不重畫已顯示的卡
       };
+      btn.onclick = loadMore;
       loadMoreWrap.appendChild(btn);
+      // 批次50：捲近底部自動載下一批（按鈕保留給鍵盤/無 IO 環境）。
+      if (typeof IntersectionObserver !== 'undefined') {
+        loadMoreObserver = new IntersectionObserver((entries) => {
+          if (entries.some((e) => e.isIntersecting)) loadMore();
+        }, { rootMargin: '600px 0px' });
+        loadMoreObserver.observe(btn);
+      }
+    } else if (list.length > PAGE_SIZE) {
+      loadMoreWrap.innerHTML = `<span class="hint-small">已顯示全部 ${list.length} 張。</span>`;
     }
   }
 

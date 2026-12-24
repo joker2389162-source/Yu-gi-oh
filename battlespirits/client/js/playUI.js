@@ -53,7 +53,7 @@ import {
   starterMeta, starterThemes, filterStarters, randomStarter, groupStarters,
   starterCounts, STARTER_COLORS, STARTER_SOURCES, STARTER_FORMATS, DIFFICULTY_LABELS,
 } from './starterCatalog.js'; // 批次35：預組目錄篩選/隨機/介紹
-import { applyStarterSearch, loadStarterFavorites, saveStarterFavorites, toggleStarterFavorite } from './journeyUx.js'; // 批次48：預組搜尋/收藏
+import { applyStarterSearch, loadStarterFavorites, saveStarterFavorites, toggleStarterFavorite, gameOverActions, GAME_OVER_HINT } from './journeyUx.js'; // 批次48/50
 import {
   createMatchTimer, timerObserve, timerSnapshot, formatClock,
   slowReminder, timerDismiss, thinkingPlayerOf,
@@ -76,7 +76,7 @@ const EFFECT_ACTION_LABELS = {
   lifeBlockTarget: '生命封鎖指定', costUpNamed: '費用修正指定', designateTarget: '指定對象',
   search: '搜尋選卡', exileTrash: '除外棄牌區卡片', discardOpponentHand: '棄手牌', braveDestroy: '破壞合體卡',
   mill: '牌庫送棄牌區', draw: '抽牌', heal: '回復生命', lifeDamage: '生命傷害',
-  coreGain: '獲得核心', coreMove: '移動核心', stand: '回復', rest: '疲勞',
+  coreGain: '獲得核心', coreMove: '移動核心', stand: '回復', rest: '疲勞', clash: '強制攔截（CLASH）',
 };
 // 批次30：候選區域標示（棄牌區/對手棄牌區/除外區/手牌…），ownerIdx
 // 與 viewer 不同時標「對手」。
@@ -97,6 +97,8 @@ const FRIENDLY_ERRORS = [
   [/對局已經結束/, '這場對局已經結束了。'],
   [/玩家編號錯誤/, '操作身分不正確，請重新整理頁面再試。'],
   [/訊息格式錯誤/, '訊息格式不正確，請重新輸入。'],
+  [/未知卡片編號|unknown card/i, '這張卡的資料讀不到（可能還在載入），請稍等或重新整理頁面；對局進度會保留。'],
+  [/找不到場上來源/, '這張卡已經不在場上了，請重新點選。'],
 ];
 export function friendlyError(err) {
   const msg = String(err?.message || err || '發生未知錯誤');
@@ -511,10 +513,10 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
 
   // 批次46 P0：開局入口永遠不靜默失敗。點擊立即回饋（停用＋開局中），
   // handler 例外顯示錯誤並恢復按鈕；重複點擊保護。
-  function guardStart(btn, fn) {
+  function guardStart(btn, fn, busyLabel = '⏳ 開局中…') { // 批次50：結算按鈕共用防連點，文案可換
     if (!btn || btn.disabled) return;
     const original = btn.textContent;
-    btn.disabled = true; btn.textContent = '⏳ 開局中…';
+    btn.disabled = true; btn.textContent = busyLabel;
     const fail = (e) => {
       console.error('[start-match]', e);
       recordError(sessionStorage, String(e?.stack || e));
@@ -3903,7 +3905,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
     })();
 
     // 批次49：Log 依回合分組＋關鍵事件標示（最新回合在上）。
-    const logRows = groupLogByTurn(state.recentLog || []).map((g) =>
+    const logRows = groupLogByTurn(state.logWindow || state.recentLog || []).map((g) => // 批次50 logLine 已防 uid 查名
       `<div class="bf-log-turn" role="separator">${escHtml(g.label)}</div>`
       + g.rows.map((e) => `<div class="bf-log-row${isKeyLogEntry(e) ? ' bf-log-row--key' : ''}">${isKeyLogEntry(e) ? '★ ' : ''}${escHtml(logLine(e, (id) => db.getCard(id)?.nameZh || db.getCard(id)?.name))}</div>`).join('')
     ).join('');
@@ -3967,8 +3969,9 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
           ${ctx.winnerReason ? `<span class="game-over-reason">勝負原因：${escHtml(ctx.winnerReason)}・雙方生命 ${state.players[0].life} : ${state.players[1].life}・第 ${state.turnNumber} 回合</span>` : ''}
           ${ctx.resultSummary ? `<span class="game-over-extra">${escHtml(ctx.resultSummary)}</span>` : ''}
           ${ctx.gameOverExtra ? `<span class="game-over-extra">${escHtml(ctx.gameOverExtra)}</span>` : ''}
-          ${ctx.rematchState === 'local' ? '<button id="rematch-btn" type="button">🔁 再來一場</button>' : ''}
-          ${ctx.mode === 'online' && !ctx.spectator && (ctx.rematchState === 'idle' || !ctx.rematchState) ? '<button id="rematch-btn" type="button">🔁 再戰一場</button>' : ''}
+          ${(() => { const ga = gameOverActions({ mode: ctx.mode, rematchState: ctx.rematchState, canChangeDeck: ctx.canChangeDeck, spectator: ctx.spectator }); return `<span class="game-over-extra game-over-hint">${escHtml(GAME_OVER_HINT)}</span><span class="game-over-primary" data-primary="${ga.primary}"></span>`; })()}
+          ${ctx.rematchState === 'local' ? `<button id="rematch-btn" type="button" class="game-over-btn--primary"${fx?.diff.winnerChanged ? ' autofocus' : ''}>🔁 再來一場</button>` : ''}
+          ${ctx.mode === 'online' && !ctx.spectator && (ctx.rematchState === 'idle' || !ctx.rematchState) ? `<button id="rematch-btn" type="button" class="game-over-btn--primary"${fx?.diff.winnerChanged ? ' autofocus' : ''}>🔁 再戰一場</button>` : ''}
           ${ctx.mode === 'online' && !ctx.spectator && ctx.rematchState === 'waiting' ? '<span class="rematch-status">⏳ 已邀請再戰，等待對手同意（30 秒逾時自動取消）…</span><button id="rematch-decline-btn" type="button">取消邀請</button>' : ''}
           ${ctx.mode === 'online' && !ctx.spectator && ctx.rematchState === 'timeout' ? '<span class="rematch-status">⌛ 再戰邀請逾時（對手未回應），已自動取消。</span><button id="rematch-btn" type="button">再邀請一次</button>' : ''}
           ${ctx.mode === 'online' && !ctx.spectator && ctx.rematchState === 'requested' ? '<span class="rematch-status">🔁 對手邀請再戰一場！</span><button id="rematch-btn" type="button">接受再戰</button><button id="rematch-decline-btn" type="button">婉拒</button>' : ''}
@@ -4003,7 +4006,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
         ${state.recentLog?.some((l) => l.type === 'effect') ? `
           <div class="effect-log">
             ${state.recentLog.filter((l) => l.type === 'effect').slice(-4).map((l) =>
-              `<div>✨ ${escHtml((db.getCard(l.cardId)?.nameZh || db.getCard(l.cardId)?.name) || l.cardId)} 效果：${escHtml(EFFECT_ACTION_LABELS[l.action] || l.action)}${l.target ? ' → ' + escHtml((db.getCard(l.target)?.nameZh || db.getCard(l.target)?.name) || l.target) : ''}${l.count ? ' ×' + l.count : ''}${l.amount ? ' BP' + (l.amount > 0 ? '+' : '') + l.amount : ''}</div>`).join('')}
+              `<div>✨ ${escHtml((db.getCard(l.cardId)?.nameZh || db.getCard(l.cardId)?.name) || l.cardId)} 效果：${escHtml(EFFECT_ACTION_LABELS[l.action] || l.action)}${l.target && !/^u\d+$/.test(l.target) ? ' → ' + escHtml((db.hasCard?.(l.target) ? (db.getCard(l.target)?.nameZh || db.getCard(l.target)?.name) : null) || '') : ''}${l.count ? ' ×' + l.count : ''}${l.amount ? ' BP' + (l.amount > 0 ? '+' : '') + l.amount : ''}</div>`).join('')}
           </div>
         ` : ''}
 
@@ -4171,15 +4174,15 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
     root.querySelectorAll('.rps-btn').forEach((b) => b.addEventListener('click', () => cb.onRps?.(b.dataset.rps)));
     root.querySelector('.coin-btn')?.addEventListener('click', () => cb.onCoinToss?.());
     root.querySelectorAll('.first-choice-btn').forEach((b) => b.addEventListener('click', () => cb.onChooseFirst?.(b.dataset.first)));
-    root.querySelector('#quit-btn-2')?.addEventListener('click', () => cb.onQuit());
+    root.querySelector('#quit-btn-2')?.addEventListener('click', (e) => guardStart(e.currentTarget, () => cb.onQuit(), '⏳ 回選單…')); // 批次50 防連點
     // 批次43：換預組再戰——回選單並捲到單機表單選預組處。
-    root.querySelector('#change-deck-btn')?.addEventListener('click', () => {
+    root.querySelector('#change-deck-btn')?.addEventListener('click', (e) => guardStart(e.currentTarget, () => {
       cb.onQuit();
       setTimeout(() => {
         document.querySelector('#mode-body')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
         document.querySelector('#mode-body select')?.focus?.();
       }, 60);
-    });
+    }, '⏳ 回選單選預組…'));
     root.querySelector('#surrender-btn')?.addEventListener('click', () => {
       // 投降加確認：防誤觸，投降後對手直接獲勝、本場記敗場。
       if (confirm('確定要投降嗎？投降後對手直接獲勝，本場會記錄為敗場。')) {
@@ -4188,7 +4191,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
       }
     });
     root.querySelector('#rematch-btn')?.addEventListener('click', (e) => guardStart(e.currentTarget, () => cb.onRematch?.()));
-    root.querySelector('#rematch-decline-btn')?.addEventListener('click', () => cb.onRematchDecline?.());
+    root.querySelector('#rematch-decline-btn')?.addEventListener('click', (e) => guardStart(e.currentTarget, () => cb.onRematchDecline?.(), '⏳ 處理中…'));
     root.querySelector('#bf-log-btn')?.addEventListener('click', () => { logOpen = !logOpen; renderBoard(); });
     root.querySelector('#bf-log-close')?.addEventListener('click', () => { logOpen = false; renderBoard(); });
     root.querySelector('#bf-menu-btn')?.addEventListener('click', () => { menuOpen = !menuOpen; renderBoard(); });

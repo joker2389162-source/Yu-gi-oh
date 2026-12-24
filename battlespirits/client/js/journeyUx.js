@@ -13,6 +13,7 @@ export const JOURNEY_FRICTIONS = [
   { step: '攻擊', friction: 'Flash 連按兩次不知是誰的時機', fix: '標示你的/對手的 Flash 時機（批次46）' },
   { step: '卡住', friction: '等待狀態無說明、無逃生門', fix: '卡住提示列＋選單逃生門（批次45）' },
   { step: '結算', friction: '不知為何輸贏、再戰要回選單重選', fix: '勝負原因＋戰績變化＋再來一場/換預組（批次43）' },
+  { step: '結算', friction: '結算三顆按鈕同等醒目、連點可能重複開局、鍵盤焦點不在結算區', fix: '再戰主按鈕醒目化＋全按鈕防連點＋出現時焦點移至再戰（批次50）' },
   { step: '觸控', friction: '部分小按鈕熱區不足 44px、提示字太小', fix: '熱區/字體稽核清單守門（批次48）' },
 ];
 
@@ -149,3 +150,17 @@ export function meetsContrast(fg, bg, { large = false } = {}) {
   const ratio = contrastRatio(fg, bg);
   return ratio !== null && ratio >= (large ? 3 : 4.5);
 }
+
+// ---- 批次50：結算→再戰/換預組/回選單流程 ----
+// 依模式決定結算區可用動作與主動作（玩家最常按的那顆），
+// playUI 據此上主按鈕樣式與焦點；線上等待/被邀請時主動作不同。
+export function gameOverActions({ mode = 'local', rematchState = 'local', canChangeDeck = false, spectator = false } = {}) {
+  if (spectator) return { primary: 'quit', actions: ['quit'] };
+  if (mode === 'online') {
+    if (rematchState === 'waiting') return { primary: 'decline', actions: ['decline', 'changeDeck', 'quit'].filter((a) => a !== 'changeDeck' || canChangeDeck) };
+    if (rematchState === 'requested') return { primary: 'rematch', actions: ['rematch', 'decline', 'quit'] };
+    return { primary: 'rematch', actions: ['rematch', ...(canChangeDeck ? ['changeDeck'] : []), 'quit'] };
+  }
+  return { primary: 'rematch', actions: ['rematch', ...(canChangeDeck ? ['changeDeck'] : []), 'quit'] };
+}
+export const GAME_OVER_HINT = '🔁 再來一場用同一組預組立刻重開；想換牌組按「換預組再戰」。';

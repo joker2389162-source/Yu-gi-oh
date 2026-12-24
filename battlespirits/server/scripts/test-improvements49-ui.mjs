@@ -20,10 +20,10 @@ import { Game } from '../../shared/engine/game.js';
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const read = (f) => readFileSync(join(__dirname, '../..', f), 'utf-8');
 let n = 0; const ok = (name) => { n++; console.log('ok -', name); };
-assert.equal(APP_VERSION, 'v51-improvements49');
-assert.match(read('client/sw.js'), /bs-shell-v51/);
+assert.equal(APP_VERSION, 'v52-improvements50');
+assert.match(read('client/sw.js'), /bs-shell-v52/);
 assert.ok(read('client/sw.js').includes('settingsPanel.js'), 'SW 預快取 settingsPanel');
-ok('版本號 v51-improvements49＋SW v51');
+ok('版本號 v52-improvements50＋SW v51');
 
 // 1 開局待決：判定單一來源＋所有自動驅動擋下
 {
@@ -142,7 +142,7 @@ ok('版本號 v51-improvements49＋SW v51');
   assert.ok(logLine({ type: 'mulligan', player: 0 }).includes('開局換牌'));
   assert.ok(logLine({ type: 'rps-tie' }).includes('平手'));
   const ui = read('client/js/playUI.js');
-  assert.ok(ui.includes('groupLogByTurn(state.recentLog') && ui.includes('bf-log-row--key'), 'Log 抽屜接線');
+  assert.ok(ui.includes('groupLogByTurn(state.logWindow || state.recentLog') && ui.includes('bf-log-row--key'), 'Log 抽屜接線');
   const css = read('client/css/style.css');
   assert.ok(css.includes('.bf-log-turn') && css.includes('.bf-log-row--key'), 'Log 分隔/關鍵樣式');
   ok('對戰 Log 回合分隔＋關鍵事件標示');

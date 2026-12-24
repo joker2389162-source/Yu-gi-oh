@@ -11,13 +11,28 @@ export const SETTINGS_GROUPS = [
   ] },
   { id: 'sound', title: '🔊 音效', items: [
     { id: 'muted', label: '音效靜音', kind: 'checkbox' },
+    { id: 'soundVolume', label: '音效音量', kind: 'range', min: 0, max: 100 },
     { id: 'bgm', label: '背景音樂', kind: 'checkbox' },
+    { id: 'bgmVolume', label: '背景音樂音量', kind: 'range', min: 0, max: 100 },
   ] },
   { id: 'hints', title: '💡 提示', items: [
     { id: 'hints', label: '行動提示（每步驟告訴你現在要做什麼）', kind: 'checkbox' },
     { id: 'autoSteps', label: '自動步驟（開始/補核心/抽牌/回復自動推進）', kind: 'checkbox' },
   ] },
 ];
+
+// 批次50：音量鏡像——面板滑桿與頂欄滑桿同一來源（sound.js 設定），
+// 百分比顯示共用此函式，0..1 與 0..100 互轉夾值。
+export function volumePercent(v, fallback = 70) {
+  const n = Number(v);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.round(Math.min(1, Math.max(0, n)) * 100);
+}
+export function percentVolume(pct, fallback = 0.7) {
+  const n = Number(pct);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.min(100, Math.max(0, n)) / 100;
+}
 
 const ANIM_LABELS = { normal: '標準', fast: '快速', off: '關閉' };
 const FONT_LABELS = { small: '小', medium: '中', large: '大' };
@@ -29,8 +44,8 @@ export function settingsSummary(s = {}) {
     `動畫 ${ANIM_LABELS[s.animSpeed] || '標準'}`,
     `字體 ${FONT_LABELS[s.fontSize] || '中'}`,
     `色弱 ${onOff(s.colorblind)}`,
-    `音效 ${s.muted ? '靜音' : '開'}`,
-    `背景音樂 ${onOff(s.bgm)}`,
+    `音效 ${s.muted ? '靜音' : `開 ${volumePercent(s.soundVolume)}%`}`,
+    `背景音樂 ${s.bgm ? `開 ${volumePercent(s.bgmVolume, 35)}%` : '關'}`,
     `行動提示 ${onOff(s.hints !== false)}`,
     `自動步驟 ${onOff(s.autoSteps !== false)}`,
   ].join('・');

@@ -1,6 +1,6 @@
 import { colorBadgesHtml, colorLabels, loadAccessibility } from './accessibility.js';
 
-const TYPE_LABELS = { spirit: 'Spirit', nexus: 'Nexus', magic: 'Magic', ultimate: 'Ultimate', brave: 'Brave' };
+const TYPE_LABELS = { spirit: '精靈 Spirit', nexus: '據點 Nexus', magic: '魔法 Magic', ultimate: '究極 Ultimate', brave: '合體 Brave' }; // 批次50 中文優先
 
 export const KEYWORD_LABELS = {
   blocker: 'Blocker（攔截者）',
@@ -8,6 +8,9 @@ export const KEYWORD_LABELS = {
   flash: 'Flash（瞬間）',
   doubleAttack: 'Double Attack（雙倍傷害）',
   encore: 'Encore（回手牌）',
+  clash: '強制攔截 CLASH（對手必須攔截）',
+  unblockable: '不可攔截', indestructible: '不被破壞',
+  cannotAttack: '不能攻擊', cannotBlock: '不能攔截',
 };
 
 // 顯示用卡名：中文名優先（nameZh 覆寫），日文原名保留在 card.name 供搜尋/判定。

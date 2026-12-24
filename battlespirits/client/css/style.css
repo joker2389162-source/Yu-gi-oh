@@ -2281,3 +2281,24 @@ body.in-battle .onboarding-card { display: none; }
 .settings-summary { margin: 8px 0 0; font-size: .8125rem; color: var(--text-dim); }
 .settings-btn { min-height: 44px; }
 @media (max-width: 640px) { .settings-panel { margin: 8px; } .settings-grid { grid-template-columns: 1fr; } }
+
+/* 批次50：設定面板音量滑桿（熱區 44px、百分比等寬不跳動） */
+.settings-group input[type="range"] { flex: 1; min-width: 120px; min-height: 44px; accent-color: var(--accent); }
+.settings-group label span[id$="-pct"] { min-width: 3.2em; text-align: right; font-variant-numeric: tabular-nums; }
+
+/* 批次50：結算主按鈕醒目化（再戰是玩家最常按的下一步） */
+.battlefield .game-over button.game-over-btn--primary { background: #fff; color: #0b1220; outline: 3px solid #0b1220; outline-offset: 1px; font-size: 17px; padding: 10px 22px; }
+.battlefield .game-over button:disabled { opacity: .55; cursor: wait; }
+.game-over-hint { font-size: 12px; opacity: .85; }
+.game-over-primary { display: none; }
+
+/* 批次50：卡表顯示更多（熱區 44px） */
+.card-load-more-btn { min-height: 44px; padding: 10px 22px; font-size: 15px; font-weight: 700; cursor: pointer; }
+
+/* 批次50 實測摩擦：頂部對手資訊列不被提示橫幅遮（topstack 下移）、
+   ⚙ 核心晶片移到卡右下外側不遮 BP 徽章、BP 徽章層級高於晶片 */
+.bf-opp-summary { z-index: 18; }
+.bf-topstack { top: 44px; }
+.battlefield--portrait .bf-topstack { top: 40px; }
+.battlefield .fc-badges { z-index: 7; }
+.battlefield .fc-core-controls--collapsed { left: auto; right: -10px; transform: none; bottom: -18px; z-index: 5; }

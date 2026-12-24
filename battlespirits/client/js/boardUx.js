@@ -296,6 +296,9 @@ export function boardViewFlags({ viewer, activePlayerIndex, step, pendingAttack 
 //   pendingEffectChoice, pendingBurstHint }
 export function opponentThinking(state, viewer) {
   if (!state || (state.winner !== null && state.winner !== undefined)) return false;
+  // 批次50：開局猜拳/選先後攻/換牌期間不顯示「對手思考中」
+  // （重抽畫面背景跳思考指示會誤導玩家以為 AI 已開始行動）。
+  if (state.pendingFirstPlayer || state.pendingMulligan) return false;
   if (viewer !== 0 && viewer !== 1) return false;
   if (state.pendingEffectChoice) return state.pendingEffectChoice.playerIdx !== viewer;
   if (state.pendingBurstHint && state.pendingBurstHint.ownerIdx === viewer) return false;

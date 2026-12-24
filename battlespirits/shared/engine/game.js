@@ -1777,7 +1777,7 @@ export class Game {
       { target: target.soulCore ? null : target, soul: !!opts.soul });
     for (let i = 0; i < amount; i++) target.cores.push(1);
     this._exhaustOnCoreMove(playerIdx, target);
-    this.log.push({ type: 'attach-core', player: playerIdx, target: targetUid, amount, soul: !!usesSoul });
+    this.log.push({ type: 'attach-core', player: playerIdx, target: targetUid, targetCardId: target.cardId, amount, soul: !!usesSoul }); // 批次50 targetCardId 供 Log 顯示卡名
   }
 
   // ---- 把場上卡片身上的能量移回儲備區（官方規則校正：能量數量是可增可減的
@@ -1802,7 +1802,7 @@ export class Game {
       this._setSoulCoreLocation(p, 'reserve');
     }
     this._exhaustOnCoreMove(playerIdx, source);
-    this.log.push({ type: 'detach-core', player: playerIdx, source: sourceUid, amount, soul: movesSoul });
+    this.log.push({ type: 'detach-core', player: playerIdx, source: sourceUid, sourceCardId: source.cardId, amount, soul: movesSoul });
     this._vanishIfBelowMinLevel(playerIdx, sourceUid);
   }
 
@@ -1834,7 +1834,7 @@ export class Game {
     }
     this._exhaustOnCoreMove(playerIdx, source);
     this._exhaustOnCoreMove(playerIdx, target);
-    this.log.push({ type: 'move-core', player: playerIdx, source: sourceUid, target: targetUid, amount, soul: movesSoul });
+    this.log.push({ type: 'move-core', player: playerIdx, source: sourceUid, sourceCardId: source.cardId, target: targetUid, targetCardId: target.cardId, amount, soul: movesSoul });
     this._vanishIfBelowMinLevel(playerIdx, sourceUid);
   }
 
@@ -1857,7 +1857,7 @@ export class Game {
       if (p.reserve < 1) throw new Error('儲備沒有一般核心可交換（可用「−」直接移回）');
       holder.soulCore = false;
       this._setSoulCoreLocation(p, 'reserve');
-      this.log.push({ type: 'swap-soul-core', player: playerIdx, source: holder.uid, target: null });
+      this.log.push({ type: 'swap-soul-core', player: playerIdx, source: holder.uid, sourceCardId: holder.cardId, target: null });
       return;
     }
     const target = p.field.find((c) => c.uid === targetUid);
@@ -1869,7 +1869,7 @@ export class Game {
     if (holder) holder.soulCore = false;
     target.soulCore = true;
     this._setSoulCoreLocation(p, target.uid);
-    this.log.push({ type: 'swap-soul-core', player: playerIdx, source: holder?.uid || null, target: targetUid });
+    this.log.push({ type: 'swap-soul-core', player: playerIdx, source: holder?.uid || null, sourceCardId: holder?.cardId || null, target: targetUid, targetCardId: target.cardId });
   }
 
   // 官方真實機制「BP/コア」：卡片印刷面上直接記載多階段的「貼滿N個核心時BP
@@ -13519,6 +13519,9 @@ export class Game {
         lastResult: this.pendingFirstPlayer.lastResult,
       } : null,
       recentLog: this.log.slice(-10),
+      // 批次50：Log 抽屜專用較大視窗（recentLog 10 筆只夠音效/摘要，
+      // 抽屜依回合分組時標題常被截斷、看不到前幾回合）。
+      logWindow: this.log.slice(-160),
       // 批次29/30 契約：kind（target/search/optional/chooseEffect/
       // opponentDiscard）、phase（destination/pick/order）、destination/
       // destinations、playerIdx、sourcePlayerIdx、sourceCardId、actionType、

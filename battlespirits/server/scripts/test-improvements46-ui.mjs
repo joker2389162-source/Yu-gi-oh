@@ -9,8 +9,8 @@ import { stuckContext, attackPhaseGuide, costPreview, isStuck }
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const read = (f) => readFileSync(join(__dirname, '../..', f), 'utf-8');
 let n = 0; const ok = (name) => { n++; console.log('ok -', name); };
-assert.equal(APP_VERSION, 'v51-improvements49'); ok('版本號 v51-improvements49');
-assert.match(read('client/sw.js'), /bs-shell-v51/); ok('SW v48');
+assert.equal(APP_VERSION, 'v52-improvements50'); ok('版本號 v52-improvements50');
+assert.match(read('client/sw.js'), /bs-shell-v52/); ok('SW v48');
 
 // 1 線上卡住文案：逃生門含重連、排位提醒；本機維持原逃生門
 {
@@ -70,7 +70,7 @@ assert.match(read('client/sw.js'), /bs-shell-v51/); ok('SW v48');
 {
   const play = read('client/js/playUI.js');
   const css = read('client/css/style.css');
-  assert.ok(play.includes('function guardStart(btn, fn)'), 'guardStart 存在');
+  assert.ok(play.includes('function guardStart(btn, fn, busyLabel'), 'guardStart 存在');
   assert.ok(play.includes("guardStart(e.currentTarget, () => {"), '快速/單機入口有 guard');
   assert.ok(play.includes('開局失敗：'), '開局失敗有錯誤提示');
   assert.ok(play.includes('function startLocalMatchInner'), 'startLocalMatch 防例外包裝');
