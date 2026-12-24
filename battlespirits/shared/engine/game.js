@@ -137,11 +137,32 @@ export class Game {
   }
 
   // 批次41：本機對局續局快照（重新載入後接續）。只序列化純資料欄位；
-  // db/rng 不入快照，afterEffectQueue 的 callback 在自由狀態（無待選/
-  // 無攻擊結算中）本來就是空的，呼叫端只在自由狀態存檔。
+  // db/rng 不入快照。批次42：afterEffectQueue 改資料描述子（finishBurst）
+  // 一併入快照，待選效果/爆發結算中也能存檔續局。
   snapshot() {
     return JSON.parse(JSON.stringify(this, (k, v) =>
-      (k === 'db' || k === 'rng' || k === 'afterEffectQueue' ? undefined : v)));
+      (k === 'db' || k === 'rng' ? undefined : v)));
+  }
+
+  // 批次42：afterEffectQueue 執行器。舊版存函式 closure（不可序列化，
+  // 續局會遺失爆發卡去向）；改描述子 {kind:'finishBurst',...}。
+  _runAfterEffect(item) {
+    if (typeof item === 'function') { item(); return; }
+    if (!item || item.kind !== 'finishBurst') return;
+    const p = this._p(item.playerIdx);
+    const card = this.db.getCard(item.cardId);
+    if (item.summonSelf && ['spirit', 'ultimate', 'brave', 'nexus'].includes(card.type)) {
+      const instance = { uid: nextUid(), cardId: item.cardId, cores: [], summonedTurn: this.turnNumber, exhausted: false, blockedThisTurn: false, attackedThisTurn: false, awakened: false, summonedByEffect: true, summonedFrom: 'burst', summonedStep: this.currentStep, kourinStack: [item.cardId] };
+      const placed = Math.min(this._minCoresRequired(card), p.reserve);
+      this.spendReserve(p, placed, { target: instance });
+      for (let i = 0; i < placed; i++) instance.cores.push(1);
+      p.field.push(instance);
+      this._bumpEvent('summoned', item.playerIdx, 1, item.cardId);
+      this.log.push({ type: 'burst-summon', player: item.playerIdx, cardId: item.cardId, uid: instance.uid });
+      this._fireEffects(item.playerIdx, instance, ['summon', 'summonOrKourin']);
+    } else {
+      p.cardTrash.push(item.cardId);
+    }
   }
 
   static restore(db, snap) {
@@ -150,8 +171,13 @@ export class Game {
     Object.assign(g, snap);
     g.db = db;
     g.rng = Math.random;
-    g.afterEffectQueue = [];
+    g.afterEffectQueue = Array.isArray(g.afterEffectQueue) ? g.afterEffectQueue : [];
     g.effectQueue = Array.isArray(g.effectQueue) ? g.effectQueue : [];
+    // 批次42：Map/Set 快取欄位經 JSON 快照會變普通物件，還原時清掉重建
+    // （_lvCostCache 曾因此在續選結算時崩潰）。
+    delete g._lvCostCache; delete g._lvCostCacheSig;
+    delete g._computingLvBonus;
+    delete g._computingBp;
     // uid 計數器在重新載入後歸零，掃過既有 uid 避免新召喚撞號。
     let maxUid = 0;
     const scan = (v) => {
@@ -164,6 +190,34 @@ export class Game {
     };
     scan(snap.players);
     if (uidCounter <= maxUid) uidCounter = maxUid + 1;
+    // 批次42：待選狀態保存——JSON 快照把 pendingEffectChoice/effectQueue
+    // 裡的 sourceInst/job 複製成獨立物件，還原後必須重新接回場上實例，
+    // 否則選完目標續跑佇列時 job 對不上、sourceInst 變成殭屍副本。
+    const byUid = new Map();
+    for (const pl of g.players) {
+      for (const inst of pl.field || []) byUid.set(inst.uid, inst);
+      for (const inst of pl.soulStateZone || []) byUid.set(inst.uid, inst);
+      for (const inst of pl.burstZone || []) byUid.set(inst.uid, inst);
+      for (const inst of pl.mirageZone || []) byUid.set(inst.uid, inst);
+    }
+    const relink = (holder) => {
+      if (holder?.sourceInst?.uid && byUid.has(holder.sourceInst.uid)) {
+        holder.sourceInst = byUid.get(holder.sourceInst.uid);
+      }
+    };
+    for (const job of g.effectQueue) relink(job);
+    if (g.pendingEffectChoice) {
+      relink(g.pendingEffectChoice);
+      // pending.job 應指向 effectQueue 中同一筆（optional/chooseEffect），
+      // 快照裡是副本；以 sourceCardId+trigger 對回佇列首筆同源 job。
+      if (g.pendingEffectChoice.job) {
+        const match = g.effectQueue.find((j) =>
+          j.sourceInst === g.pendingEffectChoice.sourceInst
+          && j.clause?.trigger === g.pendingEffectChoice.job.clause?.trigger);
+        if (match) g.pendingEffectChoice.job = match;
+        else relink(g.pendingEffectChoice.job);
+      }
+    }
     return g;
   }
 
@@ -6960,7 +7014,7 @@ export class Game {
         this._sweepStandby();
         this._checkGameEnd('life-zero');
         const callbacks = this.afterEffectQueue.splice(0);
-        for (const cb of callbacks) cb();
+        for (const cb of callbacks) this._runAfterEffect(cb);
       }
       // 回呼可能又排入新效果（例如戰鬥破壞觸發）：迭代續跑而非遞迴
       let guard = 0;
@@ -7016,7 +7070,7 @@ export class Game {
           this._sweepStandby();
           this._checkGameEnd('life-zero');
           const callbacks = this.afterEffectQueue.splice(0);
-          for (const cb of callbacks) cb();
+          for (const cb of callbacks) this._runAfterEffect(cb);
         }
       }
     } finally {
@@ -7030,6 +7084,25 @@ export class Game {
     const p = this._p(playerIdx);
     if (action.type === 'discardOwnHand') {
       return p.hand.map((cardId, i) => ({ key: `hand:${i}`, cardId, zone: 'hand', index: i }));
+    }
+    // 批次42：braveDestroy 玩家指定——候選是合體中的 Brave entry 本身
+    // （帶宿主 uid/卡名），不是宿主；舊版引擎自動挑 BP 加成最大者，
+    // 玩家想拆哪張合體卡完全沒得選（own 時甚至可能拆錯自己的）。
+    if (action.type === 'braveDestroy') {
+      const ownerIdx = action.side === 'own' ? playerIdx : oppIdx;
+      const out = [];
+      for (const host of this._p(ownerIdx).field) {
+        for (const b of this._activeBraves(host)) {
+          const bc = this.db.getCard(b.cardId);
+          if (action.costMax != null && bc.cost > action.costMax) continue;
+          out.push({
+            key: `brave:${host.uid}:${b.uid}`, uid: b.uid, hostUid: host.uid,
+            cardId: b.cardId, hostCardId: host.cardId, bp: bc.bp || 0,
+            ownerIdx, label: `${this._cardLabel(b.cardId)}（合體於「${this._cardLabel(host.cardId)}」）`,
+          });
+        }
+      }
+      return out;
     }
     if (action.type === 'trashToHand' || action.type === 'deployFree'
         || action.type === 'exileTrash'
@@ -7110,7 +7183,7 @@ export class Game {
     return pool.map((c) => ({ key: c.uid, uid: c.uid, cardId: c.cardId, bp: this.effectiveBp(c), ownerIdx: sideIdx }));
   }
 
-  static CHOICE_ACTIONS = ['destroy', 'exhaust', 'refresh', 'bounce', 'bottomDeck', 'topDeck', 'bpModify', 'coreRemove', 'unblockable', 'trashToHand', 'summonFree', 'summonPaid', 'discardOwnHand', 'coreToOwnSpirit', 'deployFree', 'coreFromTrash', 'coreFromReserve', 'bpSet', 'forcedAttack', 'effectLoss', 'symbolSet', 'combatLock', 'lifeBlockTarget', 'costUpNamed', 'designateTarget', 'exileTrash'];
+  static CHOICE_ACTIONS = ['destroy', 'exhaust', 'refresh', 'bounce', 'bottomDeck', 'topDeck', 'bpModify', 'coreRemove', 'unblockable', 'trashToHand', 'summonFree', 'summonPaid', 'discardOwnHand', 'coreToOwnSpirit', 'deployFree', 'coreFromTrash', 'coreFromReserve', 'bpSet', 'forcedAttack', 'effectLoss', 'symbolSet', 'combatLock', 'lifeBlockTarget', 'costUpNamed', 'designateTarget', 'exileTrash', 'braveDestroy'];
 
   // 批次29：pendingEffectChoice.kind 分類（UI 契約）：
   //   'target'       既有效果選目標（chooseEffectTarget 逐張選、skip 略過）
@@ -7152,7 +7225,7 @@ export class Game {
       bpModify: 'BP增減', bpSet: 'BP設定', unblockable: '不可攔截',
       clash: '強制攔截', counterAdd: '計數增加', symbolAdd: '符號追加',
       chooseEffect: '選擇效果', forcedAttack: '強制攻擊',
-      effectLoss: '效果失效', combatLock: '攻擊/攔截封鎖',
+      effectLoss: '效果失效', combatLock: '攻擊/攔截封鎖', braveDestroy: '破壞合體卡',
     };
     return labels[action?.type] || action?.type || '效果';
   }
@@ -8145,6 +8218,13 @@ export class Game {
         this._fireEffects(playerIdx, instance, ['summon', 'summonOrKourin']);
         this._afterSummon(playerIdx, instance);
       }
+      return;
+    }
+    // 批次42：braveDestroy 選的是 Brave entry，宿主只作定位、不受影響。
+    if (action.type === 'braveDestroy') {
+      const ownerIdx = candidate.ownerIdx ?? (action.side === 'own' ? playerIdx : oppIdx);
+      const done = this.destroyBraveAlone(ownerIdx, candidate.hostUid, candidate.uid, { reason: 'effect' });
+      logEffect({ target: candidate.cardId, count: done ? 1 : 0 });
       return;
     }
     const ownerIdx = candidate.ownerIdx ?? (action.side === 'opponent' ? oppIdx : playerIdx);
@@ -12300,21 +12380,8 @@ export class Game {
       const filtered = { ...clause, actions: clause.actions.filter((a) => !(a.type === 'summonFree' && a.from === 'self')) };
       this._enqueueClause(playerIdx, pseudo, filtered);
     }
-    const finishBurst = () => {
-    if (summonSelf && ['spirit', 'ultimate', 'brave', 'nexus'].includes(card.type)) {
-      const instance = { uid: nextUid(), cardId: b.cardId, cores: [], summonedTurn: this.turnNumber, exhausted: false, blockedThisTurn: false, attackedThisTurn: false, awakened: false, summonedByEffect: true, summonedFrom: 'burst', summonedStep: this.currentStep, kourinStack: [b.cardId] };
-      const placed = Math.min(this._minCoresRequired(card), p.reserve);
-      this.spendReserve(p, placed, { target: instance });
-      for (let i = 0; i < placed; i++) instance.cores.push(1);
-      p.field.push(instance);
-      this._bumpEvent('summoned', playerIdx, 1, b.cardId);
-      this.log.push({ type: 'burst-summon', player: playerIdx, cardId: b.cardId, uid: instance.uid });
-      this._fireEffects(playerIdx, instance, ['summon', 'summonOrKourin']);
-    } else {
-      p.cardTrash.push(b.cardId);
-    }
-    };
-    this.afterEffectQueue.push(finishBurst);
+    // 批次42：描述子而非 closure，續局快照可保存（見 _runAfterEffect）。
+    this.afterEffectQueue.push({ kind: 'finishBurst', playerIdx, cardId: b.cardId, uid, summonSelf });
     this._processEffects();
     if (this.pendingBurstHint && this.pendingBurstHint.ownerIdx === playerIdx) {
       this.pendingBurstHint.uids = this.pendingBurstHint.uids.filter((u) => u !== uid);

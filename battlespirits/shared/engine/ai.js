@@ -443,7 +443,26 @@ function aiSetBurst(game, playerIdx, diff, rng, actions) {
 // 主要步驟：普通（原行為）/ 簡單（隨機次優）
 // ---------------------------------------------------------------------------
 
-function aiMainStepBasic(game, playerIdx, diff, rng) {
+// 批次42：主要步驟分拍演出——maxPlays 限制本拍實際打出的卡數
+// （召喚/究極/魔法），達上限就回傳並在 actions.moreMain 標記還沒
+// 打完，UI 停頓後再呼叫下一拍，玩家逐張看 AI 召喚而不是整步跳過。
+// 未給 maxPlays 時行為與舊版完全相同（模擬/測試/伺服器 AI）。
+function playLimiter(opts) {
+  const max = opts?.maxPlays;
+  let played = 0;
+  return {
+    get limited() { return max != null; },
+    hit() { return max != null && played >= max; },
+    count(actions) {
+      played++;
+      if (max != null && played >= max) actions.moreMain = true;
+      return max != null && played >= max;
+    },
+  };
+}
+
+function aiMainStepBasic(game, playerIdx, diff, rng, opts = {}) {
+  const limiter = playLimiter(opts);
   const actions = [];
   aiSoulMirageManifest(game, playerIdx, diff, rng, actions);
   const failed = new Set();
@@ -469,6 +488,7 @@ function aiMainStepBasic(game, playerIdx, diff, rng) {
     actions.push({ action: 'play', cardId: choice.cardId });
     aiAutoResolveBurst(game, playerIdx, diff);
     if (game.pendingEffectChoice) return actions;
+    if (limiter.count(actions)) return actions;
   }
 
   guard = 0;
@@ -490,6 +510,8 @@ function aiMainStepBasic(game, playerIdx, diff, rng) {
       game.playCard(playerIdx, choice.handIndex, { sacrificeUids });
       actions.push({ action: 'play-ultimate', cardId: choice.cardId });
       aiAutoResolveBurst(game, playerIdx, diff);
+      if (game.pendingEffectChoice) return actions;
+      if (limiter.count(actions)) return actions;
     } catch {
       failed.add(choice.cardId);
     }
@@ -513,6 +535,7 @@ function aiMainStepBasic(game, playerIdx, diff, rng) {
     }
     actions.push({ action: 'play-magic', cardId: choice.cardId });
     if (game.pendingEffectChoice) return actions;
+    if (limiter.count(actions)) return actions;
   }
 
   aiBraveCombine(game, playerIdx, diff, rng, actions);
@@ -693,6 +716,7 @@ function hardAttachCores(game, playerIdx, actions) {
 
 function aiMainStepHard(game, playerIdx, rng, opts = {}) {
   const actions = [];
+  const limiter = playLimiter(opts);
   const isMain2 = game.currentStep === 'main2';
   aiSoulMirageManifest(game, playerIdx, 'hard', rng, actions);
   if (game.pendingEffectChoice) return actions;
@@ -715,6 +739,7 @@ function aiMainStepHard(game, playerIdx, rng, opts = {}) {
           actions.push({ action: 'play', cardId });
           aiAutoResolveBurst(game, playerIdx, 'hard');
           if (game.pendingEffectChoice) return actions;
+          if (limiter.count(actions)) return actions;
           continue;
         } catch { /* 退回原規劃 */ }
       }
@@ -742,6 +767,7 @@ function aiMainStepHard(game, playerIdx, rng, opts = {}) {
     actions.push({ action: 'play', cardId: nextCardId });
     aiAutoResolveBurst(game, playerIdx, 'hard');
     if (game.pendingEffectChoice) return actions;
+    if (limiter.count(actions)) return actions;
   }
 
   // 究極：犧牲價值明顯低於究極價值時才召
@@ -768,6 +794,8 @@ function aiMainStepHard(game, playerIdx, rng, opts = {}) {
       game.playCard(playerIdx, choice.handIndex, { sacrificeUids });
       actions.push({ action: 'play-ultimate', cardId: choice.cardId });
       aiAutoResolveBurst(game, playerIdx, 'hard');
+      if (game.pendingEffectChoice) return actions;
+      if (limiter.count(actions)) return actions;
     } catch {
       failed.add(choice.cardId);
     }
@@ -836,6 +864,7 @@ function aiMainStepHard(game, playerIdx, rng, opts = {}) {
     }
     actions.push({ action: 'play-magic', cardId: choice.cardId });
     if (game.pendingEffectChoice) return actions;
+    if (limiter.count(actions)) return actions;
   }
 
   aiBraveCombine(game, playerIdx, 'hard', rng, actions);
@@ -871,18 +900,30 @@ function aiMainStepHard(game, playerIdx, rng, opts = {}) {
   return actions;
 }
 
-export function aiRunMainStep(game, playerIdx, difficulty = 'normal') {
+export function aiRunMainStep(game, playerIdx, difficulty = 'normal', beatOpts = null) {
   if (game.winner !== null || game.pendingEffectChoice) return [];
   syncDifficulty(game, playerIdx, difficulty);
   const diff = normalizeDifficulty(difficulty, playerIdx);
   const rng = rngFor(difficulty);
-  if (diff !== 'hard') return aiMainStepBasic(game, playerIdx, diff, rng);
+  if (diff !== 'hard') return aiMainStepBasic(game, playerIdx, diff, rng, beatOpts || {});
   // 批次20 lookahead：只在主要步驟一評估「第一張召喚」候選（main2 不做，
   // 價值低且省效能）；選不出/預算不足時 opts=null，行為與舊 hard 相同。
-  const opts = lookaheadEnabled(difficulty, playerIdx) && game.currentStep === 'main'
-    ? lookaheadMainChoice(game, playerIdx, difficulty)
-    : null;
-  return aiMainStepHard(game, playerIdx, rng, opts || {});
+  // 批次42 分拍：lookahead 只在第一拍算（beatState 記住），後續拍沿用
+  // 規劃方向（forceFirst 已消費、skipSummons 持續），不重算也不翻盤。
+  const beatState = beatOpts?.beatState || null;
+  let opts;
+  if (beatState && beatState.lookaheadDone) {
+    opts = beatState.lookaheadOpts || {};
+  } else {
+    opts = lookaheadEnabled(difficulty, playerIdx) && game.currentStep === 'main'
+      ? lookaheadMainChoice(game, playerIdx, difficulty)
+      : null;
+    if (beatState) {
+      beatState.lookaheadDone = true;
+      beatState.lookaheadOpts = opts ? { skipSummons: !!opts.skipSummons } : {};
+    }
+  }
+  return aiMainStepHard(game, playerIdx, rng, { ...(opts || {}), maxPlays: beatOpts?.maxPlays });
 }
 
 // ---------------------------------------------------------------------------

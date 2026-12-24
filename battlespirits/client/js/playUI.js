@@ -70,12 +70,35 @@ const EFFECT_ACTION_LABELS = {
   coreFromReserve: '儲備核心移動', bpSet: 'BP 設定', forcedAttack: '強制攻擊',
   effectLoss: '失去效果', symbolSet: '符號設定', combatLock: '攻防封鎖',
   lifeBlockTarget: '生命封鎖指定', costUpNamed: '費用修正指定', designateTarget: '指定對象',
-  search: '搜尋選卡', exileTrash: '除外棄牌區卡片', discardOpponentHand: '棄手牌',
+  search: '搜尋選卡', exileTrash: '除外棄牌區卡片', discardOpponentHand: '棄手牌', braveDestroy: '破壞合體卡',
   mill: '牌庫送棄牌區', draw: '抽牌', heal: '回復生命', lifeDamage: '生命傷害',
   coreGain: '獲得核心', coreMove: '移動核心', stand: '回復', rest: '疲勞',
 };
 // 批次30：候選區域標示（棄牌區/對手棄牌區/除外區/手牌…），ownerIdx
 // 與 viewer 不同時標「對手」。
+// 批次42：錯誤訊息玩家語言化。引擎/伺服器錯誤多半已是中文，但偏
+// 術語（「手牌索引無效」「不合法的效果目標」）；顯示前轉成玩家聽得懂
+// 的說法＋下一步提示，未知錯誤保留原文不吞。
+const FRIENDLY_ERRORS = [
+  [/手牌索引無效|找不到.*手牌/, '這張手牌已經不在手上了，請重新點選。'],
+  [/不合法的效果目標/, '這個目標不能選，請換一個符合條件的目標。'],
+  [/目前沒有等待選擇的效果/, '現在沒有需要你選擇的效果。'],
+  [/不是你選擇效果目標的時機|不是你確認效果發動的時機/, '還沒輪到你做這個選擇，請等對手處理完。'],
+  [/現在不是你的回合/, '還沒輪到你的回合。'],
+  [/現在不是主要步驟/, '現在不是主要步驟，這個動作要在主要步驟做。'],
+  [/攻擊結算中|攻擊尚未結算/, '攻擊還在結算中，請先處理完這次攻擊。'],
+  [/目前不是 Flash 時機|現在不是你的 Flash 優先權/, '現在不是你使用 Flash 的時機。'],
+  [/儲備核心不足|核心不足/, '核心不夠支付這個費用，可以先從場上卡片移回核心到儲備。'],
+  [/找不到場上目標卡片|找不到該爆發卡/, '這張卡已經不在場上了，請重新點選。'],
+  [/對局已經結束/, '這場對局已經結束了。'],
+  [/玩家編號錯誤/, '操作身分不正確，請重新整理頁面再試。'],
+  [/訊息格式錯誤/, '訊息格式不正確，請重新輸入。'],
+];
+export function friendlyError(err) {
+  const msg = String(err?.message || err || '發生未知錯誤');
+  for (const [re, text] of FRIENDLY_ERRORS) if (re.test(msg)) return text;
+  return msg;
+}
 function effectZoneLabel(c, viewer) {
   const opp = c.ownerIdx != null && c.ownerIdx !== viewer;
   switch (c.zone) {
@@ -459,16 +482,27 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
   }
 
   function saveLocalResume(lm) {
-    if (!lm || lm.mode !== 'pve' || lm.daily || lm.story || lm.tournament || lm.coop || lm.chapter2) return;
+    // 批次42：續局擴充——故事/每日/限時活動也可續（meta 一併存，
+    // 還原時以原模式重開再換上快照，通關/連勝判定不丟）；
+    // 待選狀態（效果選擇/爆發窗口/猜拳/重抽/攻擊結算中）也可存，
+    // 引擎快照已可序列化待選與爆發結算描述子（見 game.snapshot）。
+    // 錦標賽/合作/第二章固定情境仍不存（賽程狀態在別處）。
+    if (!lm || lm.mode !== 'pve' || lm.tournament || lm.coop || lm.chapter2) return;
     const g = lm.game;
     if (g.winner !== null) { clearLocalResume(); return; }
-    if (g.pendingAttack || g.pendingEffectChoice || g.pendingBurstHint
-      || g.pendingFirstPlayer || g.pendingMulligan) return; // 只存自由狀態
     try {
       localStorage.setItem(LOCAL_RESUME_KEY, JSON.stringify({
         deckAId: lm.deckIds?.[0], deckBId: lm.deckIds?.[1],
         deckAName: lm.deckNames?.[0], deckBName: lm.deckNames?.[1],
         aiDifficulty: lm.aiDifficulty, turnNumber: g.turnNumber,
+        recordMode: lm.recordMode, tutorial: !!lm.tutorial,
+        story: lm.story || null, daily: lm.daily || null,
+        weekly: lm.weekly || null,
+        pendingLabel: g.pendingEffectChoice ? '效果選擇中'
+          : g.pendingAttack ? '攻擊結算中'
+            : g.pendingBurstHint ? '爆發可發動'
+              : g.pendingFirstPlayer ? '決定先後攻中'
+                : g.pendingMulligan ? '重抽決定中' : null,
         savedAt: Date.now(), game: g.snapshot(),
       }));
     } catch { /* 容量不足等情況忽略，續局是加分不是必要 */ }
@@ -509,7 +543,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
           <span class="hint-small">想自己選預組/難度，往下捲到「🤖 單機對電腦」表單即可。</span>
         </div>
         ${loadLocalResume() ? `<div class="quick-start resume-start" aria-label="繼續上一場">
-          <button id="resume-local-btn" type="button">▶️ 繼續上一場對電腦（第 ${loadLocalResume().turnNumber || '?'} 回合・${escHtml(loadLocalResume().deckAName || '')} vs ${escHtml(loadLocalResume().deckBName || '')}）</button>
+          <button id="resume-local-btn" type="button">▶️ 繼續上一場${loadLocalResume().story ? '故事' : loadLocalResume().daily ? '每日挑戰' : loadLocalResume().weekly ? '限時活動' : '對電腦'}（第 ${loadLocalResume().turnNumber || '?'} 回合・${escHtml(loadLocalResume().deckAName || '')} vs ${escHtml(loadLocalResume().deckBName || '')}${loadLocalResume().pendingLabel ? `・${escHtml(loadLocalResume().pendingLabel)}` : ''}）</button>
           <button id="resume-discard-btn" type="button">捨棄這場</button>
           <span class="hint-small">重新載入頁面後本機對局會保留在這裡；捨棄後無法復原。</span>
         </div>` : ''}
@@ -580,11 +614,21 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
         clearLocalResume();
         return alert('上一場的牌組已不存在或快照損壞，已清除續局記錄，請重新開始。');
       }
-      startLocalMatch({ mode: 'pve', deckA, deckB, aiIndex: 1,
-        aiDifficulty: snap.aiDifficulty || 'normal', tutorial: false });
+      startLocalMatch({ mode: 'pve', recordMode: snap.recordMode || 'pve',
+        deckA, deckB, aiIndex: 1,
+        aiDifficulty: snap.aiDifficulty || 'normal',
+        tutorial: !!snap.tutorial,
+        story: snap.story || null, daily: snap.daily || null,
+        weekly: snap.weekly || null });
       match.game = restored;
       fxReset();
-      if (restored.activePlayerIndex === 1 && restored.winner === null) runAiUntilBlocked();
+      // 待選/攻擊結算中還原：先讓玩家處理待選；AI 優先權的 Flash
+      // 窗口由 driveAiFlash 續跑，AI 回合自由狀態才整段驅動。
+      if (!restored.pendingEffectChoice && restored.winner === null) {
+        if (restored.pendingAttack) driveAiFlash();
+        if (restored.activePlayerIndex === 1 && !restored.pendingAttack
+          && !restored.pendingEffectChoice) runAiUntilBlocked();
+      }
       renderBoard();
     });
     root.querySelector('#tutorial-match-btn').onclick = () => startTutorialMatch();
@@ -1669,8 +1713,21 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
       aiRunCoreStep(g, lm.aiIndex);
       g.nextStep();
     } else if (g.currentStep === 'main' || g.currentStep === 'main2') {
-      aiRunMainStep(g, lm.aiIndex, aiDiffArg(lm));
-      g.nextStep();
+      // 批次42：主要步驟分拍——每拍只打一張（召喚/究極/魔法），
+      // render 後停頓讓玩家逐張看；moreMain 時不推進步驟，下一拍續打。
+      // 動畫關閉（beatMs=0 同步跑完）時不限制，一次打完。
+      const beatKey = `${g.turnCounter}:${g.currentStep}`;
+      if (!lm.aiMainBeat || lm.aiMainBeat.key !== beatKey) {
+        lm.aiMainBeat = { key: beatKey, state: {} };
+      }
+      const actions = aiRunMainStep(g, lm.aiIndex, aiDiffArg(lm),
+        aiBeatMs() ? { maxPlays: 1, beatState: lm.aiMainBeat.state } : null);
+      captureLocalReplayFrame(lm);
+      if (actions.moreMain && g.winner === null && !g.pendingEffectChoice) {
+        return true; // 還沒打完，停頓後下一拍
+      }
+      lm.aiMainBeat = null;
+      if (!g.pendingEffectChoice) g.nextStep();
     } else if (g.currentStep === 'attack') {
       const pick = aiPickAttacker(g, lm.aiIndex, aiDiffArg(lm));
       if (!pick) {
@@ -2019,7 +2076,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
         try {
           g.playCard(viewer, handIndex, { paySources });
         } catch (e) {
-          return alert(e.message);
+          return alert(friendlyError(e));
         }
         // 引導教學事件（批次22）：場上卡＝召喚、攻擊中打魔法＝用 Flash。
         if (guidedUi && viewer === 0) {
@@ -2031,7 +2088,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
         renderBoard();
       },
       onPlayFromZone: (zone, index) => {
-        try { g.playCardFromZone(viewer, zone, index); } catch (e) { return alert(e.message); }
+        try { g.playCardFromZone(viewer, zone, index); } catch (e) { return alert(friendlyError(e)); }
         if (lm.mode === 'pve' && g.activePlayerIndex === lm.aiIndex && !g.pendingAttack) runAiUntilBlocked();
         renderBoard();
       },
@@ -2039,7 +2096,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
         try {
           g.setBurst(viewer, handIndex);
         } catch (e) {
-          return alert(e.message);
+          return alert(friendlyError(e));
         }
         renderBoard();
       },
@@ -2047,35 +2104,35 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
         try {
           g.attachCore(viewer, uid);
         } catch (e) {
-          return alert(e.message);
+          return alert(friendlyError(e));
         }
         if (guidedUi && viewer === 0) guidedUi.notify('attach-core');
         renderBoard();
       },
       // 批次27：核心自由移動（主要步驟）＋魂核心交換。
       onDetachCore: (uid) => {
-        try { g.detachCore(viewer, uid); } catch (e) { return alert(e.message); }
+        try { g.detachCore(viewer, uid); } catch (e) { return alert(friendlyError(e)); }
         if (guidedUi && viewer === 0) guidedUi.notify('core-move');
         renderBoard();
       },
       onMoveCore: (sourceUid, targetUid) => {
-        try { g.moveCoreBetweenField(viewer, sourceUid, targetUid); } catch (e) { return alert(e.message); }
+        try { g.moveCoreBetweenField(viewer, sourceUid, targetUid); } catch (e) { return alert(friendlyError(e)); }
         if (guidedUi && viewer === 0) guidedUi.notify('core-move');
         renderBoard();
       },
       onSwapSoulCore: (targetUid) => {
-        try { g.swapSoulCore(viewer, targetUid); } catch (e) { return alert(e.message); }
+        try { g.swapSoulCore(viewer, targetUid); } catch (e) { return alert(friendlyError(e)); }
         if (guidedUi && viewer === 0) guidedUi.notify('soul-swap');
         renderBoard();
       },
       // 批次28：魂核心當一般核心增減數量（不只等量交換）。
       onAttachSoulCore: (uid) => {
-        try { g.attachCore(viewer, uid, 1, { soul: true }); } catch (e) { return alert(e.message); }
+        try { g.attachCore(viewer, uid, 1, { soul: true }); } catch (e) { return alert(friendlyError(e)); }
         if (guidedUi && viewer === 0) guidedUi.notify('soul-swap');
         renderBoard();
       },
       onDetachSoulCore: (uid) => {
-        try { g.detachCore(viewer, uid, 1, { soul: true }); } catch (e) { return alert(e.message); }
+        try { g.detachCore(viewer, uid, 1, { soul: true }); } catch (e) { return alert(friendlyError(e)); }
         if (guidedUi && viewer === 0) guidedUi.notify('soul-swap');
         renderBoard();
       },
@@ -2099,7 +2156,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
         try {
           g.separateBrave(viewer, hostUid, braveCardId);
         } catch (e) {
-          return alert(e.message);
+          return alert(friendlyError(e));
         }
         renderBoard();
       },
@@ -2113,7 +2170,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
           const sourceUid = selectionMode.sourceUid;
           selectionMode = null;
           if (sourceUid !== uid) {
-            try { g.moveCoreBetweenField(viewer, sourceUid, uid); } catch (e) { return alert(e.message); }
+            try { g.moveCoreBetweenField(viewer, sourceUid, uid); } catch (e) { return alert(friendlyError(e)); }
             if (guidedUi && viewer === 0) guidedUi.notify('core-move');
           }
           renderBoard();
@@ -2123,14 +2180,14 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
           try {
             g.kourinFromSoul(viewer, soulUid, uid);
           } catch (e) {
-            return alert(e.message);
+            return alert(friendlyError(e));
           }
           renderBoard();
         } else if (selectionMode.type === 'kourin') {
           try {
             g.kourinPlace(viewer, selectionMode.handIndex, uid);
           } catch (e) {
-            return alert(e.message);
+            return alert(friendlyError(e));
           }
           selectionMode = null;
           renderBoard();
@@ -2138,7 +2195,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
           try {
             g.playCard(viewer, selectionMode.handIndex, { braveTargetUid: uid });
           } catch (e) {
-            return alert(e.message);
+            return alert(friendlyError(e));
           }
           selectionMode = null;
           renderBoard();
@@ -2146,7 +2203,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
           try {
             g.combineBrave(viewer, selectionMode.braveUid, uid);
           } catch (e) {
-            return alert(e.message);
+            return alert(friendlyError(e));
           }
           selectionMode = null;
           renderBoard();
@@ -2162,7 +2219,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
         try {
           g.playCard(viewer, selectionMode.handIndex, { sacrificeUids: selectionMode.chosen });
         } catch (e) {
-          return alert(e.message);
+          return alert(friendlyError(e));
         }
         selectionMode = null;
         if (guidedUi && viewer === 0) guidedUi.notify('summon');
@@ -2176,7 +2233,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
         try {
           g.declareAttack(viewer, uid, designatedUid || null);
         } catch (e) {
-          return alert(e.message);
+          return alert(friendlyError(e));
         }
         if (guidedUi && viewer === 0) guidedUi.notify('attack');
         if (lm.mode === 'pve' && !g.pendingEffectChoice) driveAiFlash();
@@ -2187,7 +2244,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
         try {
           g.declareBlock(defIdx, uid || null);
         } catch (e) {
-          return alert(e.message);
+          return alert(friendlyError(e));
         }
         if (guidedUi && defIdx === 0) guidedUi.notify('block-decision');
         driveAiFlash();
@@ -2198,7 +2255,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
         try {
           g.kourinFromSoul(viewer, soulUid, targetUid);
         } catch (e) {
-          return alert(e.message);
+          return alert(friendlyError(e));
         }
         renderBoard();
       },
@@ -2206,7 +2263,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
         try {
           g.summonFromSoul(viewer, soulUid);
         } catch (e) {
-          return alert(e.message);
+          return alert(friendlyError(e));
         }
         renderBoard();
       },
@@ -2214,7 +2271,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
         try {
           g.setMirage(viewer, handIndex);
         } catch (e) {
-          return alert(e.message);
+          return alert(friendlyError(e));
         }
         renderBoard();
       },
@@ -2222,7 +2279,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
         try {
           g.manifestSummon(viewer, handIndex);
         } catch (e) {
-          return alert(e.message);
+          return alert(friendlyError(e));
         }
         renderBoard();
       },
@@ -2230,7 +2287,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
         try {
           g.passFlash(viewer);
         } catch (e) {
-          return alert(e.message);
+          return alert(friendlyError(e));
         }
         if (guidedUi && viewer === 0) guidedUi.notify('flash-pass');
         driveAiFlash();
@@ -2242,7 +2299,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
         try {
           g.activateBurst(g.pendingBurstHint.ownerIdx, uid);
         } catch (e) {
-          return alert(e.message);
+          return alert(friendlyError(e));
         }
         if (lm.mode === 'pve' && !g.pendingEffectChoice && g.activePlayerIndex === lm.aiIndex && !g.pendingAttack) runAiUntilBlocked();
         renderBoard();
@@ -2254,7 +2311,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
         try {
           g.chooseEffectTarget(ownerIdx, targetKey);
         } catch (e) {
-          return alert(e.message);
+          return alert(friendlyError(e));
         }
         continueAfterEffectChoice();
         renderBoard();
@@ -2264,7 +2321,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
         try {
           g.skipEffectChoice(ownerIdx);
         } catch (e) {
-          return alert(e.message);
+          return alert(friendlyError(e));
         }
         continueAfterEffectChoice();
         renderBoard();
@@ -2279,14 +2336,14 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
           }
           g.resolveOptionalChoice(ownerIdx, !!accept);
         } catch (e) {
-          return alert(e.message);
+          return alert(friendlyError(e));
         }
         continueAfterEffectChoice();
         renderBoard();
       },
       onResolveSoulChoice: (accept) => {
         try { g.resolveSoulChoice(g.pendingSoulChoice?.playerIdx ?? viewer, !!accept); }
-        catch (e) { return alert(e.message); }
+        catch (e) { return alert(friendlyError(e)); }
         if (lm.mode === 'pve' && g.activePlayerIndex === lm.aiIndex && !g.pendingAttack) runAiUntilBlocked();
         renderBoard();
       },
@@ -2296,7 +2353,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
         renderBoard();
       },
       onMulligan: (redraw) => {
-        try { g.mulliganDecision(g.mulliganPlayerIdx, redraw); } catch (e) { return alert(e.message); }
+        try { g.mulliganDecision(g.mulliganPlayerIdx, redraw); } catch (e) { return alert(friendlyError(e)); }
         // PvE：接著 AI 決定重抽（官方順序先攻→後攻，AI 為後攻）
         if (lm.mode === 'pve' && g.pendingMulligan && g.mulliganPlayerIdx === lm.aiIndex) {
           g.mulliganDecision(lm.aiIndex, aiShouldMulligan(g, lm.aiIndex, aiDiffArg(lm)));
@@ -2319,7 +2376,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
           if (lm.mode === 'pve' && g.pendingMulligan && g.mulliganPlayerIdx === lm.aiIndex) {
             g.mulliganDecision(lm.aiIndex, aiShouldMulligan(g, lm.aiIndex, aiDiffArg(lm)));
           }
-        } catch (e) { return alert(e.message); }
+        } catch (e) { return alert(friendlyError(e)); }
         renderBoard();
       },
       onCoinToss: () => {
@@ -2332,7 +2389,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
           if (lm.mode === 'pve' && g.pendingMulligan && g.mulliganPlayerIdx === lm.aiIndex) {
             g.mulliganDecision(lm.aiIndex, aiShouldMulligan(g, lm.aiIndex, aiDiffArg(lm)));
           }
-        } catch (e) { return alert(e.message); }
+        } catch (e) { return alert(friendlyError(e)); }
         renderBoard();
       },
       onChooseFirst: (first) => {
@@ -2342,7 +2399,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
           if (lm.mode === 'pve' && g.pendingMulligan && g.mulliganPlayerIdx === lm.aiIndex) {
             g.mulliganDecision(lm.aiIndex, aiShouldMulligan(g, lm.aiIndex, aiDiffArg(lm)));
           }
-        } catch (e) { return alert(e.message); }
+        } catch (e) { return alert(friendlyError(e)); }
         renderBoard();
       },
       onNextStep: () => {
@@ -2367,7 +2424,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
         try {
           g.surrender(viewer);
         } catch (e) {
-          return alert(e.message);
+          return alert(friendlyError(e));
         }
         lm.surrenderedBy = viewer;
         selectionMode = null;
@@ -3463,7 +3520,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
       const soulLabel = soulCoreStatusLabel(p.soulCoreLocation || (p.soulCoreInReserve === false ? 'field' : 'reserve'), holderName);
       return `
       <div class="bf-zone bf-reserve" title="可用核心 Reserve：出牌從這裡付；主要步驟可自由搬核心升降 Lv">
-        <span class="bf-label">Reserve 可用核心</span>
+        <span class="bf-label">可用核心</span>
         <span class="bf-reserve-row">
           <span class="bf-core-crystal"><strong>${p.reserve}</strong></span>
           <span class="bf-soul-core${p.soulCoreLocation === 'reserve' ? '' : ' bf-soul-core--used'}" title="${escHtml(soulLabel)}"></span>
@@ -3475,12 +3532,12 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
     };
     const lifeHtml = (p, owner) => `
       <div class="bf-zone bf-life" title="生命 Life（被打掉就輸）">
-        <span class="bf-label">${ctx.playerNames ? `${escHtml(playerName(owner === 'me' ? ctx.viewer : (ctx.viewer === 0 ? 1 : 0)))}・` : ''}Life 生命 <strong class="${fx && fx.diff.lifeDelta[owner === 'me' ? ctx.viewer : (ctx.viewer === 0 ? 1 : 0)] < 0 ? 'life-value--hit' : ''}">${p.life}</strong></span>
+        <span class="bf-label">${ctx.playerNames ? `${escHtml(playerName(owner === 'me' ? ctx.viewer : (ctx.viewer === 0 ? 1 : 0)))}・` : ''}生命 <strong class="${fx && fx.diff.lifeDelta[owner === 'me' ? ctx.viewer : (ctx.viewer === 0 ? 1 : 0)] < 0 ? 'life-value--hit' : ''}">${p.life}</strong></span>
         ${crystalsHtml(p, owner)}
       </div>`;
     const deckTrashHtml = (p, owner) => `
-      <div class="bf-zone bf-deck" title="牌庫 Deck"><span class="bf-label">Deck 牌庫</span><strong>🂠 ${p.deckCount}</strong></div>
-      <div class="bf-zone bf-trash" title="棄牌區 Trash（付掉核心 ◆ 數）"><span class="bf-label">Trash 棄牌</span><strong>${p.cardTrash?.length ?? 0}</strong><span class="bf-sub">◆付掉 ${p.coreTrash}</span><button type="button" class="trash-view-btn" data-owner="${owner}">看內容</button></div>
+      <div class="bf-zone bf-deck" title="牌庫"><span class="bf-label">牌庫</span><strong>🂠 ${p.deckCount}</strong></div>
+      <div class="bf-zone bf-trash" title="棄牌區（付掉核心 ◆ 數）"><span class="bf-label">棄牌區</span><strong>${p.cardTrash?.length ?? 0}</strong><span class="bf-sub">◆付掉 ${p.coreTrash}</span><button type="button" class="trash-view-btn" data-owner="${owner}">看內容</button></div>
       <div class="bf-zone bf-opphand" title="${owner === 'opp' ? '對手手牌' : '你的手牌'}"><span class="bf-label">手牌</span><strong>${p.handCount ?? p.hand.length}</strong></div>`;
 
     // 觀戰者的 pendingBurstHint 已遮蔽（只有 ownerIdx/count），不顯示發動面板。
@@ -3623,7 +3680,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
       // kind === 'target'（既有行為；無 kind 的舊狀態也走這裡）
       return `<div class="effect-choice-box" role="dialog" aria-label="效果目標選擇">
             <p>✨ 「${escHtml(sourceName)}」效果（${escHtml(actionLabel)}）：點一個目標（還需選 ${remaining} 個）</p>
-            ${candidates.map((c) => `<button type="button" class="effect-choice-btn" data-key="${escHtml(c.key)}">${c.ownerIdx != null ? (c.ownerIdx === ctx.viewer ? '自己・' : '對手・') : ''}${escHtml((db.getCard(c.cardId)?.nameZh || db.getCard(c.cardId)?.name) || c.cardId || c.key)}${c.bp != null ? `（BP ${c.bp}）` : ''}${c.cores != null ? ` ◆${c.cores}` : ''}${c.exhausted ? ' 疲勞中' : ''}${effectZoneLabel(c, ctx.viewer)}</button>`).join('')}
+            ${candidates.map((c) => `<button type="button" class="effect-choice-btn" data-key="${escHtml(c.key)}">${c.ownerIdx != null ? (c.ownerIdx === ctx.viewer ? '自己・' : '對手・') : ''}${escHtml((db.getCard(c.cardId)?.nameZh || db.getCard(c.cardId)?.name) || c.cardId || c.key)}${c.hostCardId ? `（合體於「${escHtml(db.getCard(c.hostCardId)?.nameZh || db.getCard(c.hostCardId)?.name || c.hostCardId)}」）` : ''}${c.bp != null ? `（BP ${c.bp}）` : ''}${c.cores != null ? ` ◆${c.cores}` : ''}${c.exhausted ? ' 疲勞中' : ''}${effectZoneLabel(c, ctx.viewer)}</button>`).join('')}
             ${pending.optional ? '<button type="button" id="skip-effect-btn">不發動這個效果</button>' : ''}
           </div>`;
     })();
@@ -3645,7 +3702,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
         <div class="bf-corner bf-corner--tl">${deckTrashHtml(opp, 'opp')}</div>
         <div class="bf-corner bf-corner--tr">${reserveHtml(opp, 'opp')}${lifeHtml(opp, 'opp')}</div>
         <div class="bf-corner bf-corner--bl">
-          <button type="button" id="bf-log-btn" class="bf-log-btn">Log 紀錄</button>
+          <button type="button" id="bf-log-btn" class="bf-log-btn">對局紀錄</button>
           ${lifeHtml(me, 'me')}${reserveHtml(me, 'me')}
         </div>
         <div class="bf-corner bf-corner--br">${deckTrashHtml(me, 'me')}</div>

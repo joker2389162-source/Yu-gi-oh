@@ -396,8 +396,8 @@ export function describeLogEntry(entry, { nameOf = (id) => id, uidName = () => n
     case 'kourin': return `${pre}煌臨 ${card(entry.cardId)} → ${byUid(entry.targetUid)}`;
     case 'soul-kourin': return `${pre}魂狀態煌臨 ${card(entry.cardId)}`;
     case 'soul-summon': return `${pre}魂狀態再召喚 ${card(entry.cardId)}`;
-    case 'set-mirage': return `${pre}設置ミラージュ ${card(entry.cardId)}`;
-    case 'manifest': return `${pre}顕現召喚 ${card(entry.cardId)}`;
+    case 'set-mirage': return `${pre}設置幻影 ${card(entry.cardId)}`;
+    case 'manifest': return `${pre}顯現召喚 ${card(entry.cardId)}`;
     case 'awaken': return `${pre}轉醒：${card(entry.fromId)} → ${card(entry.toId)}`;
     case 'brave-combine': return `${pre}Brave 合體 ${card(entry.cardId)} → ${byUid(entry.hostUid)}`;
     case 'brave-separate':

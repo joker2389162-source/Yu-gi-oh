@@ -64,7 +64,7 @@ const ok = (name) => { passed++; console.log('ok -', name); };
     'bf-half--opp', 'bf-half--me', 'bf-emblem', 'bf-fan', 'hand-sheet', 'bf-log-drawer',
     'bf-rotate-overlay', '請把手機轉成橫式', 'chat-drawer', 'bf-next', 'bf-menu-btn',
     "classList.add('in-battle')", "classList.remove('in-battle')",
-    'Reserve 可用核心', 'Life 生命', 'Deck 牌庫', 'Trash 棄牌', 'Log 紀錄']) {
+    '可用核心', '生命 <strong', '牌庫</span>', '棄牌區</span>', '對局紀錄']) {
     assert.ok(play.includes(kw), `playUI 缺 ${kw}`);
   }
   // 手牌不再每張掛大按鈕面板：操作按鈕只在 hand-sheet 產生
