@@ -909,7 +909,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
         document.querySelector('.turn-banner-fx')?.remove();
         const el = document.createElement('div');
         el.className = `turn-banner-fx ${banner.plan.className}`;
-        el.setAttribute('role', 'status');
+        el.setAttribute('role', 'status'); el.setAttribute('aria-live', 'polite'); // 批次98 無障礙：回合橫幅播報
         el.innerHTML = `<strong>${escHtml(banner.plan.title)}</strong><span>${escHtml(banner.plan.subtitle)}</span>`;
         document.body.appendChild(el);
         setTimeout(() => el.remove(), reduced ? 700 : banner.plan.durationMs);
@@ -2719,7 +2719,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
     if (flashResultHoldTimer) clearTimeout(flashResultHoldTimer);
     const el = document.createElement('div');
     el.className = plan.className;
-    el.setAttribute('role', 'status');
+    el.setAttribute('role', 'status'); el.setAttribute('aria-live', 'polite'); // 批次98 無障礙：結算摘要播報
     el.innerHTML = `<span>${escHtml(plan.text)}</span><button type="button">繼續</button>`;
     el.querySelector('button').onclick = () => { el.remove(); flashResultHoldEl = null; };
     document.body.appendChild(el);
@@ -2756,6 +2756,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
     if (aiWatchdogStarted || typeof setInterval === 'undefined') return;
     aiWatchdogStarted = true;
     setInterval(() => {
+      if (typeof document !== 'undefined' && document.hidden) return; // 批次98：背景不驅動 AI，回前景看門狗接手
       const lm = match;
       if (!lm || lm.kind !== 'local') return;
       const g = lm.game;

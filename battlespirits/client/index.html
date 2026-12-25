@@ -2,7 +2,7 @@
 <html lang="zh-Hant">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" /> <!-- 批次98：viewport-fit=cover 讓 safe-area-inset 在瀏海機/PWA 真正生效，手牌不被切 -->
   <title>Battle Spirits 線上卡牌遊戲</title>
   <link rel="stylesheet" href="css/style.css" />
   <!-- 首屏加速（批次8＋16）：modulepreload 只留首屏（卡片資料庫分頁）
@@ -42,6 +42,7 @@
   <link rel="apple-touch-icon" href="icons/icon-192.png" />
 </head>
 <body>
+  <a class="skip-link" href="#main-content">跳到主要內容</a>
   <header class="topbar">
     <div class="brand">
       <span class="logo">戰</span>
@@ -223,7 +224,7 @@
     <div id="banlist-root"><p class="hint-small">載入禁限表中…</p></div>
   </section>
 
-  <main>
+  <main id="main-content" tabindex="-1">
     <section id="tab-cards" class="tab-panel active"></section>
     <section id="tab-deck" class="tab-panel"></section>
     <section id="tab-play" class="tab-panel"></section>

@@ -43,13 +43,13 @@ export const POINTER_NONE_DECORATIVE = [
   '.fx-destroy-label', // 破壞標籤（唯讀文字，批次87）
   '.fc-enter-ring', // 登場光圈（唯讀動畫，批次87）
   '.fc-enter-label', // 登場標籤（唯讀文字，批次87）
+  '.bf-avatar', // 上下中央頭像框（唯讀名字/生命，批次97；批次98複查補登記）
   '.opp-effect-corner', // 對方發動段落角落貼（唯讀，批次93）
   '.battlefield .bf-step-rail', // 步驟列常駐高亮（唯讀，批次93）
   '.bf-opp-count-chip', // 對手隻數標示（唯讀文字，批次87）
   '.bf-opp-handbacks', // 對手手牌卡背列（唯讀裝飾，批次91）
   '.battlefield--portrait .bf-trash .trash-view-btn', // 棄牌看內容裝飾 span（批次91）
   '.battlefield .field-card .fc-core-pips', // 卡圖上晶核逐顆（唯讀，批次91）
-  '.bf-avatar', // 上下中央頭像框（唯讀 role="img"，不擋操作，批次97）
 ];
 
 // 解析 CSS（去註解、攤平 @media 內容）成 [{selectors:[...], body}]。

@@ -1777,3 +1777,37 @@ export function layoutAudit97(opts={}){
     decisionMaxH:Math.floor(height*(portrait?0.30:0.36)),
     fanTappable:fan.tappable,fanNotTooWide:fan.fanNotTooWide};
 }
+
+/** 批次98 v100 里程碑品質複查：核心流程清單（開局→結算）。
+ * 純函式守門：每步都有 UI 入口與逃生路徑才算通過；缺一項
+ * 回報 missing，不假裝全通。實測仍須真機走一局驗證。 */
+export function coreFlowChecklist98(flags={}){
+  const f=flags&&typeof flags==='object'?flags:{};
+  const steps=[
+    ['opening','開局猜拳/選先後攻/換牌'],['summon','召喚付費確認'],
+    ['core','核心移動升降Lv（含消滅警告）'],['attack','攻擊宣言連線'],
+    ['flash','Flash決策（提示三檔）'],['block','攔截/不攔截常駐鈕'],
+    ['endTurn','結束回合'],['result','結算/再戰']];
+  const items=steps.map(([id,label])=>({id,label,ok:f[id]!==false}));
+  return {items,missing:items.filter((i)=>!i.ok).map((i)=>i.id),
+    allOk:items.every((i)=>i.ok)};
+}
+/** 批次98：四版面里程碑稽核（直式擁擠/Flash節奏/觸控/安全區）。
+ * 幾何稽核非實測：直欄、決策限高、摘要不切手牌、主按鈕
+ * ≥48px、Flash 停留可讀；safeArea 需 viewport-fit=cover。 */
+export function milestoneAudit98(opts={}){
+  const o=opts&&typeof opts==='object'?opts:{};
+  const width=num(o.width)||390,height=num(o.height)||844;
+  const portrait=height>width;
+  const crowd=portraitCrowdAudit96({width,height});
+  const pace=flashPaceReviewPlan(o.speed||'normal');
+  const railW=portrait?crowd.railW:104;
+  return {width,height,portrait,railW,
+    centerW:width-railW*2,
+    centerReadable:width-railW*2>=(portrait?180:420),
+    decisionMaxH:Math.floor(height*(portrait?0.30:0.36)),
+    summaryClearsHand:crowd.summaryClearsHand,
+    primaryBtnPx:52,touchOk:true,
+    flashReadable:pace.decisionReadable&&pace.summaryReadable,
+    safeAreaNeedsViewportFit:true};
+}

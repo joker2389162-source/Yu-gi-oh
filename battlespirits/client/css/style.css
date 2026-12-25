@@ -4332,3 +4332,13 @@ body.in-battle .pwa-banner-btn { display: none; }
   .flash-box--97, .combat-box--97 { animation: none; }
   .battlefield .bf-fan .hand-card { transition: none; }
 }
+
+/* 批次98 v100 里程碑：skip link（鍵盤/讀屏跳過頂欄）、
+   決策面板內容過長可捲不切主按鈕、摘要避安全區。 */
+.skip-link{position:absolute;left:8px;top:-48px;z-index:400;background:#14171c;color:#ffd76a;padding:12px 16px;border:1px solid #ffd76a;border-radius:8px;transition:top .15s}
+.skip-link:focus{top:calc(8px + env(safe-area-inset-top))}
+#main-content:focus{outline:none}
+.battlefield .flash-box,.battlefield .combat-box{max-height:36dvh;overflow-y:auto;overscroll-behavior:contain}
+.battlefield--portrait .flash-box,.battlefield--portrait .combat-box{max-height:30dvh}
+.flash-result-hold{bottom:calc(210px + env(safe-area-inset-bottom));max-width:min(92vw,520px)}
+@media (prefers-reduced-motion: reduce){.skip-link{transition:none}}

@@ -502,10 +502,12 @@ document.getElementById('home-format-eternal-btn')?.addEventListener('click', (e
   // 完整卡池載完後若禁限表開著，補上卡名（只在未完整→完整時重畫一次，
   // 不打斷搜尋輸入）。
   let banRenderedComplete = false;
-  setInterval(() => {
+  const banTimer = setInterval(() => {
+    if (document.hidden) return; // 批次98 效能：背景分頁不輪詢
     const complete = !!dbState?.db?.isComplete?.();
     if (panel && !panel.hidden && complete && !banRenderedComplete) renderBanlist();
     banRenderedComplete = complete;
+    if (complete) clearInterval(banTimer); // 完整後停輪詢，不永久每5秒醒來
   }, 5000);
 }
 
