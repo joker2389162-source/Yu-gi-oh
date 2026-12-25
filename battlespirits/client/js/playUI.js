@@ -45,6 +45,7 @@ import { lobbyChatGuide, moderationGuide } from './batch63Ux.js'; // 批次63 �
 import { shouldStickChatScroll, chatScrollGuide, diagnosticGuide } from './batch64Ux.js'; // 批次64 聊天捲動/診斷引導
 import { chatUnreadState, chatUnreadLabel } from './batch65Ux.js'; // 批次65 聊天未讀精確計算
 import { tutorialMissionGuide } from './batch66Ux.js'; // 批次66 教學任務引導
+import { createRoomChatDedup, storyProgressGuide, dailyStreakGuide } from './batch67Ux.js'; // 批次67 房間聊天去重/故事每日引導
 import { openingModeFor, pendingStates, progressSignature, isStuck, renderSafely, stuckContext, attackPhaseGuide, costPreview } from './softLock.js'; // 批次45 防卡死＋46 線上/攻擊導引/費用預覽
 import { loadRank, applyRankResult, rankTierFor, rankResultText, RANK_WIN_POINTS, RANK_LOSS_POINTS } from '../../shared/engine/rank.js';
 import { preloadDeckArt, preloadStateArt } from './cardArtPreload.js';
@@ -638,6 +639,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
             <button id="daily-start-btn" type="button">${dailySum.today ? '🔁 再練一場（不計連勝）' : '⚔️ 開始今日挑戰'}</button>
           </div>
           <p class="hint-small daily-event-guide">${escHtml(dailyEventGuide({ todayStatus: dailySum.todayStatus, streak: dailySum.streak, weeklyCleared: weeklyEventSummary(loadWeeklyEventRecords(), weeklyEventPlan(undefined, startersData.starters).weekKey).cleared, weeklyDaysLeft: weeklyEventPlan(undefined, startersData.starters).daysLeft }))}</p>
+          <p class="hint-small batch67-guide">${escHtml(dailyStreakGuide({ todayStatus: dailySum.todayStatus, streak: dailySum.streak, bestStreak: dailySum.bestStreak, totalDays: dailySum.totalDays }))}</p>
           <div class="daily-row daily-notify-row">
             <label><input type="checkbox" id="daily-notify-on" ${loadNotifySettings().enabled ? 'checked' : ''}> 🔔 每日提醒通知</label>
             <input type="time" id="daily-notify-time" value="${loadNotifySettings().time}" aria-label="提醒時間">
@@ -793,6 +795,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
         <div class="story-stage-row" role="group" aria-label="${escHtml(part.label)}關卡選擇">${part.stages.map(stageButton).join('')}</div>`).join('');
       panel.innerHTML = `
         <div class="story-head">📖 故事模式《六色燈塔》<span class="story-progress">${escHtml(sum.text)}</span></div>
+        <p class="hint-small batch67-guide" aria-live="polite">${escHtml(storyProgressGuide({ cleared: sum.clearedCount, total: sum.total, sideCleared: sideProg.clearedCount, sideTotal: sideProg.total, nextLabel: next ? `第 ${storyStageIndex(next.id) + 1} 關「${next.title}」` : '' }))}</p>
         <p class="daily-desc">原創劇情共 ${STORY_STAGES.length} 關：第一部《六色燈塔》10 關＋第二部《第八色》10 關＋第三部《第九色》10 關，依序解鎖（後一部需先通關前一部）；難度靠 AI 難度、對手預組與特殊條件遞增。通關記錄與稱號（點燈人／六色巡禮者／第七色的見證者／霧海領航者／第八色的守燈人／潮汐圖書館的讀者／第九色的命名者）存在這台裝置並隨同步碼雲端備份，成就頁也看得到。</p>
         ${partRows}
         ${sideRows}
@@ -3331,6 +3334,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
     net.connDetail = {};
     net.rematchState = 'idle'; // idle|waiting|requested|declined
     net.chatLog = []; // 只存本場訊息（上限 50），重連不重播舊訊息
+    net.chatDedup = createRoomChatDedup(); // 批次67：room_ id 去重
     net.chatDraft = '';
     net.chatMuted = localStorage.getItem('bs_chat_muted') === '1';
     // 重播記錄：只記 client 收到的 state/recentLog（對手手牌本來就沒收到，
@@ -3534,15 +3538,18 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
         : '🎉 配對成功，遊戲開始！';
     });
     const pushChat = (entry) => {
+      // 批次67：同 id 重複廣播/重連重播只收一次，未讀與彈幕不重複。
+      if (net.chatDedup && !net.chatDedup.accept(entry)) return false;
       if (!net.chatOpen) net.chatUnread = (net.chatUnread || 0) + 1;
       net.chatLog.push(entry);
       if (net.chatLog.length > 50) net.chatLog.splice(0, net.chatLog.length - 50);
       if (match?.kind === 'online' && match.net === net) renderBoard();
+      return true;
     };
-    net.on('chat', (m) => pushChat({ from: m.from, text: String(m.text ?? ''), fromNickname: m.fromNickname || '' }));
+    net.on('chat', (m) => pushChat({ id: m.id || '', from: m.from, text: String(m.text ?? ''), fromNickname: m.fromNickname || '' }));
     net.on('emote', (m) => {
-      pushChat({ from: m.from, text: String(m.label ?? ''), emote: true, icon: m.icon || '', fromNickname: m.fromNickname || '' });
-      if (!net.chatMuted) {
+      const added = pushChat({ id: m.id || '', from: m.from, text: String(m.label ?? ''), emote: true, icon: m.icon || '', fromNickname: m.fromNickname || '' });
+      if (added && !net.chatMuted) {
         showDanmaku(net, {
           text: String(m.label ?? ''), icon: m.icon || '',
           nickname: m.fromNickname || '對手', kind: 'emote',
@@ -3552,11 +3559,12 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
     // 觀戰彈幕/表情廣播（批次17）：漂浮顯示＋進聊天紀錄；自己送的也走
     // 這條回來才顯示（server 廣播含送出者）。
     net.on('danmaku', (m) => {
-      pushChat({ from: null, text: String(m.text ?? ''), fromNickname: m.fromNickname || '觀戰者' });
-      showDanmaku(net, { text: String(m.text ?? ''), nickname: m.fromNickname || '觀戰者', kind: 'danmaku' });
+      if (pushChat({ id: m.id || '', from: null, text: String(m.text ?? ''), fromNickname: m.fromNickname || '觀戰者' })) {
+        showDanmaku(net, { text: String(m.text ?? ''), nickname: m.fromNickname || '觀戰者', kind: 'danmaku' });
+      }
     });
     net.on('spectator_emote', (m) => {
-      pushChat({ from: null, text: String(m.label ?? ''), emote: true, icon: m.icon || '', fromNickname: m.fromNickname || '觀戰者' });
+      if (!pushChat({ id: m.id || '', from: null, text: String(m.label ?? ''), emote: true, icon: m.icon || '', fromNickname: m.fromNickname || '觀戰者' })) return;
       showDanmaku(net, {
         text: String(m.label ?? ''), icon: m.icon || '',
         nickname: m.fromNickname || '觀戰者', kind: 'emote',
@@ -3595,6 +3603,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
       syncNames(m);
       fxBaselinePending = true; // 再戰新局第一份 state 只當基準
       net.chatLog = [];
+      net.chatDedup?.reset(); // 批次67：新局 id 重新計
     });
     net.on('room_closed', () => {
       if (!net.spectator) return;

@@ -51,6 +51,7 @@ import { leaderboardGuide } from './batch60Ux.js'; // 批次60 排行榜引導
 import { replayGuide } from './batch62Ux.js'; // 批次62 回放引導
 import { cloudSyncGuide, nicknameFriendGuide } from './batch64Ux.js'; // 批次64 同步/暱稱引導
 import { crossDeviceSyncGuide, deviceLabel } from './batch65Ux.js'; // 批次65 跨裝置同步提示
+import { achievementGuide, dailyStreakGuide } from './batch67Ux.js'; // 批次67 成就/每日連勝引導
 import { weekDaysLeft } from './weeklyPass.js';
 import {
   buildLocalLeaderboard, // 批次21：本機排行榜排序
@@ -561,6 +562,7 @@ export function initStatsTab({ db = null } = {}) {
     </div>`).join('');
     return `<div class="achievements-stats">
       <h4>🏅 成就徽章（已解鎖 ${result.unlockedCount} / ${result.total}）</h4>
+      <p class="hint-small batch67-guide" aria-live="polite">${escHtml(achievementGuide({ unlocked: result.unlockedCount, total: result.total, newlyCount: newly.size, nextClosest: result.nextClosest }))}</p>
       <p class="hint-small">依勝場、連勝、每日挑戰、收藏牌組、段位、故事模式通關、賽季結算榮譽與限時活動通關自動解鎖；用同步碼還原戰績後徽章會跟著回來。${result.nextClosest ? `最接近解鎖：${result.nextClosest.icon} ${escHtml(result.nextClosest.title)}（還差 ${result.nextClosest.remaining} ${result.nextClosest.unit}）。` : '全部成就已解鎖！'}</p>
       <div class="achievements-grid">${cards}</div>
       <p><button id="profile-card-download" type="button">🪪 下載個人名片／成就分享圖（PNG）</button></p>
@@ -698,6 +700,7 @@ export function initStatsTab({ db = null } = {}) {
         <span class="daily-streak">${sum.streak > 0 ? `🔥 連勝 ${sum.streak} 天` : '連勝 0 天'}${sum.bestStreak > 1 ? `（最佳 ${sum.bestStreak} 天）` : ''}</span>
       </div>
       <p class="hint-small">累計完成 ${sum.totalDays} 天（${sum.wins} 勝 ${sum.losses} 敗）。每天第一場完成才計勝負與連勝，中斷一天或敗北連勝歸零。</p>
+      <p class="hint-small batch67-guide">${escHtml(dailyStreakGuide({ todayStatus: sum.todayStatus, streak: sum.streak, bestStreak: sum.bestStreak, totalDays: sum.totalDays }))}</p>
       <div class="daily-dots" aria-label="最近 7 天每日挑戰">${dots}</div>
     </div>`;
   }
