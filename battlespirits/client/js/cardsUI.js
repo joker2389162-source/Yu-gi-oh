@@ -1,6 +1,10 @@
 import { renderCardCard, observeLazyCardArt, isDemoCard } from './cardView.js';
 import { computePoolStatus, poolStatusHtml } from './poolStatus.js';
 export { isDemoCard };
+// 批次76 安全修正：已選條件標籤（filterTagList）的 query/effectQuery
+// 標籤文字直接內嵌使用者輸入的搜尋字串，插入 innerHTML 前須跳脫，
+// 否則搜尋框打入含 HTML 的文字會被當成標籤列的真實 DOM 執行。
+const escHtml = (v) => String(v ?? '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
 // 示範卡預設不顯示：選了示範系列或勾選顯示示範卡才出現，避免使用者先看到無官方卡圖的佔位卡。
 export function demoCardVisible(card, { showDemo = false, setFilter = 'all' } = {}) {
   if (!isDemoCard(card)) return true;
@@ -23,6 +27,7 @@ import { loadFavoriteCardIdSet, toggleFavoriteCard, loadNickname } from './profi
 import { RARITY_GROUPS, rarityGroupOf, loadOwnedIds, toggleOwned, collectionProgress, collectionScore, TOTAL_OWNED_MILESTONES, COMPLETE_SET_MILESTONES } from './collection.js';
 import { collectionGuide, closestIncompleteSet } from './batch58Ux.js'; // 批次58 收藏冊引導
 import { collectionMilestoneGuide } from './batch68Ux.js'; // 批次68 收藏里程碑引導
+import { multiFilterMatch, filterTagList, FILTER_TYPE_LABELS, FILTER_COLOR_LABELS } from './batch73Ux.js'; // 批次76 多維度多選/已選標籤
 import {
   collectStarterArtPack, loadOfflineArtPackState, startOfflineArtPackDownload,
 } from './cardArtPreload.js';
@@ -121,23 +126,6 @@ export function initCardsTab({ db, setsData, startersData, getEditingDeckId, dec
   root.innerHTML = `
     <div class="toolbar">
       <input id="card-search" type="search" placeholder="搜尋卡名/卡號/系統/效果（空格分隔多關鍵字）" />
-      <select id="card-type-filter">
-        <option value="all">全部種類</option>
-        <option value="spirit">Spirit</option>
-        <option value="nexus">Nexus</option>
-        <option value="magic">Magic</option>
-        <option value="ultimate">Ultimate</option>
-        <option value="brave">Brave</option>
-      </select>
-      <select id="card-color-filter">
-        <option value="all">全部顏色</option>
-        <option value="white">白</option>
-        <option value="red">赤</option>
-        <option value="yellow">黃</option>
-        <option value="blue">藍</option>
-        <option value="green">綠</option>
-        <option value="purple">紫</option>
-      </select>
       <select id="card-set-filter">
         <option value="all">全部卡包／系列</option>
         ${setOptionsHtml()}
@@ -147,10 +135,6 @@ export function initCardsTab({ db, setsData, startersData, getEditingDeckId, dec
         <option value="cost">排序：費用低→高</option>
         <option value="bp">排序：BP高→低</option>
         <option value="name">排序：卡名</option>
-      </select>
-      <select id="card-rarity-filter">
-        <option value="all">全部稀有度</option>
-        ${RARITY_GROUPS.map((g) => `<option value="${g.value}">稀有度 ${g.label}</option>`).join('')}
       </select>
       <select id="card-owned-filter">
         <option value="all">全部（擁有狀態）</option>
@@ -162,6 +146,30 @@ export function initCardsTab({ db, setsData, startersData, getEditingDeckId, dec
       <label class="chk"><input type="checkbox" id="card-demo-filter" /> 顯示示範卡（無官方卡圖）</label>
       <label class="chk"><input type="checkbox" id="card-awoken-filter" /> 顯示轉醒背面卡（僅供查閱，不能直接加入卡組）</label>
     </div>
+    <!-- 批次76：多維度多選（維度內 OR、維度間 AND/OR 可切換）＋
+         已選條件標籤可移除＋即時結果數。 -->
+    <div class="filter-dims" aria-label="多維度篩選">
+      <div class="filter-dim"><span class="filter-dim-name">種類</span>
+        <span class="filter-chips" id="card-type-filter" role="group" aria-label="種類多選">
+          ${Object.entries(FILTER_TYPE_LABELS).map(([v, l]) => `<button type="button" class="filter-chip" data-filter-dim="type" data-filter-value="${v}" aria-pressed="false">${l}</button>`).join('')}
+        </span></div>
+      <div class="filter-dim"><span class="filter-dim-name">顏色</span>
+        <span class="filter-chips" id="card-color-filter" role="group" aria-label="顏色多選">
+          ${Object.entries(FILTER_COLOR_LABELS).map(([v, l]) => `<button type="button" class="filter-chip filter-chip--${v}" data-filter-dim="color" data-filter-value="${v}" aria-pressed="false">${l}</button>`).join('')}
+        </span></div>
+      <div class="filter-dim"><span class="filter-dim-name">稀有度</span>
+        <span class="filter-chips" id="card-rarity-filter" role="group" aria-label="稀有度多選">
+          ${RARITY_GROUPS.map((g) => `<button type="button" class="filter-chip" data-filter-dim="rarity" data-filter-value="${g.value}" aria-pressed="false">${g.label}</button>`).join('')}
+        </span></div>
+      <label class="filter-mode">維度間
+        <select id="card-filter-mode" aria-label="維度間判定方式">
+          <option value="and">全部符合（AND）</option>
+          <option value="or">任一符合（OR）</option>
+        </select>
+      </label>
+      <span class="filter-result-count" id="filter-result-count" role="status" aria-live="polite"></span>
+    </div>
+    <div class="filter-tags" id="filter-tags" aria-label="已選篩選條件"></div>
     <div class="adv-filter" aria-label="進階篩選：效果關鍵字、費用與 BP 範圍">
       <div class="adv-filter-row">
         <input id="card-effect-search" type="search" placeholder="效果關鍵字（只查效果文，空格分隔，例：破壞 抽牌）" aria-label="效果關鍵字搜尋" />
@@ -171,8 +179,8 @@ export function initCardsTab({ db, setsData, startersData, getEditingDeckId, dec
       </div>
       <div class="adv-filter-row adv-range-row">
         <span class="adv-range-name">費用</span>
-        <label>下限 <input id="card-cost-min" type="range" min="0" max="${COST_SLIDER_MAX}" step="1" value="0" aria-label="費用下限" /><output id="card-cost-min-val">0</output></label>
-        <label>上限 <input id="card-cost-max" type="range" min="0" max="${COST_SLIDER_MAX}" step="1" value="${COST_SLIDER_MAX}" aria-label="費用上限" /><output id="card-cost-max-val">${COST_SLIDER_MAX}+</output></label>
+        <label>下限 <input id="card-cost-min" type="range" min="0" max="${COST_SLIDER_MAX}" step="1" value="0" aria-label="費用下限" /><input id="card-cost-min-num" type="number" min="0" max="${COST_SLIDER_MAX}" step="1" value="0" aria-label="費用下限數字" /></label>
+        <label>上限 <input id="card-cost-max" type="range" min="0" max="${COST_SLIDER_MAX}" step="1" value="${COST_SLIDER_MAX}" aria-label="費用上限" /><input id="card-cost-max-num" type="number" min="0" max="${COST_SLIDER_MAX}" step="1" value="${COST_SLIDER_MAX}" aria-label="費用上限數字（12＝12以上不限）" /></label>
       </div>
       <div class="adv-filter-row adv-range-row">
         <span class="adv-range-name">BP</span>
@@ -194,8 +202,6 @@ export function initCardsTab({ db, setsData, startersData, getEditingDeckId, dec
   const countHint = root.querySelector('#card-count-hint');
   const loadMoreWrap = root.querySelector('#card-load-more-wrap');
   const searchEl = root.querySelector('#card-search');
-  const typeEl = root.querySelector('#card-type-filter');
-  const colorEl = root.querySelector('#card-color-filter');
   const setEl = root.querySelector('#card-set-filter');
   const collabEl = root.querySelector('#card-collab-filter');
   const favoriteEl = root.querySelector('#card-favorite-filter');
@@ -210,7 +216,11 @@ export function initCardsTab({ db, setsData, startersData, getEditingDeckId, dec
   const sortEl = root.querySelector('#card-sort');
   const awokenEl = root.querySelector('#card-awoken-filter');
   const demoEl = root.querySelector('#card-demo-filter');
-  const rarityEl = root.querySelector('#card-rarity-filter');
+  const filterModeEl = root.querySelector('#card-filter-mode');
+  const filterTagsEl = root.querySelector('#filter-tags');
+  const filterResultEl = root.querySelector('#filter-result-count');
+  const dimChipEls = [...root.querySelectorAll('[data-filter-dim]')];
+  const selectedDims = { type: new Set(), color: new Set(), rarity: new Set() };
   const ownedEl = root.querySelector('#card-owned-filter');
   const collectionEl = root.querySelector('#collection-book');
   const poolStatusEl = root.querySelector('#pool-status');
@@ -246,14 +256,11 @@ export function initCardsTab({ db, setsData, startersData, getEditingDeckId, dec
 
   function renderNow(appendFrom = null) { // 批次50：appendFrom!=null＝增量追加下一批
     const q = searchEl.value.trim().toLowerCase();
-    const type = typeEl.value;
-    const color = colorEl.value;
     const setFilter = setEl.value;
     const collabOnly = collabEl.checked;
     const favoriteOnly = favoriteEl.checked;
     const favoriteIds = loadFavoriteCardIdSet(); // 每次重繪重讀（同步還原後即時反映）
     const ownedIds = loadOwnedIds();
-    const rarityFilter = rarityEl.value;
     const ownedFilter = ownedEl.value;
     const showAwoken = awokenEl.checked;
     const editingId = getEditingDeckId();
@@ -268,12 +275,13 @@ export function initCardsTab({ db, setsData, startersData, getEditingDeckId, dec
     const list = appending ? cachedList : db.allCards().filter((c) => {
       if (!showAwoken && c.awokenForm) return false;
       if (!demoCardVisible(c, { showDemo: demoEl?.checked, setFilter })) return false;
-      if (type !== 'all' && c.type !== type) return false;
-      if (color !== 'all' && !(c.colors || []).includes(color)) return false;
+      if (!multiFilterMatch(c, {
+        types: [...selectedDims.type], colors: [...selectedDims.color],
+        rarities: [...selectedDims.rarity], mode: filterModeEl.value,
+      }, rarityGroupOf)) return false;
       if (setFilter !== 'all' && c.set !== setFilter) return false;
       if (collabOnly && !c.collab) return false;
       if (favoriteOnly && !favoriteIds.has(c.id)) return false;
-      if (rarityFilter !== 'all' && rarityGroupOf(c.rarity) !== rarityFilter) return false;
       if (ownedFilter === 'owned' && !ownedIds.has(c.id)) return false;
       if (ownedFilter === 'missing' && ownedIds.has(c.id)) return false;
       if (!cardMatchesRanges(c, advState)) return false;
@@ -299,6 +307,21 @@ export function initCardsTab({ db, setsData, startersData, getEditingDeckId, dec
     else if (sortBy === 'name') list.sort((a, b) => (a.nameZh || a.name).localeCompare(b.nameZh || b.name, 'zh-Hant'));
     else list.sort((a, b) => (isDemoCard(a) - isDemoCard(b)) || a.id.localeCompare(b.id)); }
     cachedList = list;
+    // 批次76：即時結果數＋已選條件標籤（點 × 移除單一條件）。
+    if (filterResultEl) filterResultEl.textContent = `符合 ${list.length} 張`;
+    if (filterTagsEl && !appending) {
+      const tags = filterTagList({
+        query: searchEl.value, types: [...selectedDims.type],
+        colors: [...selectedDims.color], rarities: [...selectedDims.rarity],
+        set: setFilter, owned: ownedFilter, collab: collabOnly,
+        favorite: favoriteOnly, demo: demoEl?.checked, awoken: showAwoken,
+        effectQuery: effectSearchEl.value, effectChips: [...selectedChips],
+        costMin, costMax, bpMin, bpMax, mode: filterModeEl.value,
+      });
+      filterTagsEl.innerHTML = tags.length
+        ? `<span class="filter-tags-label">已選條件：</span>${tags.map((t) => `<button type="button" class="filter-tag" data-remove-tag="${escHtml(t.id)}" title="移除這個條件">${escHtml(t.label)} ✕</button>`).join('')}<button type="button" class="filter-tag filter-tag--clear" data-remove-tag="__all">清除全部</button>`
+        : '';
+    }
 
     const visible = appending ? list.slice(appendFrom, shownCount) : list.slice(0, shownCount);
     countHint.textContent =
@@ -586,8 +609,6 @@ export function initCardsTab({ db, setsData, startersData, getEditingDeckId, dec
   }
 
   searchEl.oninput = debouncedRender;
-  typeEl.onchange = render;
-  colorEl.onchange = render;
   setEl.onchange = render;
   collabEl.onchange = render;
   favoriteEl.onchange = render;
@@ -635,9 +656,83 @@ export function initCardsTab({ db, setsData, startersData, getEditingDeckId, dec
     syncCostRange(costMinEl); syncBpRange(bpMinEl);
     render();
   };
-  rarityEl.onchange = render;
   ownedEl.onchange = render;
   sortEl.onchange = render;
+  // 批次76：多選 chip 切換（維度內 OR）；模式切換即時重篩。
+  const syncDimChips = () => dimChipEls.forEach((btn) => {
+    const on = selectedDims[btn.dataset.filterDim].has(btn.dataset.filterValue);
+    btn.classList.toggle('filter-chip--on', on);
+    btn.setAttribute('aria-pressed', String(on));
+  });
+  dimChipEls.forEach((btn) => {
+    btn.onclick = () => {
+      const set = selectedDims[btn.dataset.filterDim];
+      if (set.has(btn.dataset.filterValue)) set.delete(btn.dataset.filterValue);
+      else set.add(btn.dataset.filterValue);
+      syncDimChips();
+      render();
+    };
+  });
+  filterModeEl.onchange = render;
+  // 費用數字輸入與滑桿同步（12＝12 以上不限）。
+  const costMinNum = root.querySelector('#card-cost-min-num');
+  const costMaxNum = root.querySelector('#card-cost-max-num');
+  const syncCostNums = () => {
+    if (costMinNum) costMinNum.value = costMinEl.value;
+    if (costMaxNum) costMaxNum.value = costMaxEl.value;
+  };
+  costMinEl.addEventListener('input', syncCostNums);
+  costMaxEl.addEventListener('input', syncCostNums);
+  costMinNum?.addEventListener('change', () => {
+    costMinEl.value = Math.min(COST_SLIDER_MAX, Math.max(0, Number(costMinNum.value) || 0));
+    syncCostRange(costMinEl); syncCostNums(); render();
+  });
+  costMaxNum?.addEventListener('change', () => {
+    costMaxEl.value = Math.min(COST_SLIDER_MAX, Math.max(0, Number(costMaxNum.value) || 0));
+    syncCostRange(costMaxEl); syncCostNums(); render();
+  });
+  // 已選標籤移除（事件委派，標籤列每次重繪不重綁）。
+  filterTagsEl?.addEventListener('click', (e) => {
+    const btn = e.target.closest?.('[data-remove-tag]');
+    if (!btn) return;
+    const id = btn.dataset.removeTag;
+    const clearAdv = () => {
+      effectSearchEl.value = '';
+      selectedChips.clear();
+      chipEls.forEach((b) => { b.classList.remove('effect-chip--on'); b.setAttribute('aria-pressed', 'false'); });
+      costMinEl.value = 0; costMaxEl.value = COST_SLIDER_MAX;
+      bpMinEl.value = 0; bpMaxEl.value = BP_SLIDER_MAX;
+      syncCostRange(costMinEl); syncBpRange(bpMinEl); syncCostNums();
+    };
+    if (id === '__all') {
+      searchEl.value = ''; setEl.value = 'all'; ownedEl.value = 'all';
+      collabEl.checked = false; favoriteEl.checked = false;
+      awokenEl.checked = false; if (demoEl) demoEl.checked = false;
+      selectedDims.type.clear(); selectedDims.color.clear(); selectedDims.rarity.clear();
+      filterModeEl.value = 'and'; syncDimChips(); clearAdv();
+    } else if (id.startsWith('type:')) { selectedDims.type.delete(id.slice(5)); syncDimChips(); }
+    else if (id.startsWith('color:')) { selectedDims.color.delete(id.slice(6)); syncDimChips(); }
+    else if (id.startsWith('rarity:')) { selectedDims.rarity.delete(id.slice(7)); syncDimChips(); }
+    else if (id.startsWith('effect:')) {
+      selectedChips.delete(id.slice(7));
+      chipEls.forEach((b) => {
+        const on = selectedChips.has(b.dataset.effectChip);
+        b.classList.toggle('effect-chip--on', on);
+        b.setAttribute('aria-pressed', String(on));
+      });
+    } else if (id === 'query') searchEl.value = '';
+    else if (id === 'set') setEl.value = 'all';
+    else if (id === 'owned') ownedEl.value = 'all';
+    else if (id === 'collab') collabEl.checked = false;
+    else if (id === 'favorite') favoriteEl.checked = false;
+    else if (id === 'demo' && demoEl) demoEl.checked = false;
+    else if (id === 'awoken') awokenEl.checked = false;
+    else if (id === 'effectQuery') effectSearchEl.value = '';
+    else if (id === 'cost') { costMinEl.value = 0; costMaxEl.value = COST_SLIDER_MAX; syncCostRange(costMinEl); syncCostNums(); }
+    else if (id === 'bp') { bpMinEl.value = 0; bpMaxEl.value = BP_SLIDER_MAX; syncBpRange(bpMinEl); }
+    else if (id === 'mode') filterModeEl.value = 'and';
+    render();
+  });
   render();
 
   // 完整卡池背景載入完成後：重建系列選單（保留目前選擇）並重畫搜尋結果

@@ -50,7 +50,7 @@ import { storySideNextLabel, rpsTieText, toastVisible } from './batch68Ux.js'; /
 import { coreExpandKey, openingBoardFlags, openingZoneValue, decisionButtonLabel, turnCountGuide } from './batch69Ux.js'; // 批次69 實測摩擦修復
 import { fieldBadgePlan, fieldTagPlan, coreTrashFold, hasBattleDialog, portraitFieldLayout } from './batch70Ux.js'; // 批次70 標籤碰撞/付掉摺疊/直式場地放大
 import { blockClickAction, FLASH_FIRST_BLOCK_HINT } from './batch72Ux.js'; // 批次72 攔截點擊判定
-import { createEffectToastQueue } from './batch73Ux.js'; // 批次75 效果 toast 佇列
+import { createEffectToastQueue, lobbyRoomTags } from './batch73Ux.js'; // 批次75 toast 佇列/76 大廳標籤
 import { openingModeFor, pendingStates, progressSignature, isStuck, renderSafely, stuckContext, attackPhaseGuide, costPreview } from './softLock.js'; // 批次45 防卡死＋46 線上/攻擊導引/費用預覽
 import { loadRank, applyRankResult, rankTierFor, rankResultText, RANK_WIN_POINTS, RANK_LOSS_POINTS } from '../../shared/engine/rank.js';
 import { preloadDeckArt, preloadStateArt } from './cardArtPreload.js';
@@ -675,6 +675,8 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
         <div class="quick-start" aria-label="快速開始">
           <button id="quick-tutorial-btn" type="button">🎮 第一次玩：教學對局</button>
           <button id="quick-pve-btn" type="button">⚔️ 快速對電腦${loadLastPveDecks() ? '（沿用上次預組）' : ''}</button>
+          <button id="quick-pve-standard-btn" type="button">🟦 Standard 標準賽快速對電腦</button>
+          <button id="quick-pve-eternal-btn" type="button">🟪 Eternal 永恆賽快速對電腦</button>
           <span class="hint-small">想自己選預組/難度，往下捲到「🤖 單機對電腦」表單即可。</span>
         </div>
         ${listResumeSlots(loadResumeSlots()).map(({ slot, label, snap }) => `<div class="quick-start resume-start" aria-label="繼續${label}">
@@ -737,6 +739,26 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
       startLocalMatch({ mode: 'pve', deckA: myDeck, deckB: aiDeck, aiIndex: 1,
         aiDifficulty: defaultAiDifficulty(), tutorial: false });
     });
+    // 批次76：首頁 Standard/Eternal 雙大入口對應開局。該賽制預組
+    // 隨機抽兩副不同預組（玩家/AI）；永恆需完整卡池，未載完明示
+    // 等待不缺卡開局。走完整開局流程（猜拳/重抽），非教學模式。
+    const startQuickFormat = (format) => {
+      const pool = startersData.starters.filter((x) => x.group === format);
+      if (!pool.length) return alert('預組尚未載入，請稍候再試。');
+      if (format === 'eternal' && !db.isComplete())
+        return alert('⏳ 完整卡池背景載入中，永恆賽預組需等載入完成才能開局（標準賽可先玩）。');
+      const shuffled = [...pool].sort(() => Math.random() - 0.5);
+      const myDeck = shuffled[0];
+      const aiDeck = shuffled.find((x) => x.id !== myDeck.id) || shuffled[1];
+      if (!myDeck || !aiDeck) return alert('預組尚未載入，請稍候再試。');
+      const block = deckBlockMessage(myDeck) || deckBlockMessage(aiDeck)
+        || formatMismatchMessage(myDeck, aiDeck);
+      if (block) return alert(block);
+      startLocalMatch({ mode: 'pve', deckA: myDeck, deckB: aiDeck, aiIndex: 1,
+        aiDifficulty: defaultAiDifficulty(), tutorial: false });
+    };
+    root.querySelector('#quick-pve-standard-btn').onclick = (e) => guardStart(e.currentTarget, () => startQuickFormat('standard'));
+    root.querySelector('#quick-pve-eternal-btn').onclick = (e) => guardStart(e.currentTarget, () => startQuickFormat('eternal'));
     root.querySelectorAll('.resume-discard-btn').forEach((btn) => btn.addEventListener('click', () => {
       clearLocalResume(btn.dataset.resumeSlot); renderSetup();
     }));
@@ -1558,8 +1580,11 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
           const sg = body.querySelector('#spectate-guide');
           if (sg) sg.textContent = spectateGuide({ spectatableCount: (info.spectatableRooms || []).length, publicCount: (info.publicRooms || []).length, hasPasswordRooms: [...(info.publicRooms || []), ...(info.spectatableRooms || [])].some((r) => r.hasPassword) });
           lobbySummary.textContent = `在線 ${info.online} 人｜配對等待：標準賽 ${q.standard || 0}、永恆賽 ${q.eternal || 0}、無制限 ${q.unlimited || 0}｜進行中對局 ${info.activeGames} 場｜觀戰中 ${info.spectators || 0} 人`;
-          const waitingHtml = (info.publicRooms || []).map((r) => `<div class="lobby-room"><span>公開房 ${escHtml(r.code)}（${escHtml(FORMATS[r.format]?.label || r.format || '')}）房主：${escHtml(r.hostNickname || '（未設定暱稱）')}・牌組：${escHtml(r.deckName || '未命名')}${r.hasPassword ? '・🔒 需密碼' : ''}・👀 觀戰 ${r.spectatorCount || 0} 人</span><span class="lobby-room-actions"><button type="button" data-join-public="${escHtml(r.code)}">加入</button><button type="button" data-spectate-public="${escHtml(r.code)}">👀 觀戰</button></span></div>`).join('');
-          const spectatableHtml = (info.spectatableRooms || []).map((r) => `<div class="lobby-room"><span>進行中 ${escHtml(r.code)}（${escHtml(FORMATS[r.format]?.label || r.format || '')}）${escHtml(r.nicknames?.[0] || '玩家1')} vs ${escHtml(r.nicknames?.[1] || '玩家2')}・第 ${r.turnNumber || 1} 回合${r.hasPassword ? '・🔒 需密碼' : ''}・👀 觀戰 ${r.spectatorCount || 0} 人</span><button type="button" data-spectate-public="${escHtml(r.code)}">👀 觀戰</button></div>`).join('');
+          // 批次76：房間標籤＋狀態（等待/對戰中、賽制、密碼、等待
+          // 分鐘、回合、觀戰數），標籤列獨立一行不擠房主資訊。
+          const roomTagsHtml = (r) => `<span class="lobby-room-tags">${lobbyRoomTags(r).tags.map((t) => `<span class="lobby-tag lobby-tag--${t.kind}">${escHtml(t.label)}</span>`).join('')}</span>`;
+          const waitingHtml = (info.publicRooms || []).map((r) => `<div class="lobby-room lobby-room--waiting"><span class="lobby-room-main">公開房 ${escHtml(r.code)}・房主：${escHtml(r.hostNickname || '（未設定暱稱）')}・牌組：${escHtml(r.deckName || '未命名')}${roomTagsHtml(r)}</span><span class="lobby-room-actions"><button type="button" data-join-public="${escHtml(r.code)}">加入</button><button type="button" data-spectate-public="${escHtml(r.code)}">👀 觀戰</button></span></div>`).join('');
+          const spectatableHtml = (info.spectatableRooms || []).map((r) => `<div class="lobby-room lobby-room--playing"><span class="lobby-room-main">${escHtml(r.code)}・${escHtml(r.nicknames?.[0] || '玩家1')} vs ${escHtml(r.nicknames?.[1] || '玩家2')}${roomTagsHtml(r)}</span><button type="button" data-spectate-public="${escHtml(r.code)}">👀 觀戰</button></div>`).join('');
           lobbyRoomsEl.innerHTML = (waitingHtml + spectatableHtml)
             || '<p class="hint-small">目前沒有公開房間。你可以建立公開房，或按隨機對戰等配對。</p>';
           lobbyRoomsEl.querySelectorAll('[data-spectate-public]').forEach((btn) => {

@@ -134,6 +134,20 @@
       </select>
     </label>
     <span class="home-quick-hint">不用組牌，選一副預組就能打；查卡組牌在下方分頁。</span>
+    <!-- 批次76：Standard/Eternal 雙大入口＋在線人數（借鏡參考站
+         首頁概念）。點入口直接以該賽制預組快速對電腦；人數由
+         /api/presence 即時取得，取不到誠實顯示無法取得。 -->
+    <div class="home-format" aria-label="依賽制快速開始">
+      <button id="home-format-standard-btn" type="button" class="home-format-btn home-format-btn--standard">
+        <span class="home-format-name">🟦 Standard 標準賽</span>
+        <span class="home-format-desc">現行輪替卡池＋官方禁限表，新手推薦</span>
+      </button>
+      <button id="home-format-eternal-btn" type="button" class="home-format-btn home-format-btn--eternal">
+        <span class="home-format-name">🟪 Eternal 永恆賽</span>
+        <span class="home-format-desc">歷年全卡池（無第二主要步驟），完整卡池載入後可打</span>
+      </button>
+    </div>
+    <p class="home-presence" id="home-presence" role="status" aria-live="polite">👥 在線人數讀取中…</p>
   </div>
 
   <nav class="tabs">
@@ -146,6 +160,7 @@
     <button class="tab-btn" id="batch13-btn" type="button" aria-expanded="false">🏟️ 線上錦標賽／推播</button>
     <button class="tab-btn" id="friends-btn" type="button" aria-expanded="false">👥 好友</button>
     <button class="tab-btn" id="puzzle-btn" type="button" aria-expanded="false">🧩 每日謎題</button>
+    <button class="tab-btn" id="banlist-btn" type="button" aria-expanded="false">🚫 禁限表</button>
   </nav>
 
   <section id="batch13-panel" class="batch13-panel" hidden>
@@ -160,6 +175,12 @@
 
   <section id="puzzle-panel" class="friends-panel-wrap" hidden>
     <div id="puzzle-root"><p class="hint-small">載入每日謎題中…</p></div>
+  </section>
+
+  <!-- 批次76：禁限表頁（賽制切換＋禁止/限制1/限制2 分區；
+       資料來自 shared/data/banlist.json，來源與適用日照實標示）。 -->
+  <section id="banlist-panel" class="banlist-panel" hidden aria-label="禁止・限制卡表">
+    <div id="banlist-root"><p class="hint-small">載入禁限表中…</p></div>
   </section>
 
   <main>

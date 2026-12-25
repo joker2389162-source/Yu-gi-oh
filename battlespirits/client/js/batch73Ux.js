@@ -212,3 +212,130 @@ export function friendsChatPortraitAudit(opts={}){
     noHorizontalOverflow:friendBtnW*3+16<=contentW&&contentW-64-8>=160,
     tappable:friendBtnW>=88};
 }
+
+/** 批次76（參考站借鏡，只借 UX 概念）：首頁 Standard/Eternal 雙大
+ * 入口＋在線人數。伺服器 /api/presence 給的是 WebSocket 連線數
+ * （大廳/好友/對局連線合計，一人多分頁會多算），文案誠實標示，
+ * 取不到（離線/休眠/靜態開啟）不假裝 0 人。 */
+export function presenceSummary(info){
+  if(!info||typeof info!=='object'||!Number.isFinite(Number(info.online)))
+    return {ok:false,text:'👥 在線人數暫時無法取得（伺服器可能休眠中；單機對電腦不受影響）'};
+  const q=info.queues&&typeof info.queues==='object'?info.queues:{};
+  const n=(v)=>Math.max(0,Math.floor(num(v)));
+  return {ok:true,online:n(info.online),
+    text:`👥 目前連線 ${n(info.online)}（大廳／好友／對局連線合計）・進行中 ${n(info.activeGames)} 場・公開房 ${n(info.publicRooms)} 間・配對等待 標準 ${n(q.standard)}／永恆 ${n(q.eternal)}`};
+}
+export function homeFormatAudit(opts={}){
+  const o=opts&&typeof opts==='object'?opts:{};
+  const width=num(o.width)||390,height=num(o.height)||844;
+  const contentW=width-32,gap=10,cols=width>=340?2:1;
+  const btnW=cols===2?(contentW-gap)/2:contentW,btnH=92;
+  return {width,height,contentW,cols,btnW,btnH,presenceH:24,
+    noHorizontalOverflow:cols*btnW+(cols-1)*gap<=contentW,
+    tappable:btnW>=140&&btnH>=64,firstScreen:btnH+24<=height*0.35};
+}
+/** 批次76：篩選器多維度多選。維度內 OR（選赤+藍＝赤或藍），
+ * 維度間依 mode AND（全部符合）/OR（任一維度符合）；未選的維度
+ * 不參與判定。rarityGroupOf 由呼叫端注入（collection.js）。 */
+export const FILTER_TYPE_LABELS={spirit:'Spirit',nexus:'Nexus',magic:'Magic',ultimate:'Ultimate',brave:'Brave'};
+export const FILTER_COLOR_LABELS={white:'白',red:'赤',yellow:'黃',blue:'藍',green:'綠',purple:'紫'};
+export function multiFilterMatch(card,state={},rarityGroupOf=null){
+  if(!card||typeof card!=='object')return false;
+  const s=state&&typeof state==='object'?state:{};
+  const dims=[];
+  const types=Array.isArray(s.types)?s.types:[];
+  const colors=Array.isArray(s.colors)?s.colors:[];
+  const rarities=Array.isArray(s.rarities)?s.rarities:[];
+  if(types.length)dims.push(types.includes(card.type));
+  if(colors.length)dims.push((card.colors||[]).some((c)=>colors.includes(c)));
+  if(rarities.length)dims.push(typeof rarityGroupOf==='function'
+    ?rarities.includes(rarityGroupOf(card.rarity)):false);
+  if(!dims.length)return true;
+  return s.mode==='or'?dims.some(Boolean):dims.every(Boolean);
+}
+/** 已選條件標籤（可逐一移除）：id 格式 dim:value，range/flag 類
+ * id 固定。state 為純物件（陣列），呼叫端據 id 還原 UI 狀態。 */
+export function filterTagList(state={}){
+  const s=state&&typeof state==='object'?state:{};
+  const tags=[];
+  const push=(id,label)=>tags.push({id,label});
+  if(String(s.query||'').trim())push('query',`搜尋「${String(s.query).trim()}」`);
+  for(const t of Array.isArray(s.types)?s.types:[])push(`type:${t}`,`種類 ${FILTER_TYPE_LABELS[t]||t}`);
+  for(const c of Array.isArray(s.colors)?s.colors:[])push(`color:${c}`,`顏色 ${FILTER_COLOR_LABELS[c]||c}`);
+  for(const r of Array.isArray(s.rarities)?s.rarities:[])push(`rarity:${r}`,`稀有度 ${r}`);
+  if(s.set&&s.set!=='all')push('set',`卡包 ${s.set}`);
+  if(s.owned==='owned')push('owned','✅ 已擁有');
+  if(s.owned==='missing')push('owned','⬜ 缺卡');
+  if(s.collab)push('collab','只看合作卡');
+  if(s.favorite)push('favorite','⭐ 只看收藏');
+  if(s.demo)push('demo','顯示示範卡');
+  if(s.awoken)push('awoken','顯示轉醒背面');
+  if(String(s.effectQuery||'').trim())push('effectQuery',`效果「${String(s.effectQuery).trim()}」`);
+  for(const c of Array.isArray(s.effectChips)?s.effectChips:[])push(`effect:${c}`,`效果 ${c}`);
+  const costMin=num(s.costMin),costMax=s.costMax==null?12:num(s.costMax);
+  if(costMin>0||costMax<12)push('cost',`費用 ${costMin}–${costMax>=12?'12+':costMax}`);
+  const bpMin=num(s.bpMin),bpMax=s.bpMax==null?15000:num(s.bpMax);
+  if(bpMin>0||bpMax<15000)push('bp',`BP ${bpMin}–${bpMax>=15000?'15000+':bpMax}`);
+  if(s.mode==='or'&&tags.length)push('mode','維度間 OR（任一符合）');
+  return tags;
+}
+export function filterPortraitAudit(opts={}){
+  const o=opts&&typeof opts==='object'?opts:{};
+  const width=num(o.width)||390,height=num(o.height)||844;
+  const contentW=width-32,chipH=44,tagH=40;
+  return {width,height,contentW,chipH,tagH,resultCountSticky:true,
+    noHorizontalOverflow:contentW<=width,tappable:chipH>=44&&tagH>=40};
+}
+/** 批次76：禁限表分區。官方為單一清單（不分標準/永恆），
+ * status: banned/limited1/limited2/limited20；無資料的區照實
+ * 回空陣列（UI 顯示「目前無」），不硬造。 */
+export const BANLIST_SECTIONS=[
+  {status:'banned',label:'🚫 禁止卡',desc:'牌組不可放入（0 張）'},
+  {status:'limited1',label:'1️⃣ 限制 1',desc:'牌組最多放入 1 張'},
+  {status:'limited2',label:'2️⃣ 限制 2',desc:'牌組最多放入 2 張'},
+  {status:'limited20',label:'🔢 特殊上限 20',desc:'牌組最多放入 20 張（官方特殊指定）'},
+];
+export function banlistSections(entries){
+  const list=Array.isArray(entries)?entries:[];
+  return BANLIST_SECTIONS.map((sec)=>({
+    ...sec,
+    cardIds:list.filter((e)=>e&&e.status===sec.status&&e.cardId)
+      .map((e)=>String(e.cardId)).sort(),
+  }));
+}
+export function banlistPortraitAudit(opts={}){
+  const o=opts&&typeof opts==='object'?opts:{};
+  const width=num(o.width)||390,height=num(o.height)||844;
+  const contentW=width-32,cols=width>=700?3:width>=460?2:1;
+  const cardW=(contentW-(cols-1)*8)/cols;
+  return {width,height,contentW,cols,cardW,switchBtnH:48,rowH:48,
+    noHorizontalOverflow:cols*cardW+(cols-1)*8<=contentW+0.01,
+    tappable:cardW>=150};
+}
+/** 批次76：大廳房間標籤＋狀態。room 來自 lobby_info（等待中
+ * publicRooms / 進行中 spectatableRooms）；等待分鐘數由
+ * waitingSince 推導，缺資料不顯示假數字。 */
+export function lobbyRoomTags(room,now=Date.now()){
+  const r=room&&typeof room==='object'?room:{};
+  const playing=Array.isArray(r.nicknames);
+  const tags=[{kind:playing?'playing':'waiting',
+    label:playing?'🔴 對戰中':'🟢 等待對手'}];
+  const fmt={standard:'標準賽',eternal:'永恆賽',unlimited:'無制限'}[r.format];
+  if(fmt)tags.push({kind:'format',label:fmt});
+  if(r.hasPassword)tags.push({kind:'password',label:'🔒 需密碼'});
+  else tags.push({kind:'open',label:'公開加入'});
+  if(playing&&num(r.turnNumber)>0)tags.push({kind:'turn',label:`第 ${Math.floor(num(r.turnNumber))} 回合`});
+  if(!playing&&Number.isFinite(Number(r.waitingSince))){
+    const mins=Math.max(0,Math.floor((num(now)-Number(r.waitingSince))/60000));
+    tags.push({kind:'wait',label:mins<1?'剛建立':`已等 ${mins} 分鐘`});
+  }
+  tags.push({kind:'spectators',label:`👀 觀戰 ${Math.max(0,Math.floor(num(r.spectatorCount)))}`});
+  return {status:playing?'playing':'waiting',tags};
+}
+export function lobbyTagsAudit(opts={}){
+  const o=opts&&typeof opts==='object'?opts:{};
+  const width=num(o.width)||390,height=num(o.height)||844;
+  const contentW=width-32,tagH=26,btnH=48;
+  return {width,height,contentW,tagH,btnH,tagsWrap:true,
+    noHorizontalOverflow:contentW<=width,tappable:btnH>=44};
+}

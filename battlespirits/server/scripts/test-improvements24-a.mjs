@@ -205,8 +205,11 @@ function fakeStorage(initial = {}) {
 // ---------- 3. playUI 觀戰密碼接線（原始碼斷言） ----------
 {
   const src = read('client/js/playUI.js');
-  assert.match(src, /spectatableRooms[\s\S]{0,600}r\.hasPassword \? '・🔒 需密碼'/,
-    '進行中列表標 🔒 需密碼');
+  // 批次76：需密碼改由 lobbyRoomTags 標籤呈現（等待/進行中列表共用）
+  assert.match(src, /spectatableRooms[\s\S]{0,600}roomTagsHtml\(r\)/,
+    '進行中列表帶房間標籤（含 🔒 需密碼）');
+  assert.ok(read('client/js/batch73Ux.js').includes("label:'🔒 需密碼'"),
+    'lobbyRoomTags 產出需密碼標籤');
   assert.match(src, /data-spectate-public[\s\S]{0,900}window\.prompt\('此房間需要密碼，請輸入房間密碼（觀戰）：'\)/,
     '大廳觀戰按鈕密碼房先 prompt');
   assert.match(src, /spectate: btn\.dataset\.spectatePublic, nickname: currentNickname\(\), password/,

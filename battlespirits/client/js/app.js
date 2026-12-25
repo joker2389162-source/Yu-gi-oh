@@ -20,6 +20,7 @@ import { recordError, loadErrorLog, formatErrorLog } from './entryGuard.js'; // 
 import { initAccessibility } from './accessibility.js';
 import { loadNickname } from './profileCore.js'; // 批次41 首屏輕量
 import { homeQuickLabel } from './batch52Ux.js'; // 批次52 入口文案
+import { presenceSummary, banlistSections } from './batch73Ux.js'; // 批次76 在線人數/禁限表
 
 // 音效控制（頂欄靜音/音量）與首次互動解鎖 AudioContext，
 // 在資料載入前就綁好，使用者第一下點擊就能解鎖。
@@ -306,6 +307,14 @@ tabButtons.forEach((btn) => {
 // 批次51：首頁快速入口——切到對戰分頁、載入 playUI 後直接點既有
 // 快速開始按鈕（沿用 guardStart 防靜默失敗與完整開局流程，不另開路徑）。
 async function homeQuickStart(buttonId, btn) {
+  const origHtml = btn?.innerHTML; // 批次76：雙大入口含名稱/說明兩行，還原不壓成一行
+  const restoreBtn = (state) => {
+    if (!btn) return;
+    btn.disabled = false;
+    if (origHtml && origHtml.includes('home-format-name')) {
+      btn.innerHTML = state ? `${origHtml}<span class="home-format-desc">${homeQuickLabel(buttonId, state)}</span>` : origHtml;
+    } else btn.textContent = homeQuickLabel(buttonId, state);
+  };
   // 批次52：教學/快速對電腦文案各自正確；對局中明示不誤觸；
   // 成功開局後還原按鈕，回首頁不會永遠停在「開局中…」。
   if (btn) { btn.disabled = true; btn.textContent = homeQuickLabel(buttonId, 'loading'); }
@@ -314,18 +323,18 @@ async function homeQuickStart(buttonId, btn) {
     showTabLoading('play');
     await ensurePlayUI();
     if (playUIRef?.hasMatch()) {
-      if (btn) { btn.disabled = false; btn.textContent = homeQuickLabel(buttonId, 'in-match'); }
+      restoreBtn('in-match');
       return;
     }
     if (playUIRef) playUIRef.renderSetup();
     const target = document.getElementById(buttonId);
     if (target) {
       target.click();
-      if (btn) { btn.disabled = false; btn.textContent = homeQuickLabel(buttonId); }
-    } else if (btn) { btn.disabled = false; btn.textContent = homeQuickLabel(buttonId, 'retry'); }
+      restoreBtn();
+    } else restoreBtn('retry');
   } catch (err) {
     console.error(err);
-    if (btn) { btn.disabled = false; btn.textContent = homeQuickLabel(buttonId, 'failed'); }
+    restoreBtn('failed');
   }
 }
 // 批次58：首頁快速對電腦難度選項（與對戰頁共用 bs_ai_difficulty 偏好；
@@ -344,6 +353,103 @@ async function homeQuickStart(buttonId, btn) {
   })();
 document.getElementById('home-quick-pve-btn')?.addEventListener('click', (e) => homeQuickStart('quick-pve-btn', e.currentTarget));
 document.getElementById('home-quick-tutorial-btn')?.addEventListener('click', (e) => homeQuickStart('quick-tutorial-btn', e.currentTarget));
+// 批次76：Standard/Eternal 雙大入口（playUI 對應 quick-pve-*-btn）。
+document.getElementById('home-format-standard-btn')?.addEventListener('click', (e) => homeQuickStart('quick-pve-standard-btn', e.currentTarget));
+document.getElementById('home-format-eternal-btn')?.addEventListener('click', (e) => homeQuickStart('quick-pve-eternal-btn', e.currentTarget));
+// 批次76：首頁在線人數。/api/presence 即時連線數；失敗誠實顯示
+// 無法取得（不假裝 0）。每 60 秒更新，對局中/分頁隱藏時跳過。
+{
+  const presenceEl = document.getElementById('home-presence');
+  const refreshPresence = async () => {
+    if (!presenceEl || document.hidden || document.body.classList.contains('in-battle')) return;
+    try {
+      const res = await fetch(new URL('../api/presence', location.href), { cache: 'no-store' });
+      if (!res.ok) throw new Error(String(res.status));
+      presenceEl.textContent = presenceSummary(await res.json()).text;
+    } catch {
+      presenceEl.textContent = presenceSummary(null).text;
+    }
+  };
+  refreshPresence();
+  setInterval(refreshPresence, 60000);
+}
+// 批次76：禁限表頁。賽制切換（官方單一清單，標準/永恆同表；
+// 無制限不套用）、禁止/限制1/限制2/特殊上限分區、卡號搜尋、
+// 點卡跳卡片資料庫查卡。來源與適用日照 banlist.json 標示。
+{
+  const panel = document.getElementById('banlist-panel');
+  const btn = document.getElementById('banlist-btn');
+  const rootEl = document.getElementById('banlist-root');
+  let banFormat = 'standard';
+  let banQuery = '';
+  const esc = (t) => String(t ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const renderBanlist = () => {
+    if (!rootEl) return;
+    if (!dbState?.db?.banlist) { rootEl.innerHTML = '<p class="hint-small">卡片資料載入中，稍候再開禁限表…</p>'; return; }
+    const db = dbState.db;
+    const data = db.banlist(banFormat);
+    const q = banQuery.trim().toLowerCase();
+    const nameOf = (id) => (db.hasCard(id) ? (db.getCard(id).nameZh || db.getCard(id).name) : '');
+    const sections = banlistSections(data.entries).map((sec) => {
+      const ids = sec.cardIds.filter((id) => !q || id.toLowerCase().includes(q) || nameOf(id).toLowerCase().includes(q));
+      return { ...sec, ids };
+    });
+    const fmtBtn = (f, label) => `<button type="button" class="banlist-format-btn${banFormat === f ? ' banlist-format-btn--on' : ''}" data-ban-format="${f}" aria-pressed="${banFormat === f}">${label}</button>`;
+    rootEl.innerHTML = `
+      <h3>🚫 禁止・限制卡表</h3>
+      <div class="banlist-format-row" role="group" aria-label="賽制切換">
+        ${fmtBtn('standard', '🟦 Standard 標準賽')}${fmtBtn('eternal', '🟪 Eternal 永恆賽')}${fmtBtn('unlimited', '♾️ 無制限')}
+      </div>
+      <p class="hint-small banlist-source">${banFormat === 'unlimited'
+        ? '無制限（自由／娛樂對戰）不套用禁限表，僅保留基本張數規則。'
+        : `官方為單一清單、不分標準／永恆，兩賽制同表。資料來源：${esc(data.source || 'banlist.json')}（適用日 ${esc(data.updatedAt || '未標示')}）。本頁僅呈現專案內建清單，不即時連官方網站；官方若更新，以官方公告為準。`}</p>
+      <input id="banlist-search" type="search" placeholder="搜尋卡號／卡名（例：BS02-106）" aria-label="禁限表搜尋" value="${esc(banQuery)}" />
+      ${banFormat === 'unlimited' ? '' : sections.map((sec) => `
+        <div class="banlist-section">
+          <h4>${sec.label} <span class="banlist-count">${sec.cardIds.length} 張</span></h4>
+          <p class="hint-small">${sec.desc}</p>
+          ${sec.ids.length ? `<div class="banlist-grid">${sec.ids.map((id) => `
+            <button type="button" class="banlist-card" data-ban-lookup="${esc(id)}" title="到卡片資料庫查這張卡">
+              <b>${esc(nameOf(id) || '（卡名待完整卡池載入）')}</b><span>${esc(id)}</span>
+            </button>`).join('')}</div>`
+            : `<p class="hint-small">${q ? '沒有符合搜尋的卡。' : '目前無。'}</p>`}
+        </div>`).join('')}`;
+    rootEl.querySelectorAll('[data-ban-format]').forEach((b) => {
+      b.onclick = () => { banFormat = b.dataset.banFormat; renderBanlist(); };
+    });
+    const search = rootEl.querySelector('#banlist-search');
+    search?.addEventListener('input', () => {
+      banQuery = search.value;
+      const pos = search.selectionStart;
+      renderBanlist();
+      const again = rootEl.querySelector('#banlist-search');
+      again?.focus(); again?.setSelectionRange(pos, pos);
+    });
+    rootEl.querySelectorAll('[data-ban-lookup]').forEach((b) => {
+      b.onclick = () => {
+        panel.hidden = true; btn?.setAttribute('aria-expanded', 'false');
+        switchTab('cards');
+        const input = document.getElementById('card-search');
+        if (input) { input.value = b.dataset.banLookup; input.dispatchEvent(new Event('input', { bubbles: true })); }
+        window.scrollTo(0, 0);
+      };
+    });
+  };
+  btn?.addEventListener('click', () => {
+    if (!panel) return;
+    panel.hidden = !panel.hidden;
+    btn.setAttribute('aria-expanded', String(!panel.hidden));
+    if (!panel.hidden) { renderBanlist(); panel.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
+  });
+  // 完整卡池載完後若禁限表開著，補上卡名（只在未完整→完整時重畫一次，
+  // 不打斷搜尋輸入）。
+  let banRenderedComplete = false;
+  setInterval(() => {
+    const complete = !!dbState?.db?.isComplete?.();
+    if (panel && !panel.hidden && complete && !banRenderedComplete) renderBanlist();
+    banRenderedComplete = complete;
+  }, 5000);
+}
 
 function onIdle(fn) {
   if (typeof requestIdleCallback === 'function') requestIdleCallback(fn, { timeout: 3000 });

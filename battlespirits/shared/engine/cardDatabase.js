@@ -241,5 +241,17 @@ export function createCardDatabase({ cardsData, setsData, banlistData, symbolsDa
     return 3;
   }
 
-  return { getCard, allCards, getSet, isCardLegal, maxCopiesFor, banEntry, addCards, hasCard, isComplete, applyTextZhOverrides, applyNameZhOverrides, applyCostSymbolsOverrides, applyBlockIconOverrides };
+  // 批次76：禁限表頁用。官方單一清單（standard/eternal 同內容），
+  // unlimited 無禁限回空清單；來源/適用日原樣帶出供 UI 誠實標示。
+  function banlist(format) {
+    return {
+      format,
+      entries: format === 'unlimited' ? [] : [...(banlistData[format] || [])],
+      updatedAt: banlistData.updatedAt || '',
+      source: banlistData.source || '',
+      readme: banlistData._readme || '',
+    };
+  }
+
+  return { getCard, allCards, getSet, isCardLegal, maxCopiesFor, banEntry, banlist, addCards, hasCard, isComplete, applyTextZhOverrides, applyNameZhOverrides, applyCostSymbolsOverrides, applyBlockIconOverrides };
 }

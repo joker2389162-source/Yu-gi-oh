@@ -1243,6 +1243,20 @@ function serveStatic(req, res) {
     res.writeHead(400).end('Bad Request');
     return;
   }
+  // 批次76：首頁在線人數（輕量 JSON，不用先開 WebSocket）。
+  // online＝目前 WebSocket 連線數（大廳/好友/對局合計，一人多分頁
+  // 會多算），前端文案誠實標示；房間只給數量不給房號/暱稱。
+  if (pathname === '/api/presence') {
+    const info = lobbyInfo();
+    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+    res.end(JSON.stringify({
+      online: info.online, queues: info.queues, activeGames: info.activeGames,
+      spectators: info.spectators, publicRooms: info.publicRooms.length,
+      spectatableRooms: info.spectatableRooms.length,
+      openTournaments: info.openTournaments.length, at: Date.now(),
+    }));
+    return;
+  }
   if (pathname === '/healthz') {
     res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' });
     res.end('ok');
