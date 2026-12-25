@@ -4352,3 +4352,16 @@ body.in-battle .pwa-banner-btn { display: none; }
 .decision-wait-bar{display:block;height:4px;border-radius:2px;background:linear-gradient(90deg,#5aa2ff,#ffd76a 50%,#ff6b6b);background-size:200% 100%;transform-origin:left;animation:decision-wait-fill 60s linear forwards;margin-bottom:6px}
 @keyframes decision-wait-fill{from{transform:scaleX(0)}to{transform:scaleX(1)}}
 @media (prefers-reduced-motion: reduce){.decision-lamp--mine{animation:none}.decision-wait-bar{animation:none;transform:scaleX(.15)}}
+
+/* 批次100 學習第三輪：等待條連續性（負 delay 由 JS 依開始時刻
+   給）＋警示色、直式決策面板再精簡（燈號同列/提示隱藏/
+   限高 28dvh/主鈕仍 48px）。 */
+.decision-wait-bar--slow{background:linear-gradient(90deg,#ffd76a,#ff9a3d)}
+.decision-wait-bar--very-slow{background:linear-gradient(90deg,#ff9a3d,#ff6b6b)}
+.battlefield--portrait .flash-box,.battlefield--portrait .combat-box{max-height:28dvh;padding:8px 10px}
+.battlefield--portrait .decision-lamp{font-size:11px;padding:1px 8px;margin:0 6px 2px 0;vertical-align:middle}
+.battlefield--portrait .decision-wait-bar{height:3px;margin-bottom:4px}
+.battlefield--portrait .flash-box .decision-hint,.battlefield--portrait .combat-box .decision-hint{display:none}
+.battlefield--portrait .decision-primary,.battlefield--portrait .block-choice-btn{min-height:48px}
+.battlefield--portrait .effect-choice-box .decision-lamp,.battlefield--portrait .burst-box .decision-lamp{margin-bottom:2px}
+@media (prefers-reduced-motion: reduce){.decision-wait-bar{animation:none}}

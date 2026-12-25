@@ -50,7 +50,7 @@ import { storySideNextLabel, rpsTieText, toastVisible } from './batch68Ux.js'; /
 import { coreExpandKey, openingBoardFlags, openingZoneValue, decisionButtonLabel, turnCountGuide } from './batch69Ux.js'; // 批次69 實測摩擦修復
 import { fieldBadgePlan, fieldTagPlan, coreTrashFold, hasBattleDialog, portraitFieldLayout } from './batch70Ux.js'; // 批次70 標籤碰撞/付掉摺疊/直式場地放大
 import { blockClickAction, FLASH_FIRST_BLOCK_HINT } from './batch72Ux.js'; // 批次72 攔截點擊判定
-import { createEffectToastQueue, lobbyRoomTags, pickQuickFormatDecks, quickDeckStorageKey, quickAiDeckStorageKey, quickDifficultyStorageKey, resolveQuickDifficulty, resetQuickEntrySettings, nextResetConfirm, RESET_CONFIRM_LABEL, RESET_CONFIRM_WINDOW_MS, tournamentFocusRound, corePipPlan, reservePipPlan, coreFlightPlan, coreFlightGeometry, lifeHitPlan, combatLinkPlan, combatLinkGeometry, portraitHandAudit, payFlightPlan, coreSpendFlightPlan, kourinCoreFlightPlan, targetLinkPlan, portraitFieldAudit, cardFlightPlan, touchTargetLinkPlan, destroyFxPlan, summonEnterPlan, opponentFieldPortraitAudit, magicCastPlan, burstRevealPlan, turnBannerPlan, burstTrashPortraitAudit, coreVanishWarningPlan, coreVanishDialogPlan, burstPeekPlan, effectVanishNoticePlan, magicBurstZoomPortraitAudit, trashZonePeekPlan, lifeZoneInfoPlan, reserveZoneInfoPlan, deckZoneInfoPlan, flashDecisionDelegationPlan, cornerCrowdPortraitAudit, multiCoreNamePlan, flashPromptModePlan, effectTextSegments, opponentEffectCornerPlan, revealFxGatePlan, symbolTrashCountPlan, stepRailPlan, roomSharePlan, vsDeckCyclePlan, flashPacePlan, flashResultSummaryPlan, flashSummarySig, avatarFramePlan97, decisionUiPlan97, fxPacePlan97, decisionCuePlan99, fieldLongPressPlan99 } from './batch73Ux.js'; // 批次97 頭像框/決策精簡/動畫節奏 // 批次94 房間分享/VS選牌 // 批次75 toast 佇列/76 大廳標籤/77 選預組/79 雙入口難度/80 一鍵重置/83 賽程定位
+import { createEffectToastQueue, lobbyRoomTags, pickQuickFormatDecks, quickDeckStorageKey, quickAiDeckStorageKey, quickDifficultyStorageKey, resolveQuickDifficulty, resetQuickEntrySettings, nextResetConfirm, RESET_CONFIRM_LABEL, RESET_CONFIRM_WINDOW_MS, tournamentFocusRound, corePipPlan, reservePipPlan, coreFlightPlan, coreFlightGeometry, lifeHitPlan, combatLinkPlan, combatLinkGeometry, portraitHandAudit, payFlightPlan, coreSpendFlightPlan, kourinCoreFlightPlan, targetLinkPlan, portraitFieldAudit, cardFlightPlan, touchTargetLinkPlan, destroyFxPlan, summonEnterPlan, opponentFieldPortraitAudit, magicCastPlan, burstRevealPlan, turnBannerPlan, burstTrashPortraitAudit, coreVanishWarningPlan, coreVanishDialogPlan, burstPeekPlan, effectVanishNoticePlan, magicBurstZoomPortraitAudit, trashZonePeekPlan, lifeZoneInfoPlan, reserveZoneInfoPlan, deckZoneInfoPlan, flashDecisionDelegationPlan, cornerCrowdPortraitAudit, multiCoreNamePlan, flashPromptModePlan, effectTextSegments, opponentEffectCornerPlan, revealFxGatePlan, symbolTrashCountPlan, stepRailPlan, roomSharePlan, vsDeckCyclePlan, flashPacePlan, flashResultSummaryPlan, flashSummarySig, avatarFramePlan97, decisionUiPlan97, fxPacePlan97, decisionCuePlan99, fieldLongPressPlan99, decisionWaitBarPlan100, priorityLampPlan100 } from './batch73Ux.js'; // 批次97 頭像框/決策精簡/動畫節奏 // 批次94 房間分享/VS選牌 // 批次75 toast 佇列/76 大廳標籤/77 選預組/79 雙入口難度/80 一鍵重置/83 賽程定位
 import { openingModeFor, pendingStates, progressSignature, isStuck, renderSafely, stuckContext, attackPhaseGuide, costPreview } from './softLock.js'; // 批次45 防卡死＋46 線上/攻擊導引/費用預覽
 import { loadRank, applyRankResult, rankTierFor, rankResultText, RANK_WIN_POINTS, RANK_LOSS_POINTS } from '../../shared/engine/rank.js';
 import { preloadDeckArt, preloadStateArt } from './cardArtPreload.js';
@@ -353,6 +353,18 @@ export function initPlayTab({ db, deckStore, startersData }) {
   }
   let flashAutoSig = null;
   let decisionCueSig = null; // 批次99 決策提示音去重（同決策重繪不重響）
+  let decisionStartedAt = null; // 批次100 等待條連續性：新決策才重計時
+  // 批次100：燈號＋等待條共用片段（四種決策面板一致，設定可關）。
+  function decisionLampBarHtml(kind, mine, spectator = false) {
+    const a11y = loadAccessibility();
+    const lamp = priorityLampPlan100({ kind, mine, spectator,
+      waitBar: a11y.decisionWaitBar, cueSound: a11y.decisionCueSound });
+    if (!lamp.show) return '';
+    const bar = lamp.waitBar ? (() => { const w = decisionWaitBarPlan100({
+      startedAt: decisionStartedAt ?? Date.now(), now: Date.now() });
+      return `<span class="${w.className}" style="${w.style}" aria-hidden="true"></span>`; })() : '';
+    return `<span class="${lamp.lampClass}" role="status">${lamp.lampLabel}</span>${bar}`;
+  }
   // 批次99：新的自己決策（Flash/攔截/效果選擇/爆發）響一聲 decision，
   // 學 Master Duel 優先權切換提示；觀戰/對手決策不響。
   function maybeDecisionCue(state, viewer, spectator, viewFlags) {
@@ -364,8 +376,9 @@ export function initPlayTab({ db, deckStore, startersData }) {
     const plan = decisionCuePlan99({ kind, mine: !!kind, spectator,
       turnNumber: state?.turnNumber, attackerUid: state?.pendingAttack?.attackerUid,
       phase: state?.pendingAttack?.flashPhase, choiceKey, prevSig: decisionCueSig });
+    if (plan.sig !== decisionCueSig) decisionStartedAt = plan.sig ? Date.now() : null;
     decisionCueSig = plan.sig;
-    if (plan.sound) playSound(plan.sound);
+    if (plan.sound && loadAccessibility().decisionCueSound !== false) playSound(plan.sound);
     return plan;
   }
   let flashSkipRestKey = null; // 批次55 本次攻擊都不用 Flash
@@ -5103,11 +5116,12 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
           </div>`;
       }
       const kind = effectChoiceKind(pending);
+      const lampHtml = decisionLampBarHtml('effect', true); // 批次100 燈號複查補齊
       const candidates = Array.isArray(pending.candidates) ? pending.candidates : [];
       const remaining = pending.remaining ?? 1;
       const actionLabel = EFFECT_ACTION_LABELS[pending.actionType] || '選擇目標';
       if (kind === 'optional') {
-        return `<div class="effect-choice-box effect-choice-box--optional" role="dialog" aria-label="可選效果確認">
+        return `<div class="effect-choice-box effect-choice-box--optional" role="dialog" aria-label="可選效果確認">${lampHtml}
             <p>✨ 發動『${escHtml(sourceName)}』的效果嗎？</p>
             <button type="button" id="optional-accept-btn" class="effect-optional-btn effect-optional-btn--accept">發動</button>
             <button type="button" id="optional-decline-btn" class="effect-optional-btn">不發動</button>
@@ -5117,7 +5131,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
         if (pending.phase === 'destination') {
           const buttons = candidates.map((c) =>
             `<button type="button" class="effect-choice-btn effect-option-btn" data-key="${escHtml(c.key)}">${escHtml(c.label || SEARCH_DESTINATION_LABELS[c.destination] || c.key)}</button>`).join('');
-          return `<div class="effect-choice-box effect-choice-box--search" role="dialog" aria-label="選擇開啟卡片去向">
+          return `<div class="effect-choice-box effect-choice-box--search" role="dialog" aria-label="選擇開啟卡片去向">${lampHtml}
             <p>✨ 「${escHtml(sourceName)}」效果：開啟的卡片要怎麼處理？先選去向</p>
             ${buttons}
             ${pending.optional ? '<button type="button" id="skip-effect-btn">不發動這個效果</button>' : ''}
@@ -5139,14 +5153,14 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
             : pending.destination === 'topOrBottom'
               ? '依序點選每張卡放牌庫頂或底：先點的排在較外側（頂的最上面／底的最下面）'
               : '依序點選放回牌庫底的順序：先點的排在上面（較先抽到），最後點的在最底';
-          return `<div class="effect-choice-box effect-choice-box--search" role="dialog" aria-label="未選卡排序放回">
+          return `<div class="effect-choice-box effect-choice-box--search" role="dialog" aria-label="未選卡排序放回">${lampHtml}
             <p>✨ 「${escHtml(sourceName)}」效果：${orderText}（還剩 ${remaining} 張）</p>
             <div class="effect-search-grid">${cards}</div>
             <button type="button" id="skip-effect-btn">跳過排序（維持原序）</button>
           </div>`;
         }
         const destLabel = SEARCH_DESTINATION_LABELS[pending.destination] || '拿';
-        return `<div class="effect-choice-box effect-choice-box--search" role="dialog" aria-label="牌庫搜尋選卡">
+        return `<div class="effect-choice-box effect-choice-box--search" role="dialog" aria-label="牌庫搜尋選卡">${lampHtml}
             <p>✨ 「${escHtml(sourceName)}」效果（${escHtml(actionLabel)}）：點選要${escHtml(destLabel)}的卡（還需選 ${remaining} 個）</p>
             <div class="effect-search-grid">${cards}</div>
             ${pending.optional ? '<button type="button" id="skip-effect-btn">就這樣（不再選）</button>' : ''}
@@ -5154,14 +5168,14 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
       }
       if (kind === 'opponentDiscard') {
         // 對手效果由我自己選棄：候選是我的手牌（發動者看不到，引擎遮蔽）。
-        return `<div class="effect-choice-box" role="dialog" aria-label="選棄手牌">
+        return `<div class="effect-choice-box" role="dialog" aria-label="選棄手牌">${lampHtml}
             <p>✨ 對手「${escHtml(sourceName)}」效果：點選你要棄掉的手牌（還需棄 ${remaining} 張）</p>
             ${candidates.map((c) => `<button type="button" class="effect-choice-btn" data-key="${escHtml(c.key)}">${escHtml((safeCard(db,c.cardId)?.nameZh || safeCard(db,c.cardId)?.name) || c.cardId || c.key)}${effectZoneLabel(c, ctx.viewer)}</button>`).join('')}
             ${pending.optional ? '<button type="button" id="skip-effect-btn">就這樣（不再棄）</button>' : ''}
           </div>`;
       }
       if (kind === 'triggerOrder') {
-        return `<div class="effect-choice-box effect-choice-box--trigger-order" role="dialog" aria-label="同時誘發順序選擇">
+        return `<div class="effect-choice-box effect-choice-box--trigger-order" role="dialog" aria-label="同時誘發順序選擇">${lampHtml}
           <p>⏳ 同時誘發：選擇下一個先結算的效果</p>
           ${candidates.map((c) => `<button type="button" class="effect-choice-btn" data-key="${escHtml(c.key)}">${escHtml(c.label || c.key)}</button>`).join('')}
         </div>`;
@@ -5175,14 +5189,14 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
             || c.key;
           return `<button type="button" class="effect-choice-btn effect-option-btn" data-key="${escHtml(c.key)}">${escHtml(label)}</button>`;
         }).join('');
-        return `<div class="effect-choice-box effect-choice-box--choose" role="dialog" aria-label="選擇效果">
+        return `<div class="effect-choice-box effect-choice-box--choose" role="dialog" aria-label="選擇效果">${lampHtml}
             <p>✨ 「${escHtml(sourceName)}」效果：點一個選項（還需選 ${remaining} 個）</p>
             ${buttons}
             ${pending.optional ? '<button type="button" id="skip-effect-btn">不發動這個效果</button>' : ''}
           </div>`;
       }
       // kind === 'target'（既有行為；無 kind 的舊狀態也走這裡）
-      return `<div class="effect-choice-box" role="dialog" aria-label="效果目標選擇">
+      return `<div class="effect-choice-box" role="dialog" aria-label="效果目標選擇">${lampHtml}
             <p>${escHtml(state.pendingAttack ? flashTargetGuide({ sourceName, remaining }) : `✨ 「${sourceName}」效果（${actionLabel}）：點一個目標（還需選 ${remaining} 個）`)}</p>
             ${candidates.map((c) => `<button type="button" class="effect-choice-btn" data-key="${escHtml(c.key)}" data-target-uid="${targetCandidateUids.has(c.key) ? escHtml(c.key) : ''}">${c.ownerIdx != null ? (c.ownerIdx === ctx.viewer ? '自己・' : '對手・') : ''}${escHtml((safeCard(db,c.cardId)?.nameZh || safeCard(db,c.cardId)?.name) || c.cardId || c.key)}${c.hostCardId ? `（合體於「${escHtml(safeCard(db,c.hostCardId)?.nameZh || safeCard(db,c.hostCardId)?.name || c.hostCardId)}」）` : ''}${c.bp != null ? `（BP ${c.bp}）` : ''}${c.cores != null ? ` ◆${c.cores}` : ''}${c.exhausted ? ' 疲勞中' : ''}${effectZoneLabel(c, ctx.viewer)}</button>`).join('')}
             ${pending.optional ? '<button type="button" id="skip-effect-btn">不發動這個效果</button>' : ''}
@@ -5276,7 +5290,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
 
         ${state.pendingAttack && ['preBlock', 'postBlock'].includes(state.pendingAttack.flashPhase) ? `
           <div class="flash-box flash-box--97">
-            ${(() => { const cue = decisionCuePlan99({ kind: 'flash', mine: ctx.isFlashPriority, spectator: ctx.spectator }); return `<span class="${cue.lampClass}" role="status">${cue.lampLabel}</span>${cue.waitBar ? '<span class="decision-wait-bar" aria-hidden="true"></span>' : ''}`; })()}
+            ${decisionLampBarHtml('flash', ctx.isFlashPriority, ctx.spectator)}
             <strong class="decision-title">${escHtml(decisionUiPlan97('flash', state.pendingAttack.flashPhase).title)}${ctx.isFlashPriority ? '' : '（對手）'}</strong>
             ${ctx.isFlashPriority
               ? `<span class="decision-hint">${escHtml(decisionUiPlan97('flash', state.pendingAttack.flashPhase).hint)}</span><button type="button" id="flash-prompt-mode-btn" title="${escHtml((ctx.flashPrompt?.hint || '') + (ctx.flashAutoPass ? ' Flash 自動略過已開。' : ''))}">${escHtml(ctx.flashPrompt?.label || '⚡提示：自動')}</button><button id="pass-flash-btn" class="decision-primary">${escHtml(decisionUiPlan97('flash', state.pendingAttack.flashPhase).primary)}</button>${state.pendingAttack.flashPhase === 'preBlock' ? `<button id="pass-flash-rest-btn" type="button">${FLASH_SKIP_REST_LABEL}</button>` : ''}`
@@ -5287,7 +5301,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
 
         ${state.pendingAttack ? `
           <div class="combat-box combat-box--97">
-            ${ctx.isBlockDecision ? `<span class="${decisionCuePlan99({ kind: 'block', mine: true }).lampClass}" role="status">${decisionCuePlan99({ kind: 'block', mine: true }).lampLabel}</span><span class="decision-wait-bar" aria-hidden="true"></span>` : ''}
+            ${ctx.isBlockDecision ? decisionLampBarHtml('block', true) : ''}
             <strong class="decision-title">⚔️「${escHtml(attackerLabel(attackerCard))}」BP ${attackerInst?.bp ?? ''}</strong>
             ${(() => { const plan = combatLinkPlan({ pendingAttack: state.pendingAttack, players: state.players }); const nameOfUid = (uid) => { const inst = [...state.players[0].field, ...state.players[1].field].find((c) => c.uid === uid); return inst ? `${escHtml(safeCard(db,inst.cardId).nameZh || safeCard(db,inst.cardId).name)}（BP ${inst.bp ?? ''}）` : ''; }; return plan.kind === 'block' ? `<div class="combat-pairing" role="status">🛡️ ${nameOfUid(plan.blockerUids[0])}${plan.blockerUids.length > 1 ? ` 等 ${plan.blockerUids.length} 隻` : ''} 攔截・比 BP</div>` : plan.kind === 'designated' ? `<div class="combat-pairing" role="status">⚔️ 目標：${nameOfUid(state.pendingAttack.designatedUid)}</div>` : `<div class="combat-pairing" role="status">⚔️ 目標：${plan.defenderOwner === ctx.viewer ? '你的' : '對手的'}生命（-${attackerSymbols}）</div>`; })()}
             ${(() => { const guide = attackPhaseGuide(state.pendingAttack); return guide ? `<div class="attack-guide" aria-label="攻擊流程進度">${guide.steps.map((st) => `<span class="attack-guide-step attack-guide-step--${st.state}">${st.state === 'done' ? '✓' : st.state === 'current' ? '▶' : '・'}${st.label}</span>`).join('')}<div class="hint-small">${escHtml(guide.hint)}</div></div>` : ''; })()}
@@ -5307,6 +5321,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
 
         ${showBurstPanel ? `
           <div class="burst-box">
+            ${decisionLampBarHtml('burst', true)}
             💥 你的爆發條件達成了！
             ${state.pendingBurstHint.uids.map((uid) => `<button class="burst-activate-btn" data-uid="${uid}">發動爆發</button>`).join('')}
             <button id="skip-burst-btn">先不用</button>

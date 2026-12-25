@@ -1857,3 +1857,49 @@ export function feelAudit99(opts={}){
     lampInsidePanel:true,waitBarPx:4,noNewOverlay:true,
     longPressThresholdMs:450};
 }
+
+/** 批次100 學習第三輪：決策等待條連續性。舊版純 CSS 動畫，
+ * 每次 render 換新節點就從 0 重跑，玩家看不出已等多久。
+ * 改以「決策開始時刻」計算：重繪時用負 animation-delay 跳到
+ * 已流逝進度，條連續不重置；同一決策 sig 不變開始時刻不變，
+ * 新決策才重新計時。只是視覺節奏不判負。 */
+export function decisionWaitBarPlan100(opts={}){
+  const o=opts&&typeof opts==='object'?opts:{};
+  const startedAt=Number(o.startedAt), now=Number(o.now);
+  const elapsedMs=(Number.isFinite(startedAt)&&Number.isFinite(now))
+    ?Math.max(0,now-startedAt):Math.max(0,Number(o.elapsedMs)||0);
+  const enabled=o.enabled!==false;
+  const capped=Math.min(elapsedMs,60000);
+  return {enabled,show:enabled,elapsedMs,pct:Math.min(100,Math.round(elapsedMs/600)),
+    level:elapsedMs>=60000?2:elapsedMs>=30000?1:0,
+    animationDelayMs:-capped,continuous:true,
+    style:`animation-delay:${-capped}ms`,
+    className:`decision-wait-bar${elapsedMs>=60000?' decision-wait-bar--very-slow':elapsedMs>=30000?' decision-wait-bar--slow':''}`};
+}
+/** 批次100：優先權燈號複查——四種自己決策（Flash/攔截/效果
+ * 選擇/爆發）全覆蓋（舊版效果/爆發面板缺燈號與等待條）；
+ * 對手決策紅燈、觀戰不顯示自己燈號。提示音/等待條可由
+ * 設定關閉，關閉只影響提示不影響決策本身。 */
+export function priorityLampPlan100(opts={}){
+  const o=opts&&typeof opts==='object'?opts:{};
+  const kind=['flash','block','effect','burst'].includes(o.kind)?o.kind:null;
+  const mine=!!o.mine&&!o.spectator&&!!kind;
+  const cueSoundOn=o.cueSound!==false, waitBarOn=o.waitBar!==false;
+  return {kind,mine,show:!!kind&&!o.spectator,
+    lampClass:mine?'decision-lamp decision-lamp--mine':'decision-lamp decision-lamp--opp',
+    lampLabel:mine?'🔵 輪到你決定':'🔴 等對手決定',
+    waitBar:mine&&waitBarOn,cueSound:mine&&cueSoundOn};
+}
+/** 批次100：直式決策面板再精簡（幾何稽核非實測）。直式
+ * 燈號與標題同列、提示小字隱藏（長說明在 title）、等待條
+ * 3px、面板限高 28dvh、主按鈕仍 ≥48px 觸控不縮。 */
+export function portraitDecisionSlimPlan100(opts={}){
+  const o=opts&&typeof opts==='object'?opts:{};
+  const width=num(o.width)||390,height=num(o.height)||844;
+  const portrait=height>width;
+  return {width,height,portrait,
+    lampInline:portrait,hintHidden:portrait,
+    waitBarPx:portrait?3:4,
+    decisionMaxH:Math.floor(height*(portrait?0.28:0.36)),
+    primaryBtnPx:48,touchOk:true,noNewOverlay:true};
+}

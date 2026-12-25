@@ -101,6 +101,8 @@ const a11y = initAccessibility({
     if ($('settings-colorblind')) $('settings-colorblind').checked = !!a.colorblind;
     if ($('settings-exhaust-style')) $('settings-exhaust-style').value = a.exhaustStyle || 'art';
     if ($('settings-reveal-fx')) $('settings-reveal-fx').value = a.revealFx || 'always';
+    if ($('settings-decision-wait-bar')) $('settings-decision-wait-bar').checked = a.decisionWaitBar !== false;
+    if ($('settings-decision-cue-sound')) $('settings-decision-cue-sound').checked = a.decisionCueSound !== false;
     if ($('settings-muted')) $('settings-muted').checked = !!getSoundSettings().muted;
     if ($('settings-bgm')) $('settings-bgm').checked = isBgmEnabled();
     if ($('settings-dynamic-bgm')) $('settings-dynamic-bgm').checked = isDynamicBgmEnabled();
@@ -157,6 +159,8 @@ const a11y = initAccessibility({
   $('settings-colorblind')?.addEventListener('change', (e) => { a11y?.update?.({ colorblind: e.target.checked }); syncSettingsPanel(); });
   $('settings-exhaust-style')?.addEventListener('change', (e) => { a11y?.update?.({ exhaustStyle: e.target.value }); syncSettingsPanel(); });
   $('settings-reveal-fx')?.addEventListener('change', (e) => { a11y?.update?.({ revealFx: e.target.value }); syncSettingsPanel(); });
+  $('settings-decision-wait-bar')?.addEventListener('change', (e) => { a11y?.update?.({ decisionWaitBar: e.target.checked }); syncSettingsPanel(); });
+  $('settings-decision-cue-sound')?.addEventListener('change', (e) => { a11y?.update?.({ decisionCueSound: e.target.checked }); syncSettingsPanel(); });
   $('settings-muted')?.addEventListener('change', (e) => { setSoundSettings({ muted: e.target.checked }); syncSettingsPanel(); });
   $('settings-bgm')?.addEventListener('change', (e) => { setBgmEnabled(e.target.checked); syncSettingsPanel(); });
   $('settings-dynamic-bgm')?.addEventListener('change', (e) => { setDynamicBgmEnabled(e.target.checked); syncSettingsPanel(); });

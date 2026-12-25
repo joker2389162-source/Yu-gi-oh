@@ -48,6 +48,9 @@ export function sanitizeAccessibility(raw) {
     animSpeed: ANIM_SPEEDS[obj.animSpeed] ? obj.animSpeed : 'normal',
     exhaustStyle: EXHAUST_STYLE_IDS.includes(obj.exhaustStyle) ? obj.exhaustStyle : 'art',
     revealFx: REVEAL_FX_IDS.includes(obj.revealFx) ? obj.revealFx : 'always',
+    // 批次100：決策等待條/提示音開關（預設開，關閉只少提示不影響決策）。
+    decisionWaitBar: obj.decisionWaitBar !== false,
+    decisionCueSound: obj.decisionCueSound !== false,
   };
 }
 
@@ -91,6 +94,8 @@ export function applyAccessibility(settings, doc = typeof document !== 'undefine
     root.dataset.animSpeed = clean.animSpeed;
     root.dataset.exhaustStyle = clean.exhaustStyle;
     root.dataset.revealFx = clean.revealFx;
+    root.dataset.decisionWaitBar = clean.decisionWaitBar ? 'on' : 'off';
+    root.dataset.decisionCueSound = clean.decisionCueSound ? 'on' : 'off';
     root.style?.setProperty?.('--font-scale', String(FONT_SIZES[clean.fontSize].scale));
     root.style?.setProperty?.('--fx-scale', String(ANIM_SPEEDS[clean.animSpeed].fxScale));
   }

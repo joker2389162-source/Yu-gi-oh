@@ -23,6 +23,8 @@ export const SETTINGS_GROUPS = [
     { id: 'hints', label: '行動提示（每步驟告訴你現在要做什麼）', kind: 'checkbox' },
     { id: 'autoSteps', label: '自動步驟（開始/補核心/抽牌/回復自動推進）', kind: 'checkbox' },
     { id: 'flashAutoPass', label: 'Flash 自動略過（沒得打時自動放棄，預設關）', kind: 'checkbox' },
+    { id: 'decisionWaitBar', label: '決策等待條（輪到你決定時顯示等待進度）', kind: 'checkbox' },
+    { id: 'decisionCueSound', label: '決策提示音（輪到你決定時響一聲）', kind: 'checkbox' },
   ] },
 ];
 
@@ -58,5 +60,7 @@ export function settingsSummary(s = {}) {
     `行動提示 ${onOff(s.hints !== false)}`,
     `自動步驟 ${onOff(s.autoSteps !== false)}`,
     `Flash自動略過 ${onOff(!!s.flashAutoPass)}`,
+    `等待條 ${onOff(s.decisionWaitBar !== false)}`,
+    `決策提示音 ${onOff(s.decisionCueSound !== false)}`,
   ].join('・');
 }
