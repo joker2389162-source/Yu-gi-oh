@@ -4109,3 +4109,59 @@ body.in-battle .pwa-banner-btn { display: none; }
   .battlefield--portrait .fc-badge--cost, .battlefield--portrait .fc-badge--cores {
     min-width: 17px; height: 17px; line-height: 16px; font-size: 11px; }
 }
+
+/* 批次93（參考清單 P1）：效果上色/對方發動角落/符號計數/步驟列。
+   學 Master Duel 卡文上色＋發動段貼角落、官方步驟列與小計數；
+   素材樣式自製。全部唯讀層 pointer-events:none 不擋決策按鈕。 */
+.card-zoom-text .effect-seg { margin: 4px 0; padding: 5px 8px; border-radius: 8px;
+  line-height: 1.5; }
+.card-zoom-text .effect-seg--active {
+  background: rgba(38,110,255,.22); color: #cfe4ff;
+  border: 1px solid rgba(96,165,250,.85); font-weight: 700; }
+.card-zoom-text .effect-seg-label {
+  display: inline-block; margin-right: 6px; padding: 0 6px;
+  border-radius: 999px; background: rgba(255,255,255,.14);
+  font-size: 11px; font-weight: 800; vertical-align: 1px; }
+.card-zoom-text .effect-seg--active .effect-seg-label {
+  background: #2563eb; color: #fff; }
+.opp-effect-corner { position: fixed; top: calc(10px + env(safe-area-inset-top));
+  right: calc(10px + env(safe-area-inset-right)); z-index: 425;
+  width: min(270px, 72vw); pointer-events: none;
+  display: flex; flex-direction: column; gap: 6px; }
+.opp-effect-corner-item {
+  background: rgba(14,16,24,.92); color: #f3e5c3;
+  border: 1px solid rgba(201,162,75,.85); border-radius: 10px;
+  padding: 7px 10px; filter: drop-shadow(0 8px 18px rgba(0,0,0,.55)); }
+.opp-effect-corner-item strong { display: block; font-size: 13px; }
+.opp-effect-corner-item span { font-size: 11px; color: #ffd83d; font-weight: 800; }
+.opp-effect-corner-item p { margin: 3px 0 0; font-size: 12px; line-height: 1.45;
+  color: #dbeafe; }
+.battlefield .bf-symbol-chip {
+  display: inline-block; margin-top: 2px; padding: 0 6px;
+  border-radius: 999px; background: rgba(255,255,255,.1);
+  border: 1px solid rgba(255,255,255,.22);
+  font-size: 10px; font-weight: 800; color: #e8f2ff; white-space: nowrap; }
+.battlefield .bf-step-rail {
+  position: absolute; left: 104px; top: 50%; transform: translateY(-50%);
+  z-index: 24; display: flex; flex-direction: column; gap: 2px; margin: 0; padding: 2px;
+  list-style: none; pointer-events: none;
+  background: rgba(10,10,14,.55); border: 1px solid rgba(255,255,255,.1);
+  border-radius: 12px; overflow: hidden; }
+.battlefield .bf-step-rail-item {
+  padding: 1px 7px; border-radius: 999px; font-size: 10px;
+  font-weight: 700; color: rgba(255,255,255,.55); white-space: nowrap; }
+.battlefield .bf-step-rail-item--done { color: rgba(255,255,255,.38); }
+.battlefield .bf-step-rail-item--current {
+  background: linear-gradient(180deg, #e8c98a, #b98a3e); color: #2a1c00;
+  font-weight: 900; }
+@media (orientation: portrait) {
+  .battlefield--portrait .bf-step-rail {
+    left: 50%; top: auto; transform: translateX(-50%); flex-direction: row;
+    bottom: calc(132px + env(safe-area-inset-bottom));
+    max-width: calc(100% - 16px); border-radius: 999px; }
+  .battlefield--portrait .bf-step-rail-item { padding: 1px 5px; font-size: 9px; }
+  .opp-effect-corner { width: min(230px, 66vw); }
+  .battlefield--portrait .bf-symbol-chip { font-size: 9px; padding: 0 4px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .opp-effect-corner-item { animation: none; } }

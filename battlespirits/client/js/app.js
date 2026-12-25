@@ -100,6 +100,7 @@ const a11y = initAccessibility({
     if ($('settings-font-size')) $('settings-font-size').value = a.fontSize || 'medium';
     if ($('settings-colorblind')) $('settings-colorblind').checked = !!a.colorblind;
     if ($('settings-exhaust-style')) $('settings-exhaust-style').value = a.exhaustStyle || 'art';
+    if ($('settings-reveal-fx')) $('settings-reveal-fx').value = a.revealFx || 'always';
     if ($('settings-muted')) $('settings-muted').checked = !!getSoundSettings().muted;
     if ($('settings-bgm')) $('settings-bgm').checked = isBgmEnabled();
     // 批次50 音量鏡像：面板滑桿/百分比跟著 sound.js 單一來源走。
@@ -154,6 +155,7 @@ const a11y = initAccessibility({
   $('settings-font-size')?.addEventListener('change', (e) => { a11y?.update?.({ fontSize: e.target.value }); syncSettingsPanel(); });
   $('settings-colorblind')?.addEventListener('change', (e) => { a11y?.update?.({ colorblind: e.target.checked }); syncSettingsPanel(); });
   $('settings-exhaust-style')?.addEventListener('change', (e) => { a11y?.update?.({ exhaustStyle: e.target.value }); syncSettingsPanel(); });
+  $('settings-reveal-fx')?.addEventListener('change', (e) => { a11y?.update?.({ revealFx: e.target.value }); syncSettingsPanel(); });
   $('settings-muted')?.addEventListener('change', (e) => { setSoundSettings({ muted: e.target.checked }); syncSettingsPanel(); });
   $('settings-bgm')?.addEventListener('change', (e) => { setBgmEnabled(e.target.checked); syncSettingsPanel(); });
   // 批次50：面板拉音量＝頂欄同義（拉高自動取消靜音/開啟 BGM，與頂欄行為一致）；

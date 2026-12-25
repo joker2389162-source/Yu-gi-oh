@@ -1440,3 +1440,125 @@ export function flashPromptModePlan(mode='auto'){
     autoPassEnabled:m!=='on', autoPassEvenPlayable:m==='off',
     hint:{auto:'有可用 Flash 才問，沒得打自動略過',on:'每次 Flash 時機都問',off:'不問 Flash，自動放棄（攔截仍要決定）'}[m]};
 }
+
+// 批次93（參考清單 P1，學 Master Duel）：可發動效果卡文上色。
+// 卡文以 tab/換行分段；依段首時機標記與目前盤面時機比對，
+// 現在能用的段 active=true（詳情內藍色上色＋「現在可用」標籤），
+// 不確定時機不亂標（誠實：只標時機明確吻合者）。
+export function effectTextSegments(text, ctx = {}) {
+  const raw = String(text || '').trim();
+  if (!raw) return { segments: [], activeCount: 0 };
+  const parts = raw.split(/\t+|\n+/).map((s) => s.trim()).filter(Boolean);
+  const c = ctx && typeof ctx === 'object' ? ctx : {};
+  const timingOf = (s) => {
+    if (/【啟動：Flash】|【Flash】|\[フラッシュ\]|フラッシュ/.test(s)) return 'flash';
+    if (/【啟動：Main】|【Main】|主要步驟.*啟動|啟動：主要/.test(s)) return 'main';
+    if (/『自己的攻擊步驟|『攻擊中|『攻擊／攔截中|攻擊時|攻擊步驟/.test(s)) return 'attack';
+    if (/『對手的攻擊步驟|『對手回合|對手回合/.test(s)) return 'oppTurn';
+    if (/『自己的回合|『自己回合/.test(s)) return 'ownTurn';
+    if (/『自己的主要步驟|主要步驟/.test(s)) return 'main';
+    if (/バースト|爆發[:：]|【爆發】/.test(s)) return 'burst';
+    if (/煌臨/.test(s)) return 'kourin';
+    if (/召喚時|召喚したとき/.test(s)) return 'summon';
+    return 'other';
+  };
+  const activeFor = (t) => {
+    switch (t) {
+      case 'flash': return !!(c.isFlashPriority || c.pendingAttack);
+      case 'main': return !!c.isMyTurnMain;
+      case 'attack': return !!c.isMyAttackStep || !!c.pendingAttack;
+      case 'ownTurn': return !!c.isMyTurn;
+      case 'oppTurn': return c.isMyTurn === false;
+      case 'kourin': return !!(c.isMyTurnMain || c.isFlashPriority);
+      case 'burst': return !!c.burstPending;
+      default: return false;
+    }
+  };
+  const LABELS = { flash: 'Flash 時機', main: '主要步驟', attack: '攻擊步驟',
+    ownTurn: '自己回合', oppTurn: '對手回合', kourin: '煌臨',
+    burst: '爆發', summon: '召喚時', other: '' };
+  const segments = parts.map((s) => {
+    const timing = timingOf(s);
+    const active = activeFor(timing);
+    return { text: s, timing, active,
+      label: active ? `▶ 現在可用・${LABELS[timing]}` : LABELS[timing],
+      className: active ? 'effect-seg effect-seg--active' : 'effect-seg' };
+  });
+  return { segments, activeCount: segments.filter((s) => s.active).length };
+}
+
+// 批次93：對方發動段落貼角落（學 MD 發動段自動貼右上角）。
+// 只抽對方 effect log（自己的不貼、避免遮自己操作），同卡去重、
+// 上限 2 張依序顯示；段落取該卡文第一段 active/首段摘要。
+export function opponentEffectCornerPlan(entries, viewer, nameOf = () => '') {
+  const list = Array.isArray(entries) ? entries : [];
+  const seen = new Set();
+  const items = [];
+  for (const e of list) {
+    if (!e || e.type !== 'effect' || e.player === viewer || !e.cardId) continue;
+    if (seen.has(e.cardId)) continue;
+    seen.add(e.cardId);
+    items.push({ cardId: e.cardId, cardName: nameOf(e.cardId) || e.cardId,
+      action: e.action || '', owner: 'opp',
+      title: `對手發動・${nameOf(e.cardId) || e.cardId}` });
+    if (items.length >= 2) break;
+  }
+  return { show: items.length > 0, items, corner: 'tr', durationMs: 2600,
+    className: 'opp-effect-corner' };
+}
+
+// 批次93：演出每場只播一次分級（學 MD 開/每場一次/關）。
+// always=每次播、once=同卡同類每場只播第一次、off=不播放大演出
+// （資訊仍在 toast/紀錄）。seen 由呼叫端持有、換場重置。
+export const REVEAL_FX_MODES = ['always', 'once', 'off'];
+export function revealFxGatePlan({ mode = 'always', seen, key } = {}) {
+  const m = REVEAL_FX_MODES.includes(mode) ? mode : 'always';
+  const k = String(key || '');
+  const has = !!(seen && typeof seen.has === 'function' && k && seen.has(k));
+  if (m === 'off') return { mode: m, play: false, reason: 'off', key: k };
+  if (m === 'once' && has) return { mode: m, play: false, reason: 'seen', key: k };
+  return { mode: m, play: true, reason: m === 'once' ? 'first' : 'always', key: k,
+    markSeen: m === 'once' && !!k };
+}
+
+// 批次93：符號數/Trash 核心常駐小計數（學官方右下小格）。
+// 符號＝場上非 standby 卡 symbolCount＋合體 Brave 符號（輕減依據）；
+// Trash 核心＝coreTrash（付掉區，刷新步驟回儲備）。
+export function symbolTrashCountPlan({ field = [], coreTrash = 0 } = {}) {
+  const list = Array.isArray(field) ? field : [];
+  let symbols = 0;
+  for (const c of list) {
+    if (!c || c.standby) continue;
+    symbols += Math.max(0, Math.floor(num(c.symbolCount)) || 0);
+    for (const b of (c.bravedSymbols || [])) {
+      symbols += Math.max(0, Math.floor(num(b)) || 0);
+    }
+  }
+  const trash = Math.max(0, Math.floor(num(coreTrash)) || 0);
+  return { symbols, trashCores: trash,
+    chipText: `◇${symbols}・付${trash}`,
+    title: `場上符號 ${symbols}（出牌輕減依據）・付掉區核心 ${trash}（刷新步驟回儲備）`,
+    className: 'bf-symbol-chip' };
+}
+
+// 批次93：步驟列常駐高亮（學官方左緣步驟列/Switch 官方上緣
+// PLAYER Turn＋步驟名）。八步驟短標籤、當前高亮、已過變暗；
+// 永恆賽無第二主要步驟（官方規則）直接不列；先攻首回合跳過
+// core/attack/main2 標 skipped 不假裝走過。
+export const STEP_RAIL = [
+  ['start', '開始'], ['core', '核心'], ['draw', '抽牌'], ['refresh', '復甦'],
+  ['main', '主要'], ['attack', '攻擊'], ['main2', '主要2'], ['end', '結束'],
+];
+export function stepRailPlan({ step, format, turnNumber, isFirstTurn = false } = {}) {
+  const steps = STEP_RAIL.filter(([id]) => !(format === 'eternal' && id === 'main2'));
+  const idx = steps.findIndex(([id]) => id === step);
+  const skipFirst = isFirstTurn || turnNumber === 1;
+  return { steps: steps.map(([id, label], i) => ({
+    id, label,
+    state: i === idx ? 'current'
+      : (skipFirst && ['core', 'attack', 'main2'].includes(id) && idx > i) ? 'skipped'
+      : idx >= 0 && i < idx ? 'done' : 'todo',
+    className: `bf-step-rail-item bf-step-rail-item--${i === idx ? 'current' : idx >= 0 && i < idx ? 'done' : 'todo'}`,
+  })), current: step || null, currentIndex: idx,
+    className: 'bf-step-rail' };
+}

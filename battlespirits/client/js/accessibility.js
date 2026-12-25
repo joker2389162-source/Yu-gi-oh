@@ -34,6 +34,10 @@ export const ANIM_SPEEDS = {
 // card=整卡橫置（像實體卡，名稱徽章反向補正）、dim=只變暗。
 export const EXHAUST_STYLE_IDS = ['art', 'card', 'dim'];
 
+// 批次93：魔法/爆發大演出分級（學 Master Duel 開/每場一次/關）。
+// always=每次播、once=同卡每場只播第一次、off=不播大演出。
+export const REVEAL_FX_IDS = ['always', 'once', 'off'];
+
 export function sanitizeAccessibility(raw) {
   const obj = raw && typeof raw === 'object' ? raw : {};
   return {
@@ -41,6 +45,7 @@ export function sanitizeAccessibility(raw) {
     colorblind: obj.colorblind === true,
     animSpeed: ANIM_SPEEDS[obj.animSpeed] ? obj.animSpeed : 'normal',
     exhaustStyle: EXHAUST_STYLE_IDS.includes(obj.exhaustStyle) ? obj.exhaustStyle : 'art',
+    revealFx: REVEAL_FX_IDS.includes(obj.revealFx) ? obj.revealFx : 'always',
   };
 }
 
@@ -83,6 +88,7 @@ export function applyAccessibility(settings, doc = typeof document !== 'undefine
     root.dataset.colorblind = clean.colorblind ? 'on' : 'off';
     root.dataset.animSpeed = clean.animSpeed;
     root.dataset.exhaustStyle = clean.exhaustStyle;
+    root.dataset.revealFx = clean.revealFx;
     root.style?.setProperty?.('--font-scale', String(FONT_SIZES[clean.fontSize].scale));
     root.style?.setProperty?.('--fx-scale', String(ANIM_SPEEDS[clean.animSpeed].fxScale));
   }

@@ -50,7 +50,7 @@ import { storySideNextLabel, rpsTieText, toastVisible } from './batch68Ux.js'; /
 import { coreExpandKey, openingBoardFlags, openingZoneValue, decisionButtonLabel, turnCountGuide } from './batch69Ux.js'; // 批次69 實測摩擦修復
 import { fieldBadgePlan, fieldTagPlan, coreTrashFold, hasBattleDialog, portraitFieldLayout } from './batch70Ux.js'; // 批次70 標籤碰撞/付掉摺疊/直式場地放大
 import { blockClickAction, FLASH_FIRST_BLOCK_HINT } from './batch72Ux.js'; // 批次72 攔截點擊判定
-import { createEffectToastQueue, lobbyRoomTags, pickQuickFormatDecks, quickDeckStorageKey, quickAiDeckStorageKey, quickDifficultyStorageKey, resolveQuickDifficulty, resetQuickEntrySettings, nextResetConfirm, RESET_CONFIRM_LABEL, RESET_CONFIRM_WINDOW_MS, tournamentFocusRound, corePipPlan, reservePipPlan, coreFlightPlan, coreFlightGeometry, lifeHitPlan, combatLinkPlan, combatLinkGeometry, portraitHandAudit, payFlightPlan, coreSpendFlightPlan, kourinCoreFlightPlan, targetLinkPlan, portraitFieldAudit, cardFlightPlan, touchTargetLinkPlan, destroyFxPlan, summonEnterPlan, opponentFieldPortraitAudit, magicCastPlan, burstRevealPlan, turnBannerPlan, burstTrashPortraitAudit, coreVanishWarningPlan, coreVanishDialogPlan, burstPeekPlan, effectVanishNoticePlan, magicBurstZoomPortraitAudit, trashZonePeekPlan, lifeZoneInfoPlan, reserveZoneInfoPlan, deckZoneInfoPlan, flashDecisionDelegationPlan, cornerCrowdPortraitAudit, multiCoreNamePlan, flashPromptModePlan } from './batch73Ux.js'; // 批次75 toast 佇列/76 大廳標籤/77 選預組/79 雙入口難度/80 一鍵重置/83 賽程定位
+import { createEffectToastQueue, lobbyRoomTags, pickQuickFormatDecks, quickDeckStorageKey, quickAiDeckStorageKey, quickDifficultyStorageKey, resolveQuickDifficulty, resetQuickEntrySettings, nextResetConfirm, RESET_CONFIRM_LABEL, RESET_CONFIRM_WINDOW_MS, tournamentFocusRound, corePipPlan, reservePipPlan, coreFlightPlan, coreFlightGeometry, lifeHitPlan, combatLinkPlan, combatLinkGeometry, portraitHandAudit, payFlightPlan, coreSpendFlightPlan, kourinCoreFlightPlan, targetLinkPlan, portraitFieldAudit, cardFlightPlan, touchTargetLinkPlan, destroyFxPlan, summonEnterPlan, opponentFieldPortraitAudit, magicCastPlan, burstRevealPlan, turnBannerPlan, burstTrashPortraitAudit, coreVanishWarningPlan, coreVanishDialogPlan, burstPeekPlan, effectVanishNoticePlan, magicBurstZoomPortraitAudit, trashZonePeekPlan, lifeZoneInfoPlan, reserveZoneInfoPlan, deckZoneInfoPlan, flashDecisionDelegationPlan, cornerCrowdPortraitAudit, multiCoreNamePlan, flashPromptModePlan, effectTextSegments, opponentEffectCornerPlan, revealFxGatePlan, symbolTrashCountPlan, stepRailPlan } from './batch73Ux.js'; // 批次75 toast 佇列/76 大廳標籤/77 選預組/79 雙入口難度/80 一鍵重置/83 賽程定位
 import { openingModeFor, pendingStates, progressSignature, isStuck, renderSafely, stuckContext, attackPhaseGuide, costPreview } from './softLock.js'; // 批次45 防卡死＋46 線上/攻擊導引/費用預覽
 import { loadRank, applyRankResult, rankTierFor, rankResultText, RANK_WIN_POINTS, RANK_LOSS_POINTS } from '../../shared/engine/rank.js';
 import { preloadDeckArt, preloadStateArt } from './cardArtPreload.js';
@@ -296,6 +296,8 @@ export function initPlayTab({ db, deckStore, startersData }) {
   let pendingKourinFlight = null; // 批次86 煌臨消耗飛行（等狀態確認才播）
   let pendingRevealFx = []; // 批次88 魔法/爆發放大翻開佇列
   let pendingTurnBanner = null; // 批次88 回合切換橫幅
+  let pendingOppEffectCorner = null; // 批次93 對方發動段落貼角落
+  const revealFxSeen = new Set(); // 批次93 大演出每場只播一次（換場 fxReset 清）
   // 批次68：toast（核心回饋/自動步驟訊息）6 秒過期，不再殘留多回合；
   // 文字換了重新計時，過期後排一次重繪讓它真的消失。
   const toastShownAt = new Map();
@@ -466,6 +468,8 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
     fxPrevViewer = null;
     fxLogCursor = null;
     fxPrevRecentLog = null;
+    pendingOppEffectCorner = null;
+    revealFxSeen.clear();
   }
 
   function snapshotFxState(state) {
@@ -536,6 +540,10 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
         if (plan.show) pendingRevealFx.push({ plan, card, at: Date.now() });
       });
       pendingRevealFx = pendingRevealFx.slice(-3);
+      // 批次93：對方發動效果段落貼右上角（學 MD），不蓋中央決策。
+      const oppCorner = opponentEffectCornerPlan(entries, viewer,
+        (id) => safeCard(dbRef, id)?.nameZh || safeCard(dbRef, id)?.name);
+      if (oppCorner.show) pendingOppEffectCorner = { plan: oppCorner, at: Date.now() };
       const banner = turnBannerPlan({ prev: fxPrevState, next: state, viewer, newEntries: entries });
       if (banner.show) pendingTurnBanner = { plan: banner, at: Date.now() };
       // 批次89：效果移除核心致消滅提示——進效果 toast 佇列依序播，
@@ -885,6 +893,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
   function spawnRevealFx() {
     const queue = pendingRevealFx; pendingRevealFx = [];
     const banner = pendingTurnBanner; pendingTurnBanner = null;
+    const oppCorner = pendingOppEffectCorner; pendingOppEffectCorner = null;
     const reduced = prefersReducedMotion() || loadAccessibility().animSpeed === 'off';
     try {
       if (banner && Date.now() - banner.at <= 2500) {
@@ -896,7 +905,29 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
         document.body.appendChild(el);
         setTimeout(() => el.remove(), reduced ? 700 : banner.plan.durationMs);
       }
-      queue.filter((f) => Date.now() - f.at <= 3500).forEach((f, i) => {
+      // 批次93：大演出分級（每次/每場一次/關閉，設定面板可調）
+      const revealMode = loadAccessibility().revealFx || 'always';
+      if (oppCorner && Date.now() - oppCorner.at <= 3500) {
+        document.querySelector('.opp-effect-corner')?.remove();
+        const el = document.createElement('div');
+        el.className = 'opp-effect-corner';
+        el.setAttribute('role', 'status');
+        el.innerHTML = oppCorner.plan.items.map((it) => {
+          const c = safeCard(dbRef, it.cardId);
+          const seg = effectTextSegments(c?.textZh || c?.text || '', { pendingAttack: true })
+            .segments.find((x) => x.active)
+            || effectTextSegments(c?.textZh || c?.text || '', {}).segments[0];
+          return `<div class="opp-effect-corner-item"><strong>${escHtml(it.title)}</strong>${it.action ? `<span>${escHtml(EFFECT_ACTION_LABELS[it.action] || it.action)}</span>` : ''}${seg ? `<p>${escHtml(seg.text.slice(0, 90))}${seg.text.length > 90 ? '…' : ''}</p>` : ''}</div>`;
+        }).join('');
+        document.body.appendChild(el);
+        setTimeout(() => el.remove(), reduced ? 1200 : oppCorner.plan.durationMs);
+      }
+      queue.filter((f) => Date.now() - f.at <= 3500).filter((f) => {
+        const gate = revealFxGatePlan({ mode: revealMode, seen: revealFxSeen,
+          key: `${f.plan.kind || f.plan.className || 'reveal'}:${f.card?.id || f.plan.cardId || f.plan.title}` });
+        if (gate.play && gate.markSeen) revealFxSeen.add(gate.key);
+        return gate.play;
+      }).forEach((f, i) => {
         const el = document.createElement('div');
         el.className = `card-reveal-fx ${f.plan.className} card-reveal-fx--${f.plan.owner}`;
         el.setAttribute('role', 'status');
@@ -4404,7 +4435,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
       <div class="card-zoom-name">${escHtml(card.nameZh || card.name)}</div>
       ${card.nameZh && card.nameZh !== card.name ? `<div class="card-zoom-jpname">${escHtml(card.name)}</div>` : ''}
       <div class="card-zoom-meta">費用 ${card.cost}${card.bp != null ? ` ・ BP ${card.bp}` : ''} ・ 點任何地方關閉</div>
-      <div class="card-zoom-text">${escHtml(card.textZh || card.text || '（沒有效果文字）')}</div>
+      <div class="card-zoom-text">${(() => { const st = lastBoardState; const segPlan = effectTextSegments(card.textZh || card.text || '', st ? { isMyTurn: st.activePlayerIndex === lastBoardViewer, isMyTurnMain: st.activePlayerIndex === lastBoardViewer && ['main', 'main2'].includes(st.step), isMyAttackStep: st.activePlayerIndex === lastBoardViewer && st.step === 'attack', pendingAttack: !!st.pendingAttack, isFlashPriority: !!st.pendingAttack, burstPending: !!st.pendingBurstHint } : {}); return segPlan.segments.length ? segPlan.segments.map((seg) => `<p class="${seg.className}">${seg.label ? `<span class="effect-seg-label">${escHtml(seg.label)}</span>` : ''}${escHtml(seg.text)}</p>`).join('') : '（沒有效果文字）'; })()}</div>
       <button type="button" class="card-zoom-close">關閉</button>
     </div>`;
     overlay.addEventListener('click', () => overlay.remove());
@@ -4804,6 +4835,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
         </span>
         ${(() => { const plan = reservePipPlan({ reserve: p.reserve, soulInReserve: p.soulCoreLocation === 'reserve' }); return plan.total ? `<span class="bf-reserve-pips${owner === 'me' && ctx.canMoveCore ? ' fc-core-pips--selectable' : ''}" role="img" aria-label="${escHtml(plan.label)}" title="${escHtml(plan.label)}">${plan.pips.map((t) => `<span class="core-pip core-pip--${t}"></span>`).join('')}${plan.overflow ? `<span class="core-pip-overflow">+${plan.overflow}</span>` : ''}</span>` : ''; })()}
         ${p.soulCoreLocation && p.soulCoreLocation !== 'reserve' ? `<span class="bf-soul-chip" title="${escHtml(soulLabel)}">🔴魂・${p.soulCoreLocation === 'trash' ? '付掉' : p.soulCoreLocation === 'life' ? '生命' : p.soulCoreLocation === 'exile' ? '除外' : '場上'}</span>` : ''}
+        ${(() => { const sp = symbolTrashCountPlan({ field: (p.field || []).map((c) => ({ symbolCount: safeCard(db, c.cardId).symbolCount ?? 1, standby: !!c.standby, bravedSymbols: (c.bravedWith || []).filter((b) => !b.standby).map((b) => safeCard(db, b.cardId).symbolCount ?? 0) })), coreTrash: p.coreTrash }); return `<span class="${sp.className}" title="${escHtml(sp.title)}" role="img" aria-label="${escHtml(sp.title)}">${escHtml(sp.chipText)}</span>`; })()}
       </div>`;
     };
     const lifeHtml = (p, owner) => {
@@ -4990,6 +5022,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
         </div>
 
         <div class="bf-opp-handbacks" aria-hidden="true">${Array.from({ length: Math.min(opp.handCount ?? opp.hand?.length ?? 0, 8) }, () => '<span class="bf-cardback"></span>').join('')}</div>
+        ${openingFlags.opening ? '' : (() => { const rail = stepRailPlan({ step: state.step, format: state.format, turnNumber: state.turnNumber }); return `<ol class="${rail.className}" aria-label="回合步驟進度">${rail.steps.map((st) => `<li class="${st.className}"${st.state === 'current' ? ' aria-current="step"' : ''}>${st.state === 'current' ? '▶' : ''}${escHtml(st.label)}</li>`).join('')}</ol>`; })()}
         <!-- 批次92 P0：拿掉頂部藥丸列（與區域盒重複且壓回合橫幅） -->
         <div class="bf-corner bf-corner--tl">${deckTrashHtml(opp, 'opp')}</div>
         <div class="bf-corner bf-corner--tr">${reserveHtml(opp, 'opp')}${lifeHtml(opp, 'opp')}</div>

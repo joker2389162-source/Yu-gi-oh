@@ -12,10 +12,10 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 const root = join(__dirname, '../..');
 const read = (f) => readFileSync(join(root, f), 'utf-8');
 let n = 0; const ok = (name) => { n++; console.log('ok -', name); };
-assert.equal(APP_VERSION, 'v94-improvements92');
-assert.match(read('client/sw.js'), /bs-shell-v94/);
+assert.equal(APP_VERSION, 'v95-improvements93');
+assert.match(read('client/sw.js'), /bs-shell-v95/);
 assert.ok(read('client/sw.js').includes("'./js/batch62Ux.js'"), 'SW 預快取 batch62Ux');
-ok('版本號 v94-improvements92＋SW v64');
+ok('版本號 v95-improvements93＋SW v64');
 
 // 1 離線卡池狀態即時傳入
 {

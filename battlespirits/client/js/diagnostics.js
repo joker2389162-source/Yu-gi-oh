@@ -43,6 +43,8 @@ export const POINTER_NONE_DECORATIVE = [
   '.fx-destroy-label', // 破壞標籤（唯讀文字，批次87）
   '.fc-enter-ring', // 登場光圈（唯讀動畫，批次87）
   '.fc-enter-label', // 登場標籤（唯讀文字，批次87）
+  '.opp-effect-corner', // 對方發動段落角落貼（唯讀，批次93）
+  '.battlefield .bf-step-rail', // 步驟列常駐高亮（唯讀，批次93）
   '.bf-opp-count-chip', // 對手隻數標示（唯讀文字，批次87）
   '.bf-opp-handbacks', // 對手手牌卡背列（唯讀裝飾，批次91）
   '.battlefield--portrait .bf-trash .trash-view-btn', // 棄牌看內容裝飾 span（批次91）
