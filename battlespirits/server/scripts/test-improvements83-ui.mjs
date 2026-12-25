@@ -15,9 +15,9 @@ import { onlineBracketHtml } from '../../client/js/tournament.js';
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const read = (f) => readFileSync(join(__dirname, '../..', f), 'utf-8');
 let n = 0; const ok = (name) => { n++; console.log('ok -', name); };
-assert.equal(APP_VERSION, 'v92-improvements90');
-assert.match(read('client/sw.js'), /bs-shell-v92/);
-ok('版本號 v92-improvements90＋SW v85');
+assert.equal(APP_VERSION, 'v93-improvements91');
+assert.match(read('client/sw.js'), /bs-shell-v93/);
+ok('版本號 v93-improvements91＋SW v85');
 const css = read('client/css/style.css');
 const portrait = [[390, 844], [360, 640], [540, 1171], [320, 640]];
 const landscape = [[844, 390], [1440, 900]];
@@ -129,13 +129,13 @@ const landscape = [[844, 390], [1440, 900]];
   ok('錦標賽賽程直式捲動定位（焦點輪/定位鈕/不亂拉畫面）');
 }
 {
-  // P0 晶核逐顆：魂核金色大顆排第一、一般藍寶石、溢出 +n
+  // P0 晶核逐顆：魂核紅色大顆排第一、一般藍寶石、溢出 +n
   assert.deepEqual(corePipPlan({ cores: 0 }).pips, []);
   assert.deepEqual(corePipPlan({ cores: 3 }).pips, ['core', 'core', 'core']);
   const withSoul = corePipPlan({ cores: 3, soulCore: true });
   assert.deepEqual(withSoul.pips, ['soul', 'core', 'core']);
   assert.equal(withSoul.normal, 2);
-  assert.ok(withSoul.label.includes('金色大顆是魂核心'));
+  assert.ok(withSoul.label.includes('紅色大顆是魂核心'));
   const many = corePipPlan({ cores: 14, soulCore: true });
   assert.equal(many.pips.length, 10);
   assert.equal(many.overflow, 4);
@@ -160,7 +160,7 @@ const landscape = [[844, 390], [1440, 900]];
     '場上卡逐顆');
   assert.ok(play.includes('reservePipPlan({ reserve: p.reserve'), '儲備逐顆');
   assert.ok(play.includes('pay-source-pips'), '付費面板逐顆高亮');
-  assert.ok(play.includes('🟡魂放這'), '魂核文案改金色標示');
-  ok('P0 晶核逐顆可辨（藍寶石/金魂核/高亮/直式縮小）');
+  assert.ok(play.includes('🔴魂放這'), '魂核文案改紅色標示');
+  ok('P0 晶核逐顆可辨（藍寶石/紅魂核/高亮/直式縮小）');
 }
 console.log(`test-improvements83-ui: ${n} groups passed`);

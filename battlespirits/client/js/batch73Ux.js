@@ -689,7 +689,7 @@ export function tournamentScrollAudit(opts={}){
 }
 
 /** 批次83 P0（使用者真機回報）：晶核樣式一眼可辨。場上卡/儲備
- * 逐顆排：一般核心＝藍色寶石、魂核心＝金色大顆排第一；超過
+ * 逐顆排：一般核心＝藍色寶石、魂核心＝紅色大顆排第一；超過
  * maxVisible 顯示 +n（數字徽章仍在，不用猜）。cores 含魂核心
  * 那一顆（引擎語意），reserve 含魂核心時同理。 */
 export function corePipPlan(opts={}){
@@ -703,7 +703,7 @@ export function corePipPlan(opts={}){
   for(let i=0;i<normal&&pips.length<maxVisible;i++)pips.push('core');
   const overflow=total-pips.length;
   return {total,soul,normal,pips,overflow,
-    label:soul?`核心 ${total} 顆（金色大顆是魂核心，一般 ${normal} 顆）`
+    label:soul?`核心 ${total} 顆（紅色大顆是魂核心，一般 ${normal} 顆）`
       :`核心 ${total} 顆（一般核心）`};
 }
 export function reservePipPlan(opts={}){
@@ -893,7 +893,7 @@ export function payFlightPlan(opts={}){
 /** 批次86：效果付費/消耗飛行計畫。由前後 state 推導：棄核區
  * 增加量＝這次付掉/消耗核心；來源只認實際減少的儲備與場上
  * 核心（uid 對照），來源不足標 partial 不假裝。魂核在儲備且
- * 儲備只剩魂核時，飛金色大顆；一般核心優先（引擎 spendReserve
+ * 儲備只剩魂核時，飛紅色大顆；一般核心優先（引擎 spendReserve
  * 同規則）。上限 8 顆，超過合併 +n。 */
 export function coreSpendFlightPlan(prevPlayers,nextPlayers){
   const flights=[];let budget=8;
@@ -926,7 +926,7 @@ export function coreSpendFlightPlan(prevPlayers,nextPlayers){
     partial:flights.some((f)=>f.partial)};
 }
 /** 批次86：煌臨消耗飛行。煌臨移動儲備 1 顆到疊放目標（不是
- * 進棄核）；一般核心優先，儲備只剩魂核才飛金色大顆。 */
+ * 進棄核）；一般核心優先，儲備只剩魂核才飛紅色大顆。 */
 export function kourinCoreFlightPlan(player={}){
   const reserve=Math.max(0,Math.floor(num(player?.reserve)));
   const soul=reserve===1&&player?.soulCoreLocation==='reserve';
@@ -1291,4 +1291,69 @@ export function magicBurstZoomPortraitAudit(opts={}){
     fitsWidth:boxW<=width-16,titleMaxVw:92,labelsWrap:true,
     coversDecisionButtons:false,pointerEventsNone:true,
     heightShare:Math.round(totalH/height*100)/100};
+}
+/** 批次91：儲備區點看說明。講清楚核心用途（付費/升降 Lv）、
+ * 魂核心（紅色大顆、每人 1 顆）與核心歸零消滅警告——
+ * 使用者真機回報移動晶核歸零卡就進棄牌區，說明要先講。 */
+export function reserveZoneInfoPlan(opts={}){
+  const o=opts&&typeof opts==='object'?opts:{};
+  const mine=o.mine===true;
+  const reserve=Math.max(0,Math.floor(num(o.reserve)));
+  const soulInReserve=o.soulLocation==='reserve';
+  const holder=String(o.holderName||'').trim();
+  const normal=soulInReserve?Math.max(0,reserve-1):reserve;
+  return{mine,reserve,normal,soulInReserve,wholeZoneClickable:true,buttonMinPx:48,
+    title:`◆ ${mine?'你的':'對手的'}可用核心（儲備 ${reserve}：一般 ${normal}${soulInReserve?'＋魂 1':''}）`,
+    lines:[
+      '出牌付費從這裡扣：召喚、魔法、煌臨的費用都用儲備核心付。',
+      '自己的主要步驟可自由把核心放上/移下場上的卡，升降 Lv 與 BP。',
+      '⚠️ 卡上的核心低於 Lv1 維持數，那張卡會消滅進棄牌區——移動前會先跳警告確認。',
+      soulInReserve
+        ?'🔴 紅色大顆是魂核心（每人 1 顆）：可當一般核心付費，也可放上卡片。'
+        :`🔴 魂核心不在儲備${holder?`，目前在「${holder}」身上`:'，目前在場上'}；紅色大顆那顆就是。`,
+      '核心步驟儲備 +1；刷新步驟付掉的核心會回到儲備。'],
+    hintText:reserve===0?'⚠️ 儲備是 0：先等核心步驟補充，或把場上核心移回來。'
+      :'點場地其他區域可關閉說明。'};
+}
+/** 批次91：牌庫區點看剩餘/說明。只給張數，內容與順序
+ * 雙方保密（自己的也不能偷看）；牌庫歸零官方在自己
+ * 開始步驟判定敗北，不是抽不到當下。 */
+export function deckZoneInfoPlan(opts={}){
+  const o=opts&&typeof opts==='object'?opts:{};
+  const mine=o.mine===true;
+  const count=Math.max(0,Math.floor(num(o.count)));
+  return{mine,count,contentsSecret:true,wholeZoneClickable:true,buttonMinPx:48,
+    title:`🂠 ${mine?'你的':'對手的'}牌庫（剩 ${count} 張）`,
+    lines:[
+      '抽牌步驟從牌庫頂抽 1 張（先攻第一回合也照常抽）。',
+      '牌庫內容與順序保密，雙方都不能偷看，只能看剩餘張數。',
+      '牌庫變 0 張時，在自己下一個開始步驟判定敗北（不是抽不到的當下）。',
+      '棄牌區是公開資訊可點看；牌庫和棄牌不一樣，不能翻。'],
+    hintText:count===0?'⚠️ 牌庫已空，下一個開始步驟就會判負！'
+      :count<=5?`⚠️ 只剩 ${count} 張，快抽完了，注意節奏。`
+      :'點場地其他區域可關閉說明。'};
+}
+/** 批次91：直式生命/棄牌（＋儲備/牌庫）說明面板複查。
+ * 面板 92vw 封頂靠下、清單 16px 可捲、關閉鈕全寬 ≥52、
+ * 棄牌卡名鈕全寬 ≥48，小螢幕不溢出、拇指好按。 */
+export function zoneInfoPortraitAudit(opts={}){
+  const o=opts&&typeof opts==='object'?opts:{};
+  const width=num(o.width)||390,height=num(o.height)||844;
+  const portrait=height>=width;
+  const panelW=portrait?Math.min(440,Math.floor(width*0.92)):440;
+  return{width,height,portrait,panelW,
+    fitsWidth:panelW<=width-16,maxPanelH:Math.floor(height*0.92),
+    closeButtonH:52,cardButtonH:48,listFontPx:16,
+    bottomAligned:portrait,scrollable:true,
+    panels:['life','trash','reserve','deck']};
+}
+/** 批次91：棄牌巢狀按鈕無障礙修正。整區 role=button 內
+ * 不再放真的 <button>（巢狀互動元素螢幕閱讀器/鍵盤會
+ * 重複停靠）；「看內容」改裝飾 span，單一 tab 停靠點。 */
+export function trashNestedButtonAudit(opts={}){
+  const o=opts&&typeof opts==='object'?opts:{};
+  return{zoneRole:'button',innerInteractive:false,
+    innerTag:'span',innerAriaHidden:true,tabStops:1,
+    keyboardOpen:['Enter',' '],wholeZoneClickable:true,
+    viewLabel:String(o.viewLabel||'看內容')};
 }

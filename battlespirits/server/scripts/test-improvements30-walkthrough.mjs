@@ -369,7 +369,7 @@ const playUiSrc = readFileSync(join(__dirname, '../../client/js/playUI.js'), 'ut
     'id="next-step-btn"', "querySelector('#next-step-btn')", 'cb.onNextStep',
     // 核心自由移動與魂核心（教訓二、三）
     'fc-core-controls', 'core-minus-btn', 'core-plus-btn', 'core-move-btn', '搬→',
-    'soul-swap-btn', '🟡魂放這', '魂回儲備', 'soul-attach-btn', 'soul-detach-btn',
+    'soul-swap-btn', '🔴魂放這', '魂回儲備', 'soul-attach-btn', 'soul-detach-btn',
     "querySelectorAll('.core-minus-btn')", "querySelectorAll('.core-plus-btn')",
     "querySelectorAll('.core-move-btn')", "querySelectorAll('.soul-swap-btn')",
     "querySelectorAll('.soul-attach-btn')", "querySelectorAll('.soul-detach-btn')",
@@ -455,7 +455,7 @@ const playUiSrc = readFileSync(join(__dirname, '../../client/js/playUI.js'), 'ut
   eq(a.cores.length, aCores0, 'moveCoreBetweenField 來源 -1');
   eq(b.cores.length, bCores0 + 1, 'moveCoreBetweenField 目標 +1');
   eq(g._p(0).reserve, reserve0 - 1, 'moveCoreBetweenField 不經儲備');
-  // swapSoulCore（🟡魂放這）：與 B 上一般核心同時交換，數量不變
+  // swapSoulCore（🔴魂放這）：與 B 上一般核心同時交換，數量不變
   g.swapSoulCore(0, b.uid);
   eq(g._p(0).soulCoreLocation, b.uid, 'swapSoulCore 魂核心移到 B');
   check(b.soulCore, 'B 標記 soulCore');
@@ -464,7 +464,7 @@ const playUiSrc = readFileSync(join(__dirname, '../../client/js/playUI.js'), 'ut
   g.swapSoulCore(0, null);
   eq(g._p(0).soulCoreLocation, 'reserve', 'swapSoulCore(null) 魂核心回儲備');
   check(!b.soulCore, 'B soulCore 標記清除');
-  // attachCore {soul}（🟡＋）/ detachCore {soul}（🟡−）
+  // attachCore {soul}（🔴＋）/ detachCore {soul}（🔴−）
   const reserve1 = g._p(0).reserve;
   g.attachCore(0, a.uid, 1, { soul: true });
   eq(g._p(0).soulCoreLocation, a.uid, 'attachCore soul 魂核心上 A');

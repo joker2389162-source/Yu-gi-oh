@@ -7,7 +7,7 @@ const num = (v) => { const n = Number(v); return Number.isFinite(n) ? n : 0; };
  * 場上卡底部徽章列計畫（互斥排序、不重疊）：
  * BP 主徽章永遠第一、核心數第二，其後依序疲勞→待機→魂核心→真界放。
  * 疲勞原本是絕對定位 .tag，與已轉醒/已煌臨/合體標籤同釘左上角互相
- * 蓋住；改入徽章列後左上只剩狀態標籤堆疊。魂核心縮短為「🟡魂」
+ * 蓋住；改入徽章列後左上只剩狀態標籤堆疊。魂核心縮短為「🔴魂」
  * （全名留 title/aria），避免徽章列溢出卡寬把 BP 擠掉。
  */
 export function fieldBadgePlan(opts = {}) {
@@ -18,7 +18,7 @@ export function fieldBadgePlan(opts = {}) {
   ];
   if (o.exhausted) badges.push({ kind: 'exhausted', text: '疲勞', title: '疲勞（橫置）：本回合不能攻擊/攔截' });
   if (o.standby) badges.push({ kind: 'standby', text: '待機', title: '待機狀態：誘發效果結算完才離場' });
-  if (o.soulCore) badges.push({ kind: 'soul', text: '🟡魂', title: '魂核心在這張卡上' });
+  if (o.soulCore) badges.push({ kind: 'soul', text: '🔴魂', title: '魂核心在這張卡上' });
   if (o.shinKaihou) badges.push({ kind: 'shin', text: '真界放', title: '真界放狀態（Lv2）' });
   return badges.filter((b) => b.text);
 }
@@ -103,12 +103,12 @@ export function portraitInfoBarAudit(width = 390) {
     { id: 'opp-deck', cellPx: 69, contentPx: 52 },   // 牌庫 35（圖示隱藏）
     { id: 'opp-trash', cellPx: 75, contentPx: 74 },  // 棄牌 0 ◆付0（看鈕覆蓋層）
     { id: 'opp-hand', cellPx: 50, contentPx: 40 },   // 手牌 4
-    { id: 'opp-reserve', cellPx: 100, contentPx: 78 }, // 核心 ◆0 🟡魂
+    { id: 'opp-reserve', cellPx: 100, contentPx: 78 }, // 核心 ◆0 🔴魂
     { id: 'opp-life', cellPx: 56, contentPx: 40 },   // 生命 5
     // 下排我方
     { id: 'my-log', cellPx: 50, contentPx: 44 },     // 對局紀錄（兩行）
     { id: 'my-life', cellPx: 44, contentPx: 40 },
-    { id: 'my-reserve', cellPx: 82, contentPx: 78 }, // 核心 ◆12 🟡魂
+    { id: 'my-reserve', cellPx: 82, contentPx: 78 }, // 核心 ◆12 🔴魂
     { id: 'my-deck', cellPx: 54, contentPx: 52 },
     { id: 'my-trash', cellPx: 78, contentPx: 74 },
     { id: 'my-hand', cellPx: 38, contentPx: 38 },

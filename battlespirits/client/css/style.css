@@ -3696,3 +3696,225 @@ html[data-anim-speed="off"] .card-reveal-fx--burst .card-reveal-card { animation
   .life-info-panel, .trash-view-panel { max-width: 92vw; }
   .trash-card-btn { width: 100%; text-align: left; }
 }
+
+/* 批次91：儲備/牌庫整區可點看說明＋直式生命/棄牌說明面板
+   複查＋棄牌巢狀按鈕無障礙修正（看內容改裝飾 span，
+   整區單一 tab 停靠點，不再巢狀互動元素）。 */
+.bf-reserve[data-reserve-owner], .bf-deck[data-deck-owner] { cursor: pointer; }
+.bf-reserve[data-reserve-owner]:focus-visible,
+.bf-deck[data-deck-owner]:focus-visible { outline: 3px solid #ffd968; outline-offset: 2px; }
+.zone-info-overlay {
+  position: fixed; inset: 0; z-index: 460; background: rgba(0,0,0,.8);
+  display: flex; align-items: center; justify-content: center; padding: 16px; }
+.zone-info-panel {
+  background: var(--panel); border-radius: 14px; padding: 18px; width: 100%;
+  max-width: 440px; max-height: 92dvh; overflow-y: auto; text-align: left;
+  border: 2px solid #ffd968; }
+.zone-info-panel h3 { margin: 0 0 8px; font-size: 20px; }
+.zone-info-list { line-height: 1.7; padding-left: 1.4em; font-size: 16px; }
+.zone-info-close { width: 100%; min-height: 52px; margin-top: 12px;
+  font-size: 16px; font-weight: 700; }
+.trash-view-btn { display: inline-flex; align-items: center; justify-content: center; }
+@media (orientation: portrait) {
+  .zone-info-overlay, .life-info-overlay, .trash-view-overlay {
+    padding: 12px; align-items: flex-end; }
+  .zone-info-panel, .life-info-panel, .trash-view-panel {
+    max-width: 92vw; width: 92vw; max-height: 92dvh; overflow-y: auto; }
+  .zone-info-close, .life-info-close, .trash-view-close {
+    width: 100%; min-height: 52px; font-size: 16px; }
+  .zone-info-list, .life-info-list, .trash-view-list {
+    font-size: 16px; line-height: 1.7; }
+  .trash-card-btn { width: 100%; min-height: 48px; text-align: left; }
+  .battlefield--portrait .bf-trash .trash-view-btn { pointer-events: none; }
+}
+
+/* =========================================================
+   批次91 P0 場地視覺大改（使用者真機截圖對照參考站）：
+   深色石紋桌面全屏（CSS 漸層自製，不複製素材）、拿掉灰色
+   梯形墊、四角金框區域盒、淺藍多面體水晶晶核直接放卡圖
+   上、魂核心紅色大顆、Lv/BP 金字在卡下方、對手手牌卡背
+   在上方、UI 不蓋卡。只借佈局/視覺概念。
+   ========================================================= */
+.battlefield {
+  background:
+    radial-gradient(ellipse 120% 60% at 50% -10%, rgba(122,84,50,.55), transparent 60%),
+    radial-gradient(ellipse 90% 55% at 50% 115%, rgba(122,84,50,.45), transparent 60%),
+    radial-gradient(circle at 18% 30%, rgba(255,235,200,.07) 0 90px, transparent 160px),
+    radial-gradient(circle at 82% 68%, rgba(255,235,200,.06) 0 110px, transparent 190px),
+    repeating-linear-gradient(97deg, rgba(255,255,255,.025) 0 2px, transparent 2px 7px),
+    repeating-linear-gradient(3deg, rgba(0,0,0,.16) 0 3px, transparent 3px 11px),
+    linear-gradient(160deg, #3d3833 0%, #2b2723 38%, #1d1a17 72%, #141210 100%);
+}
+/* 拿掉灰色梯形墊：場地兩半不再有墊面，只留中央細金線 */
+.bf-half::before, .bf-half::after { background: transparent; clip-path: none; }
+.bf-half--opp { border-bottom: 1px solid rgba(201,162,75,.35); }
+.bf-emblem { color: rgba(232,201,138,.08); }
+/* 四角金框區域盒 */
+.bf-zone {
+  border: 1px solid rgba(201,162,75,.75); border-radius: 8px;
+  background: linear-gradient(165deg, rgba(24,20,16,.82), rgba(10,9,8,.88));
+  color: #f3e5c3;
+}
+.bf-label {
+  font-family: Georgia, "Times New Roman", "PingFang TC", serif;
+  color: #e8c98a; letter-spacing: .04em;
+}
+.bf-label-en { font-style: italic; font-size: .92em; color: #c9a24b; }
+.bf-zone strong { color: #f6e7c1; font-family: Georgia, serif; }
+.bf-sub { color: rgba(243,229,195,.72); }
+/* 晶核：淺藍多面體水晶（切面高光漸層＋寶石切形） */
+.core-pip, .bf-crystal {
+  clip-path: polygon(50% 0, 92% 22%, 100% 58%, 72% 100%, 28% 100%, 0 58%, 8% 22%);
+  background:
+    linear-gradient(115deg, rgba(255,255,255,.95) 0 18%, transparent 42%),
+    linear-gradient(200deg, #e3f6ff 0%, #8fd8ff 34%, #35a7e8 62%, #0d5f9e 100%);
+  filter: drop-shadow(0 1px 2px rgba(0,0,0,.75)) drop-shadow(0 0 3px rgba(110,200,255,.55));
+}
+.bf-crystal--empty {
+  background: linear-gradient(200deg, rgba(160,190,215,.28), rgba(70,90,110,.28));
+  filter: none;
+}
+/* 魂核心：紅色大顆水晶（區別藍核，像參考站） */
+.core-pip--soul, .bf-soul-core {
+  clip-path: polygon(50% 0, 92% 22%, 100% 58%, 72% 100%, 28% 100%, 0 58%, 8% 22%);
+  background:
+    linear-gradient(115deg, rgba(255,255,255,.9) 0 16%, transparent 40%),
+    linear-gradient(200deg, #ffd9d2 0%, #ff8a75 32%, #e63a2e 62%, #8f1408 100%);
+  filter: drop-shadow(0 1px 2px rgba(0,0,0,.8)) drop-shadow(0 0 5px rgba(255,90,70,.8));
+}
+.fc-soul-core { color: #ff8a75; }
+.bf-soul-label { color: #ffb3a3; }
+/* 儲備數字：小字金色在區角，不塞進晶核裡 */
+.bf-core-crystal {
+  clip-path: none; background: none; width: auto; height: auto;
+  color: #f6e7c1;
+}
+.bf-core-crystal strong { font-size: 15px; }
+.bf-reserve-row { gap: 6px; }
+/* 晶核直接放在卡圖上（右下疊放逐顆），不再卡下方小圖示列 */
+.battlefield .field-card .fc-core-pips {
+  position: absolute; right: 3px; bottom: 20px; z-index: 4;
+  max-width: 72%; justify-content: flex-end; margin: 0;
+  pointer-events: none;
+}
+.battlefield .field-card .fc-core-pips .core-pip { width: 16px; height: 16px; }
+.battlefield .field-card .fc-core-pips .core-pip--soul { width: 22px; height: 22px; }
+/* Lv/BP 金字在卡下方，拿掉卡內 BP 黑條 */
+.battlefield .fc-badges {
+  position: static; height: auto; min-height: 18px; background: none;
+  margin-top: 2px; overflow: visible;
+}
+.battlefield .fc-name { bottom: 20px; background: rgba(10,8,6,.66); }
+.battlefield .fc-badge {
+  background: none; color: #e8c98a; font-family: Georgia, serif;
+  font-weight: 800; font-size: 13px; letter-spacing: .02em;
+  text-shadow: 0 1px 3px rgba(0,0,0,.9);
+}
+.battlefield .fc-badge--bp { color: #f0d492; font-size: 14px; }
+.battlefield .fc-badge--cores { color: #a8dcff; }
+/* 對手手牌卡背在上方（自製深色金框卡背，不複製素材） */
+.bf-opp-handbacks {
+  position: absolute; top: 0; left: 50%; transform: translateX(-50%);
+  z-index: 4; display: flex; gap: 3px; pointer-events: none;
+}
+.bf-cardback {
+  width: 34px; height: 46px; border-radius: 4px;
+  border: 1px solid rgba(201,162,75,.8);
+  background:
+    radial-gradient(circle at 50% 42%, rgba(232,201,138,.5) 0 5px, transparent 6px),
+    repeating-linear-gradient(45deg, rgba(201,162,75,.16) 0 2px, transparent 2px 6px),
+    linear-gradient(165deg, #23201c, #0d0c0a);
+  filter: drop-shadow(0 2px 4px rgba(0,0,0,.6));
+}
+/* 回合橫幅左側金框（TURN 式） */
+.bf-turn-chip {
+  align-self: flex-start; text-align: left;
+  background: linear-gradient(90deg, rgba(24,20,16,.92), rgba(24,20,16,.55));
+  border: 1px solid rgba(201,162,75,.8); color: #f3e5c3;
+  border-radius: 4px 14px 14px 4px; font-family: Georgia, "PingFang TC", serif;
+}
+/* UI 不蓋卡：核心控制面板在卡下方展開、下一步鈕避開面板 */
+.battlefield .fc-core-controls:not(.fc-core-controls--collapsed) {
+  background: rgba(16,13,10,.94); border: 1px solid rgba(201,162,75,.6);
+  border-radius: 12px; padding: 6px;
+}
+@media (orientation: portrait) {
+  /* 直式：四角改左右金框區域盒直欄，不再上下資訊條格子；
+     數字完整不截斷（overflow visible、標籤換行）。 */
+  .battlefield--portrait .bf-corner {
+    width: 82px; flex-direction: column; flex-wrap: nowrap; gap: 5px;
+  }
+  .battlefield--portrait .bf-corner--tl { top: 52px; left: 6px; }
+  .battlefield--portrait .bf-corner--tr { top: 52px; right: 6px; }
+  .battlefield--portrait .bf-corner--bl {
+    top: auto; bottom: calc(118px + env(safe-area-inset-bottom)); left: 6px;
+  }
+  .battlefield--portrait .bf-corner--br {
+    bottom: calc(118px + env(safe-area-inset-bottom)); right: 6px;
+  }
+  .battlefield--portrait .bf-zone {
+    flex: none; height: auto; min-height: 54px; min-width: 0;
+    flex-direction: column; align-items: center; justify-content: center;
+    gap: 2px; padding: 5px 4px; font-size: 11px;
+    overflow: visible; white-space: normal; text-align: center;
+  }
+  .battlefield--portrait .bf-zone strong { font-size: 16px; }
+  .battlefield--portrait .bf-label { display: block; font-size: 11px; line-height: 1.25; }
+  .battlefield--portrait .bf-label-en { display: block; font-size: 10px; }
+  .battlefield--portrait .bf-sub { display: none; }
+  .battlefield--portrait .bf-soul-label { display: block; font-size: 10px; }
+  .battlefield--portrait .bf-crystals {
+    display: grid; grid-template-columns: repeat(3, 15px); gap: 2px;
+  }
+  .battlefield--portrait .bf-crystal { width: 15px; height: 15px; }
+  .battlefield--portrait .bf-reserve-pips { justify-content: center; max-width: 74px; }
+  .battlefield--portrait .bf-reserve-pips .core-pip { width: 12px; height: 12px; }
+  .battlefield--portrait .bf-reserve-pips .core-pip--soul { width: 17px; height: 17px; }
+  .battlefield--portrait .bf-core-crystal { width: auto; height: auto; }
+  .battlefield--portrait .bf-core-crystal strong { font-size: 14px; }
+  .battlefield--portrait .bf-soul-core { width: 20px; height: 20px; }
+  .battlefield--portrait .bf-burst-back { width: 24px; height: 33px; }
+  .battlefield--portrait .bf-log-btn { flex: none; min-height: 44px; width: 100%; }
+  .battlefield--portrait .bf-field {
+    left: 92px; right: 92px; top: 58px;
+    bottom: calc(132px + env(safe-area-inset-bottom));
+  }
+  .battlefield--portrait .bf-topstack {
+    top: 50px; left: 92px; right: 92px; width: auto;
+    transform: none; align-items: stretch;
+  }
+  .battlefield--portrait .field-card .fc-core-pips .core-pip { width: 14px; height: 14px; }
+  .battlefield--portrait .field-card .fc-core-pips .core-pip--soul { width: 19px; height: 19px; }
+  /* 下一步鈕：右側中段、避開核心面板與右下區域盒，不疊面板 */
+  .battlefield--portrait .bf-next {
+    right: 92px; top: auto; transform: none;
+    bottom: calc(210px + env(safe-area-inset-bottom));
+    width: 108px; z-index: 14;
+  }
+  .battlefield--portrait .fc-core-controls:not(.fc-core-controls--collapsed) {
+    max-width: min(300px, 76vw);
+  }
+}
+
+/* 批次91 22:00 實測摩擦：Flash/攔截面板半透明限高不蓋滿對手
+   精靈、手牌底部不切、魂核不被維持晶片蓋、對局中不常駐
+   「有新版」橫幅（打完自動更新，避免誤判版本）。 */
+.battlefield .flash-box, .battlefield .combat-box {
+  background: rgba(18,14,10,.82); max-height: 36dvh; overflow-y: auto;
+  line-height: 1.45;
+}
+.battlefield .bf-hand { bottom: 4px; }
+.battlefield .bf-fan .hand-card {
+  transform: rotate(var(--fan-rot, 0deg)) translateY(calc(1% + var(--fan-y, 0px)));
+}
+.battlefield .field-card .fc-core-pips { bottom: 36px; z-index: 6; }
+body.in-battle .pwa-banner-btn { display: none; }
+@media (orientation: portrait) {
+  .battlefield--portrait .bf-hand {
+    bottom: calc(4px + env(safe-area-inset-bottom));
+    max-width: calc(100vw - 12px);
+  }
+  .battlefield--portrait .flash-box, .battlefield--portrait .combat-box {
+    max-height: 24dvh;
+  }
+}

@@ -76,6 +76,11 @@ export function fieldBadgeText(card, inst) {
   const cores = Array.isArray(inst?.cores) ? inst.cores.length : 0;
   if (type === 'nexus' && !inst?.animated) return { main: '🏛️ 據點', cores: `◆${cores}` };
   const bp = Number(inst?.bp);
-  return { main: Number.isFinite(bp) && bp > 0 ? `BP ${bp}` : 'BP —', cores: `◆${cores}` };
+  // 批次91：卡下方金字「Lv1 3000」式（像參考站），不再 BP 黑條。
+  const levels = Array.isArray(card?.bpLevels) ? card.bpLevels : [];
+  const lv = levels.filter((l) => cores >= (l.cores || 0))
+    .reduce((m, l) => Math.max(m, l.lv || 0), 0);
+  return { main: Number.isFinite(bp) && bp > 0
+      ? `${lv ? `Lv${lv} ` : ''}${bp}` : 'BP —', cores: `◆${cores}` };
 }
 export const CLASH_LABEL = '強制攔截（CLASH：對手有可攔截精靈時必須攔截；沒有則照常扣生命）';

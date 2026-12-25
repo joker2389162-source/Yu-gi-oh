@@ -27,7 +27,7 @@ const P = (o = {}) => ({ reserve: 0, coreTrash: 0, deckCount: 30, handCount: 4,
   assert.equal(coreSpendFlightPlan(prev, prev).flights.length, 0);
   ok('效果付費飛行計畫');
 }
-// 2. 魂核付費/煌臨消耗金色大顆、一般優先
+// 2. 魂核付費/煌臨消耗紅色大顆、一般優先
 {
   const soulPay = coreSpendFlightPlan([P({ reserve: 1 }), P()],
     [P({ reserve: 0, coreTrash: 1, soulCoreLocation: 'trash' }), P()]);

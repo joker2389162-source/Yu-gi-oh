@@ -14,16 +14,16 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 const root = join(__dirname, '../..');
 const read = (f) => readFileSync(join(root, f), 'utf-8');
 let n = 0; const ok = (name) => { n++; console.log('ok -', name); };
-assert.equal(APP_VERSION, 'v92-improvements90');
-assert.match(read('client/sw.js'), /bs-shell-v92/);
+assert.equal(APP_VERSION, 'v93-improvements91');
+assert.match(read('client/sw.js'), /bs-shell-v93/);
 assert.ok(read('client/sw.js').includes("'./js/batch70Ux.js'"), 'SW 預快取 batch70Ux');
-ok('版本號 v92-improvements90＋SW v72');
+ok('版本號 v93-improvements91＋SW v72');
 
 // 1 徽章列互斥排序：BP 第一、疲勞入列、魂縮短、空值不佔位
 {
   const plan = fieldBadgePlan({ main: 'Lv2 BP6000', cores: '◆2', exhausted: true, standby: true, soulCore: true, shinKaihou: true });
   assert.deepEqual(plan.map((b) => b.kind), ['bp', 'cores', 'exhausted', 'standby', 'soul', 'shin']);
-  assert.equal(plan.find((b) => b.kind === 'soul').text, '🟡魂');
+  assert.equal(plan.find((b) => b.kind === 'soul').text, '🔴魂');
   assert.match(plan.find((b) => b.kind === 'soul').title, /魂核心/);
   assert.deepEqual(fieldBadgePlan({ main: 'Lv1 BP3000', cores: '◆1' }).map((b) => b.kind), ['bp', 'cores']);
   assert.deepEqual(fieldBadgePlan(null), []);

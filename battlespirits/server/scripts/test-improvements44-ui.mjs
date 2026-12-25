@@ -13,8 +13,8 @@ import { aiRunMainStep, aiRunCoreStep, aiPickAttacker, aiRunFlashWindows, aiAuto
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const read = (f) => readFileSync(join(__dirname, '../..', f), 'utf-8');
 let n = 0; const ok = (name) => { n++; console.log('ok -', name); };
-assert.equal(APP_VERSION, 'v92-improvements90'); ok('版本號 v92-improvements90');
-assert.match(read('client/sw.js'), /bs-shell-v92/); ok('SW v47');
+assert.equal(APP_VERSION, 'v93-improvements91'); ok('版本號 v93-improvements91');
+assert.match(read('client/sw.js'), /bs-shell-v93/); ok('SW v47');
 
 // 1 更新：版本比對＋註冊/檢查策略
 {

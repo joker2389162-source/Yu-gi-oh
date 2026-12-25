@@ -14,9 +14,9 @@ import { SETTINGS_GROUPS, settingsSummary } from '../../client/js/settingsPanel.
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const read = (f) => readFileSync(join(__dirname, '../..', f), 'utf-8');
 let n = 0; const ok = (name) => { n++; console.log('ok -', name); };
-assert.equal(APP_VERSION, 'v92-improvements90');
-assert.match(read('client/sw.js'), /bs-shell-v92/);
-ok('版本號 v92-improvements90＋SW v86');
+assert.equal(APP_VERSION, 'v93-improvements91');
+assert.match(read('client/sw.js'), /bs-shell-v93/);
+ok('版本號 v93-improvements91＋SW v86');
 const css = read('client/css/style.css');
 const playUI = read('client/js/playUI.js');
 const portrait = [[390, 844], [360, 640], [540, 1171], [320, 640]];
