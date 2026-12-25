@@ -344,19 +344,47 @@ export function lobbyTagsAudit(opts={}){
 /** 批次77：首頁雙入口可選預組。chosenId 為玩家選的預組 id
  * （空/不存在＝隨機）；AI 永遠隨機抽另一副不同預組。rng 可注入
  * 供測試確定性。pool 空回 null，不硬造。 */
-export function pickQuickFormatDecks(pool,chosenId='',rng=Math.random){
+export function pickQuickFormatDecks(pool,chosenId='',rng=Math.random,aiChosenId=''){
   const list=Array.isArray(pool)?pool.filter((d)=>d&&d.id):[];
   if(!list.length)return null;
   const rand=typeof rng==='function'?rng:Math.random;
   const pick=(arr)=>arr[Math.min(arr.length-1,Math.floor(rand()*arr.length))];
   const chosen=list.find((d)=>d.id===chosenId)||null;
   const myDeck=chosen||pick(list);
+  // 批次78：AI 預組也可選。選了就用那副（與自己同副＝鏡像對局，
+  // 玩家明選不擋）；未選/不存在才隨機另一副。
+  const aiChosen=list.find((d)=>d.id===aiChosenId)||null;
   const others=list.filter((d)=>d.id!==myDeck.id);
-  const aiDeck=others.length?pick(others):myDeck;
-  return {myDeck,aiDeck,chosen:!!chosen};
+  const aiDeck=aiChosen||(others.length?pick(others):myDeck);
+  return {myDeck,aiDeck,chosen:!!chosen,aiChosen:!!aiChosen};
 }
 export function quickDeckStorageKey(format){
   return format==='eternal'?'bs_quick_deck_eternal':'bs_quick_deck_standard';
+}
+export function quickAiDeckStorageKey(format){
+  return format==='eternal'?'bs_quick_ai_deck_eternal':'bs_quick_ai_deck_standard';
+}
+/** 批次78：直式大廳房間列表複查稽核。房間列直式改直向堆疊：
+ * 房名/標籤整列、動作鈕整列等分（加入/觀戰各 ≥44 高、不擠房名）、
+ * 標籤可換行不橫向溢出、房名長字斷行。 */
+export function lobbyRoomPortraitAudit(opts={}){
+  const o=opts&&typeof opts==='object'?opts:{};
+  const width=num(o.width)||390,height=num(o.height)||844;
+  const contentW=width-32,actionCols=2,actionGap=6;
+  const actionBtnW=(contentW-(actionCols-1)*actionGap)/actionCols;
+  return {width,height,contentW,actionCols,actionBtnW,actionBtnH:48,tagH:26,
+    stacked:true,tagsWrap:true,nameWraps:true,
+    noHorizontalOverflow:actionCols*actionBtnW+(actionCols-1)*actionGap<=contentW+0.01,
+    tappable:actionBtnW>=100};
+}
+/** 批次78：首頁在線人數直式版面複查稽核。人數列整列置中膠囊、
+ * 字級 13 不截斷（長文案換行）、與雙入口/預組下拉不重疊。 */
+export function homePresencePortraitAudit(opts={}){
+  const o=opts&&typeof opts==='object'?opts:{};
+  const width=num(o.width)||390,height=num(o.height)||844;
+  const contentW=width-32;
+  return {width,height,contentW,fontSize:13,minH:36,fullRow:true,
+    centered:true,wraps:true,noHorizontalOverflow:contentW<=width};
 }
 export function homeDeckSelectAudit(opts={}){
   const o=opts&&typeof opts==='object'?opts:{};

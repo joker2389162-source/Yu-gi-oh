@@ -259,18 +259,22 @@ export function groupLogByTurn(entries = [], viewer = null) {
 // 標籤（主卡/目標卡，帶方別），掃讀時先看標籤再看內文。純函式、
 // 防禦同 logLine（uid 不查名、nameOf 拋錯吞掉），永不弄崩盤面。
 export function logCardTags(entry, nameOf = () => null, viewer = null) {
+  return logCardTagItems(entry, nameOf, viewer).map((t) => t.label);
+}
+// 批次78：標籤帶 cardId，紀錄裡點標籤開卡片詳情（zoom）。
+// 查不到名（uid/壞資料）不產生標籤，同 logCardTags 防禦。
+export function logCardTagItems(entry, nameOf = () => null, viewer = null) {
   if (!entry || typeof entry !== 'object') return [];
-  const tags = [];
+  const items = [];
   const main = safeLogName(nameOf, entry.cardId);
-  if (main) tags.push(`${logCardSidePrefix(entry.player, viewer)}${main}`);
-  const target = safeLogName(nameOf, entry.targetCardId)
-    || safeLogName(nameOf, entry.target)
-    || safeLogName(nameOf, entry.sourceCardId);
-  if (target) {
-    const t = `${logCardSidePrefix(entry.targetPlayer ?? entry.ownerIdx, viewer)}${target}`;
-    if (!tags.includes(t)) tags.push(t);
+  if (main) items.push({ label: `${logCardSidePrefix(entry.player, viewer)}${main}`, cardId: entry.cardId });
+  const targetId = [entry.targetCardId, entry.target, entry.sourceCardId]
+    .find((id) => safeLogName(nameOf, id));
+  if (targetId) {
+    const t = `${logCardSidePrefix(entry.targetPlayer ?? entry.ownerIdx, viewer)}${safeLogName(nameOf, targetId)}`;
+    if (!items.some((i) => i.label === t)) items.push({ label: t, cardId: targetId });
   }
-  return tags;
+  return items;
 }
 export function logTimeline(entries = [], viewer = null, nameOf = () => null) {
   return groupLogByTurn(entries, viewer).map((g) => ({
@@ -281,6 +285,7 @@ export function logTimeline(entries = [], viewer = null, nameOf = () => null) {
       key: isKeyLogEntry(e),
       text: logLine(e, nameOf, viewer),
       tags: logCardTags(e, nameOf, viewer),
+      tagItems: logCardTagItems(e, nameOf, viewer),
     })),
   }));
 }

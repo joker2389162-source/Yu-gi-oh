@@ -13,9 +13,9 @@ import { cardMatchesEffect, EFFECT_KEYWORD_CHIPS } from '../../client/js/cardsUI
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const read = (f) => readFileSync(join(__dirname, '../..', f), 'utf-8');
 let n = 0; const ok = (name) => { n++; console.log('ok -', name); };
-assert.equal(APP_VERSION, 'v79-improvements77');
-assert.match(read('client/sw.js'), /bs-shell-v79/);
-ok('版本號 v79-improvements77＋SW v79');
+assert.equal(APP_VERSION, 'v80-improvements78');
+assert.match(read('client/sw.js'), /bs-shell-v80/);
+ok('版本號 v80-improvements78＋SW v79');
 const css = read('client/css/style.css');
 const portrait = [[390, 844], [360, 640], [540, 1171]];
 const landscape = [[844, 390], [1440, 900]];

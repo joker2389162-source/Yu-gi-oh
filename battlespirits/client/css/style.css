@@ -2984,3 +2984,22 @@ body.in-battle .home-presence { display: none; }
 @media (max-width: 360px) {
   .banlist-format-btn { font-size: 12px; }
 }
+
+/* 批次78：紀錄卡名標籤可點開詳情（按鈕化、熱區加大） */
+.bf-log-tag--btn { min-height: 36px; padding: 4px 12px; color: var(--text); cursor: pointer; font-family: inherit; }
+.bf-log-tag--btn:active { background: rgba(255,209,102,.3); }
+@media (max-width: 759px) {
+  /* 批次78 直式複查：大廳房間列直向堆疊（房名/標籤整列、動作鈕
+     整列等分不擠房名、長房名斷行）；首頁在線人數整列置中膠囊
+     不截斷；AI 預組下拉與自己預組同規格。 */
+  .lobby-room { flex-direction: column; align-items: stretch; gap: 6px; }
+  .lobby-room-main { width: 100%; overflow-wrap: anywhere; }
+  .lobby-room-tags { display: flex; flex-wrap: wrap; }
+  .lobby-room-actions { display: flex; width: 100%; }
+  .lobby-room-actions button { flex: 1 1 0; min-height: 48px; }
+  .home-presence { flex: 1 1 100%; text-align: center; min-height: 36px;
+    display: flex; align-items: center; justify-content: center;
+    padding: 6px 12px; border: 1px solid var(--border); border-radius: 999px;
+    background: var(--panel-2); overflow-wrap: anywhere; box-sizing: border-box; }
+  .bf-log-tag--btn { min-height: 40px; }
+}

@@ -20,7 +20,7 @@ import { recordError, loadErrorLog, formatErrorLog } from './entryGuard.js'; // 
 import { initAccessibility } from './accessibility.js';
 import { loadNickname } from './profileCore.js'; // 批次41 首屏輕量
 import { homeQuickLabel } from './batch52Ux.js'; // 批次52 入口文案
-import { presenceSummary, banlistSections, quickDeckStorageKey } from './batch73Ux.js'; // 批次76 在線人數/禁限表/77 選預組
+import { presenceSummary, banlistSections, quickDeckStorageKey, quickAiDeckStorageKey } from './batch73Ux.js'; // 批次76 在線人數/禁限表/77 選預組
 
 // 音效控制（頂欄靜音/音量）與首次互動解鎖 AudioContext，
 // 在資料載入前就綁好，使用者第一下點擊就能解鎖。
@@ -481,16 +481,22 @@ async function main() {
     // 批次77：首頁雙入口預組下拉（與對戰頁共用 localStorage 選擇；
     // 選了就用那副、未選隨機，AI 隨機另一副）。
     for (const format of ['standard', 'eternal']) {
-      const sel = document.getElementById(`home-deck-${format}`);
-      if (!sel) continue;
-      sel.innerHTML = '<option value="">🎲 隨機預組</option>' + startersData.starters
-        .filter((d) => d.group === format)
-        .map((d) => `<option value="${String(d.id).replace(/"/g, '&quot;')}">${String(d.name).replace(/</g, '&lt;')}</option>`).join('');
-      try { sel.value = localStorage.getItem(quickDeckStorageKey(format)) || ''; } catch { /* 略過 */ }
-      if (sel.value && ![...sel.options].some((o) => o.value === sel.value)) sel.value = '';
-      sel.addEventListener('change', () => {
-        try { localStorage.setItem(quickDeckStorageKey(format), sel.value); } catch { /* 略過 */ }
-      });
+      // 批次78：自己與 AI 預組都可選，兩下拉共用同一套接線。
+      for (const [selId, keyFn, randomLabel] of [
+        [`home-deck-${format}`, quickDeckStorageKey, '🎲 隨機預組'],
+        [`home-ai-deck-${format}`, quickAiDeckStorageKey, '🎲 AI 隨機預組'],
+      ]) {
+        const sel = document.getElementById(selId);
+        if (!sel) continue;
+        sel.innerHTML = `<option value="">${randomLabel}</option>` + startersData.starters
+          .filter((d) => d.group === format)
+          .map((d) => `<option value="${String(d.id).replace(/"/g, '&quot;')}">${String(d.name).replace(/</g, '&lt;')}</option>`).join('');
+        try { sel.value = localStorage.getItem(keyFn(format)) || ''; } catch { /* 略過 */ }
+        if (sel.value && ![...sel.options].some((o) => o.value === sel.value)) sel.value = '';
+        sel.addEventListener('change', () => {
+          try { localStorage.setItem(keyFn(format), sel.value); } catch { /* 略過 */ }
+        });
+      }
     }
     setOfflinePoolStatus({ complete: db.isComplete(), count: db.allCards().length }); // 批次63：精簡包先行顯示已載入張數、不誤稱完整
     if (db.isComplete()) {

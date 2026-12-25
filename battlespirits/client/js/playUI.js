@@ -50,7 +50,7 @@ import { storySideNextLabel, rpsTieText, toastVisible } from './batch68Ux.js'; /
 import { coreExpandKey, openingBoardFlags, openingZoneValue, decisionButtonLabel, turnCountGuide } from './batch69Ux.js'; // 批次69 實測摩擦修復
 import { fieldBadgePlan, fieldTagPlan, coreTrashFold, hasBattleDialog, portraitFieldLayout } from './batch70Ux.js'; // 批次70 標籤碰撞/付掉摺疊/直式場地放大
 import { blockClickAction, FLASH_FIRST_BLOCK_HINT } from './batch72Ux.js'; // 批次72 攔截點擊判定
-import { createEffectToastQueue, lobbyRoomTags, pickQuickFormatDecks, quickDeckStorageKey } from './batch73Ux.js'; // 批次75 toast 佇列/76 大廳標籤/77 選預組
+import { createEffectToastQueue, lobbyRoomTags, pickQuickFormatDecks, quickDeckStorageKey, quickAiDeckStorageKey } from './batch73Ux.js'; // 批次75 toast 佇列/76 大廳標籤/77 選預組
 import { openingModeFor, pendingStates, progressSignature, isStuck, renderSafely, stuckContext, attackPhaseGuide, costPreview } from './softLock.js'; // 批次45 防卡死＋46 線上/攻擊導引/費用預覽
 import { loadRank, applyRankResult, rankTierFor, rankResultText, RANK_WIN_POINTS, RANK_LOSS_POINTS } from '../../shared/engine/rank.js';
 import { preloadDeckArt, preloadStateArt } from './cardArtPreload.js';
@@ -687,7 +687,17 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
               <option value="">🎲 隨機預組</option>
               ${startersData.starters.filter((x) => x.group === 'eternal').map((d) => `<option value="${escHtml(d.id)}">${escHtml(d.name)}</option>`).join('')}
             </select></label>
-          <span class="hint-small">選了預組就用那副打（AI 隨機另一副）；選「隨機預組」則雙方都隨機。選擇會記住，首頁雙入口共用。</span>
+          <label class="quick-deck-pick">標準賽 AI 預組
+            <select id="quick-ai-deck-standard" aria-label="標準賽快速對電腦的 AI 預組">
+              <option value="">🎲 AI 隨機預組</option>
+              ${startersData.starters.filter((x) => x.group === 'standard').map((d) => `<option value="${escHtml(d.id)}">${escHtml(d.name)}</option>`).join('')}
+            </select></label>
+          <label class="quick-deck-pick">永恆賽 AI 預組
+            <select id="quick-ai-deck-eternal" aria-label="永恆賽快速對電腦的 AI 預組">
+              <option value="">🎲 AI 隨機預組</option>
+              ${startersData.starters.filter((x) => x.group === 'eternal').map((d) => `<option value="${escHtml(d.id)}">${escHtml(d.name)}</option>`).join('')}
+            </select></label>
+          <span class="hint-small">自己與 AI 的預組都可選（選同一副＝鏡像對局）；選「隨機」則該方隨機。選擇會記住，首頁雙入口共用。</span>
           <span class="hint-small">想自己選預組/難度，往下捲到「🤖 單機對電腦」表單即可。</span>
         </div>
         ${listResumeSlots(loadResumeSlots()).map(({ slot, label, snap }) => `<div class="quick-start resume-start" aria-label="繼續${label}">
@@ -760,9 +770,12 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
         return alert('⏳ 完整卡池背景載入中，永恆賽預組需等載入完成才能開局（標準賽可先玩）。');
       // 批次77：玩家可選預組（首頁/對戰頁共用 localStorage 選擇），
       // 未選或已不存在才隨機；AI 永遠隨機另一副。
-      let chosenId = '';
-      try { chosenId = localStorage.getItem(quickDeckStorageKey(format)) || ''; } catch { /* 隱私模式略過 */ }
-      const picked = pickQuickFormatDecks(pool, chosenId);
+      let chosenId = ''; let aiChosenId = '';
+      try {
+        chosenId = localStorage.getItem(quickDeckStorageKey(format)) || '';
+        aiChosenId = localStorage.getItem(quickAiDeckStorageKey(format)) || '';
+      } catch { /* 隱私模式略過 */ }
+      const picked = pickQuickFormatDecks(pool, chosenId, Math.random, aiChosenId);
       const myDeck = picked?.myDeck;
       const aiDeck = picked?.aiDeck;
       if (!myDeck || !aiDeck) return alert('預組尚未載入，請稍候再試。');
@@ -776,13 +789,16 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
     root.querySelector('#quick-pve-eternal-btn').onclick = (e) => guardStart(e.currentTarget, () => startQuickFormat('eternal'));
     // 批次77：預組下拉與首頁共用選擇（localStorage）。
     for (const format of ['standard', 'eternal']) {
-      const sel = root.querySelector(`#quick-deck-${format}`);
-      if (!sel) continue;
-      try { sel.value = localStorage.getItem(quickDeckStorageKey(format)) || ''; } catch { /* 略過 */ }
-      if (sel.value && ![...sel.options].some((o) => o.value === sel.value)) sel.value = '';
-      sel.addEventListener('change', () => {
-        try { localStorage.setItem(quickDeckStorageKey(format), sel.value); } catch { /* 略過 */ }
-      });
+      for (const [selId, keyFn] of [[`#quick-deck-${format}`, quickDeckStorageKey],
+        [`#quick-ai-deck-${format}`, quickAiDeckStorageKey]]) {
+        const sel = root.querySelector(selId);
+        if (!sel) continue;
+        try { sel.value = localStorage.getItem(keyFn(format)) || ''; } catch { /* 略過 */ }
+        if (sel.value && ![...sel.options].some((o) => o.value === sel.value)) sel.value = '';
+        sel.addEventListener('change', () => {
+          try { localStorage.setItem(keyFn(format), sel.value); } catch { /* 略過 */ }
+        });
+      }
     }
     root.querySelectorAll('.resume-discard-btn').forEach((btn) => btn.addEventListener('click', () => {
       clearLocalResume(btn.dataset.resumeSlot); renderSetup();
@@ -4269,7 +4285,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
     const logRows = logTimeline(state.logWindow || state.recentLog || [], ctx.spectator ? null : ctx.viewer,
       (id) => safeCard(db, id)?.nameZh || safeCard(db, id)?.name).map((g) =>
       `<div class="bf-log-turn" role="separator"><span class="bf-log-tlabel">${escHtml(g.tLabel)}</span>${escHtml(g.label)}</div>`
-      + g.rows.map((r) => `<div class="bf-log-row${r.key ? ' bf-log-row--key' : ''}">${r.key ? '★ ' : ''}${r.tags.map((t) => `<span class="bf-log-tag">${escHtml(t)}</span>`).join('')}${escHtml(r.text)}</div>`).join('')
+      + g.rows.map((r) => `<div class="bf-log-row${r.key ? ' bf-log-row--key' : ''}">${r.key ? '★ ' : ''}${(r.tagItems || []).map((t) => `<button type="button" class="bf-log-tag bf-log-tag--btn" data-zoom-card="${escHtml(t.cardId)}" aria-label="看 ${escHtml(t.label)} 的效果">${escHtml(t.label)} 🔍</button>`).join('')}${escHtml(r.text)}</div>`).join('')
     ).join('');
 
     return `
@@ -4507,7 +4523,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
         </div>
 
         ${logOpen ? `<div class="bf-log-drawer" role="dialog" aria-label="對戰紀錄">
-          <div class="bf-log-head"><strong>對戰紀錄（★ 關鍵事件）</strong><button type="button" id="bf-log-close">✕</button></div>
+          <div class="bf-log-head"><strong>對戰紀錄（★ 關鍵事件・點卡名標籤看效果）</strong><button type="button" id="bf-log-close">✕</button></div>
           <div class="bf-log-guide hint-small">${escHtml(turnCountGuide(state.turnNumber))}</div>
           <div class="bf-log-rows">${logRows || '<div class="bf-log-row">（還沒有紀錄）</div>'}</div>
         </div>` : ''}
