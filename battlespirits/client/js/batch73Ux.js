@@ -2293,3 +2293,70 @@ export function portraitPolishAudit107(opts={}){
     soulNotDuplicated:true,decisionPanelSlim:true,leaveGuardWindowMs:6000,
     noBlockText:nb.text,minTouchPx:44};
 }
+
+/** 批次108 持續打磨（場地可讀性/決策節奏/直式不擠，素材自製）：
+ *  1) 對手這波斬殺威脅 2) 主要步驟可打張數 3) 疲勞復甦標示 4) 直式守門。 */
+/** 1) 對手這波斬殺威脅：攔截決策時把「目前攻擊者符號＋對手其餘
+ *    未疲勞攻擊者符號」加總 vs 我的生命，足以扣完就紅字預警，
+ *    判斷這次攔截/Flash 值不值得花。不攔截預覽只看單次攻擊，
+ *    這行看整波；符號含合體 Brave，效果可能改變，title 明示。 */
+export function oppThreatPlan108(opts={}){
+  const o=opts&&typeof opts==='object'?opts:{};
+  if(!o.isBlockDecision||o.spectator)
+    return {show:false,lethal:false,totalSymbols:0,text:'',className:'',title:''};
+  const attacker=Math.max(0,Math.floor(Number(o.attackerSymbols)||0));
+  const ready=Math.max(0,Math.floor(Number(o.readySymbols)||0));
+  const myLife=Number(o.myLife);
+  const totalSymbols=attacker+ready;
+  if(!totalSymbols||!Number.isFinite(myLife))
+    return {show:false,lethal:false,totalSymbols,text:'',className:'',title:''};
+  const lethal=totalSymbols>=Math.floor(myLife)&&myLife>0;
+  return {show:true,lethal,totalSymbols,myLife:Math.floor(myLife),
+    text:lethal
+      ?`⚠️ 對手這波總符號 ${totalSymbols}，足以扣完你的生命 ${Math.floor(myLife)}，攔截/Flash 挑重要的用`
+      :`對手這波總符號 ${totalSymbols}（你的生命 ${Math.floor(myLife)}），全不攔截也扣不完`,
+    className:`opp-threat108${lethal?' opp-threat108--lethal':''}`,
+    title:'目前攻擊者＋對手其餘未疲勞精靈的符號總和（未攔截時扣生命）；攔截/Flash/效果可能改變結果'};
+}
+/** 2) 主要步驟可打張數：自己主要步驟一行標手牌打得起幾張＋儲備，
+ *    0 張時明示可移核心或前往攻擊，不用逐張看費用徽章。
+ *    估算以實付核心計，條件/煌臨另計，title 明示。 */
+export function mainPlayablePlan108(opts={}){
+  const o=opts&&typeof opts==='object'?opts:{};
+  if(!o.isMyTurnMain||o.spectator)
+    return {show:false,count:0,text:'',className:'',title:''};
+  const count=Math.max(0,Math.floor(Number(o.count)||0));
+  const reserve=Math.max(0,Math.floor(Number(o.reserve)||0));
+  const hand=Math.max(0,Math.floor(Number(o.handCount)||0));
+  if(!hand)return {show:false,count:0,text:'',className:'',title:''};
+  return {show:true,count,reserve,
+    text:count?`✨ 手牌可打 ${count} 張・儲備 ◆${reserve}`
+      :`手牌暫時打不起（儲備 ◆${reserve}），可移核心回儲備或前往攻擊步驟`,
+    className:`main-playable108${count?' main-playable108--has':''}`,
+    title:'以目前儲備核心估算實付費用；召喚條件/煌臨/效果條件另計，可能還有其他打法'};
+}
+/** 3) 疲勞復甦標示：疲勞精靈卡角小晶片「💤復甦」，一眼分清
+ *    只是疲勞（下個自己回合刷新步驟回復）不是被封印/不能用；
+ *    絕對定位貼卡角不增加卡高，直式不擠。非戰鬥型不標。 */
+export function exhaustedRefreshPlan108(opts={}){
+  const o=opts&&typeof opts==='object'?opts:{};
+  if(!o.exhausted||!o.isCombatType||o.standby)
+    return {show:false,text:'',className:'',title:''};
+  return {show:true,text:'💤復甦',
+    className:'fc-rest108',
+    title:'疲勞中：不能攻擊/攔截，下個自己回合的刷新步驟回復'};
+}
+/** 4) 直式不擠幾何守門（稽核非實測）：威脅/可打各一行貼既有
+ *    決策面板與對話區、疲勞晶片絕對定位不增卡高，中央寬守門。 */
+export function portraitPolishAudit108(opts={}){
+  const o=opts&&typeof opts==='object'?opts:{};
+  const width=num(o.width)||390,height=num(o.height)||844;
+  const portrait=height>width;
+  const railPx=portrait?64:96;
+  const centerPx=width-railPx*2-16;
+  const threat=oppThreatPlan108({isBlockDecision:true,attackerSymbols:2,readySymbols:3,myLife:5});
+  return {width,height,portrait,railPx,centerPx,
+    centerReadable:centerPx>=220,noNewOverlay:true,
+    threatOneLine:true,playableOneLine:true,restChipAbsolute:true,
+    threatText:threat.text,minTouchPx:44};
+}

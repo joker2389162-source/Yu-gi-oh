@@ -4450,3 +4450,9 @@ body.in-battle .pwa-banner-btn { display: none; }
   .battlefield--portrait .flash-box,.battlefield--portrait .combat-box{width:100%;max-height:28dvh}
   .bf-avatar--me{width:36px;height:40px}
 }
+/* 批次108：對手這波威脅/主要步驟可打張數/疲勞復甦晶片（貼既有面板與卡角不新增浮層） */
+.opp-threat108,.main-playable108{font-size:12px;font-weight:700;text-align:center;padding:2px 6px;margin:2px auto;max-width:92vw;color:#d8e6ff;white-space:normal;overflow:visible;text-overflow:clip;line-height:1.35}
+.opp-threat108--lethal{color:#ffb3b3}
+.main-playable108--has{color:#ffe9b0}
+.fc-rest108{position:absolute;top:2px;right:2px;z-index:3;font-size:10px;font-weight:700;line-height:1.2;padding:1px 4px;border-radius:999px;color:#dbeafe;background:rgba(15,23,42,.78);border:1px solid rgba(147,197,253,.55);pointer-events:none}
+@media (max-width:430px){.opp-threat108,.main-playable108{font-size:11px}.fc-rest108{font-size:9px;padding:0 3px}}

@@ -51,6 +51,7 @@ export const POINTER_NONE_DECORATIVE = [
   '.battlefield--portrait .bf-trash .trash-view-btn', // 棄牌看內容裝飾 span（批次91）
   '.battlefield .field-card .fc-core-pips', // 卡圖上晶核逐顆（唯讀，批次91）
   '.hc-playable-badge', // 手牌可打徽章（唯讀文字，批次103）
+  '.fc-rest108', // 疲勞復甦晶片（唯讀文字，批次108）
 ];
 
 // 解析 CSS（去註解、攤平 @media 內容）成 [{selectors:[...], body}]。
