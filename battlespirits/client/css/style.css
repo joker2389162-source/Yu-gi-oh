@@ -4245,3 +4245,20 @@ body.in-battle .pwa-banner-btn { display: none; }
   .story-chapter-name { flex-basis: 100%; }
   .story-env-chip { white-space: normal; }
 }
+
+/* 批次96：直式擁擠複查收尾＋概念任務/篇章選單（不擠） */
+.concept-mission-btn { min-height: 44px; margin: 4px 0 8px; padding: 6px 14px; }
+#online-chapter, #banlist-chapter { min-height: 44px; font-size: 16px; }
+.lobby-tag--chapter { background: rgba(201,162,75,.25); }
+@media (orientation: portrait) {
+  /* 角落貼不蓋右直欄數字：寬再收、字縮小 */
+  .opp-effect-corner { width: min(210px, 60vw); }
+  .opp-effect-corner-item p { font-size: 11px; }
+  /* 結算摘要在步驟列上方、手牌不切，寬不溢出 */
+  .flash-result-hold { bottom: calc(196px + env(safe-area-inset-bottom));
+    max-width: calc(100vw - 16px); font-size: 13px; padding: 8px 10px; }
+  .flash-result-hold button { min-height: 44px; flex: 0 0 auto; }
+  /* 概念任務鈕整列好按、任務文案換行不擠 */
+  .concept-mission-btn { width: 100%; }
+  .concept-lessons li { margin-bottom: 6px; }
+}

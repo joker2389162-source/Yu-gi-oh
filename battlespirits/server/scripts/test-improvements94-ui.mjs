@@ -123,8 +123,8 @@ const server = read('../src/index.js');
   }
   assert.match(css, /max-width: calc\(100% - 148px\)/);
   assert.match(css, /bf-step-rail-item:has\(\+ \.bf-step-rail-item--current\)/);
-  assert.match(read('../../client/js/pwa.js'), /v97-improvements95/);
-  assert.match(read('../../client/sw.js'), /bs-shell-v97/);
+  assert.match(read('../../client/js/pwa.js'), /v98-improvements96/);
+  assert.match(read('../../client/sw.js'), /bs-shell-v98/);
   ok('直式步驟列複查＋版號 v96');
 }
 // 7. P0 真機：左下盒不切/晶核不蓋 BP/Flash 放慢

@@ -522,3 +522,44 @@ export function conceptLessonPlan({ guidedDone = false, guidedSteps = 0,
     return { ...lesson, index: i + 1, status };
   });
 }
+
+// ---- 批次96：概念關獨立任務（學 MD Gate 一概念一關＋任務）----
+// 每關獨立任務文字＋自我檢查，進度存本機 bs_concept_missions_v1，
+// 與既有推導進度合併（任一完成即完成），不互相覆寫。
+export const CONCEPT_MISSIONS = {
+  summon: { task: '在引導教學召喚 1 隻精靈，並說出它付了幾顆核心', check: '費用 4、輕減 1 時要付幾顆？（答：3 顆，且至少留 Lv1 維持）' },
+  reduction: { task: '用同色符號輕減打出 1 張卡', check: '場上 2 個紅符號打費用 5 紅卡付幾顆？（答：3 顆）' },
+  'core-move': { task: '主要步驟把 1 顆核心移到精靈上升 Lv', check: '核心移走低於 Lv1 維持會怎樣？（答：消滅進棄牌區）' },
+  'soul-core': { task: '把魂核心放到精靈上或用它付費一次', check: '魂核心每人幾顆？（答：1 顆，紅色大顆）' },
+  'attack-block': { task: '宣告攻擊一次，並看懂攔截後比 BP', check: '未攔截時扣幾點生命？（答：依攻擊者符號數）' },
+  flash: { task: '在 Flash 時機打出魔法或選擇不用 Flash', check: 'Flash 誰先有優先權？（答：防守方先）' },
+  'burst-kourin': { task: '設置 1 張爆發，或完成一次煌臨疊放', check: '爆發被攻擊觸發時誰決定發動？（答：設置者）' },
+  'deck-build': { task: '組一副 40 張合法牌組並通過健檢', check: '同名卡最多幾張？（答：3 張，禁限表另計）' },
+};
+export const CONCEPT_MISSION_KEY = 'bs_concept_missions_v1';
+export function loadConceptMissions(storage) {
+  try {
+    const raw = (storage || globalThis.localStorage)?.getItem(CONCEPT_MISSION_KEY);
+    const arr = JSON.parse(raw || '[]');
+    return Array.isArray(arr) ? arr.filter((id) => CONCEPT_MISSIONS[id]) : [];
+  } catch { return []; }
+}
+export function toggleConceptMission(storage, id) {
+  if (!CONCEPT_MISSIONS[id]) return loadConceptMissions(storage);
+  const cur = new Set(loadConceptMissions(storage));
+  if (cur.has(id)) cur.delete(id); else cur.add(id);
+  const next = [...cur];
+  try { (storage || globalThis.localStorage)?.setItem(CONCEPT_MISSION_KEY, JSON.stringify(next)); } catch { /* 存不了不擋 */ }
+  return next;
+}
+export function conceptMissionPlan(plan, doneIds = []) {
+  const done = new Set(doneIds);
+  const lessons = (Array.isArray(plan) ? plan : []).map((l) => ({
+    ...l,
+    mission: CONCEPT_MISSIONS[l.id]?.task || '',
+    check: CONCEPT_MISSIONS[l.id]?.check || '',
+    missionDone: done.has(l.id),
+    status: (l.status === 'done' || done.has(l.id)) ? 'done' : l.status,
+  }));
+  return { lessons, doneCount: lessons.filter((l) => l.status === 'done').length, total: lessons.length };
+}

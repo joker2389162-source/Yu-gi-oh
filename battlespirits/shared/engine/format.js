@@ -97,3 +97,55 @@ export function validateDeck(deck, db) {
 
   return { valid: errors.length === 0, errors, warnings, total, contractCard };
 }
+
+// ---- 批次96：篇章房間限制（學參考站篇章軸；自製環境，非官方篇章）----
+// 系列發售日資料多為佔位不可靠，改以卡號主彈編號 BSnn 分篇章：
+// 經典 BS01–36／中期 BS01–48／近代 BS01–60／不限。非 BS 主彈卡
+// （SD/CB/BSC 等）在限制環境一律不合法並明列，不假裝能判定年代。
+// 各篇章禁限＝官方現行單一清單中落在該篇章的卡（無歷史禁限資料，
+// 不硬造）；限制環境仍同時套用賽制禁限（validateDeck 既有檢查）。
+export const CHAPTERS = {
+  none: { id: 'none', label: '不限篇章', maxBs: Infinity },
+  classic: { id: 'classic', label: '經典篇章（BS01–36）', maxBs: 36 },
+  mid: { id: 'mid', label: '中期篇章（BS01–48）', maxBs: 48 },
+  modern: { id: 'modern', label: '近代篇章（BS01–60）', maxBs: 60 },
+};
+export function normalizeChapter(id) {
+  return CHAPTERS[id] ? id : 'none';
+}
+export function cardChapterBs(cardId) {
+  const m = /^BS(\d+)-/.exec(String(cardId || ''));
+  return m ? Number(m[1]) : null;
+}
+export function cardInChapter(cardId, chapterId) {
+  const ch = CHAPTERS[normalizeChapter(chapterId)];
+  if (ch.maxBs === Infinity) return true;
+  const bs = cardChapterBs(cardId);
+  return bs !== null && bs <= ch.maxBs;
+}
+export function validateChapterDeck(deck, db, chapterId) {
+  const id = normalizeChapter(chapterId);
+  const ch = CHAPTERS[id];
+  if (id === 'none') return { valid: true, chapter: id, errors: [], outCount: 0 };
+  const out = [];
+  let outCount = 0;
+  for (const entry of deck?.main || []) {
+    if (!cardInChapter(entry.id, id)) {
+      outCount += entry.qty || 1;
+      if (out.length < 8) {
+        let name = entry.id;
+        try { const c = db.getCard(entry.id); name = `${c.nameZh || c.name}（${entry.id}）`; } catch { /* 未知卡保留編號 */ }
+        out.push(name);
+      }
+    }
+  }
+  const errors = outCount
+    ? [`此房間為「${ch.label}」環境，有 ${outCount} 張卡不在篇章內：${out.join('、')}${outCount > out.length ? ' 等' : ''}（非 BS 主彈卡在限制環境不可用）`]
+    : [];
+  return { valid: !errors.length, chapter: id, errors, outCount };
+}
+export function chapterBanlistEntries(entries, chapterId) {
+  const list = Array.isArray(entries) ? entries : [];
+  if (normalizeChapter(chapterId) === 'none') return [...list];
+  return list.filter((e) => cardInChapter(e?.cardId, chapterId));
+}

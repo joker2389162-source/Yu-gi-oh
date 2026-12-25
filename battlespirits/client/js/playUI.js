@@ -8,7 +8,7 @@ import { NetClient, reconnectBanner, normalizeRoomCode, buildRoomInviteUrl, pars
 import { dateKeyOf, dailyPlan, loadDailyRecords, recordDailyResult, dailySummary, DAILY_DIFFICULTY_LABELS } from './dailyChallenge.js';
 import { cardArtHtml, KEYWORD_LABELS } from './cardView.js';
 import { stepHint, tutorialSeen } from './tutorial.js';
-import { mountGuidedTutorial, loadGuidedProgress, shouldAutoStartFirstGuided, markGuidedAutoStarted, conceptLessonPlan } from './guidedTutorial.js'; // 批次22：引導式實戰教學
+import { mountGuidedTutorial, loadGuidedProgress, shouldAutoStartFirstGuided, markGuidedAutoStarted, conceptLessonPlan, conceptMissionPlan, loadConceptMissions, toggleConceptMission } from './guidedTutorial.js'; // 批次22：引導式實戰教學
 import {
   CHAPTER2_MISSIONS, applyChapter2Scenario, pickChapter2Cards,
   loadChapter2Progress, markChapter2MissionDone,
@@ -50,7 +50,7 @@ import { storySideNextLabel, rpsTieText, toastVisible } from './batch68Ux.js'; /
 import { coreExpandKey, openingBoardFlags, openingZoneValue, decisionButtonLabel, turnCountGuide } from './batch69Ux.js'; // 批次69 實測摩擦修復
 import { fieldBadgePlan, fieldTagPlan, coreTrashFold, hasBattleDialog, portraitFieldLayout } from './batch70Ux.js'; // 批次70 標籤碰撞/付掉摺疊/直式場地放大
 import { blockClickAction, FLASH_FIRST_BLOCK_HINT } from './batch72Ux.js'; // 批次72 攔截點擊判定
-import { createEffectToastQueue, lobbyRoomTags, pickQuickFormatDecks, quickDeckStorageKey, quickAiDeckStorageKey, quickDifficultyStorageKey, resolveQuickDifficulty, resetQuickEntrySettings, nextResetConfirm, RESET_CONFIRM_LABEL, RESET_CONFIRM_WINDOW_MS, tournamentFocusRound, corePipPlan, reservePipPlan, coreFlightPlan, coreFlightGeometry, lifeHitPlan, combatLinkPlan, combatLinkGeometry, portraitHandAudit, payFlightPlan, coreSpendFlightPlan, kourinCoreFlightPlan, targetLinkPlan, portraitFieldAudit, cardFlightPlan, touchTargetLinkPlan, destroyFxPlan, summonEnterPlan, opponentFieldPortraitAudit, magicCastPlan, burstRevealPlan, turnBannerPlan, burstTrashPortraitAudit, coreVanishWarningPlan, coreVanishDialogPlan, burstPeekPlan, effectVanishNoticePlan, magicBurstZoomPortraitAudit, trashZonePeekPlan, lifeZoneInfoPlan, reserveZoneInfoPlan, deckZoneInfoPlan, flashDecisionDelegationPlan, cornerCrowdPortraitAudit, multiCoreNamePlan, flashPromptModePlan, effectTextSegments, opponentEffectCornerPlan, revealFxGatePlan, symbolTrashCountPlan, stepRailPlan, roomSharePlan, vsDeckCyclePlan, flashPacePlan, flashResultSummaryPlan } from './batch73Ux.js'; // 批次94 房間分享/VS選牌 // 批次75 toast 佇列/76 大廳標籤/77 選預組/79 雙入口難度/80 一鍵重置/83 賽程定位
+import { createEffectToastQueue, lobbyRoomTags, pickQuickFormatDecks, quickDeckStorageKey, quickAiDeckStorageKey, quickDifficultyStorageKey, resolveQuickDifficulty, resetQuickEntrySettings, nextResetConfirm, RESET_CONFIRM_LABEL, RESET_CONFIRM_WINDOW_MS, tournamentFocusRound, corePipPlan, reservePipPlan, coreFlightPlan, coreFlightGeometry, lifeHitPlan, combatLinkPlan, combatLinkGeometry, portraitHandAudit, payFlightPlan, coreSpendFlightPlan, kourinCoreFlightPlan, targetLinkPlan, portraitFieldAudit, cardFlightPlan, touchTargetLinkPlan, destroyFxPlan, summonEnterPlan, opponentFieldPortraitAudit, magicCastPlan, burstRevealPlan, turnBannerPlan, burstTrashPortraitAudit, coreVanishWarningPlan, coreVanishDialogPlan, burstPeekPlan, effectVanishNoticePlan, magicBurstZoomPortraitAudit, trashZonePeekPlan, lifeZoneInfoPlan, reserveZoneInfoPlan, deckZoneInfoPlan, flashDecisionDelegationPlan, cornerCrowdPortraitAudit, multiCoreNamePlan, flashPromptModePlan, effectTextSegments, opponentEffectCornerPlan, revealFxGatePlan, symbolTrashCountPlan, stepRailPlan, roomSharePlan, vsDeckCyclePlan, flashPacePlan, flashResultSummaryPlan, flashSummarySig } from './batch73Ux.js'; // 批次94 房間分享/VS選牌 // 批次75 toast 佇列/76 大廳標籤/77 選預組/79 雙入口難度/80 一鍵重置/83 賽程定位
 import { openingModeFor, pendingStates, progressSignature, isStuck, renderSafely, stuckContext, attackPhaseGuide, costPreview } from './softLock.js'; // 批次45 防卡死＋46 線上/攻擊導引/費用預覽
 import { loadRank, applyRankResult, rankTierFor, rankResultText, RANK_WIN_POINTS, RANK_LOSS_POINTS } from '../../shared/engine/rank.js';
 import { preloadDeckArt, preloadStateArt } from './cardArtPreload.js';
@@ -1284,7 +1284,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
           <button id="guided-tutorial-btn" type="button">🧭 引導式實戰教學（逐步點選）${loadGuidedProgress()?.done ? '・已完成 ✅' : ''}</button>
           <button id="tutorial-ch2-btn" type="button">🎓 進階教學第二章（Flash／爆發／煌臨／合體）${loadChapter2Progress().length ? `・已完成 ${loadChapter2Progress().length}/${CHAPTER2_MISSIONS.length}` : ''}</button>
           <button id="tutorial-ch3-btn" type="button">📚 進階教學第三章（組牌／折抵／排名賽）${loadChapter3Progress().length ? `・已完成 ${loadChapter3Progress().length}/${CHAPTER3_LESSONS.length}` : ''}</button>
-          <details class="concept-lessons"><summary>🧩 教學一概念一關（依序解鎖）</summary><ol>${conceptLessonPlan({ guidedDone: !!loadGuidedProgress()?.done, guidedSteps: loadGuidedProgress()?.completedSteps || 0, chapter2Done: loadChapter2Progress().length, chapter3Done: loadChapter3Progress().length }).map((l) => `<li>${l.status === 'done' ? '✅' : l.status === 'available' ? '▶️' : '🔒'} 第 ${l.index} 關「${escHtml(l.concept)}」<span class="hint-small">（${escHtml(l.where)}・${escHtml(l.reward)}）</span></li>`).join('')}</ol></details>
+          ${(() => { const mp = conceptMissionPlan(conceptLessonPlan({ guidedDone: !!loadGuidedProgress()?.done, guidedSteps: loadGuidedProgress()?.completedSteps || 0, chapter2Done: loadChapter2Progress().length, chapter3Done: loadChapter3Progress().length }), loadConceptMissions()); return `<details class="concept-lessons"><summary>🧩 教學一概念一關（獨立任務 ${mp.doneCount}/${mp.total}）</summary><ol>${mp.lessons.map((l) => `<li>${l.status === 'done' ? '✅' : l.status === 'available' ? '▶️' : '🔒'} 第 ${l.index} 關「${escHtml(l.concept)}」<span class="hint-small">（${escHtml(l.where)}・${escHtml(l.reward)}）</span><div class="hint-small">🎯 任務：${escHtml(l.mission)}<br/>❓ 自我檢查：${escHtml(l.check)}</div>${l.status !== 'locked' ? `<button type="button" class="concept-mission-btn" data-concept-mission="${l.id}">${l.missionDone ? '↩️ 取消任務完成' : '✔️ 任務完成'}</button>` : ''}</li>`).join('')}</ol></details>`; })()}
           <span class="hint-small">教學對局固定用簡單 AI 放水，讓你先學流程；第一次玩建議先按上方分頁列「📖 新手教學」看引導，再打教學對局。第二章是固定情境實戰任務（手牌/場面預置），逐步講解可跳過。</span>
         </div>
         <p class="hint-small">打完的對局會自動記到「📊 戰績」分頁（只存這台裝置、不上傳），最近 ${MAX_REPLAYS} 場還可以逐步重播；中途離開的未結束對局不記錄、也不存重播。</p>
@@ -1292,6 +1292,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
         <div id="mode-body"></div>
       </div>
     `;
+    root.querySelectorAll('[data-concept-mission]').forEach((b) => { b.onclick = () => { toggleConceptMission(null, b.dataset.conceptMission); renderSetup(); }; });
     root.querySelector('#quick-tutorial-btn').onclick = (e) => guardStart(e.currentTarget, () => startTutorialMatch());
     root.querySelector('#quick-pve-btn').onclick = (e) => guardStart(e.currentTarget, () => {
       const last = loadLastPveDecks();
@@ -2061,6 +2062,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
           <button id="online-create">建立房間</button>
           <label class="public-room-label"><input id="online-public" type="checkbox" /> 公開到大廳（別人可一鍵加入；不勾＝私人房號房）</label>
           <label class="public-room-label"><input id="online-spectator-see-hands" type="checkbox" /> 👀 觀戰可看手牌（不勾＝觀戰手牌隱藏；開了大廳會標籤明示）</label>
+          <label>篇章環境 <select id="online-chapter"><option value="none">不限篇章</option><option value="classic">📜 經典（BS01–36）</option><option value="mid">📜 中期（BS01–48）</option><option value="modern">📜 近代（BS01–60）</option></select></label>
           <input id="online-room-password" type="password" placeholder="房間密碼（選填 4–16 字）" maxlength="16" style="width:11em" autocomplete="off" />
           <span>或</span>
           <input id="online-code" type="text" placeholder="輸入房號" maxlength="6" style="width:8em" value="${escHtml(pendingInviteCode || '')}" />
@@ -2376,7 +2378,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
         statusEl.textContent = '連線中...';
         try {
           closeLobby();
-          await startOnlineMatch({ url: body.querySelector('#ws-url').value, deck, join: null, statusEl, isPublic: body.querySelector('#online-public').checked, spectatorSeeHands: body.querySelector('#online-spectator-see-hands')?.checked === true, nickname: currentNickname(), password: body.querySelector('#online-room-password').value.trim() });
+          await startOnlineMatch({ url: body.querySelector('#ws-url').value, deck, join: null, statusEl, isPublic: body.querySelector('#online-public').checked, spectatorSeeHands: body.querySelector('#online-spectator-see-hands')?.checked === true, chapter: body.querySelector('#online-chapter')?.value || 'none', nickname: currentNickname(), password: body.querySelector('#online-room-password').value.trim() });
         } catch (e) {
           statusEl.textContent = '連線失敗：' + friendlyError(e);
           recordError(sessionStorage, String(e?.stack || e));
@@ -2708,6 +2710,9 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
     if (!pace.resultHoldMs) return;
     const plan = flashResultSummaryPlan(state?.recentLog || state?.logWindow || []);
     if (!plan) return;
+    const sig = flashSummarySig(state?.turnNumber, `${(state?.recentLog || state?.logWindow || []).length}`, plan.parts);
+    if (sig === showFlashResultHold.lastSig) return; // 批次96 同結算只播一次
+    showFlashResultHold.lastSig = sig;
     flashResultHoldEl?.remove();
     if (flashResultHoldTimer) clearTimeout(flashResultHoldTimer);
     const el = document.createElement('div');
@@ -4150,7 +4155,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
     if (log) log.scrollTop = log.scrollHeight;
   }
 
-  async function startOnlineMatch({ url, deck, join, statusEl, resume = null, queue = false, queueUi = null, isPublic = false, spectatorSeeHands = false, spectate = null, nickname = '', password = '' }) {
+  async function startOnlineMatch({ url, deck, join, statusEl, resume = null, queue = false, queueUi = null, isPublic = false, spectatorSeeHands = false, chapter = 'none', spectate = null, nickname = '', password = '' }) {
     rotateOverlayDismissed = false;
     tryFullscreen();
     fxReset();
@@ -4583,7 +4588,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
     } else if (spectate) net.spectateRoom(spectate, nickname, password); // 觀戰密碼房須密碼（批次24）
     else if (queue) net.queueJoin(deck, nickname, loadRank().rating, ownFriendId());
     else if (join) net.joinRoom(join, deck, nickname, ownFriendId(), password);
-    else net.createRoom(deck, { isPublic, spectatorSeeHands, nickname, friendId: ownFriendId(), password });
+    else net.createRoom(deck, { isPublic, spectatorSeeHands, chapter, nickname, friendId: ownFriendId(), password });
   }
 
   function openCardZoom(card) {

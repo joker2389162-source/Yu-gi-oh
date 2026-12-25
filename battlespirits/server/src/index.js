@@ -102,7 +102,7 @@ import { dirname, extname, join, normalize, sep } from 'node:path';
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 
 import { createCardDatabase } from '../../shared/engine/cardDatabase.js';
-import { validateDeck, FORMATS } from '../../shared/engine/format.js';
+import { validateDeck, FORMATS, normalizeChapter, validateChapterDeck } from '../../shared/engine/format.js';
 import { Game } from '../../shared/engine/game.js';
 import { DECK_SYNC_LIMITS, mergeCollections, sanitizeCollection, dominantDeckColor, deckKindOf } from '../../shared/engine/deckSync.js';
 import { DeckSyncStore, RateLimiter } from './deckSyncStore.js';
@@ -295,6 +295,7 @@ function lobbyInfo() {
         hostNickname: room.nicknames[0] || '',
         spectatorCount: room.spectators.size,
         spectatorSeeHands: room.spectatorSeeHands === true,
+        chapter: room.chapter || 'none',
         waitingSince: room.createdAt,
         hasPassword: !!room.passwordHash, // 批次23/24：只標示有無（加入/觀戰 prompt 用），不回雜湊
       });
@@ -306,6 +307,7 @@ function lobbyInfo() {
         nicknames: [...room.nicknames],
         spectatorCount: room.spectators.size,
         spectatorSeeHands: room.spectatorSeeHands === true,
+        chapter: room.chapter || 'none',
         turnNumber: room.game.turnNumber,
         startedAt: room.createdAt,
         hasPassword: !!room.passwordHash, // 進行中列表同樣標示，觀戰 prompt 用
@@ -541,6 +543,7 @@ class Room {
     this.spectatorSeeHands = false; // 批次94：房主開才讓觀戰看手牌（預設隱藏）
     this.passwordHash = null; // 批次23 房間密碼 sha256 雜湊（null=無密碼；明文不保存/不回傳）
     this.format = null;
+    this.chapter = 'none'; // 批次96 篇章房間限制
     this.createdAt = Date.now();
     this.nicknames = [null, null]; // 暱稱（client 設定，server 清理後顯示於對戰/大廳）
     this.friendIds = [null, null]; // 雙方好友 ID（批次17，好友戰績記錄用）
@@ -1666,6 +1669,9 @@ wss.on('connection', (ws, req) => {
         const deck = msg.deck;
         const result = validateDeck(deck, db);
         if (!result.valid) throw new Error('卡組不合法：' + result.errors.join('；'));
+        const chapter = normalizeChapter(msg.chapter);
+        const chResult = validateChapterDeck(deck, db, chapter);
+        if (!chResult.valid) throw new Error(chResult.errors.join('；'));
         const code = makeCode();
         const room = new Room(code);
         room.isPublic = msg.public === true;
@@ -1673,6 +1679,7 @@ wss.on('connection', (ws, req) => {
         // 只存雜湊（房號當 salt），明文用完即棄、不回傳。
         room.passwordHash = roomPassword ? hashRoomPassword(code, roomPassword) : null;
         room.format = deck.format;
+        room.chapter = chapter;
         room.sockets[0] = ws;
         room.decks[0] = deck;
         room.tokens[0] = randomBytes(16).toString('hex');
@@ -1681,7 +1688,7 @@ wss.on('connection', (ws, req) => {
         rooms.set(code, room);
         ws.roomCode = code;
         ws.playerIndex = 0;
-        send(ws, { type: 'room_created', code, playerIndex: 0, token: room.tokens[0], nicknames: [...room.nicknames], friendIds: [...room.friendIds], hasPassword: !!room.passwordHash, isPublic: room.isPublic, spectatorSeeHands: room.spectatorSeeHands });
+        send(ws, { type: 'room_created', code, playerIndex: 0, token: room.tokens[0], nicknames: [...room.nicknames], friendIds: [...room.friendIds], hasPassword: !!room.passwordHash, isPublic: room.isPublic, spectatorSeeHands: room.spectatorSeeHands, chapter: room.chapter });
         scheduleLobbyBroadcast();
         return;
       }
@@ -1701,6 +1708,8 @@ wss.on('connection', (ws, req) => {
         });
         const result = validateDeck(msg.deck, db);
         if (!result.valid) throw new Error('卡組不合法：' + result.errors.join('；'));
+        const chResult = validateChapterDeck(msg.deck, db, room.chapter);
+        if (!chResult.valid) throw new Error(chResult.errors.join('；'));
         room.sockets[1] = ws;
         room.decks[1] = msg.deck;
         room.tokens[1] = randomBytes(16).toString('hex');
@@ -1708,7 +1717,7 @@ wss.on('connection', (ws, req) => {
         room.friendIds[1] = cleanRoomFriendId(msg.friendId);
         ws.roomCode = room.code;
         ws.playerIndex = 1;
-        send(ws, { type: 'joined', code: room.code, playerIndex: 1, token: room.tokens[1], nicknames: [...room.nicknames], friendIds: [...room.friendIds], hasPassword: !!room.passwordHash });
+        send(ws, { type: 'joined', code: room.code, playerIndex: 1, token: room.tokens[1], nicknames: [...room.nicknames], friendIds: [...room.friendIds], hasPassword: !!room.passwordHash, chapter: room.chapter || 'none' });
         send(room.sockets[0], { type: 'opponent_joined', nicknames: [...room.nicknames], friendIds: [...room.friendIds] });
 
         room.game = new Game(room.decks, db, { humanPlayers: [0, 1], mulliganPhase: true, firstPlayerChoice: true });

@@ -20,7 +20,7 @@ import { recordError, loadErrorLog, formatErrorLog } from './entryGuard.js'; // 
 import { initAccessibility } from './accessibility.js';
 import { loadNickname } from './profileCore.js'; // 批次41 首屏輕量
 import { homeQuickLabel } from './batch52Ux.js'; // 批次52 入口文案
-import { presenceSummary, banlistSections, quickDeckStorageKey, quickAiDeckStorageKey, quickDifficultyStorageKey, resolveQuickDifficulty, resetQuickEntrySettings, nextResetConfirm, RESET_CONFIRM_LABEL, RESET_CONFIRM_WINDOW_MS } from './batch73Ux.js'; // 批次76 在線人數/禁限表/77 選預組/79 雙入口難度/80 一鍵重置
+import { presenceSummary, banlistSections, chapterBanlistFilter, quickDeckStorageKey, quickAiDeckStorageKey, quickDifficultyStorageKey, resolveQuickDifficulty, resetQuickEntrySettings, nextResetConfirm, RESET_CONFIRM_LABEL, RESET_CONFIRM_WINDOW_MS } from './batch73Ux.js'; // 批次76 在線人數/禁限表/77 選預組/79 雙入口難度/80 一鍵重置
 
 // 音效控制（頂欄靜音/音量）與首次互動解鎖 AudioContext，
 // 在資料載入前就綁好，使用者第一下點擊就能解鎖。
@@ -435,6 +435,7 @@ document.getElementById('home-format-eternal-btn')?.addEventListener('click', (e
   const rootEl = document.getElementById('banlist-root');
   let banFormat = 'standard';
   let banQuery = '';
+  let banChapter = 'none'; // 批次96 各篇章禁限
   const esc = (t) => String(t ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const renderBanlist = () => {
     if (!rootEl) return;
@@ -443,7 +444,7 @@ document.getElementById('home-format-eternal-btn')?.addEventListener('click', (e
     const data = db.banlist(banFormat);
     const q = banQuery.trim().toLowerCase();
     const nameOf = (id) => (db.hasCard(id) ? (db.getCard(id).nameZh || db.getCard(id).name) : '');
-    const sections = banlistSections(data.entries).map((sec) => {
+    const sections = banlistSections(chapterBanlistFilter(data.entries, banChapter)).map((sec) => {
       const ids = sec.cardIds.filter((id) => !q || id.toLowerCase().includes(q) || nameOf(id).toLowerCase().includes(q));
       return { ...sec, ids };
     });
@@ -456,6 +457,8 @@ document.getElementById('home-format-eternal-btn')?.addEventListener('click', (e
       <p class="hint-small banlist-source">${banFormat === 'unlimited'
         ? '無制限（自由／娛樂對戰）不套用禁限表，僅保留基本張數規則。'
         : `官方為單一清單、不分標準／永恆，兩賽制同表。資料來源：${esc(data.source || 'banlist.json')}（適用日 ${esc(data.updatedAt || '未標示')}）。本頁僅呈現專案內建清單，不即時連官方網站；官方若更新，以官方公告為準。`}</p>
+      <label>篇章 <select id="banlist-chapter"><option value="none">全部篇章</option><option value="classic">📜 經典（BS01–36）</option><option value="mid">📜 中期（BS01–48）</option><option value="modern">📜 近代（BS01–60）</option></select></label>
+      <p class="hint-small">各篇章禁限＝官方現行單一清單落在該篇章的卡（無歷史禁限資料，不硬造）；篇章房間同時套用此表。</p>
       <input id="banlist-search" type="search" placeholder="搜尋卡號／卡名（例：BS02-106）" aria-label="禁限表搜尋" value="${esc(banQuery)}" />
       ${banFormat === 'unlimited' ? '' : sections.map((sec) => `
         <div class="banlist-section">
@@ -467,6 +470,8 @@ document.getElementById('home-format-eternal-btn')?.addEventListener('click', (e
             </button>`).join('')}</div>`
             : `<p class="hint-small">${q ? '沒有符合搜尋的卡。' : '目前無。'}</p>`}
         </div>`).join('')}`;
+    const chapSel = rootEl.querySelector('#banlist-chapter');
+    if (chapSel) { chapSel.value = banChapter; chapSel.onchange = () => { banChapter = chapSel.value; renderBanlist(); }; }
     rootEl.querySelectorAll('[data-ban-format]').forEach((b) => {
       b.onclick = () => { banFormat = b.dataset.banFormat; renderBanlist(); };
     });

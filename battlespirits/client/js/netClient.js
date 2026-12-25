@@ -129,9 +129,10 @@ export class NetClient {
   // password（批次23，選填）：4–16 字元，空字串＝不設密碼；
   // 只在有值時帶欄位，舊伺服器忽略未知欄位、向後相容。
   // room_created 回傳 hasPassword（不回密碼/雜湊）。
-  createRoom(deck, { isPublic = false, nickname = '', friendId = '', password = '', spectatorSeeHands = false } = {}) {
+  createRoom(deck, { isPublic = false, nickname = '', friendId = '', password = '', spectatorSeeHands = false, chapter = 'none' } = {}) {
     const msg = { type: 'create_room', deck, public: isPublic === true, nickname, friendId };
     if (spectatorSeeHands === true) msg.spectatorSeeHands = true; // 批次94
+    if (chapter && chapter !== 'none') msg.chapter = chapter; // 批次96 篇章限制
     const cleaned = normalizeRoomPassword(password);
     if (cleaned) msg.password = cleaned;
     this.send(msg);

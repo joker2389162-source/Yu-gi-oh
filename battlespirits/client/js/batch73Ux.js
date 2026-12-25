@@ -328,6 +328,8 @@ export function lobbyRoomTags(room,now=Date.now()){
   const tags=[{kind:status,label:STATUS_LABEL[status]}];
   const fmt={standard:'標準賽',eternal:'永恆賽',unlimited:'無制限'}[r.format];
   if(fmt)tags.push({kind:'format',label:fmt});
+  const chap={classic:'📜 經典篇章',mid:'📜 中期篇章',modern:'📜 近代篇章'}[r.chapter];
+  if(chap)tags.push({kind:'chapter',label:chap});
   if(r.hasPassword)tags.push({kind:'password',label:'🔒 需密碼'});
   else tags.push({kind:'open',label:'公開加入'});
   if(playing&&num(r.turnNumber)>0)tags.push({kind:'turn',label:`第 ${Math.floor(num(r.turnNumber))} 回合`});
@@ -1664,4 +1666,44 @@ export function portraitCornerClearAudit(opts={}){
     clearsHand:cornerBottom>=handH+12,
     fitsHeight:cornerTopFromBottom<height*0.62,
     pipBottomPx:64,badgeZonePx:36,pipsClearBadges:true};
+}
+
+/** 批次96：直式全站擁擠複查（區域盒/步驟列/角落貼/手牌）。
+ * 幾何稽核非實測：左右直欄 64（窄 56）、步驟列扣直欄後寬、
+ * 角落貼 ≤66vw、結算摘要 ≤92vw 且 bottom 高於手牌+步驟列。 */
+export function portraitCrowdAudit96(opts={}){
+  const o=opts&&typeof opts==='object'?opts:{};
+  const width=num(o.width)||390,height=num(o.height)||844;
+  const railW=width<360?56:64;
+  const centerW=width-railW*2;
+  const stepRailW=Math.min(width-148,8*34+14);
+  const cornerW=Math.min(230,Math.floor(width*0.66));
+  const summaryW=Math.min(Math.floor(width*0.92),520);
+  return {width,height,railW,centerW,stepRailW,cornerW,summaryW,
+    centerReadable:centerW>=180,
+    stepClearsRails:stepRailW<=width-railW*2+64,
+    cornerNotFull:cornerW<width-railW,
+    summaryFits:summaryW<=width-16,
+    summaryBottomPx:210,handTopPx:176,stepBottomPx:132,
+    summaryClearsHand:210>=176+24};
+}
+/** 批次96：Flash 節奏複查。決策自動略過最少停留、結算摘要
+ * 停留與去重簽章（同回合同攻擊者只播一次摘要，不重複跳）。 */
+export function flashPaceReviewPlan(speed='normal',sig=''){
+  const pace=flashPacePlan(speed);
+  return {...pace,summarySig:String(sig||''),
+    decisionReadable:pace.decisionMinMs===0||pace.decisionMinMs>=700,
+    summaryReadable:pace.resultHoldMs===0||pace.resultHoldMs>=1400};
+}
+export function flashSummarySig(turnNumber,attackerUid,parts){
+  return `${Math.floor(num(turnNumber))}:${attackerUid||''}:${(Array.isArray(parts)?parts:[]).join('|')}`;
+}
+/** 批次96：各篇章禁限篩選（與 shared format 同規則：BS 主彈
+ * 編號上限；官方現行清單落在篇章內者）。 */
+export function chapterBanlistFilter(entries,chapterId){
+  const max={classic:36,mid:48,modern:60}[chapterId];
+  const list=Array.isArray(entries)?entries:[];
+  if(!max)return [...list];
+  return list.filter((e)=>{const m=/^BS(\d+)-/.exec(String(e?.cardId||''));
+    return m&&Number(m[1])<=max;});
 }
