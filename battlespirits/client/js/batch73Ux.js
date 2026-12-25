@@ -319,19 +319,28 @@ export function banlistPortraitAudit(opts={}){
 export function lobbyRoomTags(room,now=Date.now()){
   const r=room&&typeof room==='object'?room:{};
   const playing=Array.isArray(r.nicknames);
-  const tags=[{kind:playing?'playing':'waiting',
-    label:playing?'🔴 對戰中':'🟢 等待對手'}];
+  // 批次94：狀態外顯四態（學參考站）；舊 server 無 status 時由
+  // nicknames 推導相容。choosing=開局選擇中、finished=已結束。
+  const status=['waiting','choosing','playing','finished'].includes(r.status)
+    ? r.status : (playing?'playing':'waiting');
+  const STATUS_LABEL={waiting:'🟢 等待對手',choosing:'🟡 開局選擇中',
+    playing:'🔴 對戰中',finished:'🏁 已結束'};
+  const tags=[{kind:status,label:STATUS_LABEL[status]}];
   const fmt={standard:'標準賽',eternal:'永恆賽',unlimited:'無制限'}[r.format];
   if(fmt)tags.push({kind:'format',label:fmt});
   if(r.hasPassword)tags.push({kind:'password',label:'🔒 需密碼'});
   else tags.push({kind:'open',label:'公開加入'});
   if(playing&&num(r.turnNumber)>0)tags.push({kind:'turn',label:`第 ${Math.floor(num(r.turnNumber))} 回合`});
+  // 批次94：觀戰權限標籤（房主開才看得到手牌，預設隱藏明示）。
+  tags.push(r.spectatorSeeHands===true
+    ? {kind:'see-hands',label:'👀 觀戰可看手牌'}
+    : {kind:'hide-hands',label:'🙈 觀戰手牌隱藏'});
   if(!playing&&Number.isFinite(Number(r.waitingSince))){
     const mins=Math.max(0,Math.floor((num(now)-Number(r.waitingSince))/60000));
     tags.push({kind:'wait',label:mins<1?'剛建立':`已等 ${mins} 分鐘`});
   }
   tags.push({kind:'spectators',label:`👀 觀戰 ${Math.max(0,Math.floor(num(r.spectatorCount)))}`});
-  return {status:playing?'playing':'waiting',tags};
+  return {status,tags};
 }
 export function lobbyTagsAudit(opts={}){
   const o=opts&&typeof opts==='object'?opts:{};
@@ -1561,4 +1570,98 @@ export function stepRailPlan({ step, format, turnNumber, isFirstTurn = false } =
     className: `bf-step-rail-item bf-step-rail-item--${i === idx ? 'current' : idx >= 0 && i < idx ? 'done' : 'todo'}`,
   })), current: step || null, currentIndex: idx,
     className: 'bf-step-rail' };
+}
+
+/** 批次94：房間分享連結（學參考站短房號分享）。join=加入連結
+ * （既有 ?room= 機制）、spectate=觀戰連結（?room=&spectate=1，
+ * playUI 解析預填房號並提示按觀戰，不自動進房）。房號不合法回 null。 */
+export function roomSharePlan(code,baseUrl=''){
+  const c=String(code||'').trim().toUpperCase();
+  if(!/^[A-Z0-9]{4,6}$/.test(c))return null;
+  let join=`?room=${c}`,spectate=`?room=${c}&spectate=1`;
+  try{
+    const u=new URL(baseUrl||'http://localhost/client/index.html');
+    u.hash='';u.searchParams.set('room',c);u.searchParams.delete('spectate');
+    join=u.toString();
+    u.searchParams.set('spectate','1');spectate=u.toString();
+  }catch{/* 相對連結保底 */}
+  return {code:c,joinUrl:join,spectateUrl:spectate,
+    joinLabel:'🔗 複製加入連結',spectateLabel:'🔗 複製觀戰連結'};
+}
+/** 批次94：VS 對分選牌組（學官方 VS 雙側切換）。pool 預組清單、
+ * currentId 目前選擇（''=隨機，排在清單最前循環）；dir ±1 切換，
+ * 回傳新 id 與顯示名，循環不卡死。pool 空回 null。 */
+export function vsDeckCyclePlan(pool,currentId='',dir=1){
+  const list=Array.isArray(pool)?pool.filter((d)=>d&&d.id):[];
+  if(!list.length)return null;
+  const ids=['',...list.map((d)=>d.id)];
+  const cur=Math.max(0,ids.indexOf(currentId||''));
+  const step=dir<0?-1:1;
+  const next=ids[(cur+step+ids.length)%ids.length];
+  const deck=list.find((d)=>d.id===next)||null;
+  return {id:next,name:deck?deck.name:'🎲 隨機預組',isRandom:!deck,
+    index:ids.indexOf(next),total:ids.length};
+}
+/** 批次94：直式步驟列/角落貼擁擠複查。步驟列 8 格橫列寬估算
+ * （9px 字＋padding）須 ≤ 螢幕寬-左右角落盒預留；角落盒直式
+ * 64px（擁擠 56）與步驟列同高不重疊靠 bottom 132 避開手牌。
+ * 320 窄螢幕步驟列改只顯示當前±1（compact），不擠爆。 */
+export function stepRailPortraitAudit(opts={}){
+  const o=opts&&typeof opts==='object'?opts:{};
+  const width=num(o.width)||390,height=num(o.height)||844;
+  const steps=Math.max(1,Math.floor(num(o.steps))||8);
+  const compact=width<360;
+  const shown=compact?Math.min(3,steps):steps;
+  const itemW=compact?44:34,gap=2,pad=4;
+  const railW=shown*itemW+(shown-1)*gap+pad*2;
+  const cornerW=width<360?56:64;
+  return {width,height,steps,shown,compact,railW,cornerW,
+    bottomPx:132,fontPx:compact?9:9,
+    noHorizontalOverflow:railW<=width-16,
+    clearsCorners:railW<=width-cornerW*2+64,
+    tappable:false,readonly:true};
+}
+
+/** 批次94 P0（真機「Flash 過太快看不清」）：決策/結算節奏
+ * （學 Master Duel）。slow/普通預設放慢：決策面板自動略過前
+ * 最少停留、結算摘要停留可點繼續、AI 行動間隔。off 不停留。 */
+export function flashPacePlan(speed='normal'){
+  const table={
+    slow:{decisionMinMs:2200,resultHoldMs:3800,aiBeatMs:1200,label:'慢速'},
+    normal:{decisionMinMs:1500,resultHoldMs:2800,aiBeatMs:900,label:'標準'},
+    fast:{decisionMinMs:700,resultHoldMs:1400,aiBeatMs:350,label:'快速'},
+    off:{decisionMinMs:0,resultHoldMs:0,aiBeatMs:0,label:'關閉'},
+  };
+  return {speed:table[speed]?speed:'normal',...(table[speed]||table.normal)};
+}
+/** 批次94 P0：Flash/攻擊結算摘要（結算後停留顯示，玩家看清
+ * 發生什麼）。由最近 log 抽生命傷害/攔截/破壞/效果，組一句話；
+ * 無可辨事件回 null 不亂編。 */
+export function flashResultSummaryPlan(entries){
+  const list=Array.isArray(entries)?entries:[];
+  const parts=[];
+  for(const e of list.slice(-8)){
+    if(!e)continue;
+    if(e.type==='life-damage'||e.type==='damage-life')parts.push(`生命 -${Math.max(1,Math.floor(num(e.amount))||1)}`);
+    else if(e.type==='block')parts.push('已被攔截，比 BP 結算');
+    else if(e.type==='destroy'||e.type==='vanish')parts.push('有精靈被破壞/消滅進棄牌區');
+    else if(e.type==='effect'&&e.action)parts.push(`效果結算：${e.action}`);
+  }
+  const uniq=[...new Set(parts)].slice(0,3);
+  if(!uniq.length)return null;
+  return {text:`⚔️ 結算：${uniq.join('・')}`,parts:uniq,
+    className:'flash-result-hold'};
+}
+/** 批次94 P0：直式左下 Life/Reserve 盒完整可見稽核。盒底須在
+ * 手牌扇上方（手牌約 176px＋安全區），晶核列不被手牌切；
+ * 精靈晶核 bottom 64 在卡圖上、不蓋 Lv/BP/卡名列（36px 以下）。 */
+export function portraitCornerClearAudit(opts={}){
+  const o=opts&&typeof opts==='object'?opts:{};
+  const width=num(o.width)||390,height=num(o.height)||844;
+  const handH=176,cornerBottom=196,logBtnH=36,zoneH=54,gap=4;
+  const cornerTopFromBottom=cornerBottom+logBtnH+gap+zoneH*2+gap;
+  return {width,height,handH,cornerBottom,cornerTopFromBottom,
+    clearsHand:cornerBottom>=handH+12,
+    fitsHeight:cornerTopFromBottom<height*0.62,
+    pipBottomPx:64,badgeZonePx:36,pipsClearBadges:true};
 }

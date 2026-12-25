@@ -40,12 +40,14 @@ export function normalizeRoomCode(raw) {
  * 房號 -> 邀請 URL。baseUrl 可傳 location.href 或任意字串；
  * 保留既有路徑、清掉舊的 room 參數與 hash。不合法房號回 null。
  */
-export function buildRoomInviteUrl(code, baseUrl) {
+export function buildRoomInviteUrl(code, baseUrl, { spectate = false } = {}) {
   const normalized = normalizeRoomCode(code);
   if (!normalized) return null;
   try {
     const url = new URL(baseUrl || 'http://localhost/client/index.html');
     url.searchParams.set('room', normalized);
+    if (spectate) url.searchParams.set('spectate', '1');
+    else url.searchParams.delete('spectate');
     url.hash = '';
     return url.toString();
   } catch {
@@ -127,8 +129,9 @@ export class NetClient {
   // password（批次23，選填）：4–16 字元，空字串＝不設密碼；
   // 只在有值時帶欄位，舊伺服器忽略未知欄位、向後相容。
   // room_created 回傳 hasPassword（不回密碼/雜湊）。
-  createRoom(deck, { isPublic = false, nickname = '', friendId = '', password = '' } = {}) {
+  createRoom(deck, { isPublic = false, nickname = '', friendId = '', password = '', spectatorSeeHands = false } = {}) {
     const msg = { type: 'create_room', deck, public: isPublic === true, nickname, friendId };
+    if (spectatorSeeHands === true) msg.spectatorSeeHands = true; // 批次94
     const cleaned = normalizeRoomPassword(password);
     if (cleaned) msg.password = cleaned;
     this.send(msg);

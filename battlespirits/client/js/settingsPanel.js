@@ -4,7 +4,7 @@
 export const SETTINGS_GROUPS = [
   { id: 'anim', title: '🎬 動畫', items: [
     { id: 'animSpeed', label: '對戰動畫與 AI 演出速度', kind: 'select',
-      options: [['normal', '標準'], ['fast', '快速'], ['off', '關閉（AI 直接結算）']] },
+      options: [['slow', '慢速（看清 Flash 結算）'], ['normal', '標準'], ['fast', '快速'], ['off', '關閉（AI 直接結算）']] },
     { id: 'fontSize', label: '字體大小', kind: 'select',
       options: [['small', '小'], ['medium', '中'], ['large', '大']] },
     { id: 'colorblind', label: '色弱模式（顏色加形狀標籤）', kind: 'checkbox' },
@@ -39,7 +39,7 @@ export function percentVolume(pct, fallback = 0.7) {
   return Math.min(100, Math.max(0, n)) / 100;
 }
 
-const ANIM_LABELS = { normal: '標準', fast: '快速', off: '關閉' };
+const ANIM_LABELS = { slow: '慢速', normal: '標準', fast: '快速', off: '關閉' };
 const FONT_LABELS = { small: '小', medium: '中', large: '大' };
 const EXHAUST_LABELS = { art: '卡圖橫置', card: '整卡橫置', dim: '只變暗' };
 const REVEAL_FX_LABELS = { always: '每次播', once: '每場一次', off: '關閉' };

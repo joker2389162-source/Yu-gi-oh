@@ -270,7 +270,7 @@ const BIG_BUDGET = { level: 'hard', lookaheadBudgetMs: 60_000 };
   const playUi = readFileSync(join(__dirname, '../../client/js/playUI.js'), 'utf-8');
   const css = readFileSync(join(__dirname, '../../client/css/style.css'), 'utf-8');
   assert.ok(playUi.includes("from './matchTimer.js'"), 'playUI 匯入 matchTimer');
-  assert.ok(playUi.includes('ensureOnlineTimer(net, state, viewer, spectator)'),
+  assert.ok(playUi.includes('ensureOnlineTimer(net, state, viewer, spectator, fx)'),
     '線上 board 接計時器');
   assert.ok(playUi.includes('id="match-timer-chip"'), '計時 chip 顯示');
   assert.ok(playUi.includes('id="match-slow-dismiss"'), '慢速提醒可關閉');

@@ -13,9 +13,9 @@ import { createCardDatabase } from '../../shared/engine/cardDatabase.js';
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const read = (f) => readFileSync(join(__dirname, '../..', f), 'utf-8');
 let n = 0; const ok = (name) => { n++; console.log('ok -', name); };
-assert.equal(APP_VERSION, 'v95-improvements93');
-assert.match(read('client/sw.js'), /bs-shell-v95/);
-ok('版本號 v95-improvements93＋SW v78');
+assert.equal(APP_VERSION, 'v96-improvements94');
+assert.match(read('client/sw.js'), /bs-shell-v96/);
+ok('版本號 v96-improvements94＋SW v78');
 const css = read('client/css/style.css');
 const portrait = [[390, 844], [360, 640], [540, 1171]];
 const landscape = [[844, 390], [1440, 900]];
@@ -123,8 +123,8 @@ const landscape = [[844, 390], [1440, 900]];
     { format: 'standard', hasPassword: true, waitingSince: now - 5 * 60000, spectatorCount: 2 }, now);
   assert.equal(waiting.status, 'waiting');
   assert.deepEqual(waiting.tags.map((t) => t.kind),
-    ['waiting', 'format', 'password', 'wait', 'spectators']);
-  assert.match(waiting.tags[3].label, /已等 5 分鐘/);
+    ['waiting', 'format', 'password', 'hide-hands', 'wait', 'spectators']); // 批次94 觀戰權限標籤
+  assert.match(waiting.tags[4].label, /已等 5 分鐘/);
   const playing = lobbyRoomTags(
     { format: 'eternal', nicknames: ['A', 'B'], turnNumber: 7, spectatorCount: 0 }, now);
   assert.equal(playing.status, 'playing');

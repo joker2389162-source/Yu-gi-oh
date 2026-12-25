@@ -50,7 +50,7 @@ import { storySideNextLabel, rpsTieText, toastVisible } from './batch68Ux.js'; /
 import { coreExpandKey, openingBoardFlags, openingZoneValue, decisionButtonLabel, turnCountGuide } from './batch69Ux.js'; // 批次69 實測摩擦修復
 import { fieldBadgePlan, fieldTagPlan, coreTrashFold, hasBattleDialog, portraitFieldLayout } from './batch70Ux.js'; // 批次70 標籤碰撞/付掉摺疊/直式場地放大
 import { blockClickAction, FLASH_FIRST_BLOCK_HINT } from './batch72Ux.js'; // 批次72 攔截點擊判定
-import { createEffectToastQueue, lobbyRoomTags, pickQuickFormatDecks, quickDeckStorageKey, quickAiDeckStorageKey, quickDifficultyStorageKey, resolveQuickDifficulty, resetQuickEntrySettings, nextResetConfirm, RESET_CONFIRM_LABEL, RESET_CONFIRM_WINDOW_MS, tournamentFocusRound, corePipPlan, reservePipPlan, coreFlightPlan, coreFlightGeometry, lifeHitPlan, combatLinkPlan, combatLinkGeometry, portraitHandAudit, payFlightPlan, coreSpendFlightPlan, kourinCoreFlightPlan, targetLinkPlan, portraitFieldAudit, cardFlightPlan, touchTargetLinkPlan, destroyFxPlan, summonEnterPlan, opponentFieldPortraitAudit, magicCastPlan, burstRevealPlan, turnBannerPlan, burstTrashPortraitAudit, coreVanishWarningPlan, coreVanishDialogPlan, burstPeekPlan, effectVanishNoticePlan, magicBurstZoomPortraitAudit, trashZonePeekPlan, lifeZoneInfoPlan, reserveZoneInfoPlan, deckZoneInfoPlan, flashDecisionDelegationPlan, cornerCrowdPortraitAudit, multiCoreNamePlan, flashPromptModePlan, effectTextSegments, opponentEffectCornerPlan, revealFxGatePlan, symbolTrashCountPlan, stepRailPlan } from './batch73Ux.js'; // 批次75 toast 佇列/76 大廳標籤/77 選預組/79 雙入口難度/80 一鍵重置/83 賽程定位
+import { createEffectToastQueue, lobbyRoomTags, pickQuickFormatDecks, quickDeckStorageKey, quickAiDeckStorageKey, quickDifficultyStorageKey, resolveQuickDifficulty, resetQuickEntrySettings, nextResetConfirm, RESET_CONFIRM_LABEL, RESET_CONFIRM_WINDOW_MS, tournamentFocusRound, corePipPlan, reservePipPlan, coreFlightPlan, coreFlightGeometry, lifeHitPlan, combatLinkPlan, combatLinkGeometry, portraitHandAudit, payFlightPlan, coreSpendFlightPlan, kourinCoreFlightPlan, targetLinkPlan, portraitFieldAudit, cardFlightPlan, touchTargetLinkPlan, destroyFxPlan, summonEnterPlan, opponentFieldPortraitAudit, magicCastPlan, burstRevealPlan, turnBannerPlan, burstTrashPortraitAudit, coreVanishWarningPlan, coreVanishDialogPlan, burstPeekPlan, effectVanishNoticePlan, magicBurstZoomPortraitAudit, trashZonePeekPlan, lifeZoneInfoPlan, reserveZoneInfoPlan, deckZoneInfoPlan, flashDecisionDelegationPlan, cornerCrowdPortraitAudit, multiCoreNamePlan, flashPromptModePlan, effectTextSegments, opponentEffectCornerPlan, revealFxGatePlan, symbolTrashCountPlan, stepRailPlan, roomSharePlan, vsDeckCyclePlan, flashPacePlan, flashResultSummaryPlan } from './batch73Ux.js'; // 批次94 房間分享/VS選牌 // 批次75 toast 佇列/76 大廳標籤/77 選預組/79 雙入口難度/80 一鍵重置/83 賽程定位
 import { openingModeFor, pendingStates, progressSignature, isStuck, renderSafely, stuckContext, attackPhaseGuide, costPreview } from './softLock.js'; // 批次45 防卡死＋46 線上/攻擊導引/費用預覽
 import { loadRank, applyRankResult, rankTierFor, rankResultText, RANK_WIN_POINTS, RANK_LOSS_POINTS } from '../../shared/engine/rank.js';
 import { preloadDeckArt, preloadStateArt } from './cardArtPreload.js';
@@ -76,8 +76,8 @@ import {
 import { applyStarterSearch, loadStarterFavorites, saveStarterFavorites, toggleStarterFavorite, gameOverActions, GAME_OVER_HINT } from './journeyUx.js'; // 批次48/50
 import {
   createMatchTimer, timerObserve, timerSnapshot, formatClock,
-  slowReminder, timerDismiss, thinkingPlayerOf,
-} from './matchTimer.js';
+  slowReminder, timerDismiss, thinkingPlayerOf, timerSetPaused, decisionWaitingOf,
+} from './matchTimer.js'; // 批次94 計時只扣決策等待
 import {
   decisionOwner, handoffState, sanitizePassPlayNames, HANDOFF_REASON_LABELS,
 } from './passPlay.js'; // 批次21：雙人同機傳遞交接遮罩
@@ -273,6 +273,8 @@ export function initPlayTab({ db, deckStore, startersData }) {
   let onlineTimerKey = null;
   let onlineTimerInterval = null;
   let onlineTimerView = null; // { viewer, spectator, names } tick 更新顯示用
+  let onlineTimerPauseUntil = 0; // 批次94：動畫演出暫停計時到此時刻
+  let onlineTimerWaiting = true; // 批次94：目前是否決策等待（tick 恢復用）
   // 煌臨／究極特殊召喚的「選擇目標」互動狀態：
   //   { type:'kourin', handIndex } 或 { type:'ultimate', handIndex, chosen: [uid,...] }
   let selectionMode = null;
@@ -396,6 +398,10 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
   let pendingInviteCode = parseRoomInvite(
     typeof location !== 'undefined' ? location.href : '',
   );
+  // 批次94：觀戰分享連結 ?room=&spectate=1，預填房號提示按觀戰。
+  let pendingSpectateInvite = false;
+  try { pendingSpectateInvite = !!pendingInviteCode
+    && new URLSearchParams(location.search).get('spectate') === '1'; } catch { /* 略過 */ }
   let inviteModeChosen = false; // 使用者手動切模式後不再被邀請強制切回連線
   let waitingRoomCode = null; // 已建立房間等待對手（邀請連結複製鈕顯示用）
   let storySelectedId = null; // 故事模式目前選取關卡（null = 下一關）
@@ -404,17 +410,18 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
     try {
       const url = new URL(location.href);
       url.searchParams.delete('room');
+      url.searchParams.delete('spectate');
       history.replaceState(null, '', url.toString());
     } catch { /* file:// 等環境忽略 */ }
   }
-  async function copyInviteLink(code, btn) {
-    const url = buildRoomInviteUrl(code, location.href);
+  async function copyInviteLink(code, btn, spectate = false) {
+    const url = buildRoomInviteUrl(code, location.href, { spectate });
     if (!url) return;
     try {
       await navigator.clipboard.writeText(url);
       if (btn) {
         const orig = btn.textContent;
-        btn.textContent = '✅ 已複製邀請連結';
+        btn.textContent = spectate ? '✅ 已複製觀戰連結' : '✅ 已複製邀請連結';
         setTimeout(() => { btn.textContent = orig; }, 1800);
       }
     } catch {
@@ -1188,6 +1195,26 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
           <button id="quick-pve-btn" type="button">⚔️ 快速對電腦${loadLastPveDecks() ? '（沿用上次預組）' : ''}</button>
           <button id="quick-pve-standard-btn" type="button">🟦 Standard 標準賽快速對電腦</button>
           <button id="quick-pve-eternal-btn" type="button">🟪 Eternal 永恆賽快速對電腦</button>
+          <!-- 批次94：VS 對分選牌組（學官方 VS 雙側切換）。左右切換
+               自己/AI 預組（與下方下拉共用選擇記憶），中央 VS，
+               確認後按上方賽制按鈕開始。直式上下堆疊不擠。 -->
+          ${['standard', 'eternal'].map((format) => `
+          <div class="vs-deck" data-vs-format="${format}" aria-label="${format === 'standard' ? '標準賽' : '永恆賽'} VS 選牌組">
+            <span class="vs-deck-format">${format === 'standard' ? '🟦 標準' : '🟪 永恆'}</span>
+            <span class="vs-deck-side">
+              <button type="button" class="vs-deck-arrow" data-vs-cycle="${format}:mine:-1" aria-label="上一個自己的預組">◀</button>
+              <span class="vs-deck-name" id="vs-my-${format}">🎲 隨機預組</span>
+              <button type="button" class="vs-deck-arrow" data-vs-cycle="${format}:mine:1" aria-label="下一個自己的預組">▶</button>
+              <span class="vs-deck-who">你</span>
+            </span>
+            <span class="vs-deck-vs" aria-hidden="true">VS</span>
+            <span class="vs-deck-side">
+              <button type="button" class="vs-deck-arrow" data-vs-cycle="${format}:ai:-1" aria-label="上一個 AI 預組">◀</button>
+              <span class="vs-deck-name" id="vs-ai-${format}">🎲 隨機預組</span>
+              <button type="button" class="vs-deck-arrow" data-vs-cycle="${format}:ai:1" aria-label="下一個 AI 預組">▶</button>
+              <span class="vs-deck-who">電腦</span>
+            </span>
+          </div>`).join('')}
           <label class="quick-deck-pick">標準賽預組
             <select id="quick-deck-standard" aria-label="標準賽快速對電腦使用的預組">
               <option value="">🎲 隨機預組</option>
@@ -1333,6 +1360,38 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
         });
       }
     }
+    // 批次94：VS 對分切換與下拉/記憶同步。
+    const syncVsLabels = () => {
+      for (const format of ['standard', 'eternal']) {
+        const pool = startersData.starters.filter((x) => x.group === format);
+        for (const [who, selId, labelId] of [['mine', `#quick-deck-${format}`, `#vs-my-${format}`],
+          ['ai', `#quick-ai-deck-${format}`, `#vs-ai-${format}`]]) {
+          const sel = root.querySelector(selId);
+          const label = root.querySelector(labelId);
+          if (!label) continue;
+          const deck = pool.find((d) => d.id === (sel?.value || ''));
+          label.textContent = deck ? deck.name : '🎲 隨機預組';
+        }
+      }
+    };
+    root.querySelectorAll('[data-vs-cycle]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const [format, who, dirRaw] = btn.dataset.vsCycle.split(':');
+        const pool = startersData.starters.filter((x) => x.group === format);
+        const sel = root.querySelector(who === 'mine' ? `#quick-deck-${format}` : `#quick-ai-deck-${format}`);
+        const plan = vsDeckCyclePlan(pool, sel?.value || '', Number(dirRaw) || 1);
+        if (!plan || !sel) return;
+        sel.value = plan.id;
+        try {
+          localStorage.setItem(who === 'mine' ? quickDeckStorageKey(format)
+            : quickAiDeckStorageKey(format), plan.id);
+        } catch { /* 隱私模式略過 */ }
+        syncVsLabels();
+      });
+    });
+    root.querySelectorAll('#quick-deck-standard,#quick-deck-eternal,#quick-ai-deck-standard,#quick-ai-deck-eternal')
+      .forEach((sel) => sel.addEventListener('change', syncVsLabels));
+    syncVsLabels();
     // 批次80：雙入口設定一鍵重置（與首頁共用同一批記憶；全域難度不動）。
     // 批次81：加兩段式確認，第一下只待確認、5 秒內再按才真的清。
     let resetArmedAt = null;
@@ -1363,6 +1422,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
         const dsel = root.querySelector(`#quick-difficulty-${format}`);
         if (dsel) dsel.value = resolveQuickDifficulty('', defaultAiDifficulty());
       }
+      syncVsLabels();
       const status = root.querySelector('#quick-entry-reset-status');
       if (status) status.textContent = '✅ 已重置：標準/永恆預組回隨機、難度回全域設定。';
     });
@@ -1989,12 +2049,13 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
           <button id="queue-cancel" type="button">取消配對</button>
           <button id="queue-to-ai" type="button" hidden>先去打 AI 練習</button>
         </div>
-        ${pendingInviteCode ? `<div class="deck-status ok" id="invite-banner">🔗 朋友邀請你加入房間 <strong>${escHtml(pendingInviteCode)}</strong>：選好上方牌組後按「加入邀請房間」即可開局。
-          <button id="invite-join" type="button">加入邀請房間 ${escHtml(pendingInviteCode)}</button>
+        ${pendingInviteCode ? `<div class="deck-status ok" id="invite-banner">🔗 朋友邀請你${pendingSpectateInvite ? '觀戰' : '加入'}房間 <strong>${escHtml(pendingInviteCode)}</strong>：${pendingSpectateInvite ? '按下方「觀戰此房號」即可觀戰（不用選牌組）。' : '選好上方牌組後按「加入邀請房間」即可開局。'}
+          <button id="invite-join" type="button">${pendingSpectateInvite ? '👀 觀戰邀請房間' : '加入邀請房間'} ${escHtml(pendingInviteCode)}</button>
           <button id="invite-dismiss" type="button">略過邀請</button></div>` : ''}
         <div class="online-actions">
           <button id="online-create">建立房間</button>
           <label class="public-room-label"><input id="online-public" type="checkbox" /> 公開到大廳（別人可一鍵加入；不勾＝私人房號房）</label>
+          <label class="public-room-label"><input id="online-spectator-see-hands" type="checkbox" /> 👀 觀戰可看手牌（不勾＝觀戰手牌隱藏；開了大廳會標籤明示）</label>
           <input id="online-room-password" type="password" placeholder="房間密碼（選填 4–16 字）" maxlength="16" style="width:11em" autocomplete="off" />
           <span>或</span>
           <input id="online-code" type="text" placeholder="輸入房號" maxlength="6" style="width:8em" value="${escHtml(pendingInviteCode || '')}" />
@@ -2190,8 +2251,8 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
           // 批次76：房間標籤＋狀態（等待/對戰中、賽制、密碼、等待
           // 分鐘、回合、觀戰數），標籤列獨立一行不擠房主資訊。
           const roomTagsHtml = (r) => `<span class="lobby-room-tags">${lobbyRoomTags(r).tags.map((t) => `<span class="lobby-tag lobby-tag--${t.kind}">${escHtml(t.label)}</span>`).join('')}</span>`;
-          const waitingHtml = (info.publicRooms || []).map((r) => `<div class="lobby-room lobby-room--waiting"><span class="lobby-room-main">公開房 ${escHtml(r.code)}・房主：${escHtml(r.hostNickname || '（未設定暱稱）')}・牌組：${escHtml(r.deckName || '未命名')}${roomTagsHtml(r)}</span><span class="lobby-room-actions"><button type="button" data-join-public="${escHtml(r.code)}">加入</button><button type="button" data-spectate-public="${escHtml(r.code)}">👀 觀戰</button></span></div>`).join('');
-          const spectatableHtml = (info.spectatableRooms || []).map((r) => `<div class="lobby-room lobby-room--playing"><span class="lobby-room-main">${escHtml(r.code)}・${escHtml(r.nicknames?.[0] || '玩家1')} vs ${escHtml(r.nicknames?.[1] || '玩家2')}${roomTagsHtml(r)}</span><button type="button" data-spectate-public="${escHtml(r.code)}">👀 觀戰</button></div>`).join('');
+          const waitingHtml = (info.publicRooms || []).map((r) => `<div class="lobby-room lobby-room--waiting"><span class="lobby-room-main">公開房 ${escHtml(r.code)}・房主：${escHtml(r.hostNickname || '（未設定暱稱）')}・牌組：${escHtml(r.deckName || '未命名')}${roomTagsHtml(r)}</span><span class="lobby-room-actions"><button type="button" data-join-public="${escHtml(r.code)}">加入</button><button type="button" data-spectate-public="${escHtml(r.code)}">👀 觀戰</button><button type="button" data-share-room="${escHtml(r.code)}">🔗 分享</button></span></div>`).join('');
+          const spectatableHtml = (info.spectatableRooms || []).map((r) => `<div class="lobby-room lobby-room--playing"><span class="lobby-room-main">${escHtml(r.code)}・${escHtml(r.nicknames?.[0] || '玩家1')} vs ${escHtml(r.nicknames?.[1] || '玩家2')}${roomTagsHtml(r)}</span><span class="lobby-room-actions"><button type="button" data-spectate-public="${escHtml(r.code)}">👀 觀戰</button><button type="button" data-share-spectate="${escHtml(r.code)}">🔗 分享觀戰</button></span></div>`).join('');
           lobbyRoomsEl.innerHTML = (waitingHtml + spectatableHtml)
             || '<p class="hint-small">目前沒有公開房間。你可以建立公開房，或按隨機對戰等配對。</p>';
           lobbyRoomsEl.querySelectorAll('[data-spectate-public]').forEach((btn) => {
@@ -2215,6 +2276,12 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
                 });
               } catch (e) { statusEl.textContent = '觀戰失敗：' + e.message; }
             };
+          });
+          lobbyRoomsEl.querySelectorAll('[data-share-room]').forEach((btn) => {
+            btn.onclick = () => copyInviteLink(btn.dataset.shareRoom, btn, false);
+          });
+          lobbyRoomsEl.querySelectorAll('[data-share-spectate]').forEach((btn) => {
+            btn.onclick = () => copyInviteLink(btn.dataset.shareSpectate, btn, true);
           });
           lobbyRoomsEl.querySelectorAll('[data-join-public]').forEach((btn) => {
             btn.onclick = async () => {
@@ -2304,7 +2371,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
         statusEl.textContent = '連線中...';
         try {
           closeLobby();
-          await startOnlineMatch({ url: body.querySelector('#ws-url').value, deck, join: null, statusEl, isPublic: body.querySelector('#online-public').checked, nickname: currentNickname(), password: body.querySelector('#online-room-password').value.trim() });
+          await startOnlineMatch({ url: body.querySelector('#ws-url').value, deck, join: null, statusEl, isPublic: body.querySelector('#online-public').checked, spectatorSeeHands: body.querySelector('#online-spectator-see-hands')?.checked === true, nickname: currentNickname(), password: body.querySelector('#online-room-password').value.trim() });
         } catch (e) {
           statusEl.textContent = '連線失敗：' + friendlyError(e);
           recordError(sessionStorage, String(e?.stack || e));
@@ -2347,10 +2414,23 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
       }
       body.querySelector('#online-join').onclick = (e) => guardStart(e.currentTarget, () =>
         joinRoomByCode(body.querySelector('#online-code').value));
-      body.querySelector('#invite-join')?.addEventListener('click', (e) => guardStart(e.currentTarget, () =>
-        joinRoomByCode(pendingInviteCode)));
+      body.querySelector('#invite-join')?.addEventListener('click', (e) => guardStart(e.currentTarget, async () => {
+        // 批次94：觀戰分享連結走觀戰流程（不用選牌組）。
+        if (pendingSpectateInvite) {
+          const code = pendingInviteCode;
+          closeLobby(); statusEl.textContent = '加入觀戰中...';
+          try {
+            await startOnlineMatch({ url: body.querySelector('#ws-url').value, deck: null,
+              join: null, statusEl, spectate: code, nickname: currentNickname(),
+              password: body.querySelector('#online-room-password').value.trim() });
+            pendingInviteCode = null; pendingSpectateInvite = false; clearInviteParam();
+          } catch (err) { statusEl.textContent = '觀戰失敗：' + err.message; }
+          return;
+        }
+        joinRoomByCode(pendingInviteCode);
+      }));
       body.querySelector('#invite-dismiss')?.addEventListener('click', () => {
-        pendingInviteCode = null;
+        pendingInviteCode = null; pendingSpectateInvite = false;
         clearInviteParam();
         renderOnline();
       });
@@ -2553,6 +2633,28 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
   function driveAiFlash() {
     const lm = match;
     if (!lm || lm.mode !== 'pve') return;
+    // 批次94 P0：AI Flash/攔截不瞬結——先停一拍讓玩家看清
+    // 攻擊與決策面板，再結算（慢/標準預設放慢；關閉才同步）。
+    const pace = flashPace();
+    const pa = lm.game.pendingAttack;
+    const aiDeciding = pa && (pa.flashPriority === lm.aiIndex
+      || (pa.flashPhase === 'block' && lm.game.activePlayerIndex !== lm.aiIndex));
+    if (pace.aiBeatMs > 0 && aiDeciding && !lm.aiFlashPacing) {
+      lm.aiFlashPacing = true;
+      renderBoard();
+      lm.aiFlashTimer = setTimeout(() => {
+        lm.aiFlashPacing = false; lm.aiFlashTimer = null;
+        if (match !== lm) return;
+        aiRunFlashWindows(lm.game, [lm.aiIndex], aiDiffArg(lm));
+        aiAutoResolveBurst(lm.game, lm.aiIndex, aiDiffArg(lm));
+        renderBoard();
+        if (lm.game.activePlayerIndex === lm.aiIndex && !lm.game.pendingAttack
+          && !lm.game.pendingEffectChoice) runAiUntilBlocked();
+        else if (lm.game.pendingAttack) driveAiFlash();
+      }, pace.aiBeatMs);
+      return;
+    }
+    if (lm.aiFlashPacing) return; // 已排程結算，不重入瞬結
     aiRunFlashWindows(lm.game, [lm.aiIndex], aiDiffArg(lm));
     aiAutoResolveBurst(lm.game, lm.aiIndex, aiDiffArg(lm));
   }
@@ -2586,7 +2688,31 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
   // 演出中顯示「跳過」鈕（skipAiPacing 同步跑完剩餘）。
   function aiBeatMs() {
     if (prefersReducedMotion()) return 0;
-    return ANIM_SPEEDS[loadAccessibility().animSpeed]?.aiBeatMs ?? 620;
+    return ANIM_SPEEDS[loadAccessibility().animSpeed]?.aiBeatMs ?? 900;
+  }
+  // 批次94 P0：Flash 節奏（決策最少停留/結算摘要停留）。
+  function flashPace() {
+    if (prefersReducedMotion()) return flashPacePlan('off');
+    return flashPacePlan(loadAccessibility().animSpeed);
+  }
+  let prevPendingAttack = false;
+  let flashResultHoldEl = null;
+  let flashResultHoldTimer = null;
+  function showFlashResultHold(state) {
+    const pace = flashPace();
+    if (!pace.resultHoldMs) return;
+    const plan = flashResultSummaryPlan(state?.recentLog || state?.logWindow || []);
+    if (!plan) return;
+    flashResultHoldEl?.remove();
+    if (flashResultHoldTimer) clearTimeout(flashResultHoldTimer);
+    const el = document.createElement('div');
+    el.className = plan.className;
+    el.setAttribute('role', 'status');
+    el.innerHTML = `<span>${escHtml(plan.text)}</span><button type="button">繼續</button>`;
+    el.querySelector('button').onclick = () => { el.remove(); flashResultHoldEl = null; };
+    document.body.appendChild(el);
+    flashResultHoldEl = el;
+    flashResultHoldTimer = setTimeout(() => { el.remove(); flashResultHoldEl = null; }, pace.resultHoldMs);
   }
   function runAiUntilBlocked() {
     const lm = match;
@@ -2770,7 +2896,15 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
         match.stuckHint = false;
       }
     }
-    if (res.ok) { drawCombatLink(); spawnPayFlight(); spawnEffectPayFlight(); spawnKourinFlight(); spawnCardFlights(); }
+    if (res.ok) {
+      drawCombatLink(); spawnPayFlight(); spawnEffectPayFlight(); spawnKourinFlight(); spawnCardFlights();
+      // 批次94 P0：攻擊/Flash 結算完成（pendingAttack 消失）顯示
+      // 摘要停留，玩家看清發生什麼，可點繼續立即關閉。
+      const curState = match.kind === 'online' ? match.net?.lastState : match.game?.getState?.(0);
+      const hasPending = !!curState?.pendingAttack;
+      if (prevPendingAttack && !hasPending && curState?.winner === null) showFlashResultHold(curState);
+      prevPendingAttack = hasPending;
+    }
     return res.ok;
   }
 
@@ -2984,7 +3118,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
           driveAiFlash();
           if (lm.mode === 'pve' && g.activePlayerIndex === lm.aiIndex && !g.pendingAttack) runAiUntilBlocked();
           renderBoard();
-        }, 450);
+        }, flashPace().decisionMinMs);
       }
     }
     const hint = (lm.tutorial && hintsOn()) ? stepHint({
@@ -3582,6 +3716,8 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
     onlineTimer = null;
     onlineTimerKey = null;
     onlineTimerView = null;
+    onlineTimerPauseUntil = 0;
+    onlineTimerWaiting = true;
   }
   function matchTimerChipText(snap) {
     const v = onlineTimerView || { viewer: 0, spectator: false, names: [null, null] };
@@ -3589,11 +3725,14 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
     const order = v.spectator ? [0, 1] : [v.viewer, v.viewer === 0 ? 1 : 0];
     return `⏱ ${label(order[0])} ${formatClock(snap.totalsMs[order[0]])}`
       + `・${label(order[1])} ${formatClock(snap.totalsMs[order[1]])}`
-      + `・本回合 ${formatClock(snap.turnElapsedMs)}`;
+      + `・本回合 ${formatClock(snap.turnElapsedMs)}`
+      + (snap.paused && !snap.finished ? '・演出中暫停' : '');
   }
   function onlineTimerTick() {
     if (!onlineTimer || match?.kind !== 'online') { stopOnlineTimer(); return; }
     const now = Date.now();
+    // 批次94：動畫暫停窗過了且在決策等待中才恢復計時。
+    timerSetPaused(onlineTimer, !onlineTimerWaiting || now < onlineTimerPauseUntil, now);
     const snap = timerSnapshot(onlineTimer, now);
     const chip = root.querySelector('#match-timer-chip');
     if (chip) {
@@ -3620,7 +3759,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
   }
   // 每份新 state 呼叫：換場（recordId 變）重置、餵入思考方、確保 1 秒 tick。
   // 回傳 boardHtml 用的初始顯示資料。
-  function ensureOnlineTimer(net, state, viewer, spectator) {
+  function ensureOnlineTimer(net, state, viewer, spectator, fx = null) {
     const key = `${net.roomCode || ''}:${net.recordId || ''}:${spectator ? 's' : 'p'}`;
     if (key !== onlineTimerKey || !onlineTimer) {
       onlineTimer = createMatchTimer();
@@ -3628,11 +3767,18 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
     }
     onlineTimerView = { viewer, spectator, names: net.nicknames || [null, null] };
     const now = Date.now();
+    // 批次94：有新事件演出（召喚/破壞/飛行/揭示）先暫停約 0.9 秒，
+    // 動畫不扣思考時間；非決策步驟整段不扣。
+    if (fx && (fx.reveal || fx.diff?.goneFieldUids?.length || fx.sounds?.length)) {
+      onlineTimerPauseUntil = Math.max(onlineTimerPauseUntil, now + 900);
+    }
+    onlineTimerWaiting = decisionWaitingOf(state);
     timerObserve(onlineTimer, {
       turnNumber: state.turnNumber,
       activePlayer: state.activePlayerIndex,
       thinkingPlayer: thinkingPlayerOf(state),
       winner: state.winner,
+      waiting: onlineTimerWaiting && now >= onlineTimerPauseUntil,
     }, now);
     if (!onlineTimerInterval && state.winner === null) {
       onlineTimerInterval = setInterval(onlineTimerTick, 1000);
@@ -3684,7 +3830,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
           if (match?.kind !== 'online' || net.lastState?.pendingAttack?.flashPriority !== viewer) return;
           coreFeedback = '⚡ Flash 自動略過（手上沒有可用的 Flash）';
           net.action('pass-flash');
-        }, 450);
+        }, flashPace().decisionMinMs);
       }
     }
     // 音效/動畫：線上只收到 state，用 recentLog 內容差異去重；
@@ -3712,7 +3858,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
       stuckHint: !!match.stuckHint && !spectator,
       pendingLabel: onlineStuck?.label || null, pendingEscape: onlineStuck?.escape || null,
       playerNames: net.nicknames || [null, null],
-      matchTimer: ensureOnlineTimer(net, state, viewer, spectator),
+      matchTimer: ensureOnlineTimer(net, state, viewer, spectator, fx),
       ...viewFlags,
     }, net.roomCode) + chatPanelHtml(net, viewer);
     spawnGhosts(ghosts);
@@ -3986,7 +4132,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
     if (log) log.scrollTop = log.scrollHeight;
   }
 
-  async function startOnlineMatch({ url, deck, join, statusEl, resume = null, queue = false, queueUi = null, isPublic = false, spectate = null, nickname = '', password = '' }) {
+  async function startOnlineMatch({ url, deck, join, statusEl, resume = null, queue = false, queueUi = null, isPublic = false, spectatorSeeHands = false, spectate = null, nickname = '', password = '' }) {
     rotateOverlayDismissed = false;
     tryFullscreen();
     fxReset();
@@ -4419,7 +4565,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
     } else if (spectate) net.spectateRoom(spectate, nickname, password); // 觀戰密碼房須密碼（批次24）
     else if (queue) net.queueJoin(deck, nickname, loadRank().rating, ownFriendId());
     else if (join) net.joinRoom(join, deck, nickname, ownFriendId(), password);
-    else net.createRoom(deck, { isPublic, nickname, friendId: ownFriendId(), password });
+    else net.createRoom(deck, { isPublic, spectatorSeeHands, nickname, friendId: ownFriendId(), password });
   }
 
   function openCardZoom(card) {

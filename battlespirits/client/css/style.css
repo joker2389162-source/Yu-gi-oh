@@ -4165,3 +4165,70 @@ body.in-battle .pwa-banner-btn { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
   .opp-effect-corner-item { animation: none; } }
+
+/* 批次94：VS 對分選牌組（學官方）＋房間狀態標籤＋直式步驟列複查。
+   VS 雙側切換、中央 VS；直式上下堆疊、箭頭 44px 好按不擠。 */
+.vs-deck { display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  width: 100%; padding: 8px 10px; border-radius: 14px;
+  background: linear-gradient(90deg, rgba(37,99,235,.18), rgba(10,10,14,.6) 50%, rgba(147,51,234,.18));
+  border: 1px solid rgba(201,162,75,.55); }
+.vs-deck-format { font-weight: 900; font-size: 13px; white-space: nowrap; }
+.vs-deck-side { display: inline-flex; align-items: center; gap: 4px; flex: 1 1 180px;
+  justify-content: center; min-width: 0; }
+.vs-deck-name { font-weight: 800; font-size: 14px; text-align: center;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.vs-deck-who { font-size: 11px; opacity: .75; white-space: nowrap; }
+.vs-deck-vs { font-weight: 900; font-style: italic; color: #e8c98a;
+  font-size: 18px; text-shadow: 0 2px 8px rgba(0,0,0,.6); }
+.vs-deck-arrow { width: 44px; height: 44px; flex: 0 0 44px; border-radius: 50%;
+  font-size: 16px; }
+.lobby-tag--choosing { background: rgba(234,179,8,.22); }
+.lobby-tag--finished { background: rgba(148,163,184,.25); }
+.lobby-tag--see-hands { background: rgba(34,197,94,.22); }
+.lobby-tag--hide-hands { background: rgba(100,116,139,.22); }
+@media (orientation: portrait) {
+  /* 直式步驟列不擠角落盒：寬度扣左右角落預留、置中；
+     窄螢幕（<360）只留當前與相鄰步驟，不擠爆一列。 */
+  .battlefield--portrait .bf-step-rail {
+    max-width: calc(100% - 148px); overflow: hidden; }
+  .vs-deck { gap: 4px; padding: 6px 8px; }
+  .vs-deck-side { flex-basis: 140px; }
+  .vs-deck-name { font-size: 13px; }
+}
+@media (orientation: portrait) and (max-width: 359px) {
+  .battlefield--portrait .bf-step-rail { max-width: calc(100% - 124px); }
+  .battlefield--portrait .bf-step-rail-item { display: none; }
+  .battlefield--portrait .bf-step-rail-item--current,
+  .battlefield--portrait .bf-step-rail-item--current + .bf-step-rail-item,
+  .battlefield--portrait .bf-step-rail-item:has(+ .bf-step-rail-item--current) {
+    display: block; }
+}
+
+/* 批次94 P0（真機截圖）：左下 Life/Reserve 盒被手牌切掉、
+   紅魂核蓋 BP/卡名、Flash 結算摘要停留。 */
+@media (orientation: portrait) {
+  /* 左下盒整欄上移到手牌扇上方，晶核完整可見不切 */
+  .battlefield--portrait .bf-corner--bl {
+    bottom: calc(196px + env(safe-area-inset-bottom)); z-index: 40; }
+  .battlefield--portrait .bf-corner--bl .bf-zone { overflow: visible; }
+  .battlefield--portrait .bf-log-btn { min-height: 36px; }
+}
+/* 晶核移到卡圖中段（bottom 64），不蓋 Lv/BP/卡名列 */
+.battlefield .field-card .fc-core-pips { bottom: 64px; right: 4px; }
+.battlefield .field-card .fc-core-pips--many,
+.battlefield .field-card .fc-core-pips--dense { bottom: 64px; }
+.battlefield .fc-badges, .battlefield .fc-name { position: relative; z-index: 7; }
+/* Flash/攻擊結算摘要：停留可點繼續，不擋決策按鈕區 */
+.flash-result-hold {
+  position: fixed; left: 50%; transform: translateX(-50%);
+  bottom: calc(210px + env(safe-area-inset-bottom)); z-index: 430;
+  display: flex; align-items: center; gap: 10px;
+  max-width: min(92vw, 520px); padding: 10px 14px; border-radius: 12px;
+  background: rgba(14,12,10,.94); color: #f3e5c3;
+  border: 1px solid rgba(201,162,75,.9);
+  filter: drop-shadow(0 10px 22px rgba(0,0,0,.6));
+  font-weight: 800; font-size: 14px; }
+.flash-result-hold button {
+  min-height: 44px; padding: 6px 16px; border-radius: 999px;
+  background: linear-gradient(180deg, #e8c98a, #b98a3e); color: #2a1c00;
+  font-weight: 900; border: none; }

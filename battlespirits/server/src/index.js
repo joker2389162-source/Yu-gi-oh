@@ -279,26 +279,36 @@ function lobbyInfo() {
     spectators += room.spectators.size;
     if (room.game && room.game.winner === null) activeGames++;
     if (!room.isPublic) continue; // 私人房/配對房不上大廳（知道房號仍可觀戰）
+    // 批次94：房間狀態外顯（學參考站四狀態）：waiting 等待對手／
+    // choosing 開局選擇中（猜拳/換牌）／playing 對戰中第N回合／
+    // finished 已結束（再戰投票中也算）；觀戰手牌權限一併標籤。
+    const roomStatus = !room.game ? 'waiting'
+      : room.game.winner !== null ? 'finished'
+      : (room.game.pendingFirstPlayer || room.game.pendingMulligan) ? 'choosing'
+      : 'playing';
     if (!room.game && room.sockets[0] && !room.sockets[1]) {
       publicRooms.push({
         code: room.code,
         format: room.format,
+        status: roomStatus,
         deckName: String(room.decks[0]?.name || '').slice(0, 60),
         hostNickname: room.nicknames[0] || '',
         spectatorCount: room.spectators.size,
+        spectatorSeeHands: room.spectatorSeeHands === true,
         waitingSince: room.createdAt,
         hasPassword: !!room.passwordHash, // 批次23/24：只標示有無（加入/觀戰 prompt 用），不回雜湊
       });
-    } else if (room.game && room.game.winner === null) {
+    } else if (room.game) {
       spectatableRooms.push({
         code: room.code,
         format: room.format,
+        status: roomStatus,
         nicknames: [...room.nicknames],
         spectatorCount: room.spectators.size,
+        spectatorSeeHands: room.spectatorSeeHands === true,
         turnNumber: room.game.turnNumber,
         startedAt: room.createdAt,
         hasPassword: !!room.passwordHash, // 進行中列表同樣標示，觀戰 prompt 用
-
       });
     }
   }
@@ -528,6 +538,7 @@ class Room {
     this.game = null;
     this.rematchVotes = [false, false]; // 再戰一場：雙方都同意才開新局
     this.isPublic = false; // 房號房預設私人，房主主動勾選才公開到大廳
+    this.spectatorSeeHands = false; // 批次94：房主開才讓觀戰看手牌（預設隱藏）
     this.passwordHash = null; // 批次23 房間密碼 sha256 雜湊（null=無密碼；明文不保存/不回傳）
     this.format = null;
     this.createdAt = Date.now();
@@ -566,7 +577,7 @@ class Room {
     }
     if (this.spectators.size) {
       // 觀戰者：雙方手牌隱藏、只看場面與公開資訊（伺服器權威過濾）。
-      const masked = maskStateForSpectator(this.game.getState(0));
+      const masked = maskStateForSpectator(this.game.getState(this.spectatorSeeHands ? null : 0), { seeHands: this.spectatorSeeHands === true });
       for (const ws of this.spectators) {
         if (ws.readyState === ws.OPEN) {
           send(ws, { type: 'state', state: masked, spectating: true, ...meta });
@@ -1658,6 +1669,7 @@ wss.on('connection', (ws, req) => {
         const code = makeCode();
         const room = new Room(code);
         room.isPublic = msg.public === true;
+        room.spectatorSeeHands = msg.spectatorSeeHands === true; // 批次94 房主明示才開
         // 只存雜湊（房號當 salt），明文用完即棄、不回傳。
         room.passwordHash = roomPassword ? hashRoomPassword(code, roomPassword) : null;
         room.format = deck.format;
@@ -1669,7 +1681,7 @@ wss.on('connection', (ws, req) => {
         rooms.set(code, room);
         ws.roomCode = code;
         ws.playerIndex = 0;
-        send(ws, { type: 'room_created', code, playerIndex: 0, token: room.tokens[0], nicknames: [...room.nicknames], friendIds: [...room.friendIds], hasPassword: !!room.passwordHash, isPublic: room.isPublic });
+        send(ws, { type: 'room_created', code, playerIndex: 0, token: room.tokens[0], nicknames: [...room.nicknames], friendIds: [...room.friendIds], hasPassword: !!room.passwordHash, isPublic: room.isPublic, spectatorSeeHands: room.spectatorSeeHands });
         scheduleLobbyBroadcast();
         return;
       }
@@ -1735,7 +1747,7 @@ wss.on('connection', (ws, req) => {
         });
         if (room.game) {
           send(ws, {
-            type: 'state', state: maskStateForSpectator(room.game.getState(0)),
+            type: 'state', state: maskStateForSpectator(room.game.getState(room.spectatorSeeHands ? null : 0), { seeHands: room.spectatorSeeHands === true }),
             spectating: true, nicknames: [...room.nicknames], friendIds: [...room.friendIds],
             spectatorCount: room.spectators.size,
           });

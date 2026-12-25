@@ -25,8 +25,10 @@ export const COLOR_NAMES = {
 // 批次41：對戰動畫/AI 演出速度。normal=完整演出、fast=加速、off=跳過
 // （AI 回合同步結算、CSS 動畫關閉）。舊設定無此欄位預設 normal。
 export const ANIM_SPEEDS = {
-  normal: { label: '標準', fxScale: 1, aiBeatMs: 620 },
-  fast: { label: '快速', fxScale: 0.45, aiBeatMs: 220 },
+  // 批次94 P0：新增慢速、標準預設放慢（Flash 看不清回報）。
+  slow: { label: '慢速', fxScale: 1.4, aiBeatMs: 1200 },
+  normal: { label: '標準', fxScale: 1, aiBeatMs: 900 },
+  fast: { label: '快速', fxScale: 0.45, aiBeatMs: 350 },
   off: { label: '關閉', fxScale: 0, aiBeatMs: 0 },
 };
 

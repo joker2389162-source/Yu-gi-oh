@@ -23,14 +23,17 @@ function maskLogEntry(entry) {
   return { ...entry };
 }
 
-export function maskStateForSpectator(state) {
+// 批次94：房主可開「觀戰可看手牌」（參考站標籤）；seeHands 時保留
+// 雙方手牌卡面（輸入須為 getState(null) 雙手牌快照），爆發埋伏/
+// 效果候選/log 隱藏資訊仍遮蔽不洩漏。
+export function maskStateForSpectator(state, { seeHands = false } = {}) {
   if (!state || !Array.isArray(state.players)) return state;
   return {
     ...state,
     spectating: true,
     players: state.players.map((p) => ({
       ...p,
-      hand: (p.hand || []).map(() => null),
+      hand: seeHands ? [...(p.hand || [])] : (p.hand || []).map(() => null),
       handCount: p.handCount ?? (p.hand || []).length,
       burstZoneCards: [], // 批次89：爆發埋伏卡面觀戰保密，只留張數
     })),
