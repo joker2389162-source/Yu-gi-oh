@@ -3127,3 +3127,78 @@ body.in-battle .home-presence { display: none; }
     box-sizing: border-box; }
   .guided-collapse-btn { min-height: 44px; }
 }
+
+@media (orientation: portrait) and (max-width: 759px) {
+  /* 批次82 直式錦標賽（本地＋線上房）：牌組下拉全寬 16px/48、
+     難度與 AI 補位同列、開賽/進入對戰全寬 56、房號與加入
+     同列、賽程列長名換行不擠出畫面。 */
+  .tournament-panel, .online-tourn-panel {
+    box-sizing: border-box; overflow-wrap: anywhere; }
+  .tournament-panel .daily-row, .online-tourn-panel .daily-row {
+    display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  #tourn-deck, #otourn-deck {
+    flex: 1 1 100%; width: 100%; box-sizing: border-box;
+    min-height: 48px; font-size: 16px; }
+  #tourn-diff, #otourn-diff {
+    flex: 1 1 42%; box-sizing: border-box;
+    min-height: 48px; font-size: 16px; }
+  .tournament-panel label:has(#tourn-aifill) {
+    flex: 1 1 42%; min-height: 48px;
+    display: inline-flex; align-items: center; gap: 8px; }
+  #tourn-aifill { width: 24px; height: 24px; flex: none; }
+  #tourn-start-btn, #otourn-create, #otourn-start, #otourn-enter {
+    flex: 1 1 100%; width: 100%; min-height: 56px;
+    font-size: 16px; font-weight: 800; overflow-wrap: anywhere; }
+  #otourn-code {
+    flex: 1 1 42%; width: auto !important; box-sizing: border-box;
+    min-height: 48px; font-size: 16px; }
+  #otourn-join, #otourn-rejoin, #otourn-ready, #otourn-leave {
+    flex: 1 1 42%; min-height: 48px; overflow-wrap: anywhere; }
+  #tourn-play-btn {
+    flex: 1 1 100%; width: 100%; min-height: 56px;
+    font-size: 16px; font-weight: 800; overflow-wrap: anywhere; }
+  #tourn-sim-btn, #tourn-clear-btn {
+    flex: 1 1 42%; min-height: 48px; overflow-wrap: anywhere; }
+  .tourn-round > b { display: block; margin-bottom: 4px; }
+  .tourn-match {
+    padding: 8px 2px; line-height: 1.5; overflow-wrap: anywhere; }
+  /* 批次82 直式回放：標題整列、複製/關閉兩等分 48、場上卡
+     兩欄、控制鈕三等分、速度整列 16px/48、進度滑桿整列、
+     分享代碼 textarea 16px＋匯入全寬 52。 */
+  .replay-wrap { padding: 10px; box-sizing: border-box; }
+  .replay-head h4 { flex: 1 1 100%; overflow-wrap: anywhere; }
+  .replay-head-actions { display: flex; width: 100%; gap: 8px; }
+  .replay-head-actions .replay-btn {
+    flex: 1 1 0; min-height: 48px; overflow-wrap: anywhere; }
+  .replay-card { flex: 1 1 42%; max-width: none; box-sizing: border-box; }
+  .replay-log { max-height: 26dvh; }
+  .replay-controls .replay-btn { flex: 1 1 30%; min-height: 48px; }
+  .replay-speed { flex: 1 1 100%; }
+  .replay-speed select {
+    flex: 1 1 auto; min-height: 48px; font-size: 16px; }
+  .replay-progress { flex-wrap: wrap; gap: 4px 12px; }
+  .replay-progress input[type="range"] {
+    flex: 1 1 100%; min-height: 48px; }
+  .replay-progress span { flex: 1 1 100%; text-align: center; }
+  .replay-moment-btn { min-height: 52px; }
+  .replay-share { box-sizing: border-box; }
+  .replay-share textarea { font-size: 16px; min-height: 88px; }
+  .replay-share button { width: 100%; min-height: 52px; font-size: 15px; }
+  .replay-open-btn { min-height: 48px; }
+}
+@media (orientation: portrait) and (max-width: 359px) {
+  /* 批次82 排行榜超窄（320/280 寬）：表格 min-width 歸零免
+     溢出、欄寬再縮、備註吃剩餘寬換行不隱藏、賽季牆一欄、
+     階梯兩欄、回放場上卡一欄。 */
+  .leaderboard-stats, .rank-stats { padding: 8px; }
+  .leaderboard-table { min-width: 0; font-size: 12px; }
+  .leaderboard-table th, .leaderboard-table td { padding: 6px 2px; }
+  .leaderboard-table th:nth-child(1), .leaderboard-table td:nth-child(1) { width: 26px; }
+  .leaderboard-table th:nth-child(2), .leaderboard-table td:nth-child(2) { width: 56px; }
+  .leaderboard-table th:nth-child(3), .leaderboard-table td:nth-child(3) { width: 56px; }
+  .leaderboard-table th:nth-child(4), .leaderboard-table td:nth-child(4) { width: 26px; }
+  .leaderboard-table th:nth-child(5), .leaderboard-table td:nth-child(5) { width: 34px; }
+  .season-wall { grid-template-columns: 1fr; }
+  .rank-ladder-step { flex: 1 1 45%; }
+  .replay-card { flex: 1 1 100%; }
+}

@@ -106,7 +106,7 @@ ok(appJs.includes('recordError') && appJs.includes('formatErrorLog'), '最後錯
 ok(sw.includes("'./js/diagnostics.js'"), 'SW 預快取 diagnostics.js');
 
 // --- 版本 ---
-eq(APP_VERSION, 'v83-improvements81', '版本號 v29');
-ok(/bs-shell-v83/.test(sw), 'SW v29');
+eq(APP_VERSION, 'v84-improvements82', '版本號 v29');
+ok(/bs-shell-v84/.test(sw), 'SW v29');
 
 console.log(`\ntest-improvements26: ${passed} 項通過`);

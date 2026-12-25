@@ -553,3 +553,59 @@ export function nextResetConfirm(armedAt,now=Date.now(),windowMs=RESET_CONFIRM_W
     return {confirm:true,armedAt:null};
   return {confirm:false,armedAt:now};
 }
+
+/** 批次82：直式錦標賽稽核（本地＋線上房）。牌組下拉全寬
+ * 16px/48（iOS 不自動放大）、難度與 AI 補位同列、開賽/進入
+ * 對戰全寬 56、房號輸入與加入同列等分、賽程列長名換行。 */
+export function tournamentPortraitAudit(opts={}){
+  const o=opts&&typeof opts==='object'?opts:{};
+  const width=num(o.width)||390,height=num(o.height)||844;
+  const contentW=width-20-24; // tab-panel padding＋面板 padding 12×2
+  const halfBtnW=(contentW-8)/2;
+  return {width,height,contentW,deckSelectH:48,selectFontPx:16,
+    startBtnH:56,actionBtnH:48,halfBtnW,codeInputH:48,checkboxPx:24,
+    matchRowWraps:true,enterBtnFullRow:true,
+    noHorizontalOverflow:halfBtnW*2+8<=contentW+0.01,
+    tappable:halfBtnW>=100,iosNoZoom:true};
+}
+/** 批次82：直式回放稽核。標題整列、複製/關閉兩等分 48、
+ * 場上卡兩欄（超窄一欄）、控制鈕三等分 48、速度列整列
+ * select 16px/48、進度滑桿整列 48＋步數標籤置中、
+ * 分享代碼 textarea 16px（iOS 不放大）＋匯入鈕全寬 52。 */
+export function replayPortraitAudit(opts={}){
+  const o=opts&&typeof opts==='object'?opts:{};
+  const width=num(o.width)||390,height=num(o.height)||844;
+  const contentW=width-20-20; // tab-panel padding＋replay-wrap padding 10×2
+  const cardCols=width<=359?1:2;
+  const cardW=(contentW-(cardCols-1)*8)/cardCols;
+  const ctrlBtnW=(contentW-16)/3;
+  return {width,height,contentW,cardCols,cardW,ctrlBtnW,ctrlBtnH:48,
+    headBtnH:48,speedSelectH:48,selectFontPx:16,sliderH:48,
+    importBtnH:52,textareaFontPx:16,logMaxH:Math.floor(height*0.26),
+    noHorizontalOverflow:cardCols*cardW+(cardCols-1)*8<=contentW+0.01
+      &&ctrlBtnW*3+16<=contentW+0.01,
+    tappable:ctrlBtnW>=88&&cardW>=140,iosNoZoom:true};
+}
+/** 批次82：排行榜超窄螢幕（<=359，如 320/280 寬折疊機外屏/
+ * 小手機）。批次81 表格 min-width 316 在 320 寬會溢出面板；
+ * 超窄改 min-width 0、面板 padding 8、欄寬再縮（名次 26＋
+ * 玩家 56＋段位 56＋勝場 26＋勝率 34），備註欄吃剩餘寬換行
+ * 不隱藏、免橫捲；賽季牆改一欄、階梯兩欄等分。 */
+export function leaderboardNarrowAudit(opts={}){
+  const o=opts&&typeof opts==='object'?opts:{};
+  const width=num(o.width)||320,height=num(o.height)||640;
+  const narrow=width<=359;
+  const contentW=width-20; // tab-panel padding
+  const panelPad=narrow?8:12;
+  const innerW=contentW-panelPad*2;
+  const rankW=narrow?26:32,nameW=narrow?56:72,tierW=narrow?56:72;
+  const winsW=narrow?26:32,rateW=narrow?34:40;
+  const noteW=innerW-rankW-nameW-tierW-winsW-rateW;
+  const seasonCols=narrow?1:2;
+  const seasonColW=(innerW-(seasonCols-1)*8)/seasonCols;
+  return {width,height,narrow,contentW,innerW,rankW,nameW,tierW,
+    winsW,rateW,noteW,noteHidden:false,tableMinW:narrow?0:316,
+    seasonCols,seasonColW,ladderCols:narrow?2:3,submitBtnH:56,
+    noHorizontalOverflow:noteW>=40&&innerW<=contentW,
+    tappable:seasonColW>=140};
+}

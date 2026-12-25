@@ -25,6 +25,25 @@ export function nextGuidedCollapsed(current, event) {
   return !!current;
 }
 
+// 批次82：引導卡收合狀態記憶。只記玩家手動切換的偏好
+// （localStorage bs_guided_collapsed_v1）；步驟推進/提示的自動
+// 展開不覆寫偏好，下次開引導仍照玩家上次手動選擇的狀態。
+// 讀寫都防隱私模式/損壞值，storage 可注入供測試。
+export const GUIDED_COLLAPSED_KEY = 'bs_guided_collapsed_v1';
+export function loadGuidedCollapsed(storage) {
+  const store = storage === undefined ? defaultStorage() : storage;
+  if (!store) return false;
+  try { return store.getItem(GUIDED_COLLAPSED_KEY) === '1'; } catch { return false; }
+}
+export function saveGuidedCollapsed(storage, collapsed) {
+  const store = storage === undefined ? defaultStorage() : storage;
+  if (!store) return false;
+  try {
+    store.setItem(GUIDED_COLLAPSED_KEY, collapsed ? '1' : '0');
+    return true;
+  } catch { return false; }
+}
+
 // 步驟定義：events = 可推進本步的事件；target = 高亮選擇器（找不到不崩潰）；
 // manualLabel = 引導卡上的確認按鈕文字（送出 confirm，或 action 指定動作）；
 // check(ctx) = 狀態推導（true 代表這步已由盤面狀態證明完成）。
@@ -298,7 +317,7 @@ export function createGuidedTutorial({ steps = GUIDED_STEPS, storage = defaultSt
  * onComplete() 完成時呼叫一次；onClose() 結束引導時呼叫。
  * 回傳 { el, tutorial, notify(event, ctx), refresh(ctx), showHint(text), close() }。
  */
-export function mountGuidedTutorial({ root = null, tutorial = createGuidedTutorial(), onAction = null, onComplete = null, onClose = null } = {}) {
+export function mountGuidedTutorial({ root = null, tutorial = createGuidedTutorial(), onAction = null, onComplete = null, onClose = null, storage = undefined } = {}) {
   const doc = root?.ownerDocument || (typeof document !== 'undefined' ? document : null);
   if (!doc) return null;
   const host = root || doc.body;
@@ -312,7 +331,8 @@ export function mountGuidedTutorial({ root = null, tutorial = createGuidedTutori
   host.appendChild(el);
 
   let lastHint = null;
-  let collapsed = false; // 批次81：引導卡收合狀態（本場記憶）
+  // 批次82：初始收合狀態讀玩家上次手動偏好（無記憶＝展開）
+  let collapsed = loadGuidedCollapsed(storage);
   let completeFired = false;
   let highlighted = null;
 
@@ -390,6 +410,7 @@ export function mountGuidedTutorial({ root = null, tutorial = createGuidedTutori
     const toggleBtn = button(collapsed ? '展開 ▴' : '收合 ▾',
       'guided-collapse-btn', () => {
         collapsed = nextGuidedCollapsed(collapsed, 'toggle');
+        saveGuidedCollapsed(storage, collapsed); // 批次82：手動偏好記憶
         render(); applyHighlight();
       });
     toggleBtn.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
@@ -466,6 +487,7 @@ export function mountGuidedTutorial({ root = null, tutorial = createGuidedTutori
     get collapsed() { return collapsed; },
     toggleCollapsed() {
       collapsed = nextGuidedCollapsed(collapsed, 'toggle');
+      saveGuidedCollapsed(storage, collapsed); // 批次82：手動偏好記憶
       render(); applyHighlight(); return collapsed;
     } };
 }
