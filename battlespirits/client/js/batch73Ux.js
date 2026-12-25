@@ -1194,26 +1194,87 @@ export function burstPeekPlan(opts={}){
     hintText:'點卡名看效果；條件達成時會跳發動詢問。',
     buttonMinPx:48};
 }
-/** 批次89：效果移除核心致消滅提示。同批 log 先有 coreRemove/
- * coreMove 效果、後有 vanish 才歸因效果；手動移動消滅（玩家
- * 已確認）不重複跳。回傳要進效果 toast 佇列的文字。 */
+/** 批次89/90：效果移除核心致消滅提示。同批 log 先有 coreRemove/
+ * coreMove 效果、後有 vanish 才歸因效果；批次90 跨批：上一批
+ * （render）只有移除效果、消滅在下一批 log 才出現時，用 carry
+ * 帶過去歸因（保留 2 批，逾期不猜）；手動移動消滅（玩家已
+ * 確認）不重複跳。回傳 toast 文字與下一批的 carry。 */
 export function effectVanishNoticePlan(opts={}){
   const o=opts&&typeof opts==='object'?opts:{};
   const entries=Array.isArray(o.entries)?o.entries:[];
   const viewer=Number.isInteger(o.viewer)?o.viewer:null;
-  const notices=[];let coreEffect=null;
-  for(const e of entries){
+  const prior=o.priorCoreEffect&&['coreRemove','coreMove'].includes(o.priorCoreEffect.action)
+    &&Math.max(0,Math.floor(num(o.priorCoreEffect.ageBatches)))<=1
+    ?{action:o.priorCoreEffect.action,
+      ageBatches:Math.max(0,Math.floor(num(o.priorCoreEffect.ageBatches)))}:null;
+  const notices=[];let coreEffect=prior;let coreFromPrior=!!prior;
+  let coreIdx=prior?-1:null,lastVanishIdx=null;
+  entries.forEach((e,i)=>{
     if(e?.type==='effect'&&['coreRemove','coreMove'].includes(e.action)){
-      coreEffect=e;continue;
+      coreEffect={action:e.action,ageBatches:0};coreFromPrior=false;coreIdx=i;return;
     }
-    if(e?.type==='vanish'&&coreEffect){
+    if(e?.type==='vanish'){
+      lastVanishIdx=i;
+      if(!coreEffect)return;
       const name=String(e.cardName||'精靈').trim()||'精靈';
       const mine=viewer!==null&&e.player===viewer;
       notices.push({cardId:e.cardId||null,player:e.player??null,mine,
+        crossBatch:coreFromPrior,
         text:`💥 ${mine?'你的':'對手的'}「${name}」核心被效果移除、低於 Lv1 維持而消滅，進入棄牌區`});
     }
+  });
+  // carry：移除效果之後還沒出現消滅才帶到下一批；同批已消滅
+  // 歸因完就清掉，避免下一批手動消滅被誤歸因。prior 每過一
+  // 批 age+1，超過 2 批丟棄不猜。
+  let carry=null;
+  if(coreEffect&&(lastVanishIdx===null||coreIdx>lastVanishIdx)){
+    const age=coreFromPrior?coreEffect.ageBatches+1:0;
+    if(age<=1)carry={action:coreEffect.action,ageBatches:age};
   }
-  return{notices,count:notices.length};
+  return{notices,count:notices.length,carry,
+    crossBatchCount:notices.filter((n)=>n.crossBatch).length};
+}
+/** 批次90：直式核心消滅對話框複查。面板 92vw 封頂、按鈕
+ * 直向堆疊各 ≥52px 全寬、取消在上（預設聚焦）確定在下，
+ * 小螢幕不溢出、拇指好按且不誤觸危險鈕。 */
+export function coreVanishPortraitAudit(opts={}){
+  const o=opts&&typeof opts==='object'?opts:{};
+  const width=num(o.width)||390,height=num(o.height)||844;
+  const portrait=height>=width;
+  const panelW=portrait?Math.min(440,Math.floor(width*0.92)):440;
+  const buttonH=52,gap=10,actionsH=buttonH*2+gap;
+  return{width,height,portrait,panelW,buttonH,actionsH,
+    fitsWidth:panelW<=width-16,buttonsFullWidth:true,
+    cancelFirst:true,defaultFocus:'cancel',dangerSeparated:true,
+    maxPanelH:Math.floor(height*0.92)};
+}
+/** 批次90：棄牌區點看卡效果。棄牌是公開資訊雙方可看；
+ * 整區可點（不只「看內容」小鈕），點卡名開效果放大。 */
+export function trashZonePeekPlan(opts={}){
+  const o=opts&&typeof opts==='object'?opts:{};
+  const mine=o.mine===true;
+  const count=Math.max(0,Math.floor(num(o.count)));
+  const coreTrash=Math.max(0,Math.floor(num(o.coreTrash)));
+  return{mine,count,coreTrash,publicInfo:true,wholeZoneClickable:true,
+    title:`${mine?'你的':'對手的'}棄牌區（${count} 張・付掉核心 ◆${coreTrash}）`,
+    emptyText:'棄牌區是空的。',
+    hintText:'棄牌區是公開資訊，雙方都可看；點卡名看效果。',
+    buttonMinPx:48};
+}
+/** 批次90：生命區點看說明。講清楚生命怎麼扣、歸零輸、
+ * 與核心/儲備的區別，避免新手把生命核心當可用核心。 */
+export function lifeZoneInfoPlan(opts={}){
+  const o=opts&&typeof opts==='object'?opts:{};
+  const mine=o.mine===true;
+  const life=Math.max(0,Math.floor(num(o.life)));
+  return{mine,life,wholeZoneClickable:true,buttonMinPx:48,
+    title:`❤️ ${mine?'你的':'對手的'}生命（目前 ${life}）`,
+    lines:[
+      '開局生命 5；生命歸零就輸掉這局。',
+      '攻擊沒被攔截時，依攻擊精靈的符號數扣生命。',
+      '生命核心不是可用核心，不能拿來付費或移動。',
+      '部分效果可以回復生命；被扣掉的生命核心進棄牌區。'],
+    hintText:life<=1?'⚠️ 只剩最後 1 點生命，再被打中就輸了！':'點場地其他區域可關閉說明。'};
 }
 /** 批次89：直式魔法/爆發放大卡複查。放大卡寬以 vw 封頂、
  * 標題/標籤不溢出、整體高度不蓋滿直式畫面（Flash/攔截

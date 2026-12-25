@@ -12,9 +12,9 @@ import {
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const read = (f) => readFileSync(join(__dirname, '../..', f), 'utf-8');
 let n = 0; const ok = (name) => { n++; console.log('ok -', name); };
-assert.equal(APP_VERSION, 'v91-improvements89');
-assert.match(read('client/sw.js'), /bs-shell-v91/);
-ok('版本號 v91-improvements89＋SW v81');
+assert.equal(APP_VERSION, 'v92-improvements90');
+assert.match(read('client/sw.js'), /bs-shell-v92/);
+ok('版本號 v92-improvements90＋SW v81');
 const css = read('client/css/style.css');
 const portrait = [[390, 844], [360, 640], [540, 1171]];
 const landscape = [[844, 390], [1440, 900]];

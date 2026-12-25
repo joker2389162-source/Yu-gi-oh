@@ -50,7 +50,7 @@ import { storySideNextLabel, rpsTieText, toastVisible } from './batch68Ux.js'; /
 import { coreExpandKey, openingBoardFlags, openingZoneValue, decisionButtonLabel, turnCountGuide } from './batch69Ux.js'; // 批次69 實測摩擦修復
 import { fieldBadgePlan, fieldTagPlan, coreTrashFold, hasBattleDialog, portraitFieldLayout } from './batch70Ux.js'; // 批次70 標籤碰撞/付掉摺疊/直式場地放大
 import { blockClickAction, FLASH_FIRST_BLOCK_HINT } from './batch72Ux.js'; // 批次72 攔截點擊判定
-import { createEffectToastQueue, lobbyRoomTags, pickQuickFormatDecks, quickDeckStorageKey, quickAiDeckStorageKey, quickDifficultyStorageKey, resolveQuickDifficulty, resetQuickEntrySettings, nextResetConfirm, RESET_CONFIRM_LABEL, RESET_CONFIRM_WINDOW_MS, tournamentFocusRound, corePipPlan, reservePipPlan, coreFlightPlan, coreFlightGeometry, lifeHitPlan, combatLinkPlan, combatLinkGeometry, portraitHandAudit, payFlightPlan, coreSpendFlightPlan, kourinCoreFlightPlan, targetLinkPlan, portraitFieldAudit, cardFlightPlan, touchTargetLinkPlan, destroyFxPlan, summonEnterPlan, opponentFieldPortraitAudit, magicCastPlan, burstRevealPlan, turnBannerPlan, burstTrashPortraitAudit, coreVanishWarningPlan, coreVanishDialogPlan, burstPeekPlan, effectVanishNoticePlan, magicBurstZoomPortraitAudit } from './batch73Ux.js'; // 批次75 toast 佇列/76 大廳標籤/77 選預組/79 雙入口難度/80 一鍵重置/83 賽程定位
+import { createEffectToastQueue, lobbyRoomTags, pickQuickFormatDecks, quickDeckStorageKey, quickAiDeckStorageKey, quickDifficultyStorageKey, resolveQuickDifficulty, resetQuickEntrySettings, nextResetConfirm, RESET_CONFIRM_LABEL, RESET_CONFIRM_WINDOW_MS, tournamentFocusRound, corePipPlan, reservePipPlan, coreFlightPlan, coreFlightGeometry, lifeHitPlan, combatLinkPlan, combatLinkGeometry, portraitHandAudit, payFlightPlan, coreSpendFlightPlan, kourinCoreFlightPlan, targetLinkPlan, portraitFieldAudit, cardFlightPlan, touchTargetLinkPlan, destroyFxPlan, summonEnterPlan, opponentFieldPortraitAudit, magicCastPlan, burstRevealPlan, turnBannerPlan, burstTrashPortraitAudit, coreVanishWarningPlan, coreVanishDialogPlan, burstPeekPlan, effectVanishNoticePlan, magicBurstZoomPortraitAudit, trashZonePeekPlan, lifeZoneInfoPlan } from './batch73Ux.js'; // 批次75 toast 佇列/76 大廳標籤/77 選預組/79 雙入口難度/80 一鍵重置/83 賽程定位
 import { openingModeFor, pendingStates, progressSignature, isStuck, renderSafely, stuckContext, attackPhaseGuide, costPreview } from './softLock.js'; // 批次45 防卡死＋46 線上/攻擊導引/費用預覽
 import { loadRank, applyRankResult, rankTierFor, rankResultText, RANK_WIN_POINTS, RANK_LOSS_POINTS } from '../../shared/engine/rank.js';
 import { preloadDeckArt, preloadStateArt } from './cardArtPreload.js';
@@ -289,6 +289,7 @@ export function initPlayTab({ db, deckStore, startersData }) {
   let effectToastPrevLog = null;
   let effectToastSeq = 0;
   let effectToastTimer = null;
+  let pendingVanishCarry = null; // 批次90 跨批消滅歸因（移除效果與消滅分屬不同批 log）
   function effectToastText(l) {
     const name = (safeCard(db, l.cardId)?.nameZh || safeCard(db, l.cardId)?.name) || l.cardId;
     const target = l.target && !/^u\d+$/.test(l.target) && db.hasCard?.(l.target)
@@ -511,9 +512,11 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
       // 批次89：效果移除核心致消滅提示——進效果 toast 佇列依序播，
       // 講清楚為什麼那張卡進棄牌區（手動移動已確認不重複跳）。
       const vanishNotices = effectVanishNoticePlan({ viewer,
+        priorCoreEffect: pendingVanishCarry,
         entries: entries.map((e) => e?.type === 'vanish'
           ? { ...e, cardName: safeCard(dbRef, e.cardId)?.nameZh || safeCard(dbRef, e.cardId)?.name }
           : e) });
+      pendingVanishCarry = vanishNotices.carry;
       if (vanishNotices.count) {
         effectToastQueue.enqueue(vanishNotices.notices.map((n) => (
           { key: `vanish${++effectToastSeq}`, text: n.text })), Date.now());
@@ -4393,9 +4396,10 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
     overlay.className = 'trash-view-overlay';
     overlay.setAttribute('role', 'dialog');
     overlay.setAttribute('aria-label', '棄牌區內容');
+    const plan = trashZonePeekPlan({ mine: owner === 'me', count: names.length, coreTrash: p.coreTrash });
     overlay.innerHTML = `<div class="trash-view-panel">
-      <h3>${owner === 'me' ? '你的' : '對手的'}棄牌區（${names.length} 張・付掉核心 ◆${p.coreTrash}）</h3>
-      ${names.length ? `<ol class="trash-view-list">${names.map((n, i) => `<li><button type="button" class="trash-card-btn" data-card-id="${escHtml(p.cardTrash[i])}" aria-label="看 ${escHtml(n)} 的效果">${escHtml(n)} 🔍</button>${owner === 'me' && canPlayFromTrash(p.cardTrash[i]) ? ` <button type="button" class="trash-play-btn" data-index="${i}">從棄卻區使用</button>` : ''}</li>`).join('')}</ol>` : '<p>（棄牌區是空的）</p>'}
+      <h3>${escHtml(plan.title)}</h3>
+      ${names.length ? `<ol class="trash-view-list">${names.map((n, i) => `<li><button type="button" class="trash-card-btn" data-card-id="${escHtml(p.cardTrash[i])}" aria-label="看 ${escHtml(n)} 的效果">${escHtml(n)} 🔍</button>${owner === 'me' && canPlayFromTrash(p.cardTrash[i]) ? ` <button type="button" class="trash-play-btn" data-index="${i}">從棄卻區使用</button>` : ''}</li>`).join('')}</ol><p class="hint-small">${escHtml(plan.hintText)}</p>` : `<p>${escHtml(plan.emptyText)}</p>`}
       <button type="button" class="trash-view-close">關閉</button></div>`;
     overlay.addEventListener('click', (e) => {
       const cardBtn = e.target.closest('.trash-card-btn');
@@ -4463,6 +4467,30 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
     overlay.addEventListener('keydown', (e) => { if (e.key === 'Escape') overlay.remove(); });
     document.body.appendChild(overlay);
     overlay.querySelector('.burst-peek-close')?.focus?.();
+  }
+
+  // 批次90：生命區點看說明（怎麼扣、歸零輸、不是可用核心）。
+  function openLifeInfo(owner) {
+    document.querySelector('.life-info-overlay')?.remove();
+    const st = lastBoardState; if (!st) return;
+    const idx = owner === 'me' ? lastBoardViewer : (lastBoardViewer === 0 ? 1 : 0);
+    const plan = lifeZoneInfoPlan({ mine: owner === 'me', life: st.players[idx].life });
+    const overlay = document.createElement('div');
+    overlay.className = 'life-info-overlay';
+    overlay.setAttribute('role', 'dialog');
+    overlay.setAttribute('aria-modal', 'true');
+    overlay.setAttribute('aria-label', plan.title);
+    overlay.innerHTML = `<div class="life-info-panel">
+      <h3>${escHtml(plan.title)}</h3>
+      <ul class="life-info-list">${plan.lines.map((l) => `<li>${escHtml(l)}</li>`).join('')}</ul>
+      <p class="hint-small">${escHtml(plan.hintText)}</p>
+      <button type="button" class="life-info-close">關閉</button></div>`;
+    overlay.addEventListener('click', (e) => {
+      if (e.target === overlay || e.target.closest('.life-info-close')) overlay.remove();
+    });
+    overlay.addEventListener('keydown', (e) => { if (e.key === 'Escape') overlay.remove(); });
+    document.body.appendChild(overlay);
+    overlay.querySelector('.life-info-close')?.focus?.();
   }
 
   // 批次28：規則速查（八步驟能做什麼＋盤面資訊位置，資料源 rulesAudit.js）。
@@ -4718,7 +4746,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
     const lifeHtml = (p, owner) => {
       const plan = openingFlags.preSetup ? lifeHitPlan({}) : lifePlanOf(p, owner);
       return `
-      <div class="bf-zone bf-life${openingFlags.preSetup ? ' bf-zone--opening' : ''}${plan.zoneClass ? ' ' + plan.zoneClass : ''}" title="生命 Life（被打掉就輸）">
+      <div class="bf-zone bf-life${openingFlags.preSetup ? ' bf-zone--opening' : ''}${plan.zoneClass ? ' ' + plan.zoneClass : ''}" data-life-owner="${owner}" role="button" tabindex="0" title="生命 Life（點開看說明）" aria-label="${owner === 'me' ? '你的' : '對手的'}生命 ${p.life}，點開看說明">
         <span class="bf-label">${ctx.playerNames ? `${escHtml(playerName(owner === 'me' ? ctx.viewer : (ctx.viewer === 0 ? 1 : 0)))}・` : ''}生命 <strong class="${plan.hit ? 'life-value--hit' : ''}">${openingZoneValue(p.life, openingFlags)}</strong></span>
         ${openingFlags.preSetup ? `<span class="bf-sub">${openingFlags.zoneNote}</span>` : crystalsHtml(p, owner)}
         ${plan.floatText ? `<span class="${plan.floatClass}" role="status" aria-label="生命${plan.hit ? '減少' : '回復'} ${plan.floatText.replace(/^[+-]/, '')}">${plan.floatText}</span>` : ''}
@@ -4727,7 +4755,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
     const deckTrashHtml = (p, owner) => `
       <div class="bf-zone bf-deck" title="牌庫"><span class="bf-label">牌庫</span><strong>🂠 ${p.deckCount}</strong></div>
       <div class="bf-zone bf-burst${(p.burstZoneCount || 0) ? ' bf-burst--set' : ''}" data-burst-owner="${owner}" role="button" tabindex="0" title="${owner === 'me' ? '爆發區（點開看自己埋伏的卡）' : '對手爆發區（覆蓋設置，卡面保密）'}" aria-label="${escHtml(burstTrashPortraitAudit({ burstCount: p.burstZoneCount || 0 }).burstLabel)}${owner === 'me' ? '，點開看自己埋伏卡' : '，覆蓋保密'}"><span class="bf-label bf-label--full">爆發區</span><span class="bf-label bf-label--short" aria-hidden="true">爆發</span><span class="bf-burst-back" aria-hidden="true">BS</span><strong>${p.burstZoneCount || 0}</strong></div>
-      <div class="bf-zone bf-trash" title="棄牌區（付掉核心 ◆ 數）"><span class="bf-label bf-label--full">棄牌區</span><span class="bf-label bf-label--short" aria-hidden="true">棄牌</span><strong>${p.cardTrash?.length ?? 0}</strong>${coreTrashFold(p, isPortraitViewport(viewportSize())).folded ? `<span class="bf-core-trash-fold" title="付掉的核心數（摺疊顯示）">${coreTrashFold(p, true).chipText}</span>` : `<span class="bf-sub">${coreTrashFold(p, false).trashSub}</span>`}<button type="button" class="trash-view-btn" data-owner="${owner}">看內容</button></div>
+      <div class="bf-zone bf-trash" data-trash-owner="${owner}" role="button" tabindex="0" title="棄牌區（點開看卡片與效果）" aria-label="${owner === 'me' ? '你的' : '對手的'}棄牌區，點開看卡片效果"><span class="bf-label bf-label--full">棄牌區</span><span class="bf-label bf-label--short" aria-hidden="true">棄牌</span><strong>${p.cardTrash?.length ?? 0}</strong>${coreTrashFold(p, isPortraitViewport(viewportSize())).folded ? `<span class="bf-core-trash-fold" title="付掉的核心數（摺疊顯示）">${coreTrashFold(p, true).chipText}</span>` : `<span class="bf-sub">${coreTrashFold(p, false).trashSub}</span>`}<button type="button" class="trash-view-btn" data-owner="${owner}">看內容</button></div>
       <div class="bf-zone bf-opphand" title="${owner === 'opp' ? '對手手牌' : '你的手牌'}"><span class="bf-label">手牌</span><strong>${p.handCount ?? p.hand.length}</strong></div>`;
 
     // 觀戰者的 pendingBurstHint 已遮蔽（只有 ownerIdx/count），不顯示發動面板。
@@ -5231,6 +5259,19 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
       el.addEventListener('click', (e) => { e.stopPropagation(); openBurstPeek(el.dataset.burstOwner); });
       el.addEventListener('keydown', (e) => {
         if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openBurstPeek(el.dataset.burstOwner); }
+      });
+    });
+    // 批次90：棄牌區整區可點看卡效果（看內容鈕保留）；生命區點看說明。
+    root.querySelectorAll('.bf-trash[data-trash-owner]').forEach((el) => {
+      el.addEventListener('click', (e) => { e.stopPropagation(); openTrashViewer(el.dataset.trashOwner); });
+      el.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openTrashViewer(el.dataset.trashOwner); }
+      });
+    });
+    root.querySelectorAll('.bf-life[data-life-owner]').forEach((el) => {
+      el.addEventListener('click', (e) => { e.stopPropagation(); openLifeInfo(el.dataset.lifeOwner); });
+      el.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openLifeInfo(el.dataset.lifeOwner); }
       });
     });
     root.querySelector('#rules-quick-btn')?.addEventListener('click', () => { menuOpen = false; openRulesQuickRef(); });

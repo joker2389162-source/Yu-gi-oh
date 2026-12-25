@@ -3669,3 +3669,30 @@ html[data-anim-speed="off"] .card-reveal-fx--burst .card-reveal-card { animation
   .card-reveal-fx--burst-set { width: min(150px, 44vw); }
   .core-vanish-panel, .burst-peek-panel { max-width: 92vw; }
 }
+
+/* 批次90：直式核心消滅對話框複查（92vw、按鈕全寬 ≥52 直向
+   堆疊、取消在上預設聚焦）＋棄牌/生命整區可點＋生命說明。 */
+.bf-trash[data-trash-owner], .bf-life[data-life-owner] { cursor: pointer; }
+.bf-trash[data-trash-owner]:focus-visible,
+.bf-life[data-life-owner]:focus-visible { outline: 3px solid #ffd968; outline-offset: 2px; }
+.life-info-overlay {
+  position: fixed; inset: 0; z-index: 460; background: rgba(0,0,0,.8);
+  display: flex; align-items: center; justify-content: center; padding: 16px; }
+.life-info-panel {
+  background: var(--panel); border-radius: 14px; padding: 18px; width: 100%;
+  max-width: 440px; max-height: 92dvh; overflow-y: auto; text-align: left;
+  border: 2px solid #ff8a80; }
+.life-info-panel h3 { margin: 0 0 8px; font-size: 20px; }
+.life-info-list { line-height: 1.7; padding-left: 1.4em; font-size: 16px; }
+.life-info-close { width: 100%; min-height: 52px; margin-top: 12px;
+  font-size: 16px; font-weight: 700; }
+.trash-card-btn { min-height: 48px; }
+@media (orientation: portrait) {
+  .core-vanish-overlay { padding: 12px; align-items: flex-end; }
+  .core-vanish-panel { max-width: 92vw; width: 92vw; }
+  .core-vanish-actions { flex-direction: column; }
+  .core-vanish-cancel, .core-vanish-confirm {
+    width: 100%; min-height: 52px; font-size: 16px; }
+  .life-info-panel, .trash-view-panel { max-width: 92vw; }
+  .trash-card-btn { width: 100%; text-align: left; }
+}

@@ -22,7 +22,7 @@ const starters = load('starters.json').starters;
 let n = 0;
 const ok = (name) => { n++; console.log('ok -', name); };
 
-assert.equal(APP_VERSION, 'v91-improvements89');
+assert.equal(APP_VERSION, 'v92-improvements90');
 ok('版本號 v46-improvements44');
 
 function newGame(seed = 37) {

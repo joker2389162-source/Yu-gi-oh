@@ -20,7 +20,7 @@ const db = createCardDatabase({
 });
 const starters = load('starters.json').starters;
 let n = 0; const ok = (name) => { n++; console.log('ok -', name); };
-assert.equal(APP_VERSION, 'v91-improvements89'); ok('版本號 v46-improvements44');
+assert.equal(APP_VERSION, 'v92-improvements90'); ok('版本號 v46-improvements44');
 
 function newGame(opts = {}) {
   const [a, b] = starters.filter((s) => s.group === 'standard').slice(0, 2);
