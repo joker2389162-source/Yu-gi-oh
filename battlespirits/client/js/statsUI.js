@@ -50,6 +50,7 @@ import { weeklyPassGuide, seasonGuide } from './batch59Ux.js'; // 批次59 每�
 import { leaderboardGuide } from './batch60Ux.js'; // 批次60 排行榜引導
 import { replayGuide } from './batch62Ux.js'; // 批次62 回放引導
 import { cloudSyncGuide, nicknameFriendGuide } from './batch64Ux.js'; // 批次64 同步/暱稱引導
+import { crossDeviceSyncGuide, deviceLabel } from './batch65Ux.js'; // 批次65 跨裝置同步提示
 import { weekDaysLeft } from './weeklyPass.js';
 import {
   buildLocalLeaderboard, // 批次21：本機排行榜排序
@@ -738,12 +739,17 @@ export function initStatsTab({ db = null } = {}) {
     if (!statusEl) return;
     const setStatus = (text) => { accountStatus = text; statusEl.textContent = text; };
     const syncGuideEl = root.querySelector('#cloud-sync-guide');
-    const lastSyncAt = () => { try { return JSON.parse(localStorage.getItem('bs_deck_sync_last') || 'null')?.at || 0; } catch { return 0; } };
+    const lastSync = () => { try { return JSON.parse(localStorage.getItem('bs_deck_sync_last') || 'null'); } catch { return null; } };
     const updateSyncGuide = (state = 'idle', persisted = null) => {
+      const last = lastSync();
+      const hasCode = !!root.querySelector('#account-sync-code')?.value.trim();
       if (syncGuideEl) syncGuideEl.textContent = cloudSyncGuide({
-        hasCode: !!root.querySelector('#account-sync-code')?.value.trim(),
+        hasCode,
         remembered: !!root.querySelector('#account-sync-remember')?.checked,
-        state, lastSyncAt: lastSyncAt(), now: Date.now(), persisted,
+        state, lastSyncAt: last?.at || 0, now: Date.now(), persisted,
+      }) + ' ' + crossDeviceSyncGuide({
+        hasCode, lastSyncAt: last?.at || 0, lastAction: last?.action || '',
+        lastDevice: last?.device || '', thisDevice: deviceLabel(navigator.userAgent), now: Date.now(),
       });
     };
     updateSyncGuide();
@@ -802,7 +808,7 @@ export function initStatsTab({ db = null } = {}) {
         if (action === 'upload' && result.persisted === false) {
           text += ' ⚠️ 伺服器未能寫入檔案，目前只存在記憶體，伺服器重啟後會遺失。';
         }
-        try { localStorage.setItem('bs_deck_sync_last', JSON.stringify({ at: Date.now(), action, total: deckStore.all().length })); } catch { /* ignore */ }
+        try { localStorage.setItem('bs_deck_sync_last', JSON.stringify({ at: Date.now(), action, total: deckStore.all().length, device: deviceLabel(navigator.userAgent) })); } catch { /* ignore */ }
         accountStatus = `${text}（${new Date().toLocaleTimeString()}）`;
         render(); // 戰績/暱稱已合併寫回，整頁重畫顯示最新統計
       } catch (err) {

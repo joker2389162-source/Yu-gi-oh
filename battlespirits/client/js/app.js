@@ -7,6 +7,7 @@
 // 推播同步/圖鑑徽章/好友在線登記在 idle 時背景載入，不擋首屏。
 import { loadingGuide } from './batch55Ux.js'; // 批次55 載入體驗
 import { diagnosticGuide } from './batch64Ux.js'; // 批次64 診斷引導
+import { soundBgmGuide, keyboardGuide } from './batch65Ux.js'; // 批次65 音效/鍵盤引導
 import { loadDatabase } from './dataLoader.js';
 import { deckStore } from './deckStore.js';
 import { initCardsTab } from './cardsUI.js';
@@ -108,6 +109,17 @@ const a11y = initAccessibility({
     if ($('settings-hints')) $('settings-hints').checked = prefOn('bs_hints_on');
     if ($('settings-auto-steps')) $('settings-auto-steps').checked = prefOn('bs_auto_steps');
     if ($('settings-flash-auto-pass')) $('settings-flash-auto-pass').checked = (() => { try { return localStorage.getItem('bs_flash_auto_pass') === '1'; } catch { return false; } })();
+    if ($('settings-sound-guide')) {
+      $('settings-sound-guide').textContent = soundBgmGuide({
+        muted: getSoundSettings().muted, soundVolume: getSoundSettings().volume,
+        bgm: isBgmEnabled(), bgmVolume: getBgmSettings().volume,
+      });
+    }
+    if ($('settings-keyboard-guide')) {
+      $('settings-keyboard-guide').textContent = keyboardGuide({
+        fontSize: a.fontSize, colorblind: a.colorblind,
+      });
+    }
     if ($('settings-summary')) {
       $('settings-summary').textContent = '目前：' + settingsSummary({
         ...a, muted: getSoundSettings().muted, bgm: isBgmEnabled(),

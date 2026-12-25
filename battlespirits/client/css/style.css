@@ -2443,3 +2443,6 @@ body.in-battle .home-quick { display: none; }
   .lobby-chat-log { max-height: min(200px, 34dvh); }
   .lobby-chat-jump { width: 100%; }
 }
+
+/* 批次65：音效/鍵盤引導不截斷（直式滿寬換行） */
+.sound-bgm-guide, .keyboard-guide { overflow-wrap: anywhere; line-height: 1.5; }

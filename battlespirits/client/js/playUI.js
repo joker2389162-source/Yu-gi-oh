@@ -43,6 +43,7 @@ import { createHandDragSession, updateHandDragSession, dragRestoreState, shouldS
 import { passPlayGuide, coopGuide } from './batch61Ux.js'; // 批次61 雙人同機/合作引導
 import { lobbyChatGuide, moderationGuide } from './batch63Ux.js'; // 批次63 大廳聊天/檢舉靜音引導
 import { shouldStickChatScroll, chatScrollGuide, diagnosticGuide } from './batch64Ux.js'; // 批次64 聊天捲動/診斷引導
+import { chatUnreadState, chatUnreadLabel } from './batch65Ux.js'; // 批次65 聊天未讀精確計算
 import { openingModeFor, pendingStates, progressSignature, isStuck, renderSafely, stuckContext, attackPhaseGuide, costPreview } from './softLock.js'; // 批次45 防卡死＋46 線上/攻擊導引/費用預覽
 import { loadRank, applyRankResult, rankTierFor, rankResultText, RANK_WIN_POINTS, RANK_LOSS_POINTS } from '../../shared/engine/rank.js';
 import { preloadDeckArt, preloadStateArt } from './cardArtPreload.js';
@@ -1393,23 +1394,28 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
       // 批次64 聊天捲動：黏底才自動捲，往上翻歷史累計未讀不硬拉。
       let lobbyChatStick = true;
       let lobbyChatUnread = 0;
-      let lobbyChatPrevVisible = 0;
+      let lobbyChatUnreadTruncated = false; // 批次65：已讀界被歷史淘汰
+      let lobbyChatLastReadId = null; // 批次65：以訊息 id 為界精確計未讀
       const lobbyChatJumpBtn = body.querySelector('#lobby-chat-jump');
       const syncChatScrollUi = () => {
         const guide = body.querySelector('#lobby-chat-scroll-guide');
         if (guide) guide.textContent = chatScrollGuide({ unread: lobbyChatUnread, atBottom: lobbyChatStick, messageCount: lobbyMessages.length });
         if (lobbyChatJumpBtn) {
           lobbyChatJumpBtn.hidden = lobbyChatStick || lobbyChatUnread <= 0;
-          lobbyChatJumpBtn.textContent = `↓ 回到最新訊息（${lobbyChatUnread} 則新訊息）`;
+          lobbyChatJumpBtn.textContent = chatUnreadLabel({ unread: lobbyChatUnread, truncated: lobbyChatUnreadTruncated });
         }
       };
       lobbyChatLogEl?.addEventListener('scroll', () => {
         lobbyChatStick = shouldStickChatScroll(lobbyChatLogEl);
-        if (lobbyChatStick) lobbyChatUnread = 0;
+        if (lobbyChatStick) {
+          lobbyChatUnread = 0; lobbyChatUnreadTruncated = false;
+          lobbyChatLastReadId = chatUnreadState({ messages: lobbyMessages, mutedNicknames: lobbyMuted, myName: loadNickname().name }).lastVisibleId ?? lobbyChatLastReadId;
+        }
         syncChatScrollUi();
       }, { passive: true });
       if (lobbyChatJumpBtn) lobbyChatJumpBtn.onclick = () => {
-        lobbyChatStick = true; lobbyChatUnread = 0;
+        lobbyChatStick = true; lobbyChatUnread = 0; lobbyChatUnreadTruncated = false;
+        lobbyChatLastReadId = chatUnreadState({ messages: lobbyMessages, mutedNicknames: lobbyMuted, myName: loadNickname().name }).lastVisibleId ?? lobbyChatLastReadId;
         lobbyChatLogEl.scrollTop = lobbyChatLogEl.scrollHeight;
         syncChatScrollUi();
       };
@@ -1449,11 +1455,16 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
             renderLobbyChat();
           };
         });
-        // 批次64：黏底（或歷史初載）才捲到底；翻歷史中只累計未讀。
-        const grew = Math.max(0, visible.length - lobbyChatPrevVisible);
-        lobbyChatPrevVisible = visible.length;
-        if (lobbyChatStick) { lobbyChatUnread = 0; lobbyChatLogEl.scrollTop = lobbyChatLogEl.scrollHeight; }
-        else if (grew) lobbyChatUnread += grew;
+        // 批次65：未讀以最後已讀 id 精確計算（靜音/淘汰不誤算）；
+        // 黏底（或歷史初載）捲到底並把已讀界推進到最新可見訊息。
+        if (lobbyChatStick) {
+          lobbyChatUnread = 0; lobbyChatUnreadTruncated = false;
+          lobbyChatLastReadId = chatUnreadState({ messages: lobbyMessages, mutedNicknames: lobbyMuted, myName: myName }).lastVisibleId ?? lobbyChatLastReadId;
+          lobbyChatLogEl.scrollTop = lobbyChatLogEl.scrollHeight;
+        } else {
+          const st = chatUnreadState({ messages: lobbyMessages, lastReadId: lobbyChatLastReadId, mutedNicknames: lobbyMuted, myName: myName });
+          lobbyChatUnread = st.unread; lobbyChatUnreadTruncated = st.truncated;
+        }
         syncChatScrollUi();
       };
       const sendLobbyChat = () => {

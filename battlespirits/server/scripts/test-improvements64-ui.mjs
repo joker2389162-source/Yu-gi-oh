@@ -12,10 +12,10 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 const root = join(__dirname, '../..');
 const read = (f) => readFileSync(join(root, f), 'utf-8');
 let n = 0; const ok = (name) => { n++; console.log('ok -', name); };
-assert.equal(APP_VERSION, 'v66-improvements64');
-assert.match(read('client/sw.js'), /bs-shell-v66/);
+assert.equal(APP_VERSION, 'v67-improvements65');
+assert.match(read('client/sw.js'), /bs-shell-v67/);
 assert.ok(read('client/sw.js').includes("'./js/batch64Ux.js'"), 'SW 預快取 batch64Ux');
-ok('版本號 v66-improvements64＋SW v66');
+ok('版本號 v67-improvements65＋SW v66');
 
 // 1 聊天捲動黏底/未讀
 {
@@ -30,7 +30,7 @@ ok('版本號 v66-improvements64＋SW v66');
   const play = read('client/js/playUI.js');
   assert.match(play, /id="lobby-chat-jump"/, '未讀跳轉鈕');
   assert.match(play, /shouldStickChatScroll\(lobbyChatLogEl\)/, '捲動判定接線');
-  assert.match(play, /lobbyChatUnread \+= grew/, '未讀累計接線');
+  assert.match(play, /chatUnreadState\(\{ messages: lobbyMessages, lastReadId: lobbyChatLastReadId/, '未讀精確計算接線（批次65）');
   assert.doesNotMatch(play, /lobbyChatLogEl\.scrollTop = lobbyChatLogEl\.scrollHeight;\n      \};/, '不再無條件捲底');
   const css = read('client/css/style.css');
   assert.match(css, /\.lobby-chat-log \{ max-height: min\(220px, 38dvh\); overscroll-behavior: contain;/, '聊天列限高 dvh');

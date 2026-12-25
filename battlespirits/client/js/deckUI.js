@@ -22,6 +22,7 @@ import { playSound } from './sound.js';
 import { deckCopyLimitState } from './batch52Ux.js'; // 批次52 同名上限即時提示
 import { deckShareGuide } from './batch57Ux.js'; // 批次57 分享/匯入引導
 import { cloudSyncGuide } from './batch64Ux.js'; // 批次64 雲端同步引導
+import { crossDeviceSyncGuide, deviceLabel } from './batch65Ux.js'; // 批次65 跨裝置同步提示
 const escHtml = (v) => String(v ?? '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
 
 export function initDeckTab({ db, deckStore, startersData, setEditingDeckId, getEditingDeckId, cardsUIRef }) {
@@ -920,11 +921,15 @@ export function initDeckTab({ db, deckStore, startersData, setEditingDeckId, get
 
   const syncGuideEl = root.querySelector('#deck-cloud-sync-guide');
   const updateSyncGuide = (state = 'idle', persisted = null) => {
-    let lastAt = 0;
-    try { lastAt = JSON.parse(localStorage.getItem('bs_deck_sync_last') || 'null')?.at || 0; } catch { /* ignore */ }
+    let last = null;
+    try { last = JSON.parse(localStorage.getItem('bs_deck_sync_last') || 'null'); } catch { /* ignore */ }
     if (syncGuideEl) syncGuideEl.textContent = cloudSyncGuide({
       hasCode: !!syncCodeInput.value.trim(), remembered: !!syncRemember.checked,
-      state, lastSyncAt: lastAt, now: Date.now(), persisted,
+      state, lastSyncAt: last?.at || 0, now: Date.now(), persisted,
+    }) + ' ' + crossDeviceSyncGuide({
+      hasCode: !!syncCodeInput.value.trim(), lastSyncAt: last?.at || 0,
+      lastAction: last?.action || '', lastDevice: last?.device || '',
+      thisDevice: deviceLabel(navigator.userAgent), now: Date.now(),
     });
   };
   const rememberedCode = localStorage.getItem('bs_deck_sync_code');
@@ -979,7 +984,7 @@ export function initDeckTab({ db, deckStore, startersData, setEditingDeckId, get
       renderEditor();
       cardsUIRef.render();
       if (syncRemember.checked) localStorage.setItem('bs_deck_sync_code', code);
-      localStorage.setItem('bs_deck_sync_last', JSON.stringify({ at: Date.now(), action, total }));
+      localStorage.setItem('bs_deck_sync_last', JSON.stringify({ at: Date.now(), action, total, device: deviceLabel(navigator.userAgent) }));
       const cloudEmpty = result.collection.decks.length === 0;
       const profileText = `戰績共 ${profileStats.recordsTotal} 場、每日挑戰 ${profileStats.dailyTotal} 天、好友 ${profileStats.friendsTotal ?? 0} 人`;
       let text = action === 'upload'
