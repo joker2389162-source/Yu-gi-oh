@@ -26,6 +26,7 @@
 //   挑戰連結仍可經任何通訊軟體傳送。
 // 純函式（好友碼/列表 CRUD/連結）與 DOM 分離，storage 可注入，方便 Node 測試。
 import { friendRoomGuide } from './batch56Ux.js'; // 批次56 好友/房間引導
+import { nicknameFriendGuide } from './batch64Ux.js'; // 批次64 暱稱/好友碼引導
 import { NetClient, buildRoomInviteUrl, normalizeRoomCode } from './netClient.js';
 import { savedOrDefaultServerUrl } from './serverUrl.js';
 import { sanitizeFriendsSync } from '../../shared/engine/profileSync.js';
@@ -558,6 +559,7 @@ export function initFriendsPanel(root, { getNickname = () => '', getDecks = () =
       <div class="friends-panel">
         <div class="friends-head">👥 好友</div>
         <p class="hint-small friend-room-guide">${escHtml(friendRoomGuide({ friendCount: friends.length, online }))}</p>
+        <p class="hint-small nickname-friend-guide">${escHtml(nicknameFriendGuide({ nickname: own.nickname, friendCount: friends.length, onlineCount: online.size }))}</p>
         <div class="friends-own">
           <div>${equipped ? `<span class="avatar-frame ${escHtml(equipped.frameClass)}" title="每週獎勵軌：${escHtml(equipped.title)}">${escHtml(equipped.badge)}</span> ` : ''}我的好友碼（暱稱「${escHtml(own.nickname)}」${equipped ? `・稱號「${escHtml(equipped.title)}」` : ''}）</div>
           <code class="friends-own-code">${escHtml(own.code)}</code>

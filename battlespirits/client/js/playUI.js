@@ -42,6 +42,7 @@ import { classifyHandGesture, dragTransform } from './batch59Ux.js'; // 批次59
 import { createHandDragSession, updateHandDragSession, dragRestoreState, shouldSuppressHandClick } from './batch60Ux.js'; // 批次60 拖曳換節點跟手保留
 import { passPlayGuide, coopGuide } from './batch61Ux.js'; // 批次61 雙人同機/合作引導
 import { lobbyChatGuide, moderationGuide } from './batch63Ux.js'; // 批次63 大廳聊天/檢舉靜音引導
+import { shouldStickChatScroll, chatScrollGuide, diagnosticGuide } from './batch64Ux.js'; // 批次64 聊天捲動/診斷引導
 import { openingModeFor, pendingStates, progressSignature, isStuck, renderSafely, stuckContext, attackPhaseGuide, costPreview } from './softLock.js'; // 批次45 防卡死＋46 線上/攻擊導引/費用預覽
 import { loadRank, applyRankResult, rankTierFor, rankResultText, RANK_WIN_POINTS, RANK_LOSS_POINTS } from '../../shared/engine/rank.js';
 import { preloadDeckArt, preloadStateArt } from './cardArtPreload.js';
@@ -1325,7 +1326,9 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
             <div class="lobby-chat-title">💬 大廳聊天室（公開頻道）</div>
             <p class="hint-small lobby-chat-guide" id="lobby-chat-guide" role="status" aria-live="polite">${escHtml(lobbyChatGuide({ state: 'connecting', historyLimit: LOBBY_CHAT_HISTORY_LIMIT }))}</p>
             <p class="hint-small moderation-guide" id="moderation-guide" role="status" aria-live="polite">${escHtml(moderationGuide({}))}</p>
+            <p class="hint-small chat-scroll-guide" id="lobby-chat-scroll-guide" role="status" aria-live="polite">${escHtml(chatScrollGuide({}))}</p>
             <div id="lobby-chat-log" class="lobby-chat-log" aria-live="polite"><p class="hint-small">連上伺服器後顯示最近 ${LOBBY_CHAT_HISTORY_LIMIT} 則訊息。</p></div>
+            <button type="button" id="lobby-chat-jump" class="lobby-chat-jump" hidden>↓ 回到最新訊息</button>
             <div class="chat-send lobby-chat-send">
               <input id="lobby-chat-input" type="text" maxlength="${CHAT_MAX_LENGTH}" placeholder="在大廳說點什麼（最多 ${CHAT_MAX_LENGTH} 字，暱稱顯示於上方設定）" aria-label="大廳聊天訊息" />
               <button id="lobby-chat-send-btn" type="button">送出</button>
@@ -1387,6 +1390,29 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
       let lobbyMessages = [];
       let lobbyMuted = loadMutedNicknames(); // 靜音暱稱（本機，批次11）
       const lobbyChatLogEl = body.querySelector('#lobby-chat-log');
+      // 批次64 聊天捲動：黏底才自動捲，往上翻歷史累計未讀不硬拉。
+      let lobbyChatStick = true;
+      let lobbyChatUnread = 0;
+      let lobbyChatPrevVisible = 0;
+      const lobbyChatJumpBtn = body.querySelector('#lobby-chat-jump');
+      const syncChatScrollUi = () => {
+        const guide = body.querySelector('#lobby-chat-scroll-guide');
+        if (guide) guide.textContent = chatScrollGuide({ unread: lobbyChatUnread, atBottom: lobbyChatStick, messageCount: lobbyMessages.length });
+        if (lobbyChatJumpBtn) {
+          lobbyChatJumpBtn.hidden = lobbyChatStick || lobbyChatUnread <= 0;
+          lobbyChatJumpBtn.textContent = `↓ 回到最新訊息（${lobbyChatUnread} 則新訊息）`;
+        }
+      };
+      lobbyChatLogEl?.addEventListener('scroll', () => {
+        lobbyChatStick = shouldStickChatScroll(lobbyChatLogEl);
+        if (lobbyChatStick) lobbyChatUnread = 0;
+        syncChatScrollUi();
+      }, { passive: true });
+      if (lobbyChatJumpBtn) lobbyChatJumpBtn.onclick = () => {
+        lobbyChatStick = true; lobbyChatUnread = 0;
+        lobbyChatLogEl.scrollTop = lobbyChatLogEl.scrollHeight;
+        syncChatScrollUi();
+      };
       const lobbyChatStatusEl = body.querySelector('#lobby-chat-status');
       const renderLobbyChat = () => {
         if (!lobbyChatLogEl) return;
@@ -1423,7 +1449,12 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
             renderLobbyChat();
           };
         });
-        lobbyChatLogEl.scrollTop = lobbyChatLogEl.scrollHeight;
+        // 批次64：黏底（或歷史初載）才捲到底；翻歷史中只累計未讀。
+        const grew = Math.max(0, visible.length - lobbyChatPrevVisible);
+        lobbyChatPrevVisible = visible.length;
+        if (lobbyChatStick) { lobbyChatUnread = 0; lobbyChatLogEl.scrollTop = lobbyChatLogEl.scrollHeight; }
+        else if (grew) lobbyChatUnread += grew;
+        syncChatScrollUi();
       };
       const sendLobbyChat = () => {
         const input = body.querySelector('#lobby-chat-input');
@@ -4297,6 +4328,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
           <button type="button" id="rules-quick-btn">📜 規則速查（八步驟能做什麼）</button>
           <div class="bf-menu-version hint-small">版本 ${APP_VERSION}</div>
           <button type="button" id="copy-diagnostics-btn">🐞 複製診斷資訊（回報問題）</button>
+          <div class="bf-menu-hint hint-small diagnostic-guide">${escHtml(diagnosticGuide({ errorCount: loadErrorLog(sessionStorage).length, inBattle: true }))}</div>
           ${lastBoardDiag?.hint ? `<div class="bf-menu-hint hint-small">${escHtml(lastBoardDiag.hint)}</div>` : ''}
         </div>` : ''}
 

@@ -21,6 +21,7 @@ import { suggestDeckFixes, applyDeckFixes, requiredDeckFixes } from './deckFix.j
 import { playSound } from './sound.js';
 import { deckCopyLimitState } from './batch52Ux.js'; // 批次52 同名上限即時提示
 import { deckShareGuide } from './batch57Ux.js'; // 批次57 分享/匯入引導
+import { cloudSyncGuide } from './batch64Ux.js'; // 批次64 雲端同步引導
 const escHtml = (v) => String(v ?? '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
 
 export function initDeckTab({ db, deckStore, startersData, setEditingDeckId, getEditingDeckId, cardsUIRef }) {
@@ -58,6 +59,7 @@ export function initDeckTab({ db, deckStore, startersData, setEditingDeckId, get
             <button id="deck-sync-upload-btn">⬆ 上傳同步</button>
             <button id="deck-sync-download-btn">⬇ 下載合併</button>
           </div>
+          <p class="hint-small cloud-sync-guide" id="deck-cloud-sync-guide" role="status" aria-live="polite">${escHtml(cloudSyncGuide({}))}</p>
           <p class="deck-sync-server" id="deck-sync-server"></p>
           <p class="deck-sync-status" id="deck-sync-status" aria-live="polite"></p>
         </div>
@@ -916,6 +918,15 @@ export function initDeckTab({ db, deckStore, startersData, setEditingDeckId, get
   root.querySelector('#deck-sync-server').textContent =
     `同步伺服器：${serverUrl()}（沿用線上對戰位址，在對戰頁修改）`;
 
+  const syncGuideEl = root.querySelector('#deck-cloud-sync-guide');
+  const updateSyncGuide = (state = 'idle', persisted = null) => {
+    let lastAt = 0;
+    try { lastAt = JSON.parse(localStorage.getItem('bs_deck_sync_last') || 'null')?.at || 0; } catch { /* ignore */ }
+    if (syncGuideEl) syncGuideEl.textContent = cloudSyncGuide({
+      hasCode: !!syncCodeInput.value.trim(), remembered: !!syncRemember.checked,
+      state, lastSyncAt: lastAt, now: Date.now(), persisted,
+    });
+  };
   const rememberedCode = localStorage.getItem('bs_deck_sync_code');
   if (rememberedCode) {
     syncCodeInput.value = rememberedCode;
@@ -927,6 +938,7 @@ export function initDeckTab({ db, deckStore, startersData, setEditingDeckId, get
       syncStatus.textContent = `上次同步：${new Date(last.at).toLocaleString()}（${last.action === 'upload' ? '上傳' : '下載'}，共 ${last.total} 副）`;
     }
   } catch { /* 壞資料忽略 */ }
+  updateSyncGuide();
 
   root.querySelector('#deck-sync-show').onchange = (e) => {
     syncCodeInput.type = e.target.checked ? 'text' : 'password';
@@ -939,6 +951,7 @@ export function initDeckTab({ db, deckStore, startersData, setEditingDeckId, get
     syncCodeInput.type = 'text';
     root.querySelector('#deck-sync-show').checked = true;
     syncStatus.textContent = '已產生新同步碼，請抄下來保存（遺失無法找回，雲端牌組也取不回）。按「上傳同步」後，其他裝置輸入同一組碼即可下載。';
+    updateSyncGuide();
   };
 
   async function runSync(action) {
@@ -950,6 +963,7 @@ export function initDeckTab({ db, deckStore, startersData, setEditingDeckId, get
     }
     syncButtons.forEach((b) => { b.disabled = true; });
     syncStatus.textContent = action === 'upload' ? '上傳同步中…' : '下載合併中…';
+    updateSyncGuide(action === 'upload' ? 'uploading' : 'downloading');
     try {
       // 帳號同步：同一組同步碼同時備份牌組＋暱稱/戰績/每日挑戰（profile）。
       const result = action === 'upload'
@@ -977,8 +991,10 @@ export function initDeckTab({ db, deckStore, startersData, setEditingDeckId, get
         text += ' ⚠️ 伺服器未能寫入檔案，目前只存在記憶體，伺服器重啟後會遺失，請保留檔案備份。';
       }
       syncStatus.textContent = `${text}（${new Date().toLocaleTimeString()}）`;
+      updateSyncGuide('idle', action === 'upload' ? result.persisted : null);
     } catch (err) {
       syncStatus.textContent = `❌ ${action === 'upload' ? '上傳' : '下載'}失敗：${err.message}`;
+      updateSyncGuide('error');
     } finally {
       syncButtons.forEach((b) => { b.disabled = false; });
     }

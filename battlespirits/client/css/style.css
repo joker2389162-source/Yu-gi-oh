@@ -2432,3 +2432,14 @@ body.in-battle .home-quick { display: none; }
 .daily-puzzle-option { min-height: 44px; overflow-wrap: anywhere; }
 .daily-puzzle-giveup { min-height: 44px; }
 .replay-controls .replay-btn { min-height: 44px; }
+
+/* 批次64：聊天列高度與捲動（黏底/未讀跳轉）＋同步/暱稱/診斷引導 */
+.lobby-chat-log { max-height: min(220px, 38dvh); overscroll-behavior: contain; scrollbar-gutter: stable; }
+.lobby-chat-log .chat-row { padding: 2px 0; line-height: 1.45; overflow-wrap: anywhere; }
+.lobby-chat-log .chat-who { font-weight: 700; }
+.lobby-chat-jump { min-height: 44px; margin-top: 6px; padding: 6px 14px; }
+.chat-scroll-guide, .cloud-sync-guide, .nickname-friend-guide, .diagnostic-guide { overflow-wrap: anywhere; }
+@media (max-width: 640px) {
+  .lobby-chat-log { max-height: min(200px, 34dvh); }
+  .lobby-chat-jump { width: 100%; }
+}

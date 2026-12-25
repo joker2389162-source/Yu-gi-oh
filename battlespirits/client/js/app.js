@@ -6,6 +6,7 @@
 // 例外：?room= 邀請連結進站會在資料載完後主動載 playUI 進對戰分頁；
 // 推播同步/圖鑑徽章/好友在線登記在 idle 時背景載入，不擋首屏。
 import { loadingGuide } from './batch55Ux.js'; // 批次55 載入體驗
+import { diagnosticGuide } from './batch64Ux.js'; // 批次64 診斷引導
 import { loadDatabase } from './dataLoader.js';
 import { deckStore } from './deckStore.js';
 import { initCardsTab } from './cardsUI.js';
@@ -37,6 +38,7 @@ try {
 } catch { /* 非瀏覽器環境略過 */ }
 {
   const reportBtn = document.getElementById('report-issue-btn');
+  if (reportBtn) reportBtn.title = diagnosticGuide({ errorCount: loadErrorLog(sessionStorage).length });
   reportBtn?.addEventListener('click', async () => {
     const activeTab = document.querySelector('.tab-btn.active')?.dataset.tab || '';
     const lastError = formatErrorLog(loadErrorLog(sessionStorage));
@@ -54,6 +56,7 @@ try {
       await navigator.clipboard.writeText(report);
       const orig = reportBtn.textContent;
       reportBtn.textContent = '✅ 已複製診斷';
+      reportBtn.title = diagnosticGuide({ copied: true });
       setTimeout(() => { reportBtn.textContent = orig; }, 2200);
     } catch {
       prompt('複製這段診斷資訊傳給開發者：', report);

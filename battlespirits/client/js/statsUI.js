@@ -49,6 +49,7 @@ import { achievementGuideArgs } from './batch58Ux.js'; // 批次58 成就接線�
 import { weeklyPassGuide, seasonGuide } from './batch59Ux.js'; // 批次59 每週/賽季引導
 import { leaderboardGuide } from './batch60Ux.js'; // 批次60 排行榜引導
 import { replayGuide } from './batch62Ux.js'; // 批次62 回放引導
+import { cloudSyncGuide, nicknameFriendGuide } from './batch64Ux.js'; // 批次64 同步/暱稱引導
 import { weekDaysLeft } from './weeklyPass.js';
 import {
   buildLocalLeaderboard, // 批次21：本機排行榜排序
@@ -726,6 +727,8 @@ export function initStatsTab({ db = null } = {}) {
         <button id="account-sync-upload" type="button">⬆ 上傳備份（牌組＋戰績＋段位＋收藏）</button>
         <button id="account-sync-download" type="button">⬇ 下載還原/合併</button>
       </div>
+      <p class="hint-small cloud-sync-guide" id="cloud-sync-guide" role="status" aria-live="polite">${escHtml(cloudSyncGuide({ hasCode: !!remembered, remembered: !!remembered }))}</p>
+      <p class="hint-small nickname-friend-guide" id="nickname-friend-guide" role="status" aria-live="polite">${escHtml(nicknameFriendGuide({ nickname: name }))}</p>
       <p class="deck-sync-status" id="account-sync-status" aria-live="polite">${escHtml(accountStatus)}</p>
     </div>`;
   }
@@ -734,6 +737,16 @@ export function initStatsTab({ db = null } = {}) {
     const statusEl = root.querySelector('#account-sync-status');
     if (!statusEl) return;
     const setStatus = (text) => { accountStatus = text; statusEl.textContent = text; };
+    const syncGuideEl = root.querySelector('#cloud-sync-guide');
+    const lastSyncAt = () => { try { return JSON.parse(localStorage.getItem('bs_deck_sync_last') || 'null')?.at || 0; } catch { return 0; } };
+    const updateSyncGuide = (state = 'idle', persisted = null) => {
+      if (syncGuideEl) syncGuideEl.textContent = cloudSyncGuide({
+        hasCode: !!root.querySelector('#account-sync-code')?.value.trim(),
+        remembered: !!root.querySelector('#account-sync-remember')?.checked,
+        state, lastSyncAt: lastSyncAt(), now: Date.now(), persisted,
+      });
+    };
+    updateSyncGuide();
     root.querySelector('#account-nickname-save').onclick = () => {
       const input = root.querySelector('#account-nickname');
       const result = saveNickname(input.value);
@@ -742,6 +755,8 @@ export function initStatsTab({ db = null } = {}) {
       setStatus(result.name
         ? `✅ 暱稱已設為「${result.name}」，線上對戰與大廳會顯示；按上傳備份可同步到其他裝置。`
         : '✅ 暱稱已清空，線上將顯示為玩家1/玩家2。');
+      const ng = root.querySelector('#nickname-friend-guide');
+      if (ng) ng.textContent = nicknameFriendGuide({ nickname: result.name });
     };
     const codeInput = root.querySelector('#account-sync-code');
     root.querySelector('#account-sync-show').onchange = (e) => {
@@ -752,6 +767,7 @@ export function initStatsTab({ db = null } = {}) {
       codeInput.type = 'text';
       root.querySelector('#account-sync-show').checked = true;
       setStatus('已產生新同步碼，請抄下來保存（遺失無法找回）。按「上傳備份」後，其他裝置輸入同一組碼即可下載還原。');
+      updateSyncGuide();
     };
     const runAccountSync = async (action) => {
       const code = codeInput.value.trim();
@@ -761,6 +777,7 @@ export function initStatsTab({ db = null } = {}) {
         .map((sel) => root.querySelector(sel));
       buttons.forEach((b) => { b.disabled = true; });
       setStatus(action === 'upload' ? '上傳備份中…' : '下載還原/合併中…');
+      updateSyncGuide(action === 'upload' ? 'uploading' : 'downloading');
       try {
         const url = savedOrDefaultServerUrl();
         const result = action === 'upload'
@@ -785,10 +802,12 @@ export function initStatsTab({ db = null } = {}) {
         if (action === 'upload' && result.persisted === false) {
           text += ' ⚠️ 伺服器未能寫入檔案，目前只存在記憶體，伺服器重啟後會遺失。';
         }
+        try { localStorage.setItem('bs_deck_sync_last', JSON.stringify({ at: Date.now(), action, total: deckStore.all().length })); } catch { /* ignore */ }
         accountStatus = `${text}（${new Date().toLocaleTimeString()}）`;
         render(); // 戰績/暱稱已合併寫回，整頁重畫顯示最新統計
       } catch (err) {
         setStatus(`❌ ${action === 'upload' ? '上傳備份' : '下載還原'}失敗：${err.message}`);
+        updateSyncGuide('error');
         buttons.forEach((b) => { b.disabled = false; });
       }
     };

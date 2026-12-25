@@ -311,9 +311,9 @@ function fakeStorage() {
 
 // 7. SW v15 / 版本 / UI 接線
 {
-  assert.equal(APP_VERSION, 'v65-improvements63');
+  assert.equal(APP_VERSION, 'v66-improvements64');
   const sw = read('client/sw.js');
-  assert.match(sw, /bs-shell-v65/);
+  assert.match(sw, /bs-shell-v66/);
   assert.ok(!sw.includes("'./js/pushNotify.js'"), 'SW 批次40瘦身 pushNotify 改 runtime cache');
   assert.match(sw, /addEventListener\('push'/);
   assert.match(sw, /notificationclick/);
