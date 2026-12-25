@@ -276,12 +276,24 @@ export function logCardTagItems(entry, nameOf = () => null, viewer = null) {
   }
   return items;
 }
-// 批次79：對戰紀錄篩選（全部/只看效果/只看攻擊）。
+// 批次79：對戰紀錄篩選（全部/只看效果/只看攻擊）；
+// 批次80：再加召喚/登場與核心兩類，查展開與核心流向不用翻全部。
 export const LOG_FILTERS = [
   { id: 'all', label: '全部' },
   { id: 'effect', label: '✨ 只看效果' },
   { id: 'attack', label: '⚔️ 只看攻擊' },
+  { id: 'summon', label: '🃏 只看召喚' },
+  { id: 'core', label: '◆ 只看核心' },
 ];
+const LOG_SUMMON_TYPES = new Set([
+  'summon', 'burst-summon', 'soul-summon', 'exile-replacement-summon',
+  'manifest', 'kourin', 'soul-kourin', 'brave-combine-kourin',
+  'encore-return', 'play',
+]);
+const LOG_CORE_TYPES = new Set([
+  'attach-core', 'detach-core', 'move-core', 'swap-soul-core',
+  'pay-cost-from-field', 'cost-alleviated',
+]);
 const LOG_EFFECT_TYPES = new Set([
   'effect', 'effect-skipped', 'effect-declined', 'effect-chosen', 'effect-accepted',
   'activate-burst', 'play-magic', 'flash-used', 'trigger-order',
@@ -293,6 +305,10 @@ const LOG_ATTACK_TYPES = new Set([
 ]);
 export function logEntryCategory(entry) {
   if (!entry || typeof entry !== 'object') return 'other';
+  // 核心類優先：效果把核心送回儲備（action coreToReserve）也算核心，
+  // 查核心流向時找得到；戰鬥付費仍歸攻擊（戰鬥流程的一部分）。
+  if (LOG_CORE_TYPES.has(entry.type) || entry.action === 'coreToReserve') return 'core';
+  if (LOG_SUMMON_TYPES.has(entry.type)) return 'summon';
   if (LOG_EFFECT_TYPES.has(entry.type)) return 'effect';
   if (LOG_ATTACK_TYPES.has(entry.type)) return 'attack';
   return 'other';
@@ -300,7 +316,7 @@ export function logEntryCategory(entry) {
 /** 篩選時間軸分組：保留回合標籤、空組移除；未知篩選＝全部。 */
 export function filterLogTimeline(groups = [], filter = 'all') {
   const list = Array.isArray(groups) ? groups : [];
-  if (filter !== 'effect' && filter !== 'attack') return list;
+  if (!LOG_FILTERS.some((f) => f.id === filter && f.id !== 'all')) return list;
   return list
     .map((g) => ({ ...g, rows: (g.rows || []).filter((r) => (r.category || logEntryCategory(r.entry)) === filter) }))
     .filter((g) => g.rows.length);

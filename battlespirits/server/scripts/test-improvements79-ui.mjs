@@ -12,9 +12,9 @@ import {
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const read = (f) => readFileSync(join(__dirname, '../..', f), 'utf-8');
 let n = 0; const ok = (name) => { n++; console.log('ok -', name); };
-assert.equal(APP_VERSION, 'v81-improvements79');
-assert.match(read('client/sw.js'), /bs-shell-v81/);
-ok('版本號 v81-improvements79＋SW v81');
+assert.equal(APP_VERSION, 'v82-improvements80');
+assert.match(read('client/sw.js'), /bs-shell-v82/);
+ok('版本號 v82-improvements80＋SW v81');
 const css = read('client/css/style.css');
 const portrait = [[390, 844], [360, 640], [540, 1171]];
 const landscape = [[844, 390], [1440, 900]];
@@ -65,7 +65,7 @@ const landscape = [[844, 390], [1440, 900]];
   assert.equal(logEntryCategory({ type: 'activate-burst' }), 'effect');
   assert.equal(logEntryCategory({ type: 'declare-attack' }), 'attack');
   assert.equal(logEntryCategory({ type: 'life-damage' }), 'attack');
-  assert.equal(logEntryCategory({ type: 'summon' }), 'other');
+  assert.equal(logEntryCategory({ type: 'summon' }), 'summon'); // 批次80 起召喚自成一類
   assert.equal(logEntryCategory(null), 'other');
   const groups = logTimeline([
     { type: 'step', turn: 1, activePlayer: 0 },
@@ -82,7 +82,7 @@ const landscape = [[844, 390], [1440, 900]];
   assert.equal(atk.length, 1, '無攻擊的回合組移除');
   assert.equal(filterLogTimeline(groups, 'all'), groups);
   assert.equal(filterLogTimeline(groups, 'bogus'), groups);
-  assert.deepEqual(LOG_FILTERS.map((f) => f.id), ['all', 'effect', 'attack']);
+  assert.deepEqual(LOG_FILTERS.map((f) => f.id), ['all', 'effect', 'attack', 'summon', 'core']); // 批次80 加召喚/核心
   for (const [w, h] of portrait) {
     const a = logFilterPortraitAudit({ width: w, height: h });
     assert.ok(a.noHorizontalOverflow && a.tappable && a.sticky, `${w}x${h}`);

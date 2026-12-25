@@ -3031,3 +3031,50 @@ body.in-battle .home-presence { display: none; }
   .bf-log-head { flex-wrap: wrap; gap: 6px; }
   .bf-log-head strong { flex: 1 1 0; min-width: 0; overflow-wrap: anywhere; }
 }
+
+/* 批次80：紀錄篩選五顆（加召喚/核心）3+2 兩列、雙入口重置鈕 */
+.bf-log-filters { flex-wrap: wrap; }
+.bf-log-filter-btn { flex: 1 1 30%; }
+.quick-entry-reset-btn { min-height: 48px; padding: 8px 14px; border-radius: 10px;
+  border: 1px solid var(--border); background: var(--panel-2); color: var(--text);
+  font-size: 14px; font-weight: 700; cursor: pointer; overflow-wrap: anywhere; }
+.quick-entry-reset-status { align-self: center; overflow-wrap: anywhere; }
+.home-format .quick-entry-reset-btn { grid-column: 1 / -1; }
+.home-format .quick-entry-reset-status { grid-column: 1 / -1; }
+@media (orientation: portrait) and (max-width: 759px) {
+  /* 批次80 直式教學/故事對局引導：引導卡上移避手牌（原 bottom 8
+     蓋資訊條/手牌左側）、右側留下一步/選單欄；主按鈕全寬第一眼
+     可見、任務導覽兩欄、教學入口鈕全寬換行。 */
+  .guided-tutorial-card { left: 8px; right: 124px; width: auto;
+    bottom: calc(156px + env(safe-area-inset-bottom)); max-height: 32dvh;
+    padding: 10px 12px; }
+  .guided-title { font-size: 16px; overflow-wrap: anywhere; }
+  .guided-instruction, .guided-hint { overflow-wrap: anywhere; }
+  .guided-actions button { min-height: 48px; flex: 1 1 42%; }
+  .guided-actions .guided-btn--primary { flex-basis: 100%; min-height: 52px; order: -1; }
+  .battlefield--portrait .bf-mission { max-height: 32dvh; }
+  .battlefield--portrait .mission-head { flex-wrap: wrap; }
+  .battlefield--portrait .mission-text, .battlefield--portrait .mission-guide {
+    overflow-wrap: anywhere; }
+  .battlefield--portrait .mission-nav button { flex: 1 1 42%; min-height: 48px; }
+  .battlefield--portrait #mission-next { flex-basis: 100%; min-height: 52px; order: -1; }
+  .tutorial-entry button { width: 100%; min-height: 56px; overflow-wrap: anywhere; }
+  .tutorial-hint-bar span { overflow-wrap: anywhere; }
+  /* 批次80 直式每日挑戰/謎題：開始鈕全寬 56、狀態整列、提醒列
+     換行不擠、時間輸入 16px/48；謎題選項全寬 56、放棄鈕全寬。 */
+  .daily-challenge { box-sizing: border-box; }
+  .daily-head { overflow-wrap: anywhere; }
+  .daily-desc { overflow-wrap: anywhere; }
+  .daily-row .daily-status { flex: 1 1 100%; }
+  #daily-start-btn { width: 100%; min-height: 56px; font-size: 16px; font-weight: 800; }
+  .daily-notify-row label { flex: 1 1 100%; min-height: 48px;
+    display: flex; align-items: center; gap: 8px; }
+  .daily-notify-row input[type="checkbox"] { width: 24px; height: 24px; flex: none; }
+  .daily-notify-row input[type="time"] { flex: 1 1 100%; min-height: 48px;
+    font-size: 16px; box-sizing: border-box; }
+  .daily-puzzle-board, .daily-puzzle-feedback, .daily-puzzle-explanation {
+    overflow-wrap: anywhere; }
+  .daily-puzzle-option { width: 100%; min-height: 56px; overflow-wrap: anywhere; }
+  .daily-puzzle-giveup { width: 100%; min-height: 48px; }
+  .quick-entry-reset-btn { width: 100%; min-height: 48px; }
+}

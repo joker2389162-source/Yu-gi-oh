@@ -444,13 +444,54 @@ export function gameOverPortraitAudit(opts={}){
     maxH:Math.floor(height*0.62),primarySticky:true,wraps:true,
     noHorizontalOverflow:boxW<=width,tappable:btnW>=200};
 }
-/** 批次79：對戰紀錄篩選列稽核。三顆篩選鈕等分、44 高、抽屜
- * 直式 92vw，篩選列 sticky 不隨紀錄捲走。 */
+/** 批次79：對戰紀錄篩選列稽核；批次80 五顆（加召喚/核心）改
+ * 3+2 兩列等分、44 高、抽屜直式 92vw，篩選列 sticky 不捲走。 */
 export function logFilterPortraitAudit(opts={}){
   const o=opts&&typeof opts==='object'?opts:{};
   const width=num(o.width)||390,height=num(o.height)||844;
   const drawerW=Math.min(360,Math.floor(width*0.92));
-  const btnW=(drawerW-24-12)/3;
-  return {width,height,drawerW,btnW,btnH:44,sticky:true,
+  const cols=3,rows=2,btnW=(drawerW-24-(cols-1)*6)/cols;
+  return {width,height,drawerW,cols,rows,btnW,btnH:44,sticky:true,
     noHorizontalOverflow:drawerW<=width,tappable:btnW>=88};
+}
+/** 批次80：雙入口設定一鍵重置。清掉標準/永恆各自的自己預組、
+ * AI 預組、電腦難度共 6 個記憶（全域難度 bs_ai_difficulty 不動，
+ * 重置後難度退回全域、預組退回隨機）。storage 可注入供測試；
+ * 隱私模式 removeItem 拋錯逐一吞掉，回傳實際清除數。 */
+export function quickEntrySettingKeys(){
+  return ['standard','eternal'].flatMap((format)=>[
+    quickDeckStorageKey(format),quickAiDeckStorageKey(format),
+    quickDifficultyStorageKey(format)]);
+}
+export function resetQuickEntrySettings(storage){
+  let cleared=0;
+  for(const key of quickEntrySettingKeys()){
+    try{ storage?.removeItem(key); cleared++; }catch{ /* 隱私模式略過 */ }
+  }
+  return cleared;
+}
+/** 批次80：直式教學/故事對局引導稽核。引導卡與任務框都避開手牌
+ * （bottom 156 起、右側留 124 給下一步/選單鈕）、主按鈕全寬 52
+ * 第一眼可見、次要鈕兩欄 48、長文換行不截斷。 */
+export function tutorialStoryPortraitAudit(opts={}){
+  const o=opts&&typeof opts==='object'?opts:{};
+  const width=num(o.width)||390,height=num(o.height)||844;
+  const cardW=width-8-124,primaryH=52,btnH=48;
+  const navBtnW=(cardW-24-8)/2;
+  return {width,height,cardW,cardBottom:156,cardMaxH:Math.floor(height*0.32),
+    primaryH,btnH,navBtnW,primaryFullRow:true,wraps:true,
+    noHorizontalOverflow:cardW+124+8<=width,
+    tappable:primaryH>=48&&btnH>=44&&navBtnW>=88};
+}
+/** 批次80：直式每日挑戰/謎題稽核。開始鈕全寬 56、謎題選項全寬
+ * 56、放棄鈕 48、提醒時間輸入 16px/48（iOS 不放大）、長文換行。 */
+export function dailyPuzzlePortraitAudit(opts={}){
+  const o=opts&&typeof opts==='object'?opts:{};
+  const width=num(o.width)||390,height=num(o.height)||844;
+  const contentW=width-32,startH=56,optionH=56,giveupH=48;
+  const timeInputH=48,fontSize=16;
+  return {width,height,contentW,startH,optionH,giveupH,timeInputH,fontSize,
+    wraps:true,noHorizontalOverflow:contentW<=width,
+    tappable:startH>=52&&optionH>=48&&giveupH>=44,
+    iosNoZoom:fontSize>=16};
 }

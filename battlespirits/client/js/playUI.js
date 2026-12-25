@@ -50,7 +50,7 @@ import { storySideNextLabel, rpsTieText, toastVisible } from './batch68Ux.js'; /
 import { coreExpandKey, openingBoardFlags, openingZoneValue, decisionButtonLabel, turnCountGuide } from './batch69Ux.js'; // 批次69 實測摩擦修復
 import { fieldBadgePlan, fieldTagPlan, coreTrashFold, hasBattleDialog, portraitFieldLayout } from './batch70Ux.js'; // 批次70 標籤碰撞/付掉摺疊/直式場地放大
 import { blockClickAction, FLASH_FIRST_BLOCK_HINT } from './batch72Ux.js'; // 批次72 攔截點擊判定
-import { createEffectToastQueue, lobbyRoomTags, pickQuickFormatDecks, quickDeckStorageKey, quickAiDeckStorageKey, quickDifficultyStorageKey, resolveQuickDifficulty } from './batch73Ux.js'; // 批次75 toast 佇列/76 大廳標籤/77 選預組/79 雙入口難度
+import { createEffectToastQueue, lobbyRoomTags, pickQuickFormatDecks, quickDeckStorageKey, quickAiDeckStorageKey, quickDifficultyStorageKey, resolveQuickDifficulty, resetQuickEntrySettings } from './batch73Ux.js'; // 批次75 toast 佇列/76 大廳標籤/77 選預組/79 雙入口難度/80 一鍵重置
 import { openingModeFor, pendingStates, progressSignature, isStuck, renderSafely, stuckContext, attackPhaseGuide, costPreview } from './softLock.js'; // 批次45 防卡死＋46 線上/攻擊導引/費用預覽
 import { loadRank, applyRankResult, rankTierFor, rankResultText, RANK_WIN_POINTS, RANK_LOSS_POINTS } from '../../shared/engine/rank.js';
 import { preloadDeckArt, preloadStateArt } from './cardArtPreload.js';
@@ -250,7 +250,7 @@ export function initPlayTab({ db, deckStore, startersData }) {
   // 全屏戰場 UI 狀態：點選的手牌（彈操作面板）、Log/選單抽屜、旋轉提示逃生門。
   let selectedHand = null; // { index, cardId }
   let logOpen = false;
-  let logFilter = 'all'; // 批次79：紀錄篩選 all/effect/attack
+  let logFilter = 'all'; // 批次79/80：紀錄篩選 all/effect/attack/summon/core
   let menuOpen = false;
   // 批次47：核心控制列收合——預設只顯示 ◆n 晶片，點開才展開
   // −/＋/搬→/魂按鈕，不再整排蓋住卡面；引導教學中自動展開。
@@ -707,6 +707,8 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
               <option value="easy">簡單（新手推薦）</option><option value="normal">普通</option><option value="hard">困難</option>
             </select></label>
           <span class="hint-small">自己與 AI 的預組都可選（選同一副＝鏡像對局）；選「隨機」則該方隨機。預組與難度選擇會記住，首頁雙入口共用（標準/永恆難度分開記）。</span>
+          <button id="quick-entry-reset-btn" type="button" class="quick-entry-reset-btn">↩️ 重置雙入口設定（預組回隨機、難度回全域）</button>
+          <span class="hint-small quick-entry-reset-status" id="quick-entry-reset-status" role="status" aria-live="polite"></span>
           <span class="hint-small">想自己選預組/難度，往下捲到「🤖 單機對電腦」表單即可。</span>
         </div>
         ${listResumeSlots(loadResumeSlots()).map(({ slot, label, snap }) => `<div class="quick-start resume-start" aria-label="繼續${label}">
@@ -821,6 +823,19 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
         });
       }
     }
+    // 批次80：雙入口設定一鍵重置（與首頁共用同一批記憶；全域難度不動）。
+    root.querySelector('#quick-entry-reset-btn')?.addEventListener('click', () => {
+      resetQuickEntrySettings(localStorage);
+      for (const format of ['standard', 'eternal']) {
+        for (const selId of [`#quick-deck-${format}`, `#quick-ai-deck-${format}`]) {
+          const sel = root.querySelector(selId); if (sel) sel.value = '';
+        }
+        const dsel = root.querySelector(`#quick-difficulty-${format}`);
+        if (dsel) dsel.value = resolveQuickDifficulty('', defaultAiDifficulty());
+      }
+      const status = root.querySelector('#quick-entry-reset-status');
+      if (status) status.textContent = '✅ 已重置：標準/永恆預組回隨機、難度回全域設定。';
+    });
     root.querySelectorAll('.resume-discard-btn').forEach((btn) => btn.addEventListener('click', () => {
       clearLocalResume(btn.dataset.resumeSlot); renderSetup();
     }));
@@ -4305,7 +4320,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
     // 批次77：時間軸——T{n} 回合標籤＋卡名標籤列（借鏡參考站最後一項）。
     const logGroupsAll = logTimeline(state.logWindow || state.recentLog || [], ctx.spectator ? null : ctx.viewer,
       (id) => safeCard(db, id)?.nameZh || safeCard(db, id)?.name);
-    const logCounts = { all: 0, effect: 0, attack: 0 };
+    const logCounts = { all: 0, effect: 0, attack: 0, summon: 0, core: 0 };
     for (const g of logGroupsAll) for (const r of g.rows) { logCounts.all++; if (logCounts[r.category] !== undefined) logCounts[r.category]++; }
     const logRows = filterLogTimeline(logGroupsAll, logFilter).map((g) =>
       `<div class="bf-log-turn" role="separator"><span class="bf-log-tlabel">${escHtml(g.tLabel)}</span>${escHtml(g.label)}</div>`

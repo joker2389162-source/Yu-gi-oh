@@ -20,7 +20,7 @@ import { recordError, loadErrorLog, formatErrorLog } from './entryGuard.js'; // 
 import { initAccessibility } from './accessibility.js';
 import { loadNickname } from './profileCore.js'; // 批次41 首屏輕量
 import { homeQuickLabel } from './batch52Ux.js'; // 批次52 入口文案
-import { presenceSummary, banlistSections, quickDeckStorageKey, quickAiDeckStorageKey, quickDifficultyStorageKey, resolveQuickDifficulty } from './batch73Ux.js'; // 批次76 在線人數/禁限表/77 選預組/79 雙入口難度
+import { presenceSummary, banlistSections, quickDeckStorageKey, quickAiDeckStorageKey, quickDifficultyStorageKey, resolveQuickDifficulty, resetQuickEntrySettings } from './batch73Ux.js'; // 批次76 在線人數/禁限表/77 選預組/79 雙入口難度/80 一鍵重置
 
 // 音效控制（頂欄靜音/音量）與首次互動解鎖 AudioContext，
 // 在資料載入前就綁好，使用者第一下點擊就能解鎖。
@@ -364,6 +364,20 @@ for (const format of ['standard', 'eternal']) {
     try { localStorage.setItem(quickDifficultyStorageKey(format), dsel.value); } catch { /* 隱私模式略過 */ }
   });
 }
+// 批次80：首頁雙入口設定一鍵重置（與對戰頁共用記憶；全域難度不動）。
+document.getElementById('home-quick-reset-btn')?.addEventListener('click', () => {
+  resetQuickEntrySettings(localStorage);
+  for (const format of ['standard', 'eternal']) {
+    for (const selId of [`home-deck-${format}`, `home-ai-deck-${format}`]) {
+      const sel = document.getElementById(selId); if (sel) sel.value = '';
+    }
+    const dsel = document.getElementById(`home-difficulty-${format}`);
+    if (dsel) dsel.value = resolveQuickDifficulty('',
+      document.getElementById('home-ai-difficulty')?.value);
+  }
+  const status = document.getElementById('home-quick-reset-status');
+  if (status) status.textContent = '✅ 已重置：標準/永恆預組回隨機、難度回全域設定。';
+});
 document.getElementById('home-quick-pve-btn')?.addEventListener('click', (e) => homeQuickStart('quick-pve-btn', e.currentTarget));
 document.getElementById('home-quick-tutorial-btn')?.addEventListener('click', (e) => homeQuickStart('quick-tutorial-btn', e.currentTarget));
 // 批次76：Standard/Eternal 雙大入口（playUI 對應 quick-pve-*-btn）。
