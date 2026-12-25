@@ -1535,7 +1535,8 @@ html[data-colorblind="on"] .color-badges { display: inline-flex; }
 .lobby-chat-send { margin-top: 8px; }
 
 /* 批次11：大廳檢舉/靜音小按鈕、牌組模擬結果、第三章測驗 */
-.chat-mini-btn { padding: 0 4px; margin-left: 2px; font-size: 12px; line-height: 1.6; min-height: 24px; }
+.chat-mini-btn { padding: 0 6px; margin-left: 2px; font-size: 14px; line-height: 1.6; min-width: 44px; min-height: 44px; } /* 批次63 檢舉/靜音熱區 44px */
+.lobby-chat-guide, .moderation-guide { overflow-wrap: anywhere; }
 .deck-sim-result { margin: 6px 0; font-weight: 600; }
 .tut-choices { display: grid; gap: 8px; margin: 10px 0; }
 .tut-choice { text-align: left; padding: 10px 12px; }

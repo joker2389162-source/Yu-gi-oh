@@ -1269,3 +1269,9 @@ attach/detach/move，但 UI 只在會被自動跳過的 Core 步驟綁了加核�
 - 文案稽核取樣自動化：batch62Ux.js discoverGuideNames/sampleGuideFunction 掃全 client/js 的 *Guide 自動取樣稽核，新 Guide 自動納入；歷批 Guide 全面 null 安全（seasonGuide 缺 peakTier 守衛、故事狀態文案補標點）。
 - 回放體驗複查：replayGuide 依無重播/保留場數/播放位置/結尾給下一步，接戰績頁分享區與播放器。
 - 謎題體驗複查：puzzleGuide 依今日完成/嘗試次數/放棄/連勝給下一步，接每日謎題；選項與放棄鈕熱區 44px。
+
+## 批次63（v65-improvements63）
+- Guide null 安全全面守門擴充：全 client/js *Guide × 16 組 hostile 參數（null/undefined/NaN/巢狀 null/型別錯誤）自動取樣，拋錯或文案含 NaN/undefined 即失敗；修 weeklyPassGuide 第二參數 null 拋錯。
+- 卡池張數離線顯示：離線引導與安裝卡顯示「完整卡池 N 張／已載入 N 張」，張數未知不誤報；setOfflinePoolStatus 即時更新。
+- 大廳聊天體驗複查：聊天引導依連線/空/進行中/靜音狀態即時更新，講清公開頻道、限頻與歷史保留。
+- 檢舉/靜音體驗複查：檢舉/隱藏/靜音/解除回饋文案統一（moderationGuide），按鈕加文字標籤與 aria-label、熱區 44px。

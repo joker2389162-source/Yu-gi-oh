@@ -7,6 +7,7 @@
 //   牌庫、手牌、精靈、生命。日文殘留（手札/山札/トラッシュ）禁止。
 // - 不得出現 undefined/NaN/[object Object] 等程式殘留。
 // - 一行引導上限 160 字，太長玩家不會讀；結尾用句號或驚嘆號收束。
+import { poolCountText } from './batch63Ux.js'; // 批次63 卡池張數文案
 
 export const GUIDE_MAX_LENGTH = 160;
 
@@ -61,11 +62,14 @@ export function offlineGuide(_opts = {}) {
   const {
   online = true, standalone = false, hasPrompt = false,
   iosSafari = false, dismissed = false, poolComplete = true,
+  poolCount = 0, poolTotal = 0,
 } = _opts || {};
+  // 批次63：離線顯示已載入卡池張數，玩家知道離線能組的範圍。
+  const countText = poolCountText({ poolComplete: poolComplete === true, poolCount, poolTotal });
   if (!online) {
     return poolComplete
-      ? '📴 目前離線：組牌、打電腦、故事與教學都能玩；線上對戰與同步碼備份要等恢復網路。'
-      : '📴 目前離線且完整卡池還沒載完：先用標準賽卡包組牌打電腦，恢復網路後會自動補齊。';
+      ? `📴 目前離線${countText ? `（${countText}）` : ''}：組牌、打電腦、故事與教學都能玩；線上對戰與同步要等恢復網路。`
+      : `📴 目前離線且完整卡池還沒載完${countText ? `（${countText}）` : ''}：先用已載入的卡片組牌打電腦，恢復網路後自動補齊。`;
   }
   if (standalone) return '📱 已安裝到主畫面：沒網路也能組牌、打電腦；線上對戰與同步仍需要網路。';
   if (hasPrompt && !dismissed) return '📱 加入主畫面後像 App 一樣全螢幕開啟，沒網路也能組牌、打電腦。';

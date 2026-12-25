@@ -41,6 +41,7 @@ import { lobbyLiveGuide, filterRulesAudit, rulesSearchSummary } from './batch58U
 import { classifyHandGesture, dragTransform } from './batch59Ux.js'; // 批次59 手牌拖曳
 import { createHandDragSession, updateHandDragSession, dragRestoreState, shouldSuppressHandClick } from './batch60Ux.js'; // 批次60 拖曳換節點跟手保留
 import { passPlayGuide, coopGuide } from './batch61Ux.js'; // 批次61 雙人同機/合作引導
+import { lobbyChatGuide, moderationGuide } from './batch63Ux.js'; // 批次63 大廳聊天/檢舉靜音引導
 import { openingModeFor, pendingStates, progressSignature, isStuck, renderSafely, stuckContext, attackPhaseGuide, costPreview } from './softLock.js'; // 批次45 防卡死＋46 線上/攻擊導引/費用預覽
 import { loadRank, applyRankResult, rankTierFor, rankResultText, RANK_WIN_POINTS, RANK_LOSS_POINTS } from '../../shared/engine/rank.js';
 import { preloadDeckArt, preloadStateArt } from './cardArtPreload.js';
@@ -1322,6 +1323,8 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
           <div id="lobby-rooms" class="lobby-rooms"></div>
           <div class="lobby-chat">
             <div class="lobby-chat-title">💬 大廳聊天室（公開頻道）</div>
+            <p class="hint-small lobby-chat-guide" id="lobby-chat-guide" role="status" aria-live="polite">${escHtml(lobbyChatGuide({ state: 'connecting', historyLimit: LOBBY_CHAT_HISTORY_LIMIT }))}</p>
+            <p class="hint-small moderation-guide" id="moderation-guide" role="status" aria-live="polite">${escHtml(moderationGuide({}))}</p>
             <div id="lobby-chat-log" class="lobby-chat-log" aria-live="polite"><p class="hint-small">連上伺服器後顯示最近 ${LOBBY_CHAT_HISTORY_LIMIT} 則訊息。</p></div>
             <div class="chat-send lobby-chat-send">
               <input id="lobby-chat-input" type="text" maxlength="${CHAT_MAX_LENGTH}" placeholder="在大廳說點什麼（最多 ${CHAT_MAX_LENGTH} 字，暱稱顯示於上方設定）" aria-label="大廳聊天訊息" />
@@ -1387,13 +1390,15 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
       const lobbyChatStatusEl = body.querySelector('#lobby-chat-status');
       const renderLobbyChat = () => {
         if (!lobbyChatLogEl) return;
+        const chatGuideEl = body.querySelector('#lobby-chat-guide');
+        if (chatGuideEl) chatGuideEl.textContent = lobbyChatGuide({ state: lobbyNet ? 'live' : 'connecting', messageCount: lobbyMessages.length, mutedCount: lobbyMuted.length, historyLimit: LOBBY_CHAT_HISTORY_LIMIT });
         const myName = loadNickname().name;
         const visible = lobbyMessages.filter((m) => !isLobbyMessageMuted(m, lobbyMuted, myName));
         const mutedBar = lobbyMuted.length
           ? `<div class="chat-row hint-small">🔇 已靜音：${lobbyMuted.map((n) => `${escHtml(n)} <button type="button" class="chat-mini-btn" data-unmute="${escHtml(n)}">解除</button>`).join('、')}</div>`
           : '';
         lobbyChatLogEl.innerHTML = mutedBar + (visible.length
-          ? visible.map((m) => `<div class="chat-row"><span class="chat-who">${escHtml(m.nickname || '匿名玩家')}</span> <span class="hint-small">${new Date(m.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span> ${escHtml(m.text)}${m.id && (m.nickname || '') !== myName ? ` <button type="button" class="chat-mini-btn" data-report="${escHtml(m.id)}" title="檢舉這則訊息">🚩</button><button type="button" class="chat-mini-btn" data-mute="${escHtml(m.nickname || '匿名玩家')}" title="靜音此暱稱">🔇</button>` : ''}</div>`).join('')
+          ? visible.map((m) => `<div class="chat-row"><span class="chat-who">${escHtml(m.nickname || '匿名玩家')}</span> <span class="hint-small">${new Date(m.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span> ${escHtml(m.text)}${m.id && (m.nickname || '') !== myName ? ` <button type="button" class="chat-mini-btn" data-report="${escHtml(m.id)}" title="檢舉這則訊息" aria-label="檢舉這則訊息">🚩 檢舉</button><button type="button" class="chat-mini-btn" data-mute="${escHtml(m.nickname || '匿名玩家')}" title="靜音此暱稱" aria-label="靜音此暱稱">🔇 靜音</button>` : ''}</div>`).join('')
           : '<p class="hint-small">還沒有訊息，來打聲招呼吧。</p>');
         lobbyChatLogEl.querySelectorAll('[data-report]').forEach((btn) => {
           btn.onclick = () => {
@@ -1405,12 +1410,16 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
         lobbyChatLogEl.querySelectorAll('[data-mute]').forEach((btn) => {
           btn.onclick = () => {
             lobbyMuted = saveMutedNicknames(toggleMutedNickname(lobbyMuted, btn.dataset.mute));
+            const mg = body.querySelector('#moderation-guide');
+            if (mg) mg.textContent = moderationGuide({ event: 'muted', nickname: btn.dataset.mute, mutedCount: lobbyMuted.length });
             renderLobbyChat();
           };
         });
         lobbyChatLogEl.querySelectorAll('[data-unmute]').forEach((btn) => {
           btn.onclick = () => {
             lobbyMuted = saveMutedNicknames(toggleMutedNickname(lobbyMuted, btn.dataset.unmute));
+            const mg = body.querySelector('#moderation-guide');
+            if (mg) mg.textContent = moderationGuide({ event: 'unmuted', nickname: btn.dataset.unmute, mutedCount: lobbyMuted.length });
             renderLobbyChat();
           };
         });
@@ -1507,9 +1516,10 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
           renderLobbyChat();
         });
         net.on('lobby_chat_reported', (m) => {
-          if (lobbyChatStatusEl) lobbyChatStatusEl.textContent = m.hidden
-            ? '🚩 檢舉已達門檻，這則訊息已被隱藏。'
-            : `🚩 已檢舉（目前 ${m.reportCount} 人檢舉，3 人自動隱藏）。`;
+          const mgText = moderationGuide({ event: m.hidden ? 'hidden' : 'reported', reportCount: m.reportCount });
+          if (lobbyChatStatusEl) lobbyChatStatusEl.textContent = mgText;
+          const mgEl = body.querySelector('#moderation-guide');
+          if (mgEl) mgEl.textContent = mgText;
         });
         net.on('lobby_chat_removed', (m) => {
           lobbyMessages = lobbyMessages.filter((x) => x.id !== m.messageId);
@@ -1522,6 +1532,8 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
           await net.connect();
           net.lobbySubscribe(loadNickname().name);
         } catch {
+          const cg = body.querySelector('#lobby-chat-guide');
+          if (cg) cg.textContent = lobbyChatGuide({ state: 'disconnected', historyLimit: LOBBY_CHAT_HISTORY_LIMIT });
           lobbySummary.textContent = '（尚未連上伺服器，確認位址後按隨機對戰/建立房間；大廳資訊會在連上後更新）';
           const lg1 = body.querySelector('#lobby-live-guide');
           if (lg1) lg1.textContent = lobbyLiveGuide({ state: 'disconnected' });

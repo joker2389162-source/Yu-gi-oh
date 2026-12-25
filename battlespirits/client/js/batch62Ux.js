@@ -28,6 +28,7 @@ export const GUIDE_SAMPLE_ARG_SETS = [
   [{ flashPhase: 'preBlock' }], [{ flashPhase: 'postBlock' }],
   [{ online: false }], [{ online: false, poolComplete: false }],
   [{ stage: {}, unlocked: true, stageNumber: 1 }],
+  [undefined], [NaN], [[]], [null, null], // 批次63 hostile 基本組合
 ];
 
 /**

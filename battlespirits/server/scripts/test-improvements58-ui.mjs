@@ -11,10 +11,10 @@ import { computeAchievements } from '../../client/js/achievements.js';
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const read = (f) => readFileSync(join(__dirname, '../..', f), 'utf-8');
 let n = 0; const ok = (name) => { n++; console.log('ok -', name); };
-assert.equal(APP_VERSION, 'v64-improvements62');
-assert.match(read('client/sw.js'), /bs-shell-v64/);
+assert.equal(APP_VERSION, 'v65-improvements63');
+assert.match(read('client/sw.js'), /bs-shell-v65/);
 assert.ok(read('client/sw.js').includes("'./js/batch58Ux.js'"), 'SW 預快取 batch58Ux');
-ok('版本號 v64-improvements62＋SW v60');
+ok('版本號 v65-improvements63＋SW v60');
 
 // 1 戰績成就接線補完
 {

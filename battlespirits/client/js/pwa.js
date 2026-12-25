@@ -13,13 +13,25 @@
 //   作為低調入口（使用者主動點才再顯示/觸發），不每次打擾。
 import { offlineGuide } from './batch61Ux.js'; // 批次61 離線/PWA 引導
 
-export const APP_VERSION = 'v64-improvements62';
+export const APP_VERSION = 'v65-improvements63';
 
 // 批次62：完整卡池即時狀態（app.js 載入後傳入）。null＝尚未得知，
 // 離線引導先以「還沒載完」文案顯示，不誤稱完整卡池可用；
 // 狀態變更時即時更新已顯示的離線引導列與安裝卡說明。
 let offlinePoolComplete = null;
+let offlinePoolCount = 0; // 批次63：已載入張數（離線顯示）
+let offlinePoolTotal = 0;
 export function getOfflinePoolComplete() { return offlinePoolComplete; }
+export function getOfflinePoolStatus() {
+  return { complete: offlinePoolComplete, count: offlinePoolCount, total: offlinePoolTotal };
+}
+export function setOfflinePoolStatus(_opts = {}) {
+  const { complete = false, count = 0, total = 0 } = _opts || {};
+  const safe = (v) => (Number.isFinite(Number(v)) && Number(v) > 0 ? Math.floor(Number(v)) : 0);
+  if (safe(count)) offlinePoolCount = safe(count);
+  if (safe(total)) offlinePoolTotal = safe(total);
+  return setOfflinePoolComplete(complete);
+}
 export function setOfflinePoolComplete(complete) {
   offlinePoolComplete = complete === true;
   if (typeof document === 'undefined') return offlinePoolComplete;
@@ -31,14 +43,14 @@ export function setOfflinePoolComplete(complete) {
         && window.matchMedia('(display-mode: standalone)').matches,
       navigatorStandalone: window.navigator?.standalone === true,
     }),
-    poolComplete: offlinePoolComplete,
+    poolComplete: offlinePoolComplete, poolCount: offlinePoolCount, poolTotal: offlinePoolTotal,
   });
   // 安裝卡說明只在離線時受卡池狀態影響（online 分支不看 poolComplete），
   // 離線時才覆寫，避免蓋掉 iOS/安裝專屬文案。
   const desc = document.querySelector('#pwa-install-card .pwa-install-desc');
   if (desc && navigator.onLine === false) desc.textContent = offlineGuide({
     online: false,
-    poolComplete: offlinePoolComplete,
+    poolComplete: offlinePoolComplete, poolCount: offlinePoolCount, poolTotal: offlinePoolTotal,
   });
   return offlinePoolComplete;
 }
@@ -249,7 +261,7 @@ function initInstallPrompt() {
     if (state.banner === 'ios') {
       card.innerHTML = `
         <strong>📱 加入主畫面，離線也能打 AI</strong>
-        <p class="pwa-install-desc">${offlineGuide({ online: navigator.onLine !== false, iosSafari: true, poolComplete: offlinePoolComplete === true })}</p>
+        <p class="pwa-install-desc">${offlineGuide({ online: navigator.onLine !== false, iosSafari: true, poolComplete: offlinePoolComplete === true, poolCount: offlinePoolCount, poolTotal: offlinePoolTotal })}</p>
         <ol class="pwa-install-steps">
           <li>點 Safari 下方（或上方）的「分享」按鈕 <span aria-hidden="true">⎋</span></li>
           <li>往下找，點「加入主畫面」</li>
@@ -261,7 +273,7 @@ function initInstallPrompt() {
     } else {
       card.innerHTML = `
         <strong>📱 安裝到主畫面（離線可打 AI）</strong>
-        <p class="pwa-install-desc">${offlineGuide({ online: navigator.onLine !== false, hasPrompt: true, poolComplete: offlinePoolComplete === true })}</p>
+        <p class="pwa-install-desc">${offlineGuide({ online: navigator.onLine !== false, hasPrompt: true, poolComplete: offlinePoolComplete === true, poolCount: offlinePoolCount, poolTotal: offlinePoolTotal })}</p>
         <div class="pwa-install-actions">
           <button type="button" id="pwa-install-btn" class="pwa-install-primary">加入主畫面</button>
           <button type="button" id="pwa-install-dismiss">不要再提醒</button>

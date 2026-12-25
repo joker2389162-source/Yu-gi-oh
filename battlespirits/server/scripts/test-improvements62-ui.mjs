@@ -12,10 +12,10 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 const root = join(__dirname, '../..');
 const read = (f) => readFileSync(join(root, f), 'utf-8');
 let n = 0; const ok = (name) => { n++; console.log('ok -', name); };
-assert.equal(APP_VERSION, 'v64-improvements62');
-assert.match(read('client/sw.js'), /bs-shell-v64/);
+assert.equal(APP_VERSION, 'v65-improvements63');
+assert.match(read('client/sw.js'), /bs-shell-v65/);
 assert.ok(read('client/sw.js').includes("'./js/batch62Ux.js'"), 'SW 預快取 batch62Ux');
-ok('版本號 v64-improvements62＋SW v64');
+ok('版本號 v65-improvements63＋SW v64');
 
 // 1 離線卡池狀態即時傳入
 {
@@ -30,8 +30,8 @@ ok('版本號 v64-improvements62＋SW v64');
   assert.match(pwa, /poolComplete: offlinePoolComplete === true/, '離線引導/安裝卡傳入即時狀態');
   assert.match(pwa, /getElementById\('pwa-offline-guide'\)/, '已顯示引導列即時更新');
   const app = read('client/js/app.js');
-  assert.match(app, /setOfflinePoolComplete\(db\.isComplete\(\)\)/, '精簡包先行傳入未完整');
-  assert.match(app, /onFullPoolLoaded: \(\) => \{\s*setOfflinePoolComplete\(true\)/, '完整卡池載完即時更新');
+  assert.match(app, /setOfflinePoolStatus\(\{ complete: db\.isComplete\(\)/, '精簡包先行傳入未完整'); // 批次63 張數 API
+  assert.match(app, /onFullPoolLoaded: \(fullDb\) => \{\s*setOfflinePoolStatus\(\{ complete: true/, '完整卡池載完即時更新'); // 批次63
   ok('離線卡池狀態即時傳入（未知/未完整/完整＋接線）');
 }
 

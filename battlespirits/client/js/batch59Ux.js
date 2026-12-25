@@ -71,7 +71,8 @@ export function handDragHint() {
 
 // ---- 3 每週任務/通行證體驗 ----
 // 依進度給下一步：最接近完成的任務、離下一獎勵差幾分、剩餘天數提醒。
-export function weeklyPassGuide(progress, { daysLeft = null } = {}) {
+export function weeklyPassGuide(progress, _opts = {}) {
+  const { daysLeft = null } = _opts || {}; // 批次63：第二參數 null 安全
   if (!progress || !Array.isArray(progress.tasks)) return '🗓️ 每週任務載入中…';
   const points = progress.points || 0;
   const max = progress.maxPoints || 100;
