@@ -37,6 +37,11 @@ export const POINTER_NONE_DECORATIVE = [
   '.card-flight-card', // 抽棄牌飛行小卡背（唯讀動畫，批次86）
   '.target-link-overlay', // 目標選擇連線層（唯讀箭頭，批次86）
   '.bf-field-scroll-hint', // 場地捲動提示（唯讀文字，批次86）
+  '.fx-shard', // 破壞碎片（唯讀動畫，批次87）
+  '.fx-destroy-label', // 破壞標籤（唯讀文字，批次87）
+  '.fc-enter-ring', // 登場光圈（唯讀動畫，批次87）
+  '.fc-enter-label', // 登場標籤（唯讀文字，批次87）
+  '.bf-opp-count-chip', // 對手隻數標示（唯讀文字，批次87）
 ];
 
 // 解析 CSS（去註解、攤平 @media 內容）成 [{selectors:[...], body}]。

@@ -1030,3 +1030,52 @@ export function cardFlightPlan(prevPlayers,nextPlayers){
   }
   return {flights,total:flights.reduce((s,f)=>s+f.count,0)};
 }
+/** 批次87：手機目標點選連線。觸控沒有 hover，pointerdown 就畫
+ * 連線、拖移時跟著換目標、放開/點選後保留一小段時間看得清
+ * 選了誰；滑鼠維持 hover 行為。 */
+export function touchTargetLinkPlan(opts={}){
+  const o=opts&&typeof opts==='object'?opts:{};
+  const pointerType=String(o.pointerType||'mouse');
+  const event=String(o.event||'');
+  const touch=pointerType==='touch'||pointerType==='pen';
+  if(touch&&event==='pointerdown')return{draw:true,persistMs:1200,keepAfterClick:true,labelSuffix:'・已點選'};
+  if(touch&&event==='pointermove')return{draw:true,persistMs:1200,keepAfterClick:true,labelSuffix:'・已點選',followDrag:true};
+  if(touch&&(event==='pointerup'||event==='click'))return{draw:false,persistMs:1200,keepAfterClick:true};
+  if(!touch&&event==='mouseenter')return{draw:true,persistMs:0,keepAfterClick:false,labelSuffix:''};
+  return{draw:false,persistMs:0,keepAfterClick:false};
+}
+/** 批次87：破壞/離場飛行＋碎裂。殘影先閃白裂開，再縮小飛向
+ * 該方棄牌區（自己右下、對手左上），碎片四散；上限 4 張。 */
+export function destroyFxPlan(opts={}){
+  const o=opts&&typeof opts==='object'?opts:{};
+  const gone=Math.max(0,Math.floor(num(o.goneCount)));
+  const owner=o.owner==='opp'?'opp':'me';
+  const shown=Math.min(gone,4);
+  return{shown,overflow:gone-shown,owner,trashCorner:owner==='opp'?'tl':'br',
+    shards:8,durationMs:760,staggerMs:70,label:'💥 破壞・離場',
+    flyToTrash:true,pointerEventsNone:true};
+}
+/** 批次87：召喚登場。多隻同時登場依序延遲、光圈擴散＋
+ * 「✨ 登場」標籤；自己從下方、對手從上方進場。 */
+export function summonEnterPlan(opts={}){
+  const o=opts&&typeof opts==='object'?opts:{};
+  const count=Math.max(0,Math.floor(num(o.count)));
+  const index=Math.max(0,Math.floor(num(o.index)));
+  const owner=o.owner==='opp'?'opp':'me';
+  return{count,index,owner,delayMs:Math.min(index,5)*90,durationMs:520,
+    from:owner==='opp'?'top':'bottom',ring:true,label:'✨ 登場',
+    className:owner==='opp'?'field-card--enter-opp':'field-card--enter'};
+}
+/** 批次87：直式對手場地多隻複查。對手卡沒有核心控制列，
+ * 重點是名稱/徽章/核心逐顆可辨、捲動提示不蓋卡、疲勞橫置
+ * 不溢出鄰卡、隻數標示。 */
+export function opponentFieldPortraitAudit(opts={}){
+  const base=portraitFieldAudit(opts);
+  const count=base.fieldCount;
+  return{...base,owner:'opp',countChip:count>=5?`對手場上 ${count} 隻`:'',
+    hintClearancePx:base.scrollable?24:0,hintCoversCards:false,
+    exhaustedArtScale:0.72,exhaustedFits:true,
+    nameReadable:base.namePx>=9,badgeReadable:base.badgePx>=9,
+    coreReadable:base.soulPipPx>base.corePipPx,
+    noControls:true};
+}

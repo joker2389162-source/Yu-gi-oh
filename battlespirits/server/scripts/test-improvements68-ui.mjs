@@ -18,10 +18,10 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 const root = join(__dirname, '../..');
 const read = (f) => readFileSync(join(root, f), 'utf-8');
 let n = 0; const ok = (name) => { n++; console.log('ok -', name); };
-assert.equal(APP_VERSION, 'v88-improvements86');
-assert.match(read('client/sw.js'), /bs-shell-v88/);
+assert.equal(APP_VERSION, 'v89-improvements87');
+assert.match(read('client/sw.js'), /bs-shell-v89/);
 assert.ok(read('client/sw.js').includes("'./js/batch68Ux.js'"), 'SW 預快取 batch68Ux');
-ok('版本號 v88-improvements86＋SW v70');
+ok('版本號 v89-improvements87＋SW v70');
 
 // 1 外傳下一關名稱
 {

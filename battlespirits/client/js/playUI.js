@@ -50,7 +50,7 @@ import { storySideNextLabel, rpsTieText, toastVisible } from './batch68Ux.js'; /
 import { coreExpandKey, openingBoardFlags, openingZoneValue, decisionButtonLabel, turnCountGuide } from './batch69Ux.js'; // 批次69 實測摩擦修復
 import { fieldBadgePlan, fieldTagPlan, coreTrashFold, hasBattleDialog, portraitFieldLayout } from './batch70Ux.js'; // 批次70 標籤碰撞/付掉摺疊/直式場地放大
 import { blockClickAction, FLASH_FIRST_BLOCK_HINT } from './batch72Ux.js'; // 批次72 攔截點擊判定
-import { createEffectToastQueue, lobbyRoomTags, pickQuickFormatDecks, quickDeckStorageKey, quickAiDeckStorageKey, quickDifficultyStorageKey, resolveQuickDifficulty, resetQuickEntrySettings, nextResetConfirm, RESET_CONFIRM_LABEL, RESET_CONFIRM_WINDOW_MS, tournamentFocusRound, corePipPlan, reservePipPlan, coreFlightPlan, coreFlightGeometry, lifeHitPlan, combatLinkPlan, combatLinkGeometry, portraitHandAudit, payFlightPlan, coreSpendFlightPlan, kourinCoreFlightPlan, targetLinkPlan, portraitFieldAudit, cardFlightPlan } from './batch73Ux.js'; // 批次75 toast 佇列/76 大廳標籤/77 選預組/79 雙入口難度/80 一鍵重置/83 賽程定位
+import { createEffectToastQueue, lobbyRoomTags, pickQuickFormatDecks, quickDeckStorageKey, quickAiDeckStorageKey, quickDifficultyStorageKey, resolveQuickDifficulty, resetQuickEntrySettings, nextResetConfirm, RESET_CONFIRM_LABEL, RESET_CONFIRM_WINDOW_MS, tournamentFocusRound, corePipPlan, reservePipPlan, coreFlightPlan, coreFlightGeometry, lifeHitPlan, combatLinkPlan, combatLinkGeometry, portraitHandAudit, payFlightPlan, coreSpendFlightPlan, kourinCoreFlightPlan, targetLinkPlan, portraitFieldAudit, cardFlightPlan, touchTargetLinkPlan, destroyFxPlan, summonEnterPlan, opponentFieldPortraitAudit } from './batch73Ux.js'; // 批次75 toast 佇列/76 大廳標籤/77 選預組/79 雙入口難度/80 一鍵重置/83 賽程定位
 import { openingModeFor, pendingStates, progressSignature, isStuck, renderSafely, stuckContext, attackPhaseGuide, costPreview } from './softLock.js'; // 批次45 防卡死＋46 線上/攻擊導引/費用預覽
 import { loadRank, applyRankResult, rankTierFor, rankResultText, RANK_WIN_POINTS, RANK_LOSS_POINTS } from '../../shared/engine/rank.js';
 import { preloadDeckArt, preloadStateArt } from './cardArtPreload.js';
@@ -508,7 +508,19 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
       if (!rect.width || !rect.height) return null;
       const clone = el.cloneNode(true);
       clone.classList.add('fx-ghost');
+      clone.dataset.owner = el.dataset.owner || 'me';
       clone.querySelectorAll('button').forEach((b) => b.remove());
+      // 批次87：碎片＋破壞標籤，碎裂感不只淡出
+      const plan = destroyFxPlan({ goneCount: goneUids.length, owner: clone.dataset.owner });
+      for (let i = 0; i < plan.shards; i++) {
+        const shard = document.createElement('span');
+        shard.className = 'fx-shard';
+        shard.style.setProperty('--shard-i', String(i));
+        clone.appendChild(shard);
+      }
+      const tag = document.createElement('span');
+      tag.className = 'fx-destroy-label'; tag.textContent = plan.label;
+      clone.appendChild(tag);
       Object.assign(clone.style, {
         left: `${rect.left}px`, top: `${rect.top}px`,
         width: `${rect.width}px`, height: `${rect.height}px`,
@@ -518,10 +530,25 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
   }
 
   function spawnGhosts(ghosts) {
-    for (const g of ghosts) {
+    // 批次87：閃白裂開後縮小飛向該方棄牌區（自己右下/對手左上）
+    ghosts.forEach((g, i) => {
       document.body.appendChild(g);
-      setTimeout(() => g.remove(), 620);
-    }
+      const plan = destroyFxPlan({ goneCount: ghosts.length, owner: g.dataset.owner });
+      const trashEl = root.querySelector(plan.trashCorner === 'tl'
+        ? '.bf-corner--tl .bf-trash' : '.bf-corner--br .bf-trash');
+      const r = g.getBoundingClientRect();
+      const tr = trashEl?.getBoundingClientRect?.();
+      const dx = tr ? (tr.left + tr.width / 2) - (r.left + r.width / 2) : 0;
+      const dy = tr ? (tr.top + tr.height / 2) - (r.top + r.height / 2) : 18;
+      try {
+        g.animate([
+          { transform: 'translate(0,0) scale(1.05)', opacity: 1, filter: 'brightness(2.2) saturate(.4)' },
+          { transform: 'translate(0,2px) scale(1) rotate(-1deg)', opacity: 1, filter: 'brightness(1.1) grayscale(.5)', offset: 0.32 },
+          { transform: `translate(${dx}px,${dy}px) scale(.32) rotate(${plan.owner === 'opp' ? -8 : 8}deg)`, opacity: 0.15, filter: 'grayscale(1)' },
+        ], { duration: plan.durationMs, delay: i * plan.staggerMs, easing: 'cubic-bezier(.3,.7,.4,1)', fill: 'backwards' });
+      } catch { /* WAAPI 不可用時 CSS 殘影動畫仍在 */ }
+      setTimeout(() => g.remove(), plan.durationMs + i * plan.staggerMs + 120);
+    });
   }
 
   // 批次84：render 後播核心飛行＋落點脈衝。動畫關閉/減少動態
@@ -788,7 +815,8 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
   }
   // 批次86：目標選擇連線——候選目標高亮，hover/聚焦某一隻時
   // 從效果來源（場上卡/手牌/選擇面板）畫弧線到該目標。
-  function drawTargetLink(targetUid) {
+  let targetLinkKeepUntil = 0;
+  function drawTargetLink(targetUid, labelSuffix = '') {
     try {
       document.querySelector('.target-link-overlay')?.remove();
       if (!targetUid) return;
@@ -813,12 +841,17 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
           markerWidth="7" markerHeight="7" orient="auto-start-reverse">
           <path d="M0 0L10 5L0 10z" class="target-arrow-head" /></marker></defs>
         <path class="target-link-path" d="${geo.path}" marker-end="url(#target-arrow)" /></svg>
-        <span class="target-link-label" style="left:${Math.round(geo.mid.x)}px;top:${Math.round(geo.mid.y)}px">${escHtml(bf?.dataset.targetLinkLabel || '🎯 目標')}</span>`;
+        <span class="target-link-label" style="left:${Math.round(geo.mid.x)}px;top:${Math.round(geo.mid.y)}px">${escHtml((bf?.dataset.targetLinkLabel || '🎯 目標') + labelSuffix)}</span>`;
       document.body.appendChild(overlay);
       toEl.classList.add('field-card--target-hover');
     } catch { /* 目標連線失敗不影響選擇 */ }
   }
-  function clearTargetLink() {
+  function clearTargetLink(force = false) {
+    // 批次87：觸控點選後連線保留一小段時間（無 hover 也看得到選了誰）
+    if (!force && Date.now() < targetLinkKeepUntil) {
+      setTimeout(() => clearTargetLink(true), targetLinkKeepUntil - Date.now() + 30);
+      return;
+    }
     document.querySelector('.target-link-overlay')?.remove();
     root.querySelectorAll('.field-card--target-hover')
       .forEach((el) => el.classList.remove('field-card--target-hover'));
@@ -4477,13 +4510,17 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
         && state.activePlayerIndex !== ctx.viewer
         && state.pendingAttack.flashPhase === 'preBlock'
         && isCombatType(c) && !c.exhausted;
+      // 批次87 登場動畫 class：field-card--enter（自己）/field-card--enter-opp（對手）
+      const enterPlan = enterUids.has(c.uid)
+        ? summonEnterPlan({ count: enterUids.size, index: [...enterUids].indexOf(c.uid), owner }) : null;
       const fxClass = [
-        enterUids.has(c.uid) ? 'field-card--enter' : '',
+        enterPlan ? enterPlan.className : '',
         fx?.attackerUid === c.uid ? (owner === 'me' ? 'field-card--attack-up' : 'field-card--attack-down') : '',
         fx?.blockerUid === c.uid ? 'field-card--block' : '',
       ].filter(Boolean).join(' ');
-      return `<div class="field-card${selectable ? ' field-card--selectable' : ''}${targetCandidateUids.has(c.uid) ? ' field-card--target-candidate' : ''}${chosen ? ' field-card--chosen' : ''}${canAttack ? ' field-card--can-attack' : ''}${canBlock ? ' field-card--can-block' : ''}${canBlockSoon ? ' field-card--can-block-soon' : ''}${c.exhausted ? ' field-card--exhausted' : ''}${fxClass ? ' ' + fxClass : ''}" data-uid="${c.uid}" data-owner="${owner}" data-card-id="${card.id}" title="點一下放大看效果" tabindex="0" role="button" aria-label="${escHtml(fieldCardAriaLabel(card, c, { owner, canAttack, canBlock }))}">
+      return `<div class="field-card${selectable ? ' field-card--selectable' : ''}${targetCandidateUids.has(c.uid) ? ' field-card--target-candidate' : ''}${chosen ? ' field-card--chosen' : ''}${canAttack ? ' field-card--can-attack' : ''}${canBlock ? ' field-card--can-block' : ''}${canBlockSoon ? ' field-card--can-block-soon' : ''}${c.exhausted ? ' field-card--exhausted' : ''}${fxClass ? ' ' + fxClass : ''}" data-uid="${c.uid}" data-owner="${owner}" data-card-id="${card.id}"${enterPlan ? ` style="animation-delay:${enterPlan.delayMs}ms"` : ''} title="點一下放大看效果" tabindex="0" role="button" aria-label="${escHtml(fieldCardAriaLabel(card, c, { owner, canAttack, canBlock }))}">
         ${cardArtHtml(card, { small: true, eager: true })}
+        ${enterPlan ? `<span class="fc-enter-ring" aria-hidden="true"></span><span class="fc-enter-label" role="status">${escHtml(enterPlan.label)}</span>` : ''}
         <div class="fc-name">${escHtml(card.nameZh || card.name)}</div>
         ${colorBadgesHtml(card.colors)}
         <div class="fc-badges">${fieldBadgePlan({ ...fieldBadgeText(card, c), exhausted: !!c.exhausted, standby: !!c.standby, soulCore: !!c.soulCore, shinKaihou: /\[Lv2\]《真界放》/.test(card.text || '') && (c.soulCore || (c.cores || []).length >= (card.bpLevels?.find((l) => l.lv === 2)?.cores || 99)) }).map((b) => `<span class="fc-badge fc-badge--${b.kind}${b.kind === 'soul' ? ' fc-soul-core' : b.kind === 'shin' ? ' fc-shin-kaihou' : b.kind === 'standby' ? ' fc-standby' : b.kind === 'bp' ? ' fc-bp' : b.kind === 'cores' ? ' fc-cores' : ''}" title="${escHtml(b.title)}">${escHtml(b.text)}</span>`).join('')}</div>
@@ -4724,7 +4761,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
         <div class="sr-only" role="status" aria-live="polite" aria-atomic="true">${escHtml(boardAriaSummary(state, { viewer: ctx.viewer, prompt, stepLabel: STEP_PLAIN_LABELS[state.step] || STEP_LABELS[state.step] || '' }))}</div>
         <div class="bf-field" aria-label="戰場">
           <div class="bf-emblem" aria-hidden="true">BS</div>
-          ${(() => { const vw = typeof window !== 'undefined' ? window.innerWidth : 390; const vh = typeof window !== 'undefined' ? window.innerHeight : 844; const lo = measuredCoreLayout({ count: opp.field.length, viewportW: vw, viewportH: vh }); const lm = measuredCoreLayout({ count: me.field.length, viewportW: vw, viewportH: vh }); const fo = portraitFieldAudit({ width: vw, height: vh, fieldCount: opp.field.length }); const fm = portraitFieldAudit({ width: vw, height: vh, fieldCount: me.field.length }); return `<div class="bf-half bf-half--opp"><div class="field ${lo.className}${fo.scrollable ? ' field--scrollable' : ''}" data-field-count="${opp.field.length}" data-card-width="${lo.cardWidthPx}" style="--fc-controls-w:${lo.controlsWidthPx}px;--fc-reserve-bottom:${lo.reserveBottomPx}px;--fc-fit-w:${fo.cardW}px;--fc-gap:${fo.gap}px">${renderField(opp, 'opp')}</div>${fo.scrollHint ? `<div class="bf-field-scroll-hint" role="status">${escHtml(fo.scrollHint)}</div>` : ''}</div>
+          ${(() => { const vw = typeof window !== 'undefined' ? window.innerWidth : 390; const vh = typeof window !== 'undefined' ? window.innerHeight : 844; const lo = measuredCoreLayout({ count: opp.field.length, viewportW: vw, viewportH: vh }); const lm = measuredCoreLayout({ count: me.field.length, viewportW: vw, viewportH: vh }); const fo = opponentFieldPortraitAudit({ width: vw, height: vh, fieldCount: opp.field.length }); const fm = portraitFieldAudit({ width: vw, height: vh, fieldCount: me.field.length }); return `<div class="bf-half bf-half--opp"><div class="field ${lo.className}${fo.scrollable ? ' field--scrollable' : ''}" data-field-count="${opp.field.length}" data-card-width="${lo.cardWidthPx}" style="--fc-controls-w:${lo.controlsWidthPx}px;--fc-reserve-bottom:${lo.reserveBottomPx}px;--fc-fit-w:${fo.cardW}px;--fc-gap:${fo.gap}px">${renderField(opp, 'opp')}</div>${fo.scrollHint ? `<div class="bf-field-scroll-hint" role="status">${escHtml(fo.scrollHint)}</div>` : fo.countChip ? `<div class="bf-opp-count-chip" role="status">${escHtml(fo.countChip)}</div>` : ''}</div>
           <div class="bf-half bf-half--me"><div class="field ${lm.className}${fm.scrollable ? ' field--scrollable' : ''}" data-field-count="${me.field.length}" data-card-width="${lm.cardWidthPx}" style="--fc-controls-w:${lm.controlsWidthPx}px;--fc-reserve-bottom:${lm.reserveBottomPx}px;--fc-fit-w:${fm.cardW}px;--fc-gap:${fm.gap}px">${renderField(me, 'me')}</div>${fm.scrollHint ? `<div class="bf-field-scroll-hint" role="status">${escHtml(fm.scrollHint)}</div>` : ''}</div>`; })()}
         </div>
 
@@ -5295,15 +5332,44 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
       if (btn.dataset.targetUid) {
         btn.addEventListener('mouseenter', () => drawTargetLink(btn.dataset.targetUid));
         btn.addEventListener('focus', () => drawTargetLink(btn.dataset.targetUid));
-        btn.addEventListener('mouseleave', clearTargetLink);
-        btn.addEventListener('blur', clearTargetLink);
+        btn.addEventListener('mouseleave', () => clearTargetLink());
+        btn.addEventListener('blur', () => clearTargetLink());
+        // 批次87：手機無 hover——按下就畫連線並保留，拖移跟著換
+        btn.addEventListener('pointerdown', (e) => {
+          const plan = touchTargetLinkPlan({ pointerType: e.pointerType, event: 'pointerdown' });
+          if (plan.draw) { targetLinkKeepUntil = Date.now() + plan.persistMs;
+            drawTargetLink(btn.dataset.targetUid, plan.labelSuffix); }
+        });
       }
     });
     root.querySelectorAll('.field-card--target-candidate, .field-card--selectable').forEach((el) => {
       el.addEventListener('mouseenter', () => drawTargetLink(el.dataset.uid));
       el.addEventListener('focus', () => drawTargetLink(el.dataset.uid));
-      el.addEventListener('mouseleave', clearTargetLink);
-      el.addEventListener('blur', clearTargetLink);
+      el.addEventListener('mouseleave', () => clearTargetLink());
+      el.addEventListener('blur', () => clearTargetLink());
+      // 批次87：觸控按下即連線（不靠 hover），按住拖到另一隻
+      // 候選上連線跟著換，放開後保留 1.2 秒看清選了誰。
+      el.addEventListener('pointerdown', (e) => {
+        const plan = touchTargetLinkPlan({ pointerType: e.pointerType, event: 'pointerdown' });
+        if (!plan.draw) return;
+        targetLinkKeepUntil = Date.now() + plan.persistMs;
+        drawTargetLink(el.dataset.uid, plan.labelSuffix);
+        const move = (ev) => {
+          const hit = document.elementFromPoint(ev.clientX, ev.clientY)
+            ?.closest?.('.field-card--target-candidate, .field-card--selectable');
+          if (hit?.dataset.uid) {
+            targetLinkKeepUntil = Date.now() + plan.persistMs;
+            drawTargetLink(hit.dataset.uid, plan.labelSuffix);
+          }
+        };
+        const up = () => {
+          window.removeEventListener('pointermove', move);
+          window.removeEventListener('pointerup', up);
+          setTimeout(() => clearTargetLink(true), plan.persistMs);
+        };
+        window.addEventListener('pointermove', move);
+        window.addEventListener('pointerup', up);
+      });
     });
     root.querySelector('#skip-effect-btn')?.addEventListener('click', cb.onSkipEffect);
     // 批次29：optional 發動/不發動（search/chooseEffect/target 共用上方按鈕）。
