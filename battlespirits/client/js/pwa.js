@@ -12,8 +12,9 @@
 // - 引導卡可關閉並記住（localStorage），之後不再自動彈；頂欄按鈕保留
 //   作為低調入口（使用者主動點才再顯示/觸發），不每次打擾。
 import { offlineGuide } from './batch61Ux.js'; // 批次61 離線/PWA 引導
+import { updateAction, AUTO_UPDATE_KEY } from './batch71Ux.js'; // 批次71 快取更新決策
 
-export const APP_VERSION = 'v72-improvements70';
+export const APP_VERSION = 'v73-improvements71';
 
 // 批次62：完整卡池即時狀態（app.js 載入後傳入）。null＝尚未得知，
 // 離線引導先以「還沒載完」文案顯示，不誤稱完整卡池可用；
@@ -59,7 +60,7 @@ export function setOfflinePoolComplete(complete) {
 // 快取、檢查間隔 30 分鐘太久。改 updateViaCache:'none'＋5 分鐘檢查
 // ＋回前景/focus/online 立即查＋主動抓伺服器 pwa.js 版本號比對，
 // 伺服器較新就顯示明顯橫幅（不在對局中自動更新）。
-export const UPDATE_CHECK_MS = 5 * 60 * 1000;
+export const UPDATE_CHECK_MS = 2 * 60 * 1000; // 批次71：2 分鐘（原5）
 export function parseAppVersion(text) {
   const m = String(text || '').match(/v(\d+)-improvements(\d+)/);
   return m ? { shell: Number(m[1]), batch: Number(m[2]), label: m[0] } : null;
@@ -192,11 +193,19 @@ export function initPwa() {
         if (!res.ok) return;
         const remote = parseAppVersion(await res.text());
         if (remote && isNewerVersion(remote)) {
-          if (shouldAutoApplyUpdate({ inBattle: inBattle(), hasWaiting: true }) && reg.waiting) {
-            reg.waiting.postMessage({ type: 'SKIP_WAITING' });
-          } else {
-            promptUpdate(reg.waiting, remote.label);
-          }
+          // 批次71：對局外不等 SW waiting/使用者點擊，直接自動重載
+          // （JS/CSS 已改 no-cache+ETag，重載必拿新版）；同版本只試一次。
+          let tried = '';
+          try { tried = sessionStorage.getItem(AUTO_UPDATE_KEY) || ''; } catch { /* 隱私模式 */ }
+          const act = updateAction({
+            remoteNewer: true, inBattle: inBattle(),
+            hasWaiting: !!reg.waiting, alreadyTried: tried === remote.label,
+          });
+          if (act === 'skip-waiting') reg.waiting.postMessage({ type: 'SKIP_WAITING' });
+          else if (act === 'auto-reload') {
+            try { sessionStorage.setItem(AUTO_UPDATE_KEY, remote.label); } catch { /* 同上 */ }
+            location.reload();
+          } else promptUpdate(reg.waiting, remote.label);
         }
       } catch { /* 離線：下次再查 */ }
     };

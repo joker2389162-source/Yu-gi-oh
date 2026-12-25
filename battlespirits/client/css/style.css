@@ -2608,3 +2608,37 @@ body.in-battle .home-quick { display: none; }
   }
   .battlefield--portrait .bf-core-trash-fold { font-size: 9px; padding: 1px 4px; }
 }
+
+/* 批次71：360 小螢幕直式資訊條不截斷（縮字體/間距/水晶，數字完整） */
+@media (orientation: portrait) and (max-width: 380px) {
+  .battlefield--portrait .bf-zone { padding: 2px 3px; gap: 2px; font-size: 10px; }
+  .battlefield--portrait .bf-label { font-size: 9px; }
+  .battlefield--portrait .bf-zone strong { font-size: 12px; }
+  .battlefield--portrait .bf-core-crystal { width: 17px; height: 16px; }
+  .battlefield--portrait .bf-core-crystal strong { font-size: 11px; }
+  .battlefield--portrait .bf-soul-core { width: 14px; height: 14px; }
+  .battlefield--portrait .bf-log-btn { flex: 0 0 44px; font-size: 11px; }
+  .battlefield--portrait .bf-core-trash-fold { font-size: 8px; padding: 1px 3px; }
+  .battlefield--portrait .bf-corner { gap: 3px; }
+  .battlefield--portrait .bf-corner--bl { width: calc(49% - 8px); }
+  .battlefield--portrait .bf-corner--br { width: calc(49% - 8px); }
+}
+/* 批次71：場地放大/縮小切換平滑（top 與卡寬 transition，不跳動） */
+.battlefield--portrait .bf-field { transition: top .35s ease; }
+.battlefield--portrait .field-card { transition: width .35s ease; }
+@media (prefers-reduced-motion: reduce) {
+  .battlefield--portrait .bf-field, .battlefield--portrait .field-card { transition: none; }
+}
+/* 批次71：首頁直式導覽列不切掉——可橫捲＋右側漸層提示還有分頁、
+   頂欄小螢幕換行不擠爆（音效控制縮小；759px 避開尾端稽核） */
+@media (max-width: 759px) {
+  .tabs {
+    -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
+    mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
+    padding-right: 28px;
+  }
+  .topbar { flex-wrap: wrap; }
+  .sound-controls input[type="range"] { width: 56px; }
+  .brand { flex: 1 1 auto; min-width: 0; }
+  .brand h1 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+}

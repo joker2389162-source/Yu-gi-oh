@@ -1284,7 +1284,9 @@ function serveStatic(req, res) {
     'Content-Type': MIME[ext] || 'application/octet-stream',
     ETag: etag,
     // HTML 與 service worker 不快取，確保新版即時生效；其餘短快取
-    'Cache-Control': (ext === '.html' || filePath.endsWith('sw.js'))
+    // 批次71：JS/CSS 改 no-cache（ETag 304 驗證、未改版不傳內容）；
+    // 原 max-age=3600 讓手機最長 1 小時吃舊版程式碼不更新。
+    'Cache-Control': (ext === '.html' || ext === '.js' || ext === '.css' || filePath.endsWith('sw.js'))
       ? 'no-cache'
       : ext === '.png' || ext === '.webp' ? 'public, max-age=604800' : 'public, max-age=3600',
   };

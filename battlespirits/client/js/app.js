@@ -181,6 +181,9 @@ const tabPanels = document.querySelectorAll('.tab-panel');
 
 function switchTab(name) {
   tabButtons.forEach((b) => b.classList.toggle('active', b.dataset.tab === name));
+  // 批次71：直式導覽列可橫捲，active 分頁自動捲入可視範圍（不切掉）
+  document.querySelector('.tab-btn.active')
+    ?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' });
   tabPanels.forEach((p) => p.classList.toggle('active', p.id === `tab-${name}`));
   // BGM 場景切換（批次24）：對戰頁 battle 曲、其餘 lobby 曲；
   // BGM 未開啟時只記場景偏好，不會自己出聲。
