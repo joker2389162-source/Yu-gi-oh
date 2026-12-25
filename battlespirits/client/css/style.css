@@ -4384,3 +4384,17 @@ body.in-battle .pwa-banner-btn { display: none; }
 .battlefield--portrait .bf-flash-toggle{bottom:calc(268px + env(safe-area-inset-bottom));font-size:11px;padding:6px 9px}
 .bf-next--guard{background:linear-gradient(180deg,#ff9a3d,#e65100)!important;color:#fff!important}
 @media (prefers-reduced-motion: reduce){.bf-flash-toggle{transition:none}}
+
+/* 批次103 持續打磨：區域警示分級（只改邊框/數字色不改盒尺寸）、
+   手牌可打徽章（貼卡角）、決策節奏小字（燈號同列不新增浮層）。
+   直式縮小不擠中央。 */
+.bf-zone--warn{border-color:rgba(255,183,77,.85)!important}
+.bf-zone--warn strong{color:#ffb74d}
+.bf-zone--alert{border-color:rgba(255,107,107,.95)!important;outline:1px solid rgba(255,107,107,.55);outline-offset:-2px}
+.bf-zone--alert strong{color:#ff8a80}
+.hc-playable-badge{position:absolute;top:4px;right:4px;z-index:3;font-size:10px;font-weight:800;line-height:1;padding:3px 6px;border-radius:999px;background:rgba(18,58,32,.88);color:#a7f3c0;border:1px solid rgba(76,175,125,.8);pointer-events:none}
+.decision-pace{display:inline-block;font-size:11px;font-weight:700;margin:0 0 4px 6px;color:#bfe0ff;vertical-align:middle}
+.decision-pace--slow{color:#ffd76a}
+.decision-pace--very-slow{color:#ff9a3d}
+.battlefield--portrait .hc-playable-badge{font-size:9px;padding:2px 5px;top:3px;right:3px}
+.battlefield--portrait .decision-pace{font-size:10px;margin:0 0 2px 4px}

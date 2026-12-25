@@ -2005,3 +2005,56 @@ export function portraitFieldSlimPlan102(opts={}){
     chipInZoneBox:true,noNewOverlay:true,
     flashChipMinTouchPx:44};
 }
+
+/** 批次103 持續打磨（場地可讀性/決策節奏/直式不擠，素材自製）：
+ * 1) 區域警示分級：儲備 0、牌庫 ≤5、生命 ≤2 一眼看出危險，
+ *    只加邊框/數字色與 aria 後綴，不新增浮層、不改盒尺寸。 */
+export function zoneAlertPlan103(opts={}){
+  const o=opts&&typeof opts==='object'?opts:{};
+  const value=Math.max(0,Number(o.value)||0);
+  if(o.opening)return {level:'none',className:'',label:''};
+  let level='none',label='';
+  if(o.kind==='reserve'&&value===0){level='alert';label='可用核心用完';}
+  else if(o.kind==='reserve'&&value===1){level='warn';label='可用核心只剩 1 顆';}
+  else if(o.kind==='deck'&&value===0){level='alert';label='牌庫已空';}
+  else if(o.kind==='deck'&&value<=5){level='warn';label=`牌庫只剩 ${value} 張`;}
+  else if(o.kind==='life'&&value<=1){level='alert';label='生命只剩 1 點';}
+  else if(o.kind==='life'&&value===2){level='warn';label='生命只剩 2 點';}
+  return {level,label,
+    className:level==='none'?'':`bf-zone--${level}`,
+    ariaSuffix:label?`，注意：${label}`:''};
+}
+/** 2) 手牌可打徽章（學 MD 可發動卡亮起＋標示）：主要步驟顯示
+ *    「可打」、Flash 時機顯示「Flash」，觀戰/不可打不顯示；
+ *    徽章貼卡角不新增列，直式縮小。 */
+export function handPlayableBadgePlan103(opts={}){
+  const o=opts&&typeof opts==='object'?opts:{};
+  const show=!!o.playable&&!o.spectator&&!!(o.isMyTurnMain||o.isFlashPriority);
+  return {show,
+    text:show?(o.isFlashPriority&&!o.isMyTurnMain?'⚡Flash':'✨可打'):'',
+    className:'hc-playable-badge'};
+}
+/** 3) 決策節奏標籤：等待條旁小字分級（思考中→想久了），
+ *    只在自己決策顯示，讓玩家知道節奏、不催促不判負。 */
+export function decisionPaceLabelPlan103(opts={}){
+  const o=opts&&typeof opts==='object'?opts:{};
+  if(!o.mine||o.spectator)return {show:false,text:'',level:'none',className:''};
+  const sec=Math.max(0,(Number(o.elapsedMs)||0)/1000);
+  const level=sec<10?'calm':sec<30?'thinking':sec<60?'slow':'very-slow';
+  const text=sec<10?'思考中':sec<30?'慢慢想':sec<60?'想久了':'超過 1 分鐘';
+  return {show:true,text,level,
+    className:`decision-pace decision-pace--${level}`};
+}
+/** 4) 直式可讀性幾何守門（稽核非實測）：警示/徽章/節奏標籤
+ *    都貼既有元素不新增浮層，中央寬度與觸控下限守門。 */
+export function portraitReadabilityAudit103(opts={}){
+  const o=opts&&typeof opts==='object'?opts:{};
+  const width=num(o.width)||390,height=num(o.height)||844;
+  const portrait=height>width;
+  const railPx=portrait?64:96;
+  const centerPx=width-railPx*2-16;
+  return {width,height,portrait,railPx,centerPx,
+    centerReadable:centerPx>=220,
+    noNewOverlay:true,badgeInCard:true,alertInZoneBox:true,
+    paceLabelInline:true,minTouchPx:44};
+}
