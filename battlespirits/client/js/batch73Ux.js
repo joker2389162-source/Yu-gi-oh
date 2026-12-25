@@ -609,3 +609,121 @@ export function leaderboardNarrowAudit(opts={}){
     noHorizontalOverflow:noteW>=40&&innerW<=contentW,
     tappable:seasonColW>=140};
 }
+
+/** 批次83：直式同步/雲端存檔稽核（牌組同步＋帳號同步共用
+ * .deck-sync）。原按鈕 42px、勾選列 32px/勾選框 18px 低於觸控
+ * 標準；直式改同步碼輸入全寬 52/16px、上傳/下載兩等分 52、
+ * 產生鈕與顯示勾選同列、勾選列 48＋勾選框 24、警告/狀態
+ * 13px 換行不截斷。 */
+export function syncPortraitAudit(opts={}){
+  const o=opts&&typeof opts==='object'?opts:{};
+  const width=num(o.width)||390,height=num(o.height)||844;
+  const contentW=width-20; // tab-panel padding
+  const halfBtnW=(contentW-8)/2;
+  return {width,height,contentW,inputH:52,inputFontPx:16,
+    actionBtnH:52,halfBtnW,checkRowH:48,checkboxPx:24,
+    warnFontPx:13,statusFontPx:13,wraps:true,
+    noHorizontalOverflow:halfBtnW*2+8<=contentW+0.01,
+    tappable:halfBtnW>=120,iosNoZoom:true};
+}
+/** 批次83：直式推播/提醒設定稽核。推播列原用通用 .daily-row
+ * 無直式規格（勾選/時間/測試鈕擠一列、時間輸入小於 16px 會
+ * 觸發 iOS 放大）；直式改勾選整列 48＋勾選框 24、時間全寬
+ * 52/16px、測試鈕全寬 52、狀態整列換行。本機提醒列批次80
+ * 已同規格，兩列一致。 */
+export function pushPortraitAudit(opts={}){
+  const o=opts&&typeof opts==='object'?opts:{};
+  const width=num(o.width)||390,height=num(o.height)||844;
+  const contentW=width-24-28; // batch13-panel padding＋push-panel padding
+  return {width,height,contentW,checkRowH:48,checkboxPx:24,
+    timeH:52,timeFontPx:16,testBtnH:52,statusFullRow:true,wraps:true,
+    noHorizontalOverflow:contentW<=width,
+    tappable:contentW>=240,iosNoZoom:true};
+}
+/** 批次83：回放分享代碼一鍵複製回饋。原只改按鈕文字且不還原
+ * （重繪就消失、失敗只跳 alert）；改狀態文案集中管理：複製中
+ * 鎖定、成功顯示字數、剪貼簿不可用顯示手動複製提示、失敗
+ * 顯示再試，REPLAY_COPY_FEEDBACK_MS 後還原閒置文案。 */
+export const REPLAY_COPY_IDLE_LABEL='🔗 複製分享代碼';
+export const REPLAY_COPY_FEEDBACK_MS=3500;
+export function replayCopyFeedback(state,codeLength=0){
+  const len=Math.max(0,Math.floor(num(codeLength)));
+  switch(state){
+    case 'copying': return {label:'⏳ 產生代碼中…',disabled:true,announce:'正在產生重播分享代碼'};
+    case 'copied': return {label:`✅ 已複製（${len} 字）`,disabled:false,
+      announce:`重播分享代碼已複製，共 ${len} 字，整串貼給朋友匯入`};
+    case 'manual': return {label:'📋 代碼已顯示，請整串複製',disabled:false,
+      announce:'剪貼簿不可用，代碼已顯示在對話框，請整串複製'};
+    case 'failed': return {label:'⚠️ 產生失敗，再按一次',disabled:false,
+      announce:'產生分享代碼失敗，請再試一次'};
+    default: return {label:REPLAY_COPY_IDLE_LABEL,disabled:false,announce:''};
+  }
+}
+/** 批次83：錦標賽賽程捲動定位。焦點輪次＝我未打完的場次所在
+ * 輪，否則第一個未打完的輪，全部打完＝最後一輪；無賽程回 -1。
+ * focusKey 讓線上房只在焦點輪次改變時自動捲動（不每次狀態
+ * 更新都把畫面拉走）；本地賽程用定位鈕手動捲。 */
+export function tournamentFocusRound(matches,myId=null){
+  const list=Array.isArray(matches)?matches:[];
+  if(!list.length)return -1;
+  const rounds=[...new Set(list.map((m)=>num(m?.round)))].sort((a,b)=>a-b);
+  if(myId){
+    const mine=list.filter((m)=>!m?.winnerId&&(m.aId===myId||m.bId===myId));
+    if(mine.length)return Math.min(...mine.map((m)=>num(m.round)));
+  }
+  const pending=list.filter((m)=>!m?.winnerId);
+  if(pending.length)return Math.min(...pending.map((m)=>num(m.round)));
+  return rounds[rounds.length-1];
+}
+export function tournamentFocusKey(matches,myId=null,status=''){
+  const round=tournamentFocusRound(matches,myId);
+  return round<0?'':`${status||''}:${round}`;
+}
+export function tournamentScrollAudit(opts={}){
+  const o=opts&&typeof opts==='object'?opts:{};
+  const width=num(o.width)||390,height=num(o.height)||844;
+  const contentW=width-20-24;
+  return {width,height,contentW,locateBtnH:48,locateBtnFullRow:true,
+    scrollMarginTop:72,focusHighlight:true,autoScrollOnRoundChangeOnly:true,
+    noHorizontalOverflow:contentW<=width,tappable:contentW>=240};
+}
+
+/** 批次83 P0（使用者真機回報）：晶核樣式一眼可辨。場上卡/儲備
+ * 逐顆排：一般核心＝藍色寶石、魂核心＝金色大顆排第一；超過
+ * maxVisible 顯示 +n（數字徽章仍在，不用猜）。cores 含魂核心
+ * 那一顆（引擎語意），reserve 含魂核心時同理。 */
+export function corePipPlan(opts={}){
+  const o=opts&&typeof opts==='object'?opts:{};
+  const total=Math.max(0,Math.floor(num(o.cores)));
+  const soul=!!o.soulCore&&total>0;
+  const maxVisible=Math.max(1,Math.floor(num(o.maxVisible))||10);
+  const normal=total-(soul?1:0);
+  const pips=[];
+  if(soul)pips.push('soul');
+  for(let i=0;i<normal&&pips.length<maxVisible;i++)pips.push('core');
+  const overflow=total-pips.length;
+  return {total,soul,normal,pips,overflow,
+    label:soul?`核心 ${total} 顆（金色大顆是魂核心，一般 ${normal} 顆）`
+      :`核心 ${total} 顆（一般核心）`};
+}
+export function reservePipPlan(opts={}){
+  const o=opts&&typeof opts==='object'?opts:{};
+  return corePipPlan({cores:o.reserve,soulCore:!!o.soulInReserve,
+    maxVisible:o.maxVisible||12});
+}
+/** 批次83 P0：場地視覺稽核。直式核心逐顆縮小但仍可辨
+ * （一般 >=10px、魂 >=14px）、儲備逐顆＋數字、生命圖示串＋
+ * 數字、疲勞卡圖旋轉 90 度、回合膠囊醒目。 */
+export function battlefieldCoreVisualAudit(opts={}){
+  const o=opts&&typeof opts==='object'?opts:{};
+  const width=num(o.width)||390,height=num(o.height)||844;
+  const portrait=height>=width;
+  return {width,height,portrait,
+    fieldPipPx:portrait?11:14,fieldSoulPipPx:portrait?15:19,
+    reservePipPx:portrait?10:13,reserveSoulPipPx:portrait?14:18,
+    lifePipPx:portrait?14:20,exhaustedRotateDeg:90,
+    pipsPerCore:true,soulDistinct:true,numbersKept:true,
+    selectableHighlight:true,turnCapsule:true,
+    noHorizontalOverflow:true,
+    distinguishable:(portrait?15:19)>(portrait?11:14)};
+}

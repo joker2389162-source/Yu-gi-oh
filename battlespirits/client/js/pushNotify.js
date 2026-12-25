@@ -239,11 +239,11 @@ export function initPushPanel(root, { serverUrl } = {}) {
         })}</p>
         <p class="daily-desc">伺服器推播：網站關閉也能收到（需授權通知；iOS 請先加入主畫面）。
         免費伺服器休眠時不推播、醒來當天補推；今日挑戰完成後開過網站，伺服器今天就不會再推。</p>
-        <div class="daily-row">
+        <div class="daily-row push-row">
           <label><input type="checkbox" id="push-on" ${settings.enabled ? 'checked' : ''} ${support !== 'supported' ? 'disabled' : ''}> 伺服器推播</label>
           <input type="time" id="push-time" value="${notify.time}" aria-label="推播提醒時間">
           <button id="push-test-btn" type="button" ${settings.enabled ? '' : 'disabled'}>送測試推播</button>
-          <span class="hint-small" id="push-status">${statusText || (support !== 'supported'
+          <span class="hint-small" id="push-status" role="status" aria-live="polite">${statusText || (support !== 'supported'
             ? '此瀏覽器不支援 Web Push，已改用本機通知（網站開啟/回前景才提醒）。'
             : settings.enabled ? '推播已開啟。' : '尚未開啟推播。')}</span>
         </div>

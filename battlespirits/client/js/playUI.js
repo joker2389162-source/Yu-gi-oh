@@ -50,7 +50,7 @@ import { storySideNextLabel, rpsTieText, toastVisible } from './batch68Ux.js'; /
 import { coreExpandKey, openingBoardFlags, openingZoneValue, decisionButtonLabel, turnCountGuide } from './batch69Ux.js'; // 批次69 實測摩擦修復
 import { fieldBadgePlan, fieldTagPlan, coreTrashFold, hasBattleDialog, portraitFieldLayout } from './batch70Ux.js'; // 批次70 標籤碰撞/付掉摺疊/直式場地放大
 import { blockClickAction, FLASH_FIRST_BLOCK_HINT } from './batch72Ux.js'; // 批次72 攔截點擊判定
-import { createEffectToastQueue, lobbyRoomTags, pickQuickFormatDecks, quickDeckStorageKey, quickAiDeckStorageKey, quickDifficultyStorageKey, resolveQuickDifficulty, resetQuickEntrySettings, nextResetConfirm, RESET_CONFIRM_LABEL, RESET_CONFIRM_WINDOW_MS } from './batch73Ux.js'; // 批次75 toast 佇列/76 大廳標籤/77 選預組/79 雙入口難度/80 一鍵重置
+import { createEffectToastQueue, lobbyRoomTags, pickQuickFormatDecks, quickDeckStorageKey, quickAiDeckStorageKey, quickDifficultyStorageKey, resolveQuickDifficulty, resetQuickEntrySettings, nextResetConfirm, RESET_CONFIRM_LABEL, RESET_CONFIRM_WINDOW_MS, tournamentFocusRound, corePipPlan, reservePipPlan } from './batch73Ux.js'; // 批次75 toast 佇列/76 大廳標籤/77 選預組/79 雙入口難度/80 一鍵重置/83 賽程定位
 import { openingModeFor, pendingStates, progressSignature, isStuck, renderSafely, stuckContext, attackPhaseGuide, costPreview } from './softLock.js'; // 批次45 防卡死＋46 線上/攻擊導引/費用預覽
 import { loadRank, applyRankResult, rankTierFor, rankResultText, RANK_WIN_POINTS, RANK_LOSS_POINTS } from '../../shared/engine/rank.js';
 import { preloadDeckArt, preloadStateArt } from './cardArtPreload.js';
@@ -537,10 +537,11 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
         </div>${champLine}`;
     }
     const sum = tournamentSummary(t);
+    const focusRound = tournamentFocusRound(t.matches, 'you');
     const bracket = [0, 1, 2].map((r) => {
       const ms = t.matches.filter((m) => m.round === r);
       if (!ms.length) return '';
-      return `<div class="tourn-round"><b>${ROUND_NAMES[r]}</b>${ms.map((m) => {
+      return `<div class="tourn-round${r === focusRound ? ' tourn-round--focus' : ''}" data-tourn-round="${r}"><b>${ROUND_NAMES[r]}${r === focusRound ? ' 📍目前輪次' : ''}</b>${ms.map((m) => {
         const a = entrantById(t, m.aId); const b = entrantById(t, m.bId);
         const nm = (e) => escHtml(e?.name || '?') + (m.winnerId && m.winnerId === e?.id ? ' ✅' : '');
         return `<div class="tourn-match">${nm(a)} vs ${nm(b)}${m.winnerId ? '' : '（未打）'}</div>`;
@@ -556,6 +557,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
            <button id="tourn-clear-btn" type="button">放棄本屆</button>`;
     return `<div class="tournament-head">🏟️ 錦標賽進行中・${sum.roundName}</div>
       <p class="hint-small tournament-guide">${escHtml(tournamentGuide({ hasTournament: true, champion: t.championId === 'you' ? 'you' : (t.championId ? (sum.championName || '對手') : null), eliminated: sum.eliminated, roundName: sum.roundName, championCount: champs.length }))}</p>${bracket}
+      <button id="tourn-locate-btn" type="button" class="tourn-locate-btn">📍 定位到目前輪次</button>
       <div class="daily-row">${action}</div>${champLine}`;
   }
   function wireTournament() {
@@ -573,6 +575,10 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
       advanceTournament(t);
       renderSetup();
     }));
+    panel.querySelector('#tourn-locate-btn')?.addEventListener('click', () => {
+      panel.querySelector('.tourn-round--focus')
+        ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    });
     panel.querySelector('#tourn-clear-btn')?.addEventListener('click', () => { clearTournament(); renderSetup(); });
     panel.querySelector('#tourn-sim-btn')?.addEventListener('click', () => {
       const t = loadTournament(); if (t) advanceTournament(t); renderSetup();
@@ -4016,7 +4022,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
           <h3>◆ 選擇付費來源</h3>
           <p>${escHtml(breakdown.text)}（已選 ${pickedTotal}/${need}）。點 +/- 指定每張卡出幾顆（保留最低 Lv 核心）。</p>
           ${sources.map((x, j) => `<div class="pay-source-row">
-            <span class="pay-source-name">${escHtml(safeCard(db,x.c.cardId).nameZh || safeCard(db,x.c.cardId).name)}（可付 ${x.excess}）</span>
+            <span class="pay-source-name">${escHtml(safeCard(db,x.c.cardId).nameZh || safeCard(db,x.c.cardId).name)}（可付 ${x.excess}）<span class="pay-source-pips" role="img" aria-label="已選 ${x.picked} 顆，共可付 ${x.excess} 顆">${Array.from({ length: x.excess }, (_, i) => `<span class="core-pip core-pip--core${i < x.picked ? ' core-pip--picked' : ''}"></span>`).join('')}</span></span>
             <button type="button" class="pay-source-btn" data-j="${j}" data-d="-1" ${x.picked <= 0 ? 'disabled' : ''} aria-label="減少">−</button>
             <span class="pay-source-count">${x.picked}</span>
             <button type="button" class="pay-source-btn" data-j="${j}" data-d="1" ${x.picked >= x.excess || pickedTotal >= need ? 'disabled' : ''} aria-label="增加">＋</button>
@@ -4103,6 +4109,11 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
         + (attackerInst.bravedWith || []).reduce((n, b) => n + (safeCard(db,b.cardId).symbolCount || 0), 0)
       : 1;
 
+    // 批次83 P0：晶核逐顆顯示（藍寶石一般核＋金色大顆魂核），
+    // 核心移動/可選時高亮，不用猜放了幾顆、哪顆是魂核。
+    const corePipsHtml = (plan, selectable) => plan.total
+      ? `<div class="fc-core-pips${selectable ? ' fc-core-pips--selectable' : ''}" role="img" aria-label="${escHtml(plan.label)}" title="${escHtml(plan.label)}">${plan.pips.map((t) => `<span class="core-pip core-pip--${t}"></span>`).join('')}${plan.overflow ? `<span class="core-pip-overflow">+${plan.overflow}</span>` : ''}</div>`
+      : '';
     const renderField = (p, owner) => p.field.map((c) => {
       const card = safeCard(db,c.cardId);
       const selectable = owner === 'me' && sel && ['kourin', 'ultimate', 'directBrave', 'combine', 'soulKourin', 'coreMove'].includes(sel.type) && sel.sourceUid !== c.uid;
@@ -4125,6 +4136,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
         <div class="fc-name">${escHtml(card.nameZh || card.name)}</div>
         ${colorBadgesHtml(card.colors)}
         <div class="fc-badges">${fieldBadgePlan({ ...fieldBadgeText(card, c), exhausted: !!c.exhausted, standby: !!c.standby, soulCore: !!c.soulCore, shinKaihou: /\[Lv2\]《真界放》/.test(card.text || '') && (c.soulCore || (c.cores || []).length >= (card.bpLevels?.find((l) => l.lv === 2)?.cores || 99)) }).map((b) => `<span class="fc-badge fc-badge--${b.kind}${b.kind === 'soul' ? ' fc-soul-core' : b.kind === 'shin' ? ' fc-shin-kaihou' : b.kind === 'standby' ? ' fc-standby' : b.kind === 'bp' ? ' fc-bp' : b.kind === 'cores' ? ' fc-cores' : ''}" title="${escHtml(b.title)}">${escHtml(b.text)}</span>`).join('')}</div>
+        ${corePipsHtml(corePipPlan({ cores: (c.cores || []).length, soulCore: !!c.soulCore }), owner === 'me' && (ctx.canMoveCore || selectable))}
         ${owner === 'me' && ctx.canMoveCore && !sel ? (() => {
           const cores = (c.cores || []).length;
           const minus = coreMovePreview(card, cores, -1, { soulCore: !!c.soulCore });
@@ -4138,13 +4150,13 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
             <button type="button" class="core-collapse-btn" data-uid="${c.uid}" aria-expanded="true" title="收合核心移動">▾</button>
             <button type="button" class="core-minus-btn" data-uid="${c.uid}" data-vanish="${minus.willVanish ? '1' : ''}" ${cores < 1 ? 'disabled' : ''} aria-label="移1顆核心回儲備（變 Lv${minus.level}${minus.bp != null ? ` BP${minus.bp}` : ''}）" title="移1顆回儲備 → Lv${minus.level}${minus.bp != null ? ` BP${minus.bp}` : ''}${minus.willVanish ? '（會消滅！）' : ''}">−</button>
             <span class="fc-core-count">◆${cores}</span>
-            <button type="button" class="core-plus-btn" data-uid="${c.uid}" ${(me.reserve - ((me.soulCoreLocation || 'reserve') === 'reserve' ? 1 : 0)) < 1 ? 'disabled' : ''} aria-label="從儲備放1顆一般核心（變 Lv${plus.level}${plus.bp != null ? ` BP${plus.bp}` : ''}）" title="${(me.reserve - ((me.soulCoreLocation || 'reserve') === 'reserve' ? 1 : 0)) < 1 ? '儲備只剩魂核心：用「🔴＋」把魂核心放上來，或先移回一般核心' : `從儲備放1顆一般核心 → Lv${plus.level}${plus.bp != null ? ` BP${plus.bp}` : ''}`}">＋</button>
+            <button type="button" class="core-plus-btn" data-uid="${c.uid}" ${(me.reserve - ((me.soulCoreLocation || 'reserve') === 'reserve' ? 1 : 0)) < 1 ? 'disabled' : ''} aria-label="從儲備放1顆一般核心（變 Lv${plus.level}${plus.bp != null ? ` BP${plus.bp}` : ''}）" title="${(me.reserve - ((me.soulCoreLocation || 'reserve') === 'reserve' ? 1 : 0)) < 1 ? '儲備只剩魂核心：用「🟡＋」把魂核心放上來，或先移回一般核心' : `從儲備放1顆一般核心 → Lv${plus.level}${plus.bp != null ? ` BP${plus.bp}` : ''}`}">＋</button>
             <button type="button" class="core-move-btn" data-uid="${c.uid}" ${cores < 1 ? 'disabled' : ''} title="搬1顆核心到自己另一張卡">搬→</button>
             ${c.soulCore
               ? `<button type="button" class="soul-swap-btn" data-uid="" title="魂核心與儲備一般核心交換（數量不變）">魂回儲備</button>`
-              : `<button type="button" class="soul-swap-btn" data-uid="${c.uid}" ${cores < 1 || !['reserve'].includes(me.soulCoreLocation || 'reserve') && !me.soulCoreHolderUid ? 'disabled' : ''} title="把魂核心換到這張卡上（與1顆一般核心同時交換，數量不變）">🔴魂放這</button>`}
-            ${!c.soulCore && (me.soulCoreLocation || 'reserve') === 'reserve' ? `<button type="button" class="soul-attach-btn" data-uid="${c.uid}" title="把魂核心放上這張卡（核心數量+1）">🔴＋</button>` : ''}
-            ${c.soulCore ? `<button type="button" class="soul-detach-btn" data-uid="${c.uid}" title="只把魂核心移回儲備（核心數量-1）">🔴−</button>` : ''}
+              : `<button type="button" class="soul-swap-btn" data-uid="${c.uid}" ${cores < 1 || !['reserve'].includes(me.soulCoreLocation || 'reserve') && !me.soulCoreHolderUid ? 'disabled' : ''} title="把魂核心換到這張卡上（與1顆一般核心同時交換，數量不變）">🟡魂放這</button>`}
+            ${!c.soulCore && (me.soulCoreLocation || 'reserve') === 'reserve' ? `<button type="button" class="soul-attach-btn" data-uid="${c.uid}" title="把魂核心放上這張卡（核心數量+1）">🟡＋</button>` : ''}
+            ${c.soulCore ? `<button type="button" class="soul-detach-btn" data-uid="${c.uid}" title="只把魂核心移回儲備（核心數量-1）">🟡−</button>` : ''}
           </div>`;
         })() : ''}
         ${(() => { const tags = fieldTagPlan(c, (c.bravedWith || []).map((b) => ({ name: safeCard(db,b.cardId).nameZh || safeCard(db,b.cardId).name, standby: !!b.standby }))); return tags.length ? `<div class="fc-tags">${tags.map((t) => `<span class="tag tag--${t.kind}" data-slot="${t.slot}" title="${escHtml(t.title)}">${escHtml(t.text)}</span>`).join('')}</div>` : ''; })()}
@@ -4175,7 +4187,8 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
           <span class="bf-core-crystal"><strong>${openingZoneValue(p.reserve, openingFlags)}</strong></span>
           <span class="bf-soul-core${p.soulCoreLocation === 'reserve' ? '' : ' bf-soul-core--used'}" title="${escHtml(soulLabel)}"></span>
         </span>
-        <span class="bf-sub bf-soul-label">🔴 ${escHtml(soulLabel)}</span>
+        ${(() => { const plan = reservePipPlan({ reserve: p.reserve, soulInReserve: p.soulCoreLocation === 'reserve' }); return plan.total ? `<span class="bf-reserve-pips${owner === 'me' && ctx.canMoveCore ? ' fc-core-pips--selectable' : ''}" role="img" aria-label="${escHtml(plan.label)}" title="${escHtml(plan.label)}">${plan.pips.map((t) => `<span class="core-pip core-pip--${t}"></span>`).join('')}${plan.overflow ? `<span class="core-pip-overflow">+${plan.overflow}</span>` : ''}</span>` : ''; })()}
+        <span class="bf-sub bf-soul-label">🟡 ${escHtml(soulLabel)}</span>
         <span class="bf-sub">${p.soulCoreLocation === 'reserve' ? `一般 ${Math.max(0, p.reserve - 1)}＋魂1` : `一般 ${p.reserve}`}・爆發 ${p.burstZoneCount}${coreTrashFold(p, isPortraitViewport(viewportSize())).reserveSuffix}</span>
         <span class="bf-sub">${openingFlags.zoneNote || `計數 ${p.counter || 0}・除外 ${(p.exileZone || []).length}`}</span>
       </div>`;

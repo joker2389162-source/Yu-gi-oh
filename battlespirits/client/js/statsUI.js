@@ -38,6 +38,7 @@ import { recordsToCsv, monthlyReport, monthlyReportSvg, downloadTextFile, record
 import { analyzeReplay, replayAnalysisHtml } from './replayAnalysis.js';
 import { loadStoryProgress, storyClearedCount, storyTitles } from './story.js';
 import { loadOwnedIds } from './collection.js'; // 批次23：個人名片收藏數
+import { replayCopyFeedback, REPLAY_COPY_FEEDBACK_MS } from './batch73Ux.js'; // 批次83 回放複製回饋
 import {
   computeWeeklyProgress, rolloverWeeklyPass, weeklyPassSectionHtml,
   equipWeeklyReward, weeklyBestPoints,
@@ -222,7 +223,7 @@ export function initStatsTab({ db = null } = {}) {
         <div class="replay-head">
           <h4>▶ 重播：${MATCH_MODE_LABELS[openReplay.mode] || ''}・${formatDate(openReplay.finishedAt)}</h4>
           <span class="replay-head-actions">
-            <button id="replay-export-code" type="button" class="replay-btn replay-btn--small">🔗 複製分享代碼</button>
+            <button id="replay-export-code" type="button" class="replay-btn replay-btn--small" aria-live="polite">🔗 複製分享代碼</button>
             <button id="replay-close" type="button" class="replay-btn replay-btn--small">✕ 關閉重播</button>
           </span>
         </div>
@@ -261,21 +262,37 @@ export function initStatsTab({ db = null } = {}) {
     });
     box.querySelector('#replay-export-code').onclick = async (e) => {
       const btn = e.currentTarget;
-      btn.disabled = true;
+      // 批次83：一鍵複製回饋——狀態文案集中管理、成功高亮、
+      // 3.5 秒後還原；剪貼簿不可用與失敗也給明確下一步。
+      const showFeedback = (state, len = 0) => {
+        const fb = replayCopyFeedback(state, len);
+        btn.textContent = fb.label;
+        btn.disabled = fb.disabled;
+        btn.title = fb.announce;
+        btn.classList.toggle('replay-copy--done', state === 'copied');
+        if (state !== 'copying') {
+          setTimeout(() => {
+            if (!btn.isConnected) return; // 已重繪/關閉就不動新節點
+            const idle = replayCopyFeedback('idle');
+            btn.textContent = idle.label;
+            btn.title = '';
+            btn.classList.remove('replay-copy--done');
+          }, REPLAY_COPY_FEEDBACK_MS);
+        }
+      };
+      showFeedback('copying');
       try {
         const code = await encodeReplayCode(openReplay);
         try {
           await navigator.clipboard.writeText(code);
-          btn.textContent = `✅ 已複製（${code.length} 字）`;
+          showFeedback('copied', code.length);
         } catch {
           prompt('複製這串重播分享代碼（很長屬正常，整串貼給朋友匯入）：', code);
-          btn.textContent = '🔗 複製分享代碼';
+          showFeedback('manual', code.length);
         }
       } catch (err) {
         alert('產生分享代碼失敗：' + friendlyReplayImportError(err));
-        btn.textContent = '🔗 複製分享代碼';
-      } finally {
-        btn.disabled = false;
+        showFeedback('failed');
       }
     };
     box.querySelector('#replay-close').onclick = () => {

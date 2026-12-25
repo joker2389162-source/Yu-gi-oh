@@ -188,6 +188,7 @@ export function tournamentSummary(t) {
 
 import { NetClient } from './netClient.js';
 import { savedOrDefaultServerUrl } from './serverUrl.js';
+import { tournamentFocusRound, tournamentFocusKey } from './batch73Ux.js'; // 批次83 賽程捲動定位
 
 export const ONLINE_TOURNAMENT_SESSION_KEY = 'bs_tournament_session_v1';
 
@@ -212,10 +213,11 @@ export function onlineBracketHtml(snapshot, myEntrantId = null) {
       ${e.ready ? '✅ 已準備' : '⏳ 未準備'}${e.connected ? '' : '（離線）'}</div>`).join('');
     return `<div class="tourn-round"><b>等待開賽（${(snapshot.entrants || []).length}/8 人，不足由 AI 補位）</b>${rows}</div>`;
   }
+  const focusRound = tournamentFocusRound(snapshot.matches || [], myEntrantId);
   const rounds = [0, 1, 2].map((r) => {
     const ms = (snapshot.matches || []).filter((m) => m.round === r);
     if (!ms.length) return '';
-    return `<div class="tourn-round"><b>${ROUND_NAMES[r]}</b>${ms.map((m) => {
+    return `<div class="tourn-round${r === focusRound ? ' tourn-round--focus' : ''}" data-tourn-round="${r}"><b>${ROUND_NAMES[r]}${r === focusRound ? ' 📍目前輪次' : ''}</b>${ms.map((m) => {
       const mark = (id) => (m.winnerId === id ? ' ✅' : '');
       const suffix = m.winnerId
         ? (m.forfeit ? '（棄賽判負）' : '')
@@ -280,6 +282,7 @@ export function initOnlineTournamentPanel(root, {
   let you = null;
   let pendingMatch = null;
   let statusText = '';
+  let lastFocusKey = ''; // 批次83：焦點輪次改變才自動捲動定位
 
   const deckOptions = () => (getDecks?.() || [])
     .map((d, i) => `<option value="${i}">${escTournHtml(d.name)}（${escTournHtml(d.format || '')}）</option>`)
@@ -314,6 +317,7 @@ export function initOnlineTournamentPanel(root, {
           <div class="tournament-head">🌐 線上錦標賽房 ${escTournHtml(snapshot.code)}・${escTournHtml(snapshot.roundName)}</div>
           <p class="daily-desc">${escTournHtml(onlineTournamentStatusText(snapshot, you))}</p>
           ${onlineBracketHtml(snapshot, you?.entrantId)}
+          ${isLobby ? '' : '<button id="otourn-locate" type="button" class="tourn-locate-btn">📍 定位到目前輪次</button>'}
           <div class="daily-row">
             ${isLobby && !you?.host ? `<button id="otourn-ready" type="button">${you?.ready ? '取消準備' : '✅ 準備好了'}</button>` : ''}
             ${isLobby && you?.host ? '<button id="otourn-start" type="button">🏟️ 開賽（AI 補位）</button>' : ''}
@@ -324,6 +328,22 @@ export function initOnlineTournamentPanel(root, {
         </div>`;
     }
     wire();
+    // 批次83：直式賽程捲動定位——焦點輪次改變（進新一輪/輪到你）
+    // 才捲到該輪，不在每次狀態更新時把畫面拉走；定位鈕隨時可按。
+    if (snapshot && snapshot.status !== 'lobby') {
+      const key = tournamentFocusKey(snapshot.matches || [], you?.entrantId, snapshot.status);
+      if (key && key !== lastFocusKey) {
+        const first = !lastFocusKey;
+        lastFocusKey = key;
+        if (!first && typeof matchMedia !== 'undefined'
+          && matchMedia('(orientation: portrait)').matches) {
+          root.querySelector('.tourn-round--focus')
+            ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
+      }
+    } else {
+      lastFocusKey = '';
+    }
   }
 
   async function ensureNet() {
@@ -398,6 +418,10 @@ export function initOnlineTournamentPanel(root, {
         const n = await ensureNet();
         n.tournRejoin(saved.code, saved.token);
       } catch { statusText = '連線失敗，請確認伺服器位址/網路'; render(); }
+    });
+    root.querySelector('#otourn-locate')?.addEventListener('click', () => {
+      root.querySelector('.tourn-round--focus')
+        ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
     });
     root.querySelector('#otourn-ready')?.addEventListener('click', () => {
       net?.tournReady(!you?.ready);

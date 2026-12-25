@@ -3202,3 +3202,85 @@ body.in-battle .home-presence { display: none; }
   .rank-ladder-step { flex: 1 1 45%; }
   .replay-card { flex: 1 1 100%; }
 }
+
+/* 批次83：賽程焦點輪次高亮＋捲動定位留白（頂欄不蓋輪次標題）、
+   回放複製成功態。 */
+.tourn-round { scroll-margin-top: 72px; }
+.tourn-round--focus { outline: 2px solid var(--accent-2, #2e7d32);
+  outline-offset: 4px; border-radius: 8px; }
+.replay-copy--done { outline: 2px solid var(--accent-2, #2e7d32); }
+@media (orientation: portrait) and (max-width: 759px) {
+  /* 批次83 直式同步/雲端存檔（牌組同步＋帳號同步共用）：
+     輸入全寬 52/16px、上傳/下載兩等分 52、勾選列 48＋
+     勾選框 24、警告/狀態 13px 換行。 */
+  .deck-sync { box-sizing: border-box; overflow-wrap: anywhere; }
+  .deck-sync-warn { font-size: 13px; line-height: 1.6; }
+  .deck-sync input[type="password"], .deck-sync input[type="text"] {
+    width: 100%; min-height: 52px; font-size: 16px; box-sizing: border-box; }
+  .deck-sync-row { display: flex; flex-wrap: wrap; gap: 8px; }
+  .deck-sync-row button { flex: 1 1 42%; min-height: 52px;
+    overflow-wrap: anywhere; }
+  .deck-sync-check { flex: 1 1 42%; min-height: 48px; font-size: 13px;
+    display: flex; align-items: center; gap: 8px; }
+  .deck-sync-check input { width: 24px; height: 24px; flex: none; }
+  .deck-sync-server, .deck-sync-status { font-size: 13px; line-height: 1.6; }
+  .account-sync { max-width: none; }
+  /* 批次83 直式推播/提醒：勾選整列 48、時間全寬 52/16px、
+     測試鈕全寬 52、狀態整列換行（與本機提醒列同規格）。 */
+  .push-panel { box-sizing: border-box; overflow-wrap: anywhere; }
+  .push-row { display: flex; flex-wrap: wrap; gap: 8px; }
+  .push-row label { flex: 1 1 100%; min-height: 48px;
+    display: flex; align-items: center; gap: 8px; }
+  .push-row input[type="checkbox"] { width: 24px; height: 24px; flex: none; }
+  .push-row input[type="time"] { flex: 1 1 100%; width: 100%;
+    min-height: 52px; font-size: 16px; box-sizing: border-box; }
+  .push-row button { flex: 1 1 100%; width: 100%; min-height: 52px; }
+  .push-row #push-status { flex: 1 1 100%; overflow-wrap: anywhere; }
+  /* 批次83 賽程定位鈕：直式全寬 48，第一眼可按。 */
+  .tourn-locate-btn { width: 100%; min-height: 48px; margin: 6px 0; }
+}
+
+/* 批次83 P0：晶核逐顆顯示——一般核心藍色寶石形、魂核心金色
+   大顆（排第一），場上卡疊在徽章下方逐顆排、儲備區逐顆排＋
+   數字保留、付費面板已選顆高亮；可移動/可選時脈衝高亮。 */
+.fc-core-pips, .bf-reserve-pips, .pay-source-pips {
+  display: flex; flex-wrap: wrap; gap: 2px; align-items: center;
+  justify-content: center; margin: 2px 0; line-height: 0; }
+.bf-reserve-pips { justify-content: flex-start; }
+.pay-source-pips { display: inline-flex; margin-left: 6px; vertical-align: middle; }
+.core-pip {
+  width: 14px; height: 14px; flex: none;
+  clip-path: polygon(50% 0, 100% 30%, 82% 100%, 18% 100%, 0 30%);
+  background: linear-gradient(160deg, #bdeaff, #29b6f6 55%, #0277bd);
+  filter: drop-shadow(0 1px 1px rgba(0,0,0,.65)); }
+.core-pip--soul {
+  width: 19px; height: 19px;
+  background: radial-gradient(circle at 50% 38%, #fff3c4, #ffc107 55%, #b28704);
+  filter: drop-shadow(0 0 4px rgba(255,193,7,.9)); }
+.bf-reserve-pips .core-pip { width: 13px; height: 13px; }
+.bf-reserve-pips .core-pip--soul { width: 18px; height: 18px; }
+.core-pip-overflow { font-size: 11px; font-weight: 800; line-height: 1;
+  color: #bdeaff; text-shadow: 0 1px 2px rgba(0,0,0,.8); }
+.core-pip--picked { outline: 2px solid #ffc107; outline-offset: 1px;
+  filter: drop-shadow(0 0 5px rgba(255,193,7,.95)); }
+.fc-core-pips--selectable .core-pip { animation: core-pip-pulse 1.1s ease-in-out infinite; }
+@keyframes core-pip-pulse {
+  0%, 100% { filter: drop-shadow(0 1px 1px rgba(0,0,0,.65)); }
+  50% { filter: drop-shadow(0 0 6px rgba(41,182,246,.95)); } }
+html[data-anim-speed="off"] .fc-core-pips--selectable .core-pip { animation: none; }
+/* 魂核心本體改金色（原紅色與一般核藍色對比不足、易混淆） */
+.bf-soul-core {
+  background: radial-gradient(circle at 50% 38%, #fff3c4, #ffc107 55%, #b28704);
+  filter: drop-shadow(0 0 5px rgba(255,193,7,.85)); }
+.fc-soul-core { color: #ffc107; }
+/* 回合/階段膠囊醒目化 */
+.bf-turn-chip { font-weight: 800; border: 1px solid rgba(255,193,7,.65);
+  box-shadow: 0 2px 10px rgba(0,0,0,.45); }
+@media (orientation: portrait) and (max-width: 759px) {
+  /* 直式逐顆縮小但仍可辨：一般 11px、魂 15px；儲備 10/14 */
+  .fc-core-pips .core-pip { width: 11px; height: 11px; }
+  .fc-core-pips .core-pip--soul { width: 15px; height: 15px; }
+  .bf-reserve-pips .core-pip { width: 10px; height: 10px; }
+  .bf-reserve-pips .core-pip--soul { width: 14px; height: 14px; }
+  .core-pip-overflow { font-size: 10px; }
+}

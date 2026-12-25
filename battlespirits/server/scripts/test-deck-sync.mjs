@@ -117,8 +117,10 @@ const deck = (id, updatedAt, name = id) => ({
   assert.match(deckUI, /上次同步/);
   const css = readFileSync(join(__dirname, '../../client/css/style.css'), 'utf-8');
   assert.match(css, /\.deck-sync-row button \{[^}]*min-height: 42px/, '同步按鈕觸控高度');
-  const lastMobile = css.slice(css.lastIndexOf('@media (max-width: 760px)'));
-  assert.ok(!lastMobile.includes('deck-sync'), '未在 CSS 尾端 760px media 加樣式');
+  // 批次83：直式同步樣式加在 portrait media（按鈕 52/勾選列 48），
+  // 取代舊「不加 media」守門。
+  assert.match(css, /\.deck-sync-row button \{ flex: 1 1 42%; min-height: 52px;/,
+    '批次83 直式同步按鈕 52');
   ok('UI 靜態稽核（警告文案/位址沿用/手機觸控）');
 }
 
