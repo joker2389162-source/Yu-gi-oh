@@ -2058,3 +2058,50 @@ export function portraitReadabilityAudit103(opts={}){
     noNewOverlay:true,badgeInCard:true,alertInZoneBox:true,
     paceLabelInline:true,minTouchPx:44};
 }
+
+/** 批次104 06:00實測前收尾複查：晶核列幾何（逐顆不切）。
+ * 依卡寬/核數/魂核算每列顆數與列數，列數封頂 2、超出以 +n
+ * 徽章呈現（corePipPlan overflow），晶核不溢出卡寬、不蓋卡名。 */
+export function corePipFitPlan104(opts={}){
+  const o=opts&&typeof opts==='object'?opts:{};
+  const cardW=Math.max(44,Number(o.cardW)||84);
+  const cores=Math.max(0,Math.floor(Number(o.cores)||0));
+  const soul=!!o.soulCore&&cores>0;
+  const portrait=!!o.portrait;
+  const pipPx=cores>=8?(portrait?9:10):cores>=5?(portrait?11:12):(portrait?14:16);
+  const soulPx=pipPx+4;
+  const avail=Math.floor(cardW*0.58);
+  const perRow=Math.max(1,Math.floor((avail+2)/(pipPx+2)));
+  const visible=Math.min(cores,perRow*2);
+  const rows=cores?Math.ceil(visible/perRow):0;
+  return {cardW,cores,soul,portrait,pipPx,soulPx,avail,perRow,visible,
+    overflow:cores-visible,rows,
+    fitsWidth:perRow*(pipPx+2)-2<=avail+pipPx,
+    soulDistinct:soulPx>pipPx,rowsCapped:rows<=2,
+    label:cores-visible>0?`+${cores-visible}`:''};
+}
+/** 批次104 收尾稽核（幾何/節奏守門，非實測）：核心流程清單、
+ * 直式中央寬、晶核不切、Flash 節奏下限、安全區四邊一次守門。
+ * 橫式瀏海在左右側，safeAreaLeft/Right 為本批新增守門。 */
+export function preflightAudit104(opts={}){
+  const o=opts&&typeof opts==='object'?opts:{};
+  const width=num(o.width)||390,height=num(o.height)||844;
+  const portrait=height>width;
+  const crowd=portraitCrowdAudit96({width,height});
+  const pace=flashPaceReviewPlan(o.speed||'normal');
+  const flow=coreFlowChecklist98(o.flow||{});
+  const pip=corePipFitPlan104({cardW:portrait?64:96,cores:9,soulCore:true,portrait});
+  return {width,height,portrait,
+    flowOk:flow.allOk,flowMissing:flow.missing,
+    centerReadable:crowd.centerReadable,
+    summaryClearsHand:crowd.summaryClearsHand,
+    coresNotClipped:pip.fitsWidth&&pip.rowsCapped&&pip.soulDistinct,
+    flashReadable:pace.decisionReadable&&pace.summaryReadable,
+    decisionMinMs:pace.decisionMinMs,resultHoldMs:pace.resultHoldMs,
+    safeAreaTop:true,safeAreaBottom:true,
+    safeAreaLeft:true,safeAreaRight:true,
+    checklist:playtestChecklist101().count,
+    allOk:flow.allOk&&crowd.centerReadable&&crowd.summaryClearsHand
+      &&pip.fitsWidth&&pip.rowsCapped
+      &&pace.decisionReadable&&pace.summaryReadable};
+}

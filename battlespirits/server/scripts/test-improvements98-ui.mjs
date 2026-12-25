@@ -38,8 +38,8 @@ const read=(r)=>readFileSync(new URL(r,import.meta.url),'utf8');
   ok('效能輪詢/aria 播報');
 }
 {
-  assert.match(read('../../client/js/pwa.js'),/v105-improvements103/);
-  assert.match(read('../../client/sw.js'),/bs-shell-v105/);
+  assert.match(read('../../client/js/pwa.js'),/v106-improvements104/);
+  assert.match(read('../../client/sw.js'),/bs-shell-v106/);
   ok('版本 v100');
 }
 console.log(`test-improvements98-ui: ${groups} groups passed`);

@@ -50,8 +50,8 @@ let groups=0; const ok=(n)=>{groups++;console.log('ok',n);};
   ok('直式場地精簡稽核/CSS');
 }
 {
-  assert.match(read('../../client/js/pwa.js'),/v105-improvements103/);
-  assert.match(read('../../client/sw.js'),/bs-shell-v105/);
+  assert.match(read('../../client/js/pwa.js'),/v106-improvements104/);
+  assert.match(read('../../client/sw.js'),/bs-shell-v106/);
   assert.match(read('../../README.md'),/改進批次 102/);
   assert.match(read('../../client/index.html'),/settings-leave-step-guard/);
   ok('版號 v104/README/設定接線');

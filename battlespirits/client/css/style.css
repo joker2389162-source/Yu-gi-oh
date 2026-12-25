@@ -4398,3 +4398,16 @@ body.in-battle .pwa-banner-btn { display: none; }
 .decision-pace--very-slow{color:#ff9a3d}
 .battlefield--portrait .hc-playable-badge{font-size:9px;padding:2px 5px;top:3px;right:3px}
 .battlefield--portrait .decision-pace{font-size:10px;margin:0 0 2px 4px}
+
+/* 批次104 06:00實測前收尾：安全區四邊（橫式瀏海在左右側，
+   四角區域盒/場地/決策面板避開 inset-left/right，晶核與數字
+   不被瀏海切）；晶核列可換行不溢出卡寬。 */
+.bf-corner--tl,.bf-corner--bl{left:max(8px,env(safe-area-inset-left))}
+.bf-corner--tr,.bf-corner--br{right:max(8px,env(safe-area-inset-right))}
+.battlefield--portrait .bf-corner--tl,.battlefield--portrait .bf-corner--bl{left:max(4px,env(safe-area-inset-left))}
+.battlefield--portrait .bf-corner--tr,.battlefield--portrait .bf-corner--br{right:max(4px,env(safe-area-inset-right))}
+.battlefield .flash-box,.battlefield .combat-box,.battlefield .effect-choice-box,.battlefield .burst-box{max-width:calc(100vw - env(safe-area-inset-left) - env(safe-area-inset-right) - 16px);box-sizing:border-box}
+.flash-result-hold{max-width:min(calc(100vw - env(safe-area-inset-left) - env(safe-area-inset-right) - 16px),520px)}
+.battlefield .bf-hand{padding-left:env(safe-area-inset-left);padding-right:env(safe-area-inset-right)}
+.battlefield .field-card .fc-core-pips{flex-wrap:wrap-reverse;overflow:visible}
+.bf-reserve-pips{flex-wrap:wrap;overflow:visible}
