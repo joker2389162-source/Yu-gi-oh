@@ -123,7 +123,7 @@ eq(markGuidedAutoStarted(gStore), false, '不重複記筆');
 ok(playUi.includes('shouldAutoStartFirstGuided({'), 'playUI 首局接線');
 
 // --- 版本 ---
-eq(APP_VERSION, 'v98-improvements96', '版本號 v27');
-ok(/bs-shell-v98/.test(sw), 'SW v27');
+eq(APP_VERSION, 'v99-improvements97', '版本號 v27');
+ok(/bs-shell-v99/.test(sw), 'SW v27');
 
 console.log(`\ntest-improvements25: ${passed} 項通過`);

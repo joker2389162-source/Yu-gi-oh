@@ -99,8 +99,8 @@ const index = read('../../client/index.html');
 }
 // 6. 版號與四版面幾何（稽核，非實測）
 {
-  assert.match(read('../../client/js/pwa.js'), /v98-improvements96/);
-  assert.match(read('../../client/sw.js'), /bs-shell-v98/);
+  assert.match(read('../../client/js/pwa.js'), /v99-improvements97/);
+  assert.match(read('../../client/sw.js'), /bs-shell-v99/);
   // 直式步驟列橫列在手牌上方、字級縮小不溢出；橫式左緣直列
   assert.match(css, /battlefield--portrait \.bf-step-rail \{[\s\S]{0,200}flex-direction: row;/);
   assert.match(css, /\.bf-step-rail \{[\s\S]{0,160}flex-direction: column;/);

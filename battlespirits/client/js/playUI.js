@@ -17,7 +17,7 @@ import { CHAPTER3_LESSONS, loadChapter3Progress, openTutorialChapter3 } from './
 import { loadNickname, saveNickname } from './profile.js';
 import { addMatchRecord, makeMatchRecordId, dominantDeckColor, deckKindOf, loadMatchRecords } from './matchRecords.js';
 import { createReplayRecorder, saveReplay, MAX_REPLAYS } from './replay.js';
-import { playSound, playSoundBatch, soundsFromLogEntries, diffRecentLog, dynamicBgmPlan, setBgmIntensity } from './sound.js'; // 批次95 動態BGM
+import { playSound, playSoundBatch, soundsFromLogEntries, diffRecentLog, dynamicBgmPlan, setBgmIntensity, soundCuePlan97 } from './sound.js'; // 批次95 動態BGM
 import { createCoopSession, currentLeg, recordLegResult, coopSummary, saveCoopHistory, saveCoopSession, loadCoopSession, loadCoopHistory } from './coop.js';
 import { diffBoardStates, fallbackSoundsFromDiff } from './boardFx.js';
 import { EMOTES, CHAT_MAX_LENGTH, shouldShowChat, appendLobbyMessage, LOBBY_CHAT_HISTORY_LIMIT, loadMutedNicknames, saveMutedNicknames, toggleMutedNickname, isLobbyMessageMuted } from '../../shared/engine/chat.js';
@@ -50,7 +50,7 @@ import { storySideNextLabel, rpsTieText, toastVisible } from './batch68Ux.js'; /
 import { coreExpandKey, openingBoardFlags, openingZoneValue, decisionButtonLabel, turnCountGuide } from './batch69Ux.js'; // 批次69 實測摩擦修復
 import { fieldBadgePlan, fieldTagPlan, coreTrashFold, hasBattleDialog, portraitFieldLayout } from './batch70Ux.js'; // 批次70 標籤碰撞/付掉摺疊/直式場地放大
 import { blockClickAction, FLASH_FIRST_BLOCK_HINT } from './batch72Ux.js'; // 批次72 攔截點擊判定
-import { createEffectToastQueue, lobbyRoomTags, pickQuickFormatDecks, quickDeckStorageKey, quickAiDeckStorageKey, quickDifficultyStorageKey, resolveQuickDifficulty, resetQuickEntrySettings, nextResetConfirm, RESET_CONFIRM_LABEL, RESET_CONFIRM_WINDOW_MS, tournamentFocusRound, corePipPlan, reservePipPlan, coreFlightPlan, coreFlightGeometry, lifeHitPlan, combatLinkPlan, combatLinkGeometry, portraitHandAudit, payFlightPlan, coreSpendFlightPlan, kourinCoreFlightPlan, targetLinkPlan, portraitFieldAudit, cardFlightPlan, touchTargetLinkPlan, destroyFxPlan, summonEnterPlan, opponentFieldPortraitAudit, magicCastPlan, burstRevealPlan, turnBannerPlan, burstTrashPortraitAudit, coreVanishWarningPlan, coreVanishDialogPlan, burstPeekPlan, effectVanishNoticePlan, magicBurstZoomPortraitAudit, trashZonePeekPlan, lifeZoneInfoPlan, reserveZoneInfoPlan, deckZoneInfoPlan, flashDecisionDelegationPlan, cornerCrowdPortraitAudit, multiCoreNamePlan, flashPromptModePlan, effectTextSegments, opponentEffectCornerPlan, revealFxGatePlan, symbolTrashCountPlan, stepRailPlan, roomSharePlan, vsDeckCyclePlan, flashPacePlan, flashResultSummaryPlan, flashSummarySig } from './batch73Ux.js'; // 批次94 房間分享/VS選牌 // 批次75 toast 佇列/76 大廳標籤/77 選預組/79 雙入口難度/80 一鍵重置/83 賽程定位
+import { createEffectToastQueue, lobbyRoomTags, pickQuickFormatDecks, quickDeckStorageKey, quickAiDeckStorageKey, quickDifficultyStorageKey, resolveQuickDifficulty, resetQuickEntrySettings, nextResetConfirm, RESET_CONFIRM_LABEL, RESET_CONFIRM_WINDOW_MS, tournamentFocusRound, corePipPlan, reservePipPlan, coreFlightPlan, coreFlightGeometry, lifeHitPlan, combatLinkPlan, combatLinkGeometry, portraitHandAudit, payFlightPlan, coreSpendFlightPlan, kourinCoreFlightPlan, targetLinkPlan, portraitFieldAudit, cardFlightPlan, touchTargetLinkPlan, destroyFxPlan, summonEnterPlan, opponentFieldPortraitAudit, magicCastPlan, burstRevealPlan, turnBannerPlan, burstTrashPortraitAudit, coreVanishWarningPlan, coreVanishDialogPlan, burstPeekPlan, effectVanishNoticePlan, magicBurstZoomPortraitAudit, trashZonePeekPlan, lifeZoneInfoPlan, reserveZoneInfoPlan, deckZoneInfoPlan, flashDecisionDelegationPlan, cornerCrowdPortraitAudit, multiCoreNamePlan, flashPromptModePlan, effectTextSegments, opponentEffectCornerPlan, revealFxGatePlan, symbolTrashCountPlan, stepRailPlan, roomSharePlan, vsDeckCyclePlan, flashPacePlan, flashResultSummaryPlan, flashSummarySig, avatarFramePlan97, decisionUiPlan97, fxPacePlan97 } from './batch73Ux.js'; // 批次97 頭像框/決策精簡/動畫節奏 // 批次94 房間分享/VS選牌 // 批次75 toast 佇列/76 大廳標籤/77 選預組/79 雙入口難度/80 一鍵重置/83 賽程定位
 import { openingModeFor, pendingStates, progressSignature, isStuck, renderSafely, stuckContext, attackPhaseGuide, costPreview } from './softLock.js'; // 批次45 防卡死＋46 線上/攻擊導引/費用預覽
 import { loadRank, applyRankResult, rankTierFor, rankResultText, RANK_WIN_POINTS, RANK_LOSS_POINTS } from '../../shared/engine/rank.js';
 import { preloadDeckArt, preloadStateArt } from './cardArtPreload.js';
@@ -245,6 +245,7 @@ export function initPlayTab({ db, deckStore, startersData }) {
     const btn = e.target?.closest?.('#pass-flash-btn, #pass-flash-rest-btn, #cancel-flash-skip-btn, .block-choice-btn, #flash-prompt-mode-btn, #flash-prompt-mode-btn-menu');
     if (!btn || !root.contains(btn)) return;
     if (btn.id === 'flash-prompt-mode-btn' || btn.id === 'flash-prompt-mode-btn-menu') {
+      playSound(soundCuePlan97('prompt-mode').sound);
       try { localStorage.setItem('bs_flash_prompt_mode', flashPromptMode().next); } catch {}
       flashAutoSig = null; renderBoard(); return;
     }
@@ -252,6 +253,7 @@ export function initPlayTab({ db, deckStore, startersData }) {
       isBlockChoice: btn.classList.contains('block-choice-btn'), uid: btn.dataset.uid });
     const cb = lastBoardCallbacks;
     if (!plan.action || !cb) return;
+    playSound(soundCuePlan97(plan.action === 'declare-block' ? (plan.uid ? 'prompt-mode' : 'no-block') : plan.action).sound);
     if (plan.action === 'pass-flash') {
       btn.disabled = true; btn.textContent = plan.busyLabel;
       requestAnimationFrame(() => cb.onPassFlash());
@@ -5190,6 +5192,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
           <div class="bf-half bf-half--me"><div class="field ${lm.className}${fm.scrollable ? ' field--scrollable' : ''}" data-field-count="${me.field.length}" data-card-width="${lm.cardWidthPx}" style="--fc-controls-w:${lm.controlsWidthPx}px;--fc-reserve-bottom:${lm.reserveBottomPx}px;--fc-fit-w:${fm.cardW}px;--fc-gap:${fm.gap}px">${renderField(me, 'me')}</div>${fm.scrollHint ? `<div class="bf-field-scroll-hint" role="status">${escHtml(fm.scrollHint)}</div>` : ''}</div>`; })()}
         </div>
 
+        ${(() => { const ao = avatarFramePlan97({ side: 'opp', name: playerName(ctx.viewer === 0 ? 1 : 0), life: opp.life, active: state.activePlayerIndex !== ctx.viewer && state.winner === null }); const am = avatarFramePlan97({ side: 'me', name: playerName(ctx.viewer), life: me.life, active: state.activePlayerIndex === ctx.viewer && state.winner === null }); const fx97 = fxPacePlan97({ reducedMotion: typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches }); return `<div class="${ao.className}" style="--fx-decision:${fx97.cssVars['--fx-decision']};--fx-hand:${fx97.cssVars['--fx-hand']}" role="img" aria-label="${escHtml(ao.label)}"><span class="bf-avatar-initial" aria-hidden="true">${escHtml(ao.initial)}</span><span class="bf-avatar-life" aria-hidden="true">♥${ao.life}</span></div><div class="${am.className}" role="img" aria-label="${escHtml(am.label)}"><span class="bf-avatar-initial" aria-hidden="true">${escHtml(am.initial)}</span><span class="bf-avatar-life" aria-hidden="true">♥${am.life}</span></div>`; })()}
         <div class="bf-opp-handbacks" aria-hidden="true">${Array.from({ length: Math.min(opp.handCount ?? opp.hand?.length ?? 0, 8) }, () => '<span class="bf-cardback"></span>').join('')}</div>
         ${openingFlags.opening ? '' : (() => { const rail = stepRailPlan({ step: state.step, format: state.format, turnNumber: state.turnNumber }); return `<ol class="${rail.className}" aria-label="回合步驟進度">${rail.steps.map((st) => `<li class="${st.className}"${st.state === 'current' ? ' aria-current="step"' : ''}>${st.state === 'current' ? '▶' : ''}${escHtml(st.label)}</li>`).join('')}</ol>`; })()}
         <!-- 批次92 P0：拿掉頂部藥丸列（與區域盒重複且壓回合橫幅） -->
@@ -5253,23 +5256,23 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
         ${state.winner === null && ctx.tutorialHint && !ctx.mission && ctx.tutorialHint !== prompt ? `<div class="tutorial-hint-bar"><span>${ctx.tutorialHint}</span><button id="tutorial-hint-close" type="button" title="關閉提示">✕</button></div>` : ''}
 
         ${state.pendingAttack && ['preBlock', 'postBlock'].includes(state.pendingAttack.flashPhase) ? `
-          <div class="flash-box">
-            ⚡ ${ctx.isFlashPriority ? '你的' : '對手的'} Flash（${state.pendingAttack.flashPhase === 'preBlock' ? '攔截前' : '攔截後'}）：
+          <div class="flash-box flash-box--97">
+            <strong class="decision-title">${escHtml(decisionUiPlan97('flash', state.pendingAttack.flashPhase).title)}${ctx.isFlashPriority ? '' : '（對手）'}</strong>
             ${ctx.isFlashPriority
-              ? `點手牌用 Flash，或繼續。${ctx.flashAutoPass ? '（Flash 自動略過已開：手上沒有可用的 Flash 時會自動繼續）' : ''}<button type="button" id="flash-prompt-mode-btn" title="${escHtml(ctx.flashPrompt?.hint || '')}">${escHtml(ctx.flashPrompt?.label || '⚡提示：自動')}（點切換）</button><button id="pass-flash-btn">不用 Flash（${state.pendingAttack.flashPhase === 'preBlock' ? '攔截前' : '攔截後'}），繼續 ▶</button>${state.pendingAttack.flashPhase === 'preBlock' ? `<button id="pass-flash-rest-btn" type="button">${FLASH_SKIP_REST_LABEL}</button>` : ''}`
-              : '等對手 Flash…'}
+              ? `<span class="decision-hint">${escHtml(decisionUiPlan97('flash', state.pendingAttack.flashPhase).hint)}</span><button type="button" id="flash-prompt-mode-btn" title="${escHtml((ctx.flashPrompt?.hint || '') + (ctx.flashAutoPass ? ' Flash 自動略過已開。' : ''))}">${escHtml(ctx.flashPrompt?.label || '⚡提示：自動')}</button><button id="pass-flash-btn" class="decision-primary">${escHtml(decisionUiPlan97('flash', state.pendingAttack.flashPhase).primary)}</button>${state.pendingAttack.flashPhase === 'preBlock' ? `<button id="pass-flash-rest-btn" type="button">${FLASH_SKIP_REST_LABEL}</button>` : ''}`
+              : '<span class="decision-hint">等對手決定…</span>'}
             ${(() => { const cs = flashSkipCancelState({ skipKey: flashSkipRestKey, turnNumber: state.turnNumber, attackerUid: state.pendingAttack?.attackerUid, winner: state.winner, pendingAttack: !!state.pendingAttack }); return cs.active ? `<div class="flash-skip-cancel">${escHtml(cs.text)}<button id="cancel-flash-skip-btn" type="button">${escHtml(cs.label)}</button></div>` : ''; })()}
           </div>
         ` : ''}
 
         ${state.pendingAttack ? `
-          <div class="combat-box">
-            ⚔️「${escHtml(attackerLabel(attackerCard))}」BP ${attackerInst?.bp ?? ''} 攻擊中
+          <div class="combat-box combat-box--97">
+            <strong class="decision-title">⚔️「${escHtml(attackerLabel(attackerCard))}」BP ${attackerInst?.bp ?? ''}</strong>
             ${(() => { const plan = combatLinkPlan({ pendingAttack: state.pendingAttack, players: state.players }); const nameOfUid = (uid) => { const inst = [...state.players[0].field, ...state.players[1].field].find((c) => c.uid === uid); return inst ? `${escHtml(safeCard(db,inst.cardId).nameZh || safeCard(db,inst.cardId).name)}（BP ${inst.bp ?? ''}）` : ''; }; return plan.kind === 'block' ? `<div class="combat-pairing" role="status">🛡️ ${nameOfUid(plan.blockerUids[0])}${plan.blockerUids.length > 1 ? ` 等 ${plan.blockerUids.length} 隻` : ''} 攔截・比 BP</div>` : plan.kind === 'designated' ? `<div class="combat-pairing" role="status">⚔️ 目標：${nameOfUid(state.pendingAttack.designatedUid)}</div>` : `<div class="combat-pairing" role="status">⚔️ 目標：${plan.defenderOwner === ctx.viewer ? '你的' : '對手的'}生命（-${attackerSymbols}）</div>`; })()}
             ${(() => { const guide = attackPhaseGuide(state.pendingAttack); return guide ? `<div class="attack-guide" aria-label="攻擊流程進度">${guide.steps.map((st) => `<span class="attack-guide-step attack-guide-step--${st.state}">${st.state === 'done' ? '✓' : st.state === 'current' ? '▶' : '・'}${st.label}</span>`).join('')}<div class="hint-small">${escHtml(guide.hint)}</div></div>` : ''; })()}
             ${ctx.isBlockDecision ? `
               <div class="block-choices">
-                <p>點發光精靈攔截，或：</p>
+                <p class="decision-hint">${escHtml(decisionUiPlan97('block').hint)}，或：</p>
                 ${myBlockers.map((c) => `<button class="block-choice-btn" data-uid="${c.uid}">🛡️「${escHtml(safeCard(db,c.cardId).nameZh || safeCard(db,c.cardId).name)}」BP ${c.bp ?? ''} 攔截</button>`).join('')}
                 <button class="block-choice-btn block-choice-btn--pass" data-uid="">不攔截（-${attackerSymbols} 生命）</button>
               </div>

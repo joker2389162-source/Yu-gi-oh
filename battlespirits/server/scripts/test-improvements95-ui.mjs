@@ -101,8 +101,8 @@ const css = read('../../client/css/style.css');
 
 // 6. 版號
 {
-  assert.match(read('../../client/js/pwa.js'), /v98-improvements96/);
-  assert.match(read('../../client/sw.js'), /bs-shell-v98/);
+  assert.match(read('../../client/js/pwa.js'), /v99-improvements97/);
+  assert.match(read('../../client/sw.js'), /bs-shell-v99/);
   ok('版號 v97');
 }
 

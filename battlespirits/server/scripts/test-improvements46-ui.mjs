@@ -9,8 +9,8 @@ import { stuckContext, attackPhaseGuide, costPreview, isStuck }
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const read = (f) => readFileSync(join(__dirname, '../..', f), 'utf-8');
 let n = 0; const ok = (name) => { n++; console.log('ok -', name); };
-assert.equal(APP_VERSION, 'v98-improvements96'); ok('版本號 v98-improvements96');
-assert.match(read('client/sw.js'), /bs-shell-v98/); ok('SW v48');
+assert.equal(APP_VERSION, 'v99-improvements97'); ok('版本號 v99-improvements97');
+assert.match(read('client/sw.js'), /bs-shell-v99/); ok('SW v48');
 
 // 1 線上卡住文案：逃生門含重連、排位提醒；本機維持原逃生門
 {
@@ -77,7 +77,7 @@ assert.match(read('client/sw.js'), /bs-shell-v98/); ok('SW v48');
   assert.ok(play.includes('重複點擊保護'), 'next-step 重複點擊保護');
   assert.ok(play.includes('busyLabel') && read('client/js/batch73Ux.js').includes('已放棄 Flash，等待結算'), 'pass-flash 即時回饋（批次92 委派）');
   assert.ok(play.includes("el.classList.toggle('hand-card--selected'"), '手牌點擊即時回饋');
-  assert.ok(play.includes('你的') && play.includes('Flash（') && play.includes('攔截前'), 'Flash 標示誰的時機');
+  assert.ok(play.includes('decisionUiPlan97') && read('client/js/batch73Ux.js').includes('Flash（攔截前）'), 'Flash 標示時機（批次97 短標題）');
   assert.ok(css.includes('批次46 P0 實測修正'), 'P0 CSS 修正');
   assert.ok(css.includes('.bf-next{clip-path:none'), '結束回合鈕不切邊');
   ok('P0 入口/回饋/版面修正');

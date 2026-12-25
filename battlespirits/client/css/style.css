@@ -4262,3 +4262,73 @@ body.in-battle .pwa-banner-btn { display: none; }
   .concept-mission-btn { width: 100%; }
   .concept-lessons li { margin-bottom: 6px; }
 }
+
+/* 批次97 深度打磨（對照 Switch 官方/參考站，素材自製）：
+   六角紋桌面＋上下中央六角頭像框＋手牌扇形節奏＋決策精簡。 */
+.battlefield {
+  background:
+    radial-gradient(ellipse 90% 55% at 50% 42%, rgba(255,235,200,.06), transparent 62%),
+    repeating-linear-gradient(60deg, rgba(255,255,255,.028) 0 1px, transparent 1px 26px),
+    repeating-linear-gradient(-60deg, rgba(255,255,255,.028) 0 1px, transparent 1px 26px),
+    repeating-linear-gradient(0deg, rgba(0,0,0,.14) 0 1px, transparent 1px 26px),
+    radial-gradient(ellipse 120% 60% at 50% -10%, rgba(122,84,50,.5), transparent 60%),
+    radial-gradient(ellipse 90% 55% at 50% 115%, rgba(122,84,50,.42), transparent 60%),
+    linear-gradient(160deg, #37332e 0%, #26221e 42%, #171410 100%);
+}
+.bf-avatar {
+  position: absolute; left: 50%; transform: translateX(-50%);
+  z-index: 5; width: 52px; height: 58px; pointer-events: none;
+  clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%);
+  background: linear-gradient(165deg, rgba(52,46,38,.95), rgba(16,13,10,.96));
+  color: #f3e5c3; display: flex; flex-direction: column;
+  align-items: center; justify-content: center; gap: 0;
+  filter: drop-shadow(0 3px 8px rgba(0,0,0,.65));
+}
+.bf-avatar--opp { top: 2px; }
+.bf-avatar--me { bottom: 0; z-index: 5; opacity: .92; }
+.bf-avatar-initial { font-size: 19px; font-weight: 900; line-height: 1.05;
+  font-family: Georgia, "PingFang TC", serif; }
+.bf-avatar-life { font-size: 10px; font-weight: 800; color: #a8dcff; line-height: 1.1; }
+.bf-avatar--active { background: linear-gradient(165deg, #6b5322, #2a1f08);
+  color: #ffe9b0; animation: bf-avatar-pulse 1.6s ease-in-out infinite; }
+.bf-avatar--low .bf-avatar-life { color: #ff8a75; }
+@keyframes bf-avatar-pulse {
+  0%, 100% { filter: drop-shadow(0 0 2px rgba(232,201,138,.35)); }
+  50% { filter: drop-shadow(0 0 9px rgba(232,201,138,.85)); }
+}
+/* 對手卡背讓位頭像框：整列下移一點、頭像在中央前方 */
+.bf-opp-handbacks { top: 6px; z-index: 4; }
+/* 手牌扇形節奏：抬起/選取同一緩動，hover 不跳 */
+.battlefield .bf-fan .hand-card {
+  transition: transform var(--fx-hand, 190ms) cubic-bezier(.22,.9,.32,1.15);
+  will-change: transform;
+}
+.battlefield .bf-fan .hand-card--selected { z-index: 40; }
+/* 決策面板精簡：短標題＋提示小字＋主行動金鈕，淡入不彈跳 */
+.flash-box--97, .combat-box--97 {
+  animation: bf-decision-in var(--fx-decision, 170ms) ease-out;
+}
+@keyframes bf-decision-in {
+  from { opacity: 0; transform: translateY(-4px); }
+  to { opacity: 1; transform: none; }
+}
+.decision-title { display: block; font-size: 15px; font-weight: 900;
+  color: #ffe9b0; line-height: 1.3; }
+.decision-hint { display: block; font-size: 12px; opacity: .85; margin: 2px 0 4px; }
+.flash-box--97 .decision-primary {
+  background: linear-gradient(180deg, #e8c98a, #b98a3e); color: #2a1c00;
+  font-weight: 900; min-height: 48px;
+}
+@media (orientation: portrait) {
+  .bf-avatar { width: 40px; height: 45px; }
+  .bf-avatar-initial { font-size: 15px; }
+  .bf-avatar-life { font-size: 9px; }
+  .bf-avatar--me { bottom: env(safe-area-inset-bottom); opacity: .9; } /* 手牌扇後方露頭，不蓋精靈/步驟列 */
+  .decision-title { font-size: 14px; }
+  .flash-box--97 .decision-primary { min-height: 48px; width: 100%; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .bf-avatar--active { animation: none; }
+  .flash-box--97, .combat-box--97 { animation: none; }
+  .battlefield .bf-fan .hand-card { transition: none; }
+}

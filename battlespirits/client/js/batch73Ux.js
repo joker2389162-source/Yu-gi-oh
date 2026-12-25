@@ -1707,3 +1707,73 @@ export function chapterBanlistFilter(entries,chapterId){
   return list.filter((e)=>{const m=/^BS(\d+)-/.exec(String(e?.cardId||''));
     return m&&Number(m[1])<=max;});
 }
+
+/** 批次97：頭像框（學 Switch 官方上下中央六角框，素材自製）。
+ * 只顯示名字首字＋生命，行動方金光、低生命紅警；唯讀不擋操作。 */
+export function avatarFramePlan97(opts={}){
+  const o=opts&&typeof opts==='object'?opts:{};
+  const side=o.side==='me'?'me':'opp';
+  const name=String(o.name||(side==='me'?'你':'對手')).trim()||(side==='me'?'你':'對手');
+  const life=Math.max(0,Math.floor(num(o.life))||0);
+  const active=!!o.active, low=life>0&&life<=2;
+  return {side,name,initial:[...name][0]||'?',life,active,low,
+    className:`bf-avatar bf-avatar--${side}${active?' bf-avatar--active':''}${low?' bf-avatar--low':''}`,
+    label:`${name}・生命 ${life}${active?'・行動中':''}`};
+}
+/** 批次97：手牌扇形稽核。張數多角度收斂、露出可點寬 >=36px
+ * （直式窄寬時靠既有橫捲，不硬擠）；中央卡最浮、兩側下沉。 */
+export function handFanAudit97(opts={}){
+  const o=opts&&typeof opts==='object'?opts:{};
+  const count=Math.max(0,Math.floor(num(o.count))||0);
+  const width=num(o.width)||390, portrait=!!o.portrait;
+  const cardW=portrait?84:120;
+  const overlap=count<=1?0:count<=4?-18:count<=6?-34:count<=8?-48:-60;
+  const strip=cardW+overlap; // 非首張露出寬
+  const totalW=count?cardW+(count-1)*Math.max(24,strip):0;
+  const spread=count<=1?0:Math.min(7,42/count);
+  const maxRotate=Math.round(((count-1)/2)*spread*10)/10;
+  return {count,width,portrait,cardW,overlap,stripPx:strip,totalW,
+    maxRotateDeg:maxRotate,scrollable:totalW>width-12,
+    tappable:count<=1||strip>=24,fanNotTooWide:maxRotate<=24};
+}
+/** 批次97：決策 UI 精簡（學 Master Duel 一眼決策）：短標題＋
+ * 主/次行動分層，長說明收進 title/提示列，不佔面板高度。 */
+export function decisionUiPlan97(kind='flash',phase='preBlock'){
+  const table={
+    flash:{title:phase==='postBlock'?'⚡ Flash（攔截後）':'⚡ Flash（攔截前）',
+      hint:'點手牌用 Flash，或繼續',primary:'不用 Flash，繼續 ▶'},
+    block:{title:'🛡️ 攔截決策',hint:'點發光精靈攔截',primary:'不攔截'},
+    effect:{title:'✨ 效果選擇',hint:'點一個選項',primary:'不發動'},
+    burst:{title:'💥 爆發',hint:'條件達成',primary:'發動爆發'},
+  };
+  const p=table[kind]||table.flash;
+  return {kind:table[kind]?kind:'flash',...p,maxTitleChars:14,
+    titleShort:[...p.title].length<=14};
+}
+/** 批次97：動畫節奏統一。決策面板淡入、手牌抬起、橫幅停留
+ * 同一節奏表；減少動態全歸零（資訊不消失、只不動）。 */
+export function fxPacePlan97(opts={}){
+  const o=opts&&typeof opts==='object'?opts:{};
+  if(o.reducedMotion)return {reducedMotion:true,decisionInMs:0,handLiftMs:0,
+    bannerMs:0,avatarPulseMs:0,cssVars:{'--fx-decision':'0ms','--fx-hand':'0ms'}};
+  const fast=o.speed==='fast';
+  const d=fast?110:170,h=fast?120:190;
+  return {reducedMotion:false,decisionInMs:d,handLiftMs:h,
+    bannerMs:fast?900:1300,avatarPulseMs:1600,
+    cssVars:{'--fx-decision':`${d}ms`,'--fx-hand':`${h}ms`}};
+}
+/** 批次97：四版面幾何稽核（頭像框/手牌扇/決策面板）。
+ * 稽核非實測：頭像不蓋區域盒（中央窄寬）、決策面板限高、
+ * 手牌可點寬保留。 */
+export function layoutAudit97(opts={}){
+  const o=opts&&typeof opts==='object'?opts:{};
+  const width=num(o.width)||390,height=num(o.height)||844;
+  const portrait=height>width;
+  const avatarW=portrait?40:52;
+  const railW=portrait?64:104;
+  const fan=handFanAudit97({count:o.handCount??5,width,portrait});
+  return {width,height,portrait,avatarW,
+    avatarClearsRails:avatarW/2<width/2-railW,
+    decisionMaxH:Math.floor(height*(portrait?0.30:0.36)),
+    fanTappable:fan.tappable,fanNotTooWide:fan.fanNotTooWide};
+}

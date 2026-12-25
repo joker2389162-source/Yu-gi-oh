@@ -12,10 +12,10 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 const read = (f) => readFileSync(join(__dirname, '../..', f), 'utf-8');
 const load = (f) => JSON.parse(readFileSync(join(__dirname, '../../shared/data', f), 'utf-8'));
 let n = 0; const ok = (name) => { n++; console.log('ok -', name); };
-assert.equal(APP_VERSION, 'v98-improvements96');
-assert.match(read('client/sw.js'), /bs-shell-v98/);
+assert.equal(APP_VERSION, 'v99-improvements97');
+assert.match(read('client/sw.js'), /bs-shell-v99/);
 assert.ok(read('client/sw.js').includes("'./js/batch53Ux.js'"), 'SW 預快取 batch53Ux');
-ok('版本號 v98-improvements96＋SW v55');
+ok('版本號 v99-improvements97＋SW v55');
 
 // 1 核心展開列多卡擁擠分級＋同時只展開一張＋四版面幾何
 {

@@ -33,6 +33,8 @@ export const SOUND_EVENTS = [
   // 批次24：謎題完成/牌組修正套用/同步碼或密碼錯誤/場景切換
   // （皆無引擎 log，由 UI 直接 playSound 觸發）
   'puzzleClear', 'fixApply', 'passwordError', 'sceneChange',
+  // 批次97：決策提示/確認/取消（UI 直接觸發，學 Master Duel 回饋分層）
+  'decision', 'confirm', 'cancel',
 ];
 
 export function normalizeSoundSettings(raw) {
@@ -475,6 +477,7 @@ const SOUND_PRIORITY = {
   win: 5, lose: 5, tournamentWin: 5, puzzleClear: 5, life: 4, burst: 4, destroy: 3, attack: 3,
   heal: 3, block: 2, flash: 2, summon: 2, levelup: 2, error: 2, passwordError: 2, fixApply: 2,
   magic: 1, draw: 1, core: 1, turn: 1, sceneChange: 1, set: 0, select: 0,
+  decision: 2, confirm: 1, cancel: 0,
 };
 
 export function selectSoundBatch(names, max = 6) {
@@ -488,6 +491,20 @@ export function selectSoundBatch(names, max = 6) {
       .map((x) => x.idx),
   );
   return list.filter((_, idx) => keepIdx.has(idx));
+}
+
+// 批次97：決策音效對照（純函式）。輪到你決定＝decision 提示、
+// 放棄/不攔截＝confirm 輕確認、取消略過＝cancel 下行，不與
+// 引擎 log 音效重複（block/life 仍由 log 觸發）。
+export function soundCuePlan97(event) {
+  const table = {
+    'decision-flash': 'decision', 'decision-block': 'decision',
+    'pass-flash': 'confirm', 'pass-flash-rest': 'confirm',
+    'no-block': 'confirm', 'cancel-skip': 'cancel',
+    'prompt-mode': 'select',
+  };
+  const sound = table[event] || null;
+  return { event: String(event || ''), sound, known: !!sound };
 }
 
 // ---------------- WebAudio 合成 ----------------
@@ -714,6 +731,22 @@ export const SOUND_RECIPES = {
     noise(ctx, { dur: 0.30, gain: 0.06, freq: 600, freqEnd: 2400, q: 0.8 });
     [392, 523.25, 659.25].forEach((f, i) =>
       tone(ctx, { freq: f, type: 'sine', dur: 0.32, delay: 0.10 + i * 0.05, gain: 0.05 }));
+  },
+  // ---- 批次97 新增：決策回饋分層（原創合成）----
+  decision(ctx) {
+    // 輪到你決定：兩聲上行提示，不刺耳但聽得出要操作
+    tone(ctx, { freq: 880, type: 'triangle', dur: 0.09, gain: 0.09 });
+    tone(ctx, { freq: 1318.5, type: 'triangle', dur: 0.12, delay: 0.09, gain: 0.09 });
+  },
+  confirm(ctx) {
+    // 放棄 Flash/不攔截：輕確認雙音
+    tone(ctx, { freq: 659.25, type: 'sine', dur: 0.08, gain: 0.08 });
+    tone(ctx, { freq: 987.77, type: 'sine', dur: 0.10, delay: 0.06, gain: 0.07 });
+  },
+  cancel(ctx) {
+    // 取消略過：下行雙音（與 confirm 相反方向）
+    tone(ctx, { freq: 987.77, type: 'sine', dur: 0.08, gain: 0.07 });
+    tone(ctx, { freq: 659.25, type: 'sine', dur: 0.11, delay: 0.06, gain: 0.07 });
   },
 };
 

@@ -14,10 +14,10 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 const root = join(__dirname, '../..');
 const read = (f) => readFileSync(join(root, f), 'utf-8');
 let n = 0; const ok = (name) => { n++; console.log('ok -', name); };
-assert.equal(APP_VERSION, 'v98-improvements96');
-assert.match(read('client/sw.js'), /bs-shell-v98/);
+assert.equal(APP_VERSION, 'v99-improvements97');
+assert.match(read('client/sw.js'), /bs-shell-v99/);
 assert.ok(read('client/sw.js').includes("'./js/batch69Ux.js'"), 'SW 預快取 batch69Ux');
-ok('版本號 v98-improvements96＋SW v71');
+ok('版本號 v99-improvements97＋SW v71');
 
 // 1 核心展開收合鍵：步驟切換必換鍵（主要→攻擊→第二主要）
 {
