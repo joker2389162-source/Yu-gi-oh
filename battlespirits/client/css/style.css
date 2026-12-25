@@ -4342,3 +4342,13 @@ body.in-battle .pwa-banner-btn { display: none; }
 .battlefield--portrait .flash-box,.battlefield--portrait .combat-box{max-height:30dvh}
 .flash-result-hold{bottom:calc(210px + env(safe-area-inset-bottom));max-width:min(92vw,520px)}
 @media (prefers-reduced-motion: reduce){.skip-link{transition:none}}
+
+/* 批次99 學習第二輪：優先權燈號（學 Master Duel 紅/藍切換）＋
+   決策等待條（只在自己決策時，60 秒填滿轉警示，不判負）。 */
+.decision-lamp{display:inline-block;font-size:12px;font-weight:700;padding:2px 10px;border-radius:999px;margin-bottom:4px}
+.decision-lamp--mine{background:#123a6b;color:#bfe0ff;border:1px solid #5aa2ff;animation:decision-lamp-pulse 1.2s ease-in-out infinite}
+.decision-lamp--opp{background:#4a1414;color:#ffc4c4;border:1px solid #b04a4a}
+@keyframes decision-lamp-pulse{0%,100%{filter:brightness(1)}50%{filter:brightness(1.45)}}
+.decision-wait-bar{display:block;height:4px;border-radius:2px;background:linear-gradient(90deg,#5aa2ff,#ffd76a 50%,#ff6b6b);background-size:200% 100%;transform-origin:left;animation:decision-wait-fill 60s linear forwards;margin-bottom:6px}
+@keyframes decision-wait-fill{from{transform:scaleX(0)}to{transform:scaleX(1)}}
+@media (prefers-reduced-motion: reduce){.decision-lamp--mine{animation:none}.decision-wait-bar{animation:none;transform:scaleX(.15)}}

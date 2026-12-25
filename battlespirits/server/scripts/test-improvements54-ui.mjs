@@ -18,10 +18,10 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 const read = (f) => readFileSync(join(__dirname, '../..', f), 'utf-8');
 const load = (f) => JSON.parse(readFileSync(join(__dirname, '../../shared/data', f), 'utf-8'));
 let n = 0; const ok = (name) => { n++; console.log('ok -', name); };
-assert.equal(APP_VERSION, 'v100-improvements98');
-assert.match(read('client/sw.js'), /bs-shell-v100/);
+assert.equal(APP_VERSION, 'v101-improvements99');
+assert.match(read('client/sw.js'), /bs-shell-v101/);
 assert.ok(read('client/sw.js').includes("'./js/batch54Ux.js'"), 'SW 預快取 batch54Ux');
-ok('版本號 v100-improvements98＋SW v57');
+ok('版本號 v101-improvements99＋SW v57');
 
 // 1 擁擠實際卡寬量測分級（四版面）
 {

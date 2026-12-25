@@ -1811,3 +1811,49 @@ export function milestoneAudit98(opts={}){
     flashReadable:pace.decisionReadable&&pace.summaryReadable,
     safeAreaNeedsViewportFit:true};
 }
+
+/** 批次99 學習第二輪（Master Duel 手感，素材/音效自製）：
+ * 決策出現提示——優先權燈號切到自己＋提示音只在「新的自己
+ * 決策」響一次（同簽章重繪不重響，觀戰/對手決策不響）。
+ * 對照 MD：prompt 出現時優先權燈由紅轉藍、計時只扣決策方。 */
+export function decisionCuePlan99(opts={}){
+  const o=opts&&typeof opts==='object'?opts:{};
+  const kind=['flash','block','effect','burst'].includes(o.kind)?o.kind:null;
+  const mine=!!o.mine&&!o.spectator&&!!kind;
+  const sig=mine?`${kind}:${o.turnNumber??''}:${o.attackerUid??''}:${o.phase??''}:${o.choiceKey??''}`:null;
+  const isNew=mine&&sig!==o.prevSig;
+  return {kind,mine,sig,isNew,
+    sound:isNew?'decision':null,
+    lampClass:mine?'decision-lamp decision-lamp--mine':'decision-lamp decision-lamp--opp',
+    lampLabel:mine?'🔵 輪到你決定':'🔴 等對手決定',
+    waitBar:mine}; // 決策等待條只在自己決策時顯示（計時只扣決策方）
+}
+/** 批次99：決策等待條節奏（純函式）。60 秒填滿、30 秒後轉
+ * 警示色；只是視覺節奏不判負（線上慢速提醒另有 matchTimer）。 */
+export function decisionWaitBarPlan99(elapsedMs=0){
+  const ms=Math.max(0,Number(elapsedMs)||0);
+  const pct=Math.min(100,Math.round(ms/600));
+  return {pct,level:ms>=60000?2:ms>=30000?1:0,
+    className:`decision-wait-bar${ms>=60000?' decision-wait-bar--very-slow':ms>=30000?' decision-wait-bar--slow':''}`};
+}
+/** 批次99：場上卡長按放大（學 MD 點卡看詳情/長按預覽）。
+ * 短按維持原行為（攻擊/攔截/選取），長按 450ms 一律放大看
+ * 效果且吞掉後續 click，避免長按看完又誤觸攻擊。 */
+export function fieldLongPressPlan99(opts={}){
+  const o=opts&&typeof opts==='object'?opts:{};
+  const ms=Math.max(0,Number(o.durationMs)||0);
+  const moved=Math.hypot(Number(o.dx)||0,Number(o.dy)||0);
+  const longPress=ms>=450&&moved<=12;
+  return {longPress,zoom:longPress,suppressClick:longPress,thresholdMs:450};
+}
+/** 批次99 四版面稽核（幾何非實測）：決策燈號/等待條在面板內
+ * 不新增浮層、長按不改版面；直式面板限高沿用批次98。 */
+export function feelAudit99(opts={}){
+  const o=opts&&typeof opts==='object'?opts:{};
+  const width=num(o.width)||390,height=num(o.height)||844;
+  const portrait=height>width;
+  return {width,height,portrait,
+    decisionMaxH:Math.floor(height*(portrait?0.30:0.36)),
+    lampInsidePanel:true,waitBarPx:4,noNewOverlay:true,
+    longPressThresholdMs:450};
+}
