@@ -3003,3 +3003,31 @@ body.in-battle .home-presence { display: none; }
     background: var(--panel-2); overflow-wrap: anywhere; box-sizing: border-box; }
   .bf-log-tag--btn { min-height: 40px; }
 }
+
+/* 批次79：對戰紀錄篩選列（全部/效果/攻擊，sticky 不捲走） */
+.bf-log-filters { display: flex; gap: 6px; position: sticky; top: 0; z-index: 2; padding: 2px 0; background: inherit; }
+.bf-log-filter-btn { flex: 1 1 0; min-height: 44px; padding: 6px 4px; border-radius: 999px;
+  border: 1px solid rgba(255,255,255,.35); background: var(--panel-2); color: var(--text);
+  font-size: 13px; font-weight: 700; cursor: pointer; overflow-wrap: anywhere; }
+.bf-log-filter-btn.active { background: var(--accent); color: #0b1220; border-color: var(--accent); }
+@media (max-width: 759px) {
+  /* 批次79 直式複查：觀戰聊天/彈幕抽屜 92vw 不出畫面、彈幕輸入
+     16px/48、表情 44、紀錄限高捲動；彈幕層下移避頂部資訊；
+     結算主按鈕 sticky 底部常駐、次要 48；紀錄抽屜 92vw。 */
+  .chat-drawer--open .chat-panel { width: min(340px, 92vw); max-height: 72dvh; overflow-y: auto;
+    box-sizing: border-box; padding-bottom: calc(10px + env(safe-area-inset-bottom)); }
+  .chat-drawer .chat-log { max-height: 32dvh; overflow-y: auto; overflow-wrap: anywhere; }
+  .chat-drawer .chat-emotes button { min-height: 44px; }
+  .chat-drawer .chat-send input { min-height: 48px; font-size: 16px; }
+  .chat-drawer .chat-send button { min-height: 48px; min-width: 76px; font-weight: 700; }
+  .chat-drawer .chat-mute { min-height: 44px; display: inline-flex; align-items: center; gap: 6px; }
+  .danmaku-layer { top: 112px; height: 120px; }
+  .battlefield--portrait .game-over button.game-over-btn--primary {
+    position: sticky; bottom: 0; z-index: 2; min-height: 56px; font-size: 17px; }
+  .battlefield--portrait .game-over button { min-height: 48px; }
+  .battlefield--portrait .rematch-status { display: block; width: 100%; text-align: center; overflow-wrap: anywhere; }
+  .bf-log-drawer { width: min(360px, 92vw); box-sizing: border-box;
+    padding-bottom: calc(12px + env(safe-area-inset-bottom)); }
+  .bf-log-head { flex-wrap: wrap; gap: 6px; }
+  .bf-log-head strong { flex: 1 1 0; min-width: 0; overflow-wrap: anywhere; }
+}

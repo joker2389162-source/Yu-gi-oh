@@ -276,12 +276,42 @@ export function logCardTagItems(entry, nameOf = () => null, viewer = null) {
   }
   return items;
 }
+// 批次79：對戰紀錄篩選（全部/只看效果/只看攻擊）。
+export const LOG_FILTERS = [
+  { id: 'all', label: '全部' },
+  { id: 'effect', label: '✨ 只看效果' },
+  { id: 'attack', label: '⚔️ 只看攻擊' },
+];
+const LOG_EFFECT_TYPES = new Set([
+  'effect', 'effect-skipped', 'effect-declined', 'effect-chosen', 'effect-accepted',
+  'activate-burst', 'play-magic', 'flash-used', 'trigger-order',
+  'u-trigger', 'u-trigger-hit-effect', 'u-trigger-guard',
+]);
+const LOG_ATTACK_TYPES = new Set([
+  'declare-attack', 'declare-block', 'multi-block', 'combat-result',
+  'combat-pay', 'life-damage', 'flash-pass',
+]);
+export function logEntryCategory(entry) {
+  if (!entry || typeof entry !== 'object') return 'other';
+  if (LOG_EFFECT_TYPES.has(entry.type)) return 'effect';
+  if (LOG_ATTACK_TYPES.has(entry.type)) return 'attack';
+  return 'other';
+}
+/** 篩選時間軸分組：保留回合標籤、空組移除；未知篩選＝全部。 */
+export function filterLogTimeline(groups = [], filter = 'all') {
+  const list = Array.isArray(groups) ? groups : [];
+  if (filter !== 'effect' && filter !== 'attack') return list;
+  return list
+    .map((g) => ({ ...g, rows: (g.rows || []).filter((r) => (r.category || logEntryCategory(r.entry)) === filter) }))
+    .filter((g) => g.rows.length);
+}
 export function logTimeline(entries = [], viewer = null, nameOf = () => null) {
   return groupLogByTurn(entries, viewer).map((g) => ({
     ...g,
     tLabel: typeof g.turn === 'number' ? `T${g.turn}` : (g.label.startsWith('開局') ? '開局' : '更早'),
     rows: g.rows.map((e) => ({
       entry: e,
+      category: logEntryCategory(e),
       key: isKeyLogEntry(e),
       text: logLine(e, nameOf, viewer),
       tags: logCardTags(e, nameOf, viewer),

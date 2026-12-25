@@ -29,7 +29,7 @@ import { ensureOwnFriendIdentity } from './friends.js';
 import { colorBadgesHtml, battleKeyAction, boardAriaSummary, handCardAriaLabel, fieldCardAriaLabel, loadAccessibility, ANIM_SPEEDS } from './accessibility.js';
 import { recordSeasonRating } from './season.js';
 import { actionPrompt, handCardStatus, nextStepLabel, shouldAutoAdvance, isOpeningPending, AUTO_STEP_MESSAGES, STEP_PLAIN_LABELS, combatSummary, nextMission, TUTORIAL_MISSIONS, opponentThinking, aiNeedsDrive, boardViewFlags, coreMovePreview, soulCoreStatusLabel, effectChoiceKind, SEARCH_DESTINATION_LABELS } from './boardUx.js';
-import { fanTransform, fanOverlap, lifeCrystals, shouldShowRotateOverlay, isPortraitViewport, logLine, opponentSummary, groupLogByTurn, isKeyLogEntry, logTimeline } from './battlefield.js';
+import { fanTransform, fanOverlap, lifeCrystals, shouldShowRotateOverlay, isPortraitViewport, logLine, opponentSummary, groupLogByTurn, isKeyLogEntry, logTimeline, LOG_FILTERS, filterLogTimeline } from './battlefield.js';
 import { recordError, loadErrorLog, formatErrorLog } from './entryGuard.js'; // 批次47 入口稽核＋錯誤緩衝
 import { queueWaitState, fieldBadgeText } from './batch52Ux.js'; // 批次52 配對等待
 import { shouldDeferRender, gameOverSummary, aiDifficultyGuide } from './batch53Ux.js'; // 批次53 首次點擊/結算/難度說明
@@ -50,7 +50,7 @@ import { storySideNextLabel, rpsTieText, toastVisible } from './batch68Ux.js'; /
 import { coreExpandKey, openingBoardFlags, openingZoneValue, decisionButtonLabel, turnCountGuide } from './batch69Ux.js'; // 批次69 實測摩擦修復
 import { fieldBadgePlan, fieldTagPlan, coreTrashFold, hasBattleDialog, portraitFieldLayout } from './batch70Ux.js'; // 批次70 標籤碰撞/付掉摺疊/直式場地放大
 import { blockClickAction, FLASH_FIRST_BLOCK_HINT } from './batch72Ux.js'; // 批次72 攔截點擊判定
-import { createEffectToastQueue, lobbyRoomTags, pickQuickFormatDecks, quickDeckStorageKey, quickAiDeckStorageKey } from './batch73Ux.js'; // 批次75 toast 佇列/76 大廳標籤/77 選預組
+import { createEffectToastQueue, lobbyRoomTags, pickQuickFormatDecks, quickDeckStorageKey, quickAiDeckStorageKey, quickDifficultyStorageKey, resolveQuickDifficulty } from './batch73Ux.js'; // 批次75 toast 佇列/76 大廳標籤/77 選預組/79 雙入口難度
 import { openingModeFor, pendingStates, progressSignature, isStuck, renderSafely, stuckContext, attackPhaseGuide, costPreview } from './softLock.js'; // 批次45 防卡死＋46 線上/攻擊導引/費用預覽
 import { loadRank, applyRankResult, rankTierFor, rankResultText, RANK_WIN_POINTS, RANK_LOSS_POINTS } from '../../shared/engine/rank.js';
 import { preloadDeckArt, preloadStateArt } from './cardArtPreload.js';
@@ -250,6 +250,7 @@ export function initPlayTab({ db, deckStore, startersData }) {
   // 全屏戰場 UI 狀態：點選的手牌（彈操作面板）、Log/選單抽屜、旋轉提示逃生門。
   let selectedHand = null; // { index, cardId }
   let logOpen = false;
+  let logFilter = 'all'; // 批次79：紀錄篩選 all/effect/attack
   let menuOpen = false;
   // 批次47：核心控制列收合——預設只顯示 ◆n 晶片，點開才展開
   // −/＋/搬→/魂按鈕，不再整排蓋住卡面；引導教學中自動展開。
@@ -697,7 +698,15 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
               <option value="">🎲 AI 隨機預組</option>
               ${startersData.starters.filter((x) => x.group === 'eternal').map((d) => `<option value="${escHtml(d.id)}">${escHtml(d.name)}</option>`).join('')}
             </select></label>
-          <span class="hint-small">自己與 AI 的預組都可選（選同一副＝鏡像對局）；選「隨機」則該方隨機。選擇會記住，首頁雙入口共用。</span>
+          <label class="quick-deck-pick">標準賽電腦難度
+            <select id="quick-difficulty-standard" aria-label="標準賽快速對電腦的電腦難度">
+              <option value="easy">簡單（新手推薦）</option><option value="normal">普通</option><option value="hard">困難</option>
+            </select></label>
+          <label class="quick-deck-pick">永恆賽電腦難度
+            <select id="quick-difficulty-eternal" aria-label="永恆賽快速對電腦的電腦難度">
+              <option value="easy">簡單（新手推薦）</option><option value="normal">普通</option><option value="hard">困難</option>
+            </select></label>
+          <span class="hint-small">自己與 AI 的預組都可選（選同一副＝鏡像對局）；選「隨機」則該方隨機。預組與難度選擇會記住，首頁雙入口共用（標準/永恆難度分開記）。</span>
           <span class="hint-small">想自己選預組/難度，往下捲到「🤖 單機對電腦」表單即可。</span>
         </div>
         ${listResumeSlots(loadResumeSlots()).map(({ slot, label, snap }) => `<div class="quick-start resume-start" aria-label="繼續${label}">
@@ -782,8 +791,10 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
       const block = deckBlockMessage(myDeck) || deckBlockMessage(aiDeck)
         || formatMismatchMessage(myDeck, aiDeck);
       if (block) return alert(block);
+      let storedDiff = '';
+      try { storedDiff = localStorage.getItem(quickDifficultyStorageKey(format)) || ''; } catch { /* 略過 */ }
       startLocalMatch({ mode: 'pve', deckA: myDeck, deckB: aiDeck, aiIndex: 1,
-        aiDifficulty: defaultAiDifficulty(), tutorial: false });
+        aiDifficulty: resolveQuickDifficulty(storedDiff, defaultAiDifficulty()), tutorial: false });
     };
     root.querySelector('#quick-pve-standard-btn').onclick = (e) => guardStart(e.currentTarget, () => startQuickFormat('standard'));
     root.querySelector('#quick-pve-eternal-btn').onclick = (e) => guardStart(e.currentTarget, () => startQuickFormat('eternal'));
@@ -797,6 +808,16 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
         if (sel.value && ![...sel.options].some((o) => o.value === sel.value)) sel.value = '';
         sel.addEventListener('change', () => {
           try { localStorage.setItem(keyFn(format), sel.value); } catch { /* 略過 */ }
+        });
+      }
+      // 批次79：雙入口難度下拉（與首頁共用、未選退回全域難度）。
+      const dsel = root.querySelector(`#quick-difficulty-${format}`);
+      if (dsel) {
+        let storedDiff = '';
+        try { storedDiff = localStorage.getItem(quickDifficultyStorageKey(format)) || ''; } catch { /* 略過 */ }
+        dsel.value = resolveQuickDifficulty(storedDiff, defaultAiDifficulty());
+        dsel.addEventListener('change', () => {
+          try { localStorage.setItem(quickDifficultyStorageKey(format), dsel.value); } catch { /* 略過 */ }
         });
       }
     }
@@ -3288,7 +3309,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
       .filter((e) => spectator || shouldShowChat({ from: e.from, myIndex: viewer, muted: net.chatMuted }))
       .map((e) => `<div class="chat-row ${!spectator && e.from === viewer ? 'mine' : 'theirs'}"><span class="chat-who">${escHtml(whoOf(e))}</span> ${e.icon ? `${escHtml(e.icon)} ` : e.emote ? '💬 ' : ''}${escHtml(e.text)}</div>`)
       .join('');
-    return `<div class="chat-drawer${net.chatOpen ? ' chat-drawer--open' : ''}">
+    return `<div class="chat-drawer${net.chatOpen ? ' chat-drawer--open' : ''}${spectator ? ' chat-drawer--spectator' : ''}">
       <button type="button" id="chat-toggle-btn" class="chat-toggle-btn" aria-label="對戰聊天">💬${!net.chatOpen && net.chatUnread ? `<span class="chat-unread">${net.chatUnread}</span>` : ''}</button>
       <div class="chat-panel">
       <div class="chat-head"><span>💬 對戰聊天${spectator ? '（觀戰彈幕）' : ''}</span>
@@ -4282,8 +4303,11 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
 
     // 批次49：Log 依回合分組＋關鍵事件標示（最新回合在上）。
     // 批次77：時間軸——T{n} 回合標籤＋卡名標籤列（借鏡參考站最後一項）。
-    const logRows = logTimeline(state.logWindow || state.recentLog || [], ctx.spectator ? null : ctx.viewer,
-      (id) => safeCard(db, id)?.nameZh || safeCard(db, id)?.name).map((g) =>
+    const logGroupsAll = logTimeline(state.logWindow || state.recentLog || [], ctx.spectator ? null : ctx.viewer,
+      (id) => safeCard(db, id)?.nameZh || safeCard(db, id)?.name);
+    const logCounts = { all: 0, effect: 0, attack: 0 };
+    for (const g of logGroupsAll) for (const r of g.rows) { logCounts.all++; if (logCounts[r.category] !== undefined) logCounts[r.category]++; }
+    const logRows = filterLogTimeline(logGroupsAll, logFilter).map((g) =>
       `<div class="bf-log-turn" role="separator"><span class="bf-log-tlabel">${escHtml(g.tLabel)}</span>${escHtml(g.label)}</div>`
       + g.rows.map((r) => `<div class="bf-log-row${r.key ? ' bf-log-row--key' : ''}">${r.key ? '★ ' : ''}${(r.tagItems || []).map((t) => `<button type="button" class="bf-log-tag bf-log-tag--btn" data-zoom-card="${escHtml(t.cardId)}" aria-label="看 ${escHtml(t.label)} 的效果">${escHtml(t.label)} 🔍</button>`).join('')}${escHtml(r.text)}</div>`).join('')
     ).join('');
@@ -4524,8 +4548,9 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
 
         ${logOpen ? `<div class="bf-log-drawer" role="dialog" aria-label="對戰紀錄">
           <div class="bf-log-head"><strong>對戰紀錄（★ 關鍵事件・點卡名標籤看效果）</strong><button type="button" id="bf-log-close">✕</button></div>
+          <div class="bf-log-filters" role="group" aria-label="紀錄篩選">${LOG_FILTERS.map((f) => `<button type="button" class="bf-log-filter-btn${logFilter === f.id ? ' active' : ''}" data-log-filter="${f.id}" aria-pressed="${logFilter === f.id}">${f.label}（${logCounts[f.id] || 0}）</button>`).join('')}</div>
           <div class="bf-log-guide hint-small">${escHtml(turnCountGuide(state.turnNumber))}</div>
-          <div class="bf-log-rows">${logRows || '<div class="bf-log-row">（還沒有紀錄）</div>'}</div>
+          <div class="bf-log-rows">${logRows || `<div class="bf-log-row">${logFilter === 'all' ? '（還沒有紀錄）' : '（這個篩選還沒有紀錄，換「全部」看完整紀錄）'}</div>`}</div>
         </div>` : ''}
 
         ${showRotate ? `<div class="bf-rotate-overlay" role="dialog" aria-label="請旋轉手機">
@@ -4579,6 +4604,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
     root.querySelector('#rematch-decline-btn')?.addEventListener('click', (e) => guardStart(e.currentTarget, () => cb.onRematchDecline?.(), '⏳ 處理中…'));
     root.querySelector('#bf-log-btn')?.addEventListener('click', () => { logOpen = !logOpen; renderBoard(); });
     root.querySelector('#bf-log-close')?.addEventListener('click', () => { logOpen = false; renderBoard(); });
+    root.querySelectorAll('[data-log-filter]').forEach((b) => b.addEventListener('click', () => { logFilter = b.dataset.logFilter; renderBoard(); }));
     root.querySelector('#bf-menu-btn')?.addEventListener('click', () => { menuOpen = !menuOpen; renderBoard(); });
     root.querySelector('#ai-skip-btn')?.addEventListener('click', () => skipAiPacing());
     // 批次45 逃生門：取消選擇/重繪/關閉卡住提示，任何 pending 狀態都可用。

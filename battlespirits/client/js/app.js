@@ -20,7 +20,7 @@ import { recordError, loadErrorLog, formatErrorLog } from './entryGuard.js'; // 
 import { initAccessibility } from './accessibility.js';
 import { loadNickname } from './profileCore.js'; // 批次41 首屏輕量
 import { homeQuickLabel } from './batch52Ux.js'; // 批次52 入口文案
-import { presenceSummary, banlistSections, quickDeckStorageKey, quickAiDeckStorageKey } from './batch73Ux.js'; // 批次76 在線人數/禁限表/77 選預組
+import { presenceSummary, banlistSections, quickDeckStorageKey, quickAiDeckStorageKey, quickDifficultyStorageKey, resolveQuickDifficulty } from './batch73Ux.js'; // 批次76 在線人數/禁限表/77 選預組/79 雙入口難度
 
 // 音效控制（頂欄靜音/音量）與首次互動解鎖 AudioContext，
 // 在資料載入前就綁好，使用者第一下點擊就能解鎖。
@@ -351,6 +351,19 @@ async function homeQuickStart(buttonId, btn) {
       try { localStorage.setItem('bs_ai_difficulty', sel.value); } catch { /* 隱私模式略過 */ }
     });
   })();
+// 批次79：首頁雙入口各自難度（未選過退回上方全域難度選擇）。
+for (const format of ['standard', 'eternal']) {
+  const dsel = document.getElementById(`home-difficulty-${format}`);
+  if (!dsel) continue;
+  try {
+    dsel.value = resolveQuickDifficulty(
+      localStorage.getItem(quickDifficultyStorageKey(format)),
+      document.getElementById('home-ai-difficulty')?.value);
+  } catch { dsel.value = 'easy'; }
+  dsel.addEventListener('change', () => {
+    try { localStorage.setItem(quickDifficultyStorageKey(format), dsel.value); } catch { /* 隱私模式略過 */ }
+  });
+}
 document.getElementById('home-quick-pve-btn')?.addEventListener('click', (e) => homeQuickStart('quick-pve-btn', e.currentTarget));
 document.getElementById('home-quick-tutorial-btn')?.addEventListener('click', (e) => homeQuickStart('quick-tutorial-btn', e.currentTarget));
 // 批次76：Standard/Eternal 雙大入口（playUI 對應 quick-pve-*-btn）。

@@ -409,3 +409,48 @@ export function banlistFilterPortraitAudit(opts={}){
     noHorizontalOverflow:fmtCols*fmtBtnW+(fmtCols-1)*fmtGap<=contentW-24+0.01,
     tappable:fmtBtnW>=88&&tagH>=44};
 }
+
+/** 批次79：首頁雙入口各自難度。標準/永恆分開記住，未選過退回
+ * 全域難度（bs_ai_difficulty/首局簡單），不強迫重選。 */
+export function quickDifficultyStorageKey(format){
+  return format==='eternal'?'bs_quick_difficulty_eternal':'bs_quick_difficulty_standard';
+}
+export function resolveQuickDifficulty(stored,fallback){
+  if(['easy','normal','hard'].includes(stored))return stored;
+  if(['easy','normal','hard'].includes(fallback))return fallback;
+  return 'normal';
+}
+/** 批次79：直式觀戰稽核。聊天/彈幕抽屜寬 92vw 不出畫面、彈幕
+ * 輸入 16px/48 高（iOS 不放大）、表情鈕 44、聊天紀錄限高捲動、
+ * 彈幕層避開頂部資訊區（top>=112）。 */
+export function spectatorPortraitAudit(opts={}){
+  const o=opts&&typeof opts==='object'?opts:{};
+  const width=num(o.width)||390,height=num(o.height)||844;
+  const panelW=Math.min(340,Math.floor(width*0.92));
+  const inputH=48,fontSize=16,emoteH=44,sendW=76;
+  const inputW=panelW-20-sendW-8;
+  return {width,height,panelW,inputW,inputH,fontSize,emoteH,
+    chatLogMaxH:Math.floor(height*0.32),danmakuTop:112,
+    noHorizontalOverflow:panelW+16<=width,
+    tappable:inputH>=44&&emoteH>=44&&inputW>=140,iosNoZoom:fontSize>=16};
+}
+/** 批次79：直式結算/重賽稽核。主按鈕（再來一場/接受再戰）52 高
+ * 全寬且 sticky 底部常駐可見、次要鈕 48、標題/原因換行不截斷。 */
+export function gameOverPortraitAudit(opts={}){
+  const o=opts&&typeof opts==='object'?opts:{};
+  const width=num(o.width)||390,height=num(o.height)||844;
+  const boxW=Math.min(width-24,560),btnW=boxW-28;
+  return {width,height,boxW,btnW,primaryH:56,secondaryH:48,
+    maxH:Math.floor(height*0.62),primarySticky:true,wraps:true,
+    noHorizontalOverflow:boxW<=width,tappable:btnW>=200};
+}
+/** 批次79：對戰紀錄篩選列稽核。三顆篩選鈕等分、44 高、抽屜
+ * 直式 92vw，篩選列 sticky 不隨紀錄捲走。 */
+export function logFilterPortraitAudit(opts={}){
+  const o=opts&&typeof opts==='object'?opts:{};
+  const width=num(o.width)||390,height=num(o.height)||844;
+  const drawerW=Math.min(360,Math.floor(width*0.92));
+  const btnW=(drawerW-24-12)/3;
+  return {width,height,drawerW,btnW,btnH:44,sticky:true,
+    noHorizontalOverflow:drawerW<=width,tappable:btnW>=88};
+}
