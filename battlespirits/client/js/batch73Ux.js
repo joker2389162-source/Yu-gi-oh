@@ -727,3 +727,80 @@ export function battlefieldCoreVisualAudit(opts={}){
     noHorizontalOverflow:true,
     distinguishable:(portrait?15:19)>(portrait?11:14)};
 }
+
+/** 批次84：核心放置飛行/落點回饋。玩家放核心要看得到飛到哪：
+ * 依操作決定飛行起訖（reserve=儲備區、uid=場上卡）與魂/一般；
+ * 無飛行路徑的操作（煌臨/合體/分離）只給落點脈衝。 */
+export function coreFlightPlan(action, opts={}){
+  const o=opts&&typeof opts==='object'?opts:{};
+  const uid=o.uid||null,targetUid=o.targetUid||null;
+  const soul=action==='soul-swap'||action==='soul-attach'||action==='soul-detach';
+  let from=null,to=null;
+  if(action==='attach'||action==='soul-attach'||action==='soul-swap'){from='reserve';to=uid;}
+  else if(action==='detach'||action==='soul-detach'){from=uid;to='reserve';}
+  else if(action==='move'){from=uid;to=targetUid;}
+  else if(uid){to=uid;} // kourin/soul-kourin/combine/separate：落點脈衝
+  if(!to)return null;
+  return {from,to,soul,fly:!!from&&from!==to,
+    pipClass:soul?'core-pip core-pip--soul':'core-pip core-pip--core',
+    durationMs:520,landingMs:700};
+}
+/** 批次84：飛行核心起訖座標（中心點）與弧線中點，純幾何可測；
+ * 距離太近不飛（只落點脈衝），避免原地抖動。 */
+export function coreFlightGeometry(fromRect,toRect){
+  const c=(r)=>r&&Number.isFinite(r.left)&&Number.isFinite(r.top)
+    ?{x:r.left+(r.width||0)/2,y:r.top+(r.height||0)/2}:null;
+  const a=c(fromRect),b=c(toRect);
+  if(!a||!b)return null;
+  const dx=b.x-a.x,dy=b.y-a.y;
+  const dist=Math.hypot(dx,dy);
+  return {from:a,to:b,dx,dy,dist,
+    mid:{x:a.x+dx/2,y:a.y+dy/2-Math.min(90,Math.max(24,dist*0.28))},
+    worthFlying:dist>=36};
+}
+/** 批次84：生命受傷動畫計畫。多點傷害時每一顆新失去的生命
+ * 水晶都碎裂（舊版只碎第一顆）、浮現 -N 傷害數字、生命區
+ * 震動紅閃；回復（delta>0）給綠色 +N，不碎裂。 */
+export function lifeHitPlan(opts={}){
+  const o=opts&&typeof opts==='object'?opts:{};
+  const life=Math.max(0,Math.floor(num(o.life)));
+  const delta=Math.floor(num(o.delta));
+  if(!delta)return {hit:false,heal:false,shatter:[],floatText:'',zoneClass:''};
+  if(delta<0){
+    const lost=Math.min(-delta,5);
+    const shatter=[];
+    for(let i=life;i<life+lost;i++)shatter.push(i);
+    return {hit:true,heal:false,shatter,floatText:`-${-delta}`,
+      zoneClass:'bf-life--hit',floatClass:'bf-life-float bf-life-float--hit'};
+  }
+  return {hit:false,heal:true,shatter:[],floatText:`+${delta}`,
+    zoneClass:'bf-life--heal',floatClass:'bf-life-float bf-life-float--heal'};
+}
+/** 批次84：疲勞樣式評估。整卡旋轉 90 度最像實體卡，但名稱/
+ * 徽章/核心逐顆/控制鈕全跟著轉、直式窄欄還會溢出鄰卡；
+ * 預設維持「卡圖旋轉、名稱徽章正向可讀」，整卡旋轉與只變暗
+ * 做成設定選項（整卡模式名稱徽章反向補正保持可讀）。 */
+export const EXHAUST_STYLES={
+  art:{label:'卡圖橫置（名稱可讀）',rotateCard:false,rotateArt:true,badgesReadable:true},
+  card:{label:'整卡橫置（像實體卡）',rotateCard:true,rotateArt:false,badgesReadable:true},
+  dim:{label:'只變暗（不旋轉）',rotateCard:false,rotateArt:false,badgesReadable:true},
+};
+export function exhaustStylePlan(style){
+  const key=EXHAUST_STYLES[style]?style:'art';
+  return {key,...EXHAUST_STYLES[key]};
+}
+/** 批次84：直式場地四角區複查幾何。資訊條 36px 高、四角
+ * 上下各兩格；儲備逐顆在直式縮小並限寬不裁數字、生命傷害
+ * 浮字不撐高資訊條、棄牌看內容覆蓋鈕保留。 */
+export function portraitCornerAudit(opts={}){
+  const o=opts&&typeof opts==='object'?opts:{};
+  const width=num(o.width)||390,height=num(o.height)||844;
+  const portrait=height>=width;
+  const cornerW=Math.floor(width/2)-8;
+  return {width,height,portrait,cornerW,barH:36,
+    reservePipPx:portrait?8:13,reserveSoulPipPx:portrait?11:18,
+    reservePipsMaxW:portrait?58:9999,lifeFloatPx:15,
+    numbersKept:true,pipsClippedNotNumbers:true,
+    trashTapOverlay:true,noHorizontalOverflow:cornerW*2+16<=width,
+    tappable:cornerW>=120};
+}

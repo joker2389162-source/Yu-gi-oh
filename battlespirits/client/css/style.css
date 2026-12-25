@@ -3275,7 +3275,7 @@ html[data-anim-speed="off"] .fc-core-pips--selectable .core-pip { animation: non
 .fc-soul-core { color: #ffc107; }
 /* 回合/階段膠囊醒目化 */
 .bf-turn-chip { font-weight: 800; border: 1px solid rgba(255,193,7,.65);
-  box-shadow: 0 2px 10px rgba(0,0,0,.45); }
+  filter: drop-shadow(0 2px 5px rgba(0,0,0,.45)); }
 @media (orientation: portrait) and (max-width: 759px) {
   /* 直式逐顆縮小但仍可辨：一般 11px、魂 15px；儲備 10/14 */
   .fc-core-pips .core-pip { width: 11px; height: 11px; }
@@ -3283,4 +3283,76 @@ html[data-anim-speed="off"] .fc-core-pips--selectable .core-pip { animation: non
   .bf-reserve-pips .core-pip { width: 10px; height: 10px; }
   .bf-reserve-pips .core-pip--soul { width: 14px; height: 14px; }
   .core-pip-overflow { font-size: 10px; }
+}
+
+/* 批次84：核心飛行/落點——飛一顆核心到落點＋落點金框脈衝，
+   放下去看得到飛到哪；不擋操作。 */
+.core-flight-pip {
+  position: fixed; left: 0; top: 0; z-index: 400; pointer-events: none;
+  width: 17px; height: 17px; will-change: transform, opacity; }
+.core-flight-pip.core-pip--soul { width: 22px; height: 22px; }
+.field-card.core-landed, .bf-zone.core-landed {
+  animation: core-landed-pulse .7s ease-out; }
+@keyframes core-landed-pulse {
+  0% { outline: 3px solid rgba(255,193,7,.95); filter: brightness(1.35); }
+  100% { outline: 3px solid rgba(255,193,7,0); filter: brightness(1); } }
+html[data-anim-speed="off"] .field-card.core-landed,
+html[data-anim-speed="off"] .bf-zone.core-landed { animation: none; }
+
+/* 批次84：疲勞樣式選項。預設 art=卡圖橫置名稱可讀；
+   card=整卡橫置像實體卡（名稱/徽章/逐顆反向補正保持可讀，
+   控制鈕不轉避免按錯）；dim=只變暗不旋轉。 */
+html[data-exhaust-style="card"] .battlefield .field-card--exhausted .bs-card-art {
+  transform: none; filter: grayscale(.35); }
+html[data-exhaust-style="card"] .battlefield .field-card--exhausted {
+  transform: rotate(90deg) scale(.86); opacity: .88; }
+html[data-exhaust-style="card"] .battlefield .field-card--exhausted .fc-name,
+html[data-exhaust-style="card"] .battlefield .field-card--exhausted .fc-badges,
+html[data-exhaust-style="card"] .battlefield .field-card--exhausted .fc-core-pips {
+  transform: rotate(-90deg); }
+html[data-exhaust-style="dim"] .battlefield .field-card--exhausted .bs-card-art,
+html[data-exhaust-style="dim"] .field-card--exhausted .bs-card-art {
+  transform: none; filter: grayscale(.75) brightness(.72); }
+html[data-exhaust-style="dim"] .battlefield .field-card--exhausted { opacity: .72; }
+
+/* 批次84：生命受傷——多顆水晶同時碎裂（JS 計畫）、-N 浮字
+   上飄、生命區震動紅閃；回復 +N 綠字。直式水晶被資訊條
+   隱藏，靠浮字＋區閃看得到受傷。 */
+.bf-life { position: relative; }
+.bf-life-float {
+  position: absolute; right: 6px; top: -6px; z-index: 5;
+  font-size: 15px; font-weight: 900; pointer-events: none;
+  text-shadow: 0 1px 3px rgba(0,0,0,.85);
+  animation: bf-life-float-up .95s ease-out forwards; }
+.bf-life-float--hit { color: #ff8a80; }
+.bf-life-float--heal { color: #69f0ae; }
+@keyframes bf-life-float-up {
+  0% { transform: translateY(4px) scale(1.25); opacity: 0; }
+  18% { opacity: 1; }
+  100% { transform: translateY(-18px) scale(1); opacity: 0; } }
+.bf-life--hit { animation: bf-life-shake .5s ease-out; }
+@keyframes bf-life-shake {
+  0%, 100% { transform: translateX(0); }
+  20% { transform: translateX(-3px); background: rgba(183,28,28,.55); }
+  45% { transform: translateX(3px); }
+  70% { transform: translateX(-2px); background: rgba(183,28,28,.35); } }
+.bf-life--heal { animation: bf-life-heal-glow .7s ease-out; }
+@keyframes bf-life-heal-glow {
+  0% { background: rgba(27,94,32,.55); }
+  100% { background: transparent; } }
+html[data-anim-speed="off"] .bf-life-float,
+html[data-anim-speed="off"] .bf-life--hit,
+html[data-anim-speed="off"] .bf-life--heal { animation: none; }
+html[data-anim-speed="off"] .bf-life-float { opacity: 1; }
+
+/* 批次84：直式四角區複查——儲備逐顆限寬縮小（裁逐顆不裁
+   數字）、生命浮字不撐高 36px 資訊條。 */
+@media (orientation: portrait) {
+  .battlefield--portrait .bf-reserve-pips {
+    flex: 0 1 auto; max-width: 58px; overflow: hidden; flex-wrap: nowrap; }
+  .battlefield--portrait .bf-reserve-pips .core-pip { width: 8px; height: 8px; }
+  .battlefield--portrait .bf-reserve-pips .core-pip--soul { width: 11px; height: 11px; }
+  .battlefield--portrait .bf-life-float { font-size: 14px; top: -8px; right: 4px; }
+  /* 只有生命區放行浮字溢出；其餘格維持裁切保護數字（批次70） */
+  .battlefield--portrait .bf-life { overflow: visible; }
 }

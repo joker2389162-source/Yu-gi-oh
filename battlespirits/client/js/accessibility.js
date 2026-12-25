@@ -30,12 +30,17 @@ export const ANIM_SPEEDS = {
   off: { label: '關閉', fxScale: 0, aiBeatMs: 0 },
 };
 
+// 批次84：疲勞樣式。art=卡圖橫置（預設，名稱徽章正向可讀）、
+// card=整卡橫置（像實體卡，名稱徽章反向補正）、dim=只變暗。
+export const EXHAUST_STYLE_IDS = ['art', 'card', 'dim'];
+
 export function sanitizeAccessibility(raw) {
   const obj = raw && typeof raw === 'object' ? raw : {};
   return {
     fontSize: FONT_SIZES[obj.fontSize] ? obj.fontSize : 'medium',
     colorblind: obj.colorblind === true,
     animSpeed: ANIM_SPEEDS[obj.animSpeed] ? obj.animSpeed : 'normal',
+    exhaustStyle: EXHAUST_STYLE_IDS.includes(obj.exhaustStyle) ? obj.exhaustStyle : 'art',
   };
 }
 
@@ -77,6 +82,7 @@ export function applyAccessibility(settings, doc = typeof document !== 'undefine
     root.dataset.fontSize = clean.fontSize;
     root.dataset.colorblind = clean.colorblind ? 'on' : 'off';
     root.dataset.animSpeed = clean.animSpeed;
+    root.dataset.exhaustStyle = clean.exhaustStyle;
     root.style?.setProperty?.('--font-scale', String(FONT_SIZES[clean.fontSize].scale));
     root.style?.setProperty?.('--fx-scale', String(ANIM_SPEEDS[clean.animSpeed].fxScale));
   }

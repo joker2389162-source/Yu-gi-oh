@@ -50,7 +50,7 @@ import { storySideNextLabel, rpsTieText, toastVisible } from './batch68Ux.js'; /
 import { coreExpandKey, openingBoardFlags, openingZoneValue, decisionButtonLabel, turnCountGuide } from './batch69Ux.js'; // 批次69 實測摩擦修復
 import { fieldBadgePlan, fieldTagPlan, coreTrashFold, hasBattleDialog, portraitFieldLayout } from './batch70Ux.js'; // 批次70 標籤碰撞/付掉摺疊/直式場地放大
 import { blockClickAction, FLASH_FIRST_BLOCK_HINT } from './batch72Ux.js'; // 批次72 攔截點擊判定
-import { createEffectToastQueue, lobbyRoomTags, pickQuickFormatDecks, quickDeckStorageKey, quickAiDeckStorageKey, quickDifficultyStorageKey, resolveQuickDifficulty, resetQuickEntrySettings, nextResetConfirm, RESET_CONFIRM_LABEL, RESET_CONFIRM_WINDOW_MS, tournamentFocusRound, corePipPlan, reservePipPlan } from './batch73Ux.js'; // 批次75 toast 佇列/76 大廳標籤/77 選預組/79 雙入口難度/80 一鍵重置/83 賽程定位
+import { createEffectToastQueue, lobbyRoomTags, pickQuickFormatDecks, quickDeckStorageKey, quickAiDeckStorageKey, quickDifficultyStorageKey, resolveQuickDifficulty, resetQuickEntrySettings, nextResetConfirm, RESET_CONFIRM_LABEL, RESET_CONFIRM_WINDOW_MS, tournamentFocusRound, corePipPlan, reservePipPlan, coreFlightPlan, coreFlightGeometry, lifeHitPlan } from './batch73Ux.js'; // 批次75 toast 佇列/76 大廳標籤/77 選預組/79 雙入口難度/80 一鍵重置/83 賽程定位
 import { openingModeFor, pendingStates, progressSignature, isStuck, renderSafely, stuckContext, attackPhaseGuide, costPreview } from './softLock.js'; // 批次45 防卡死＋46 線上/攻擊導引/費用預覽
 import { loadRank, applyRankResult, rankTierFor, rankResultText, RANK_WIN_POINTS, RANK_LOSS_POINTS } from '../../shared/engine/rank.js';
 import { preloadDeckArt, preloadStateArt } from './cardArtPreload.js';
@@ -258,6 +258,9 @@ export function initPlayTab({ db, deckStore, startersData }) {
   let coreExpandedTurnKey = null; // 批次58 展開狀態不延續下一回合
   // 批次51：核心操作回饋（操作後一句確認）＋Flash 自動略過防重複觸發簽章。
   let coreFeedback = null;
+  // 批次84：核心飛行/落點回饋——操作當下（render 前）記起訖位置，
+  // render 後飛一顆核心過去＋落點脈衝，看得到放去哪。
+  let pendingCoreFlight = null;
   // 批次68：toast（核心回饋/自動步驟訊息）6 秒過期，不再殘留多回合；
   // 文字換了重新計時，過期後排一次重繪讓它真的消失。
   const toastShownAt = new Map();
@@ -316,6 +319,18 @@ export function initPlayTab({ db, deckStore, startersData }) {
       const card = inst ? safeCard(db, inst.cardId) : null;
       const cores = inst ? Math.max(0, (inst.cores || []).length + delta) : null;
       const preview = card && cores != null ? coreMovePreview(card, cores, 0, { soulCore: !!inst.soulCore }) : null;
+      const flight = coreFlightPlan(action, { uid, targetUid });
+      if (flight) {
+        const rectOf = (key) => {
+          const el = key === 'reserve'
+            ? root.querySelector('.bf-corner--bl .bf-reserve')
+            : root.querySelector(`.field-card[data-uid="${String(key).replace(/["\\]/g, '\\$&')}"]`);
+          const r = el?.getBoundingClientRect?.();
+          return r && r.width ? { left: r.left, top: r.top, width: r.width, height: r.height } : null;
+        };
+        pendingCoreFlight = { ...flight, at: Date.now(),
+          fromRect: flight.from ? rectOf(flight.from) : null };
+      }
       coreFeedback = coreActionFeedback(action, {
         cardName: card ? (card.nameZh || card.name) : '',
         targetName: target ? safeCardName(db, target.cardId) : '',
@@ -483,6 +498,41 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
       document.body.appendChild(g);
       setTimeout(() => g.remove(), 620);
     }
+  }
+
+  // 批次84：render 後播核心飛行＋落點脈衝。動畫關閉/減少動態
+  // 只留文字回饋；線上狀態晚到超過 2.5 秒不補播（位置已變）。
+  function spawnCoreFlight() {
+    const f = pendingCoreFlight;
+    pendingCoreFlight = null;
+    if (!f || Date.now() - f.at > 2500) return;
+    if (prefersReducedMotion() || loadAccessibility().animSpeed === 'off') return;
+    try {
+      const targetEl = f.to === 'reserve'
+        ? root.querySelector('.bf-corner--bl .bf-reserve')
+        : root.querySelector(`.field-card[data-uid="${String(f.to).replace(/["\\]/g, '\\$&')}"]`);
+      if (!targetEl) return;
+      const tr = targetEl.getBoundingClientRect();
+      const geo = f.fly ? coreFlightGeometry(f.fromRect, tr) : null;
+      const land = () => {
+        targetEl.classList.add('core-landed');
+        setTimeout(() => targetEl.classList.remove('core-landed'), f.landingMs);
+      };
+      if (!geo?.worthFlying) { land(); return; }
+      const pip = document.createElement('span');
+      pip.className = `${f.pipClass} core-flight-pip`;
+      pip.setAttribute('aria-hidden', 'true');
+      document.body.appendChild(pip);
+      const size = f.soul ? 22 : 17;
+      const anim = pip.animate([
+        { transform: `translate(${geo.from.x - size / 2}px, ${geo.from.y - size / 2}px) scale(1)`, opacity: 1 },
+        { transform: `translate(${geo.mid.x - size / 2}px, ${geo.mid.y - size / 2}px) scale(1.35)`, opacity: 1, offset: 0.55 },
+        { transform: `translate(${geo.to.x - size / 2}px, ${geo.to.y - size / 2}px) scale(0.9)`, opacity: 0.95 },
+      ], { duration: f.durationMs, easing: 'cubic-bezier(.3,.7,.4,1)' });
+      const done = () => { pip.remove(); land(); };
+      anim.onfinish = done;
+      setTimeout(() => { if (pip.isConnected) done(); }, f.durationMs + 250);
+    } catch { /* 飛行回饋失敗不影響對局 */ }
   }
 
   // ---- 錦標賽（批次12）：8 人單淘汰，你的場次親自打、其他場 AI 模擬 ----
@@ -2610,6 +2660,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
       ...viewFlags,
     });
     spawnGhosts(ghosts);
+    spawnCoreFlight();
     playSoundBatch(fx.sounds);
     wireBoardControls({
       ...viewFlags,
@@ -3206,6 +3257,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
       ...viewFlags,
     }, net.roomCode) + chatPanelHtml(net, viewer);
     spawnGhosts(ghosts);
+    spawnCoreFlight();
     root.querySelector('#match-slow-dismiss')?.addEventListener('click', () => {
       if (onlineTimer) timerDismiss(onlineTimer, Date.now());
       onlineTimerTick();
@@ -4171,10 +4223,12 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
     // ---- 全屏戰場佈局（學官方教學 App 佈局模式，CSS 自製不用官方素材）----
     // 四角：左上對手 Trash/Deck、右上對手 Reserve/Life、左下我方 Log/Life/Reserve、
     // 右下我方 Deck/Trash；中央透視梯形場地上下兩半；手牌底部扇形。
+    const lifePlanOf = (p, owner) => lifeHitPlan({ life: p.life,
+      delta: fx ? fx.diff.lifeDelta[owner === 'me' ? ctx.viewer : (ctx.viewer === 0 ? 1 : 0)] : 0 });
     const crystalsHtml = (p, owner) => {
-      const hit = fx && fx.diff.lifeDelta[owner === 'me' ? ctx.viewer : (ctx.viewer === 0 ? 1 : 0)] < 0;
+      const plan = lifePlanOf(p, owner);
       return `<span class="bf-crystals">${lifeCrystals(p.life).map((on, i) =>
-        `<span class="bf-crystal${on ? '' : ' bf-crystal--empty'}${hit && i === p.life ? ' bf-crystal--shatter' : ''}"></span>`).join('')}</span>`;
+        `<span class="bf-crystal${on ? '' : ' bf-crystal--empty'}${plan.shatter.includes(i) ? ' bf-crystal--shatter' : ''}"></span>`).join('')}</span>`;
     };
     const reserveHtml = (p, owner) => {
       const holder = p.field.find((c) => c.soulCore);
@@ -4193,11 +4247,15 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
         <span class="bf-sub">${openingFlags.zoneNote || `計數 ${p.counter || 0}・除外 ${(p.exileZone || []).length}`}</span>
       </div>`;
     };
-    const lifeHtml = (p, owner) => `
-      <div class="bf-zone bf-life${openingFlags.preSetup ? ' bf-zone--opening' : ''}" title="生命 Life（被打掉就輸）">
-        <span class="bf-label">${ctx.playerNames ? `${escHtml(playerName(owner === 'me' ? ctx.viewer : (ctx.viewer === 0 ? 1 : 0)))}・` : ''}生命 <strong class="${fx && fx.diff.lifeDelta[owner === 'me' ? ctx.viewer : (ctx.viewer === 0 ? 1 : 0)] < 0 ? 'life-value--hit' : ''}">${openingZoneValue(p.life, openingFlags)}</strong></span>
+    const lifeHtml = (p, owner) => {
+      const plan = openingFlags.preSetup ? lifeHitPlan({}) : lifePlanOf(p, owner);
+      return `
+      <div class="bf-zone bf-life${openingFlags.preSetup ? ' bf-zone--opening' : ''}${plan.zoneClass ? ' ' + plan.zoneClass : ''}" title="生命 Life（被打掉就輸）">
+        <span class="bf-label">${ctx.playerNames ? `${escHtml(playerName(owner === 'me' ? ctx.viewer : (ctx.viewer === 0 ? 1 : 0)))}・` : ''}生命 <strong class="${plan.hit ? 'life-value--hit' : ''}">${openingZoneValue(p.life, openingFlags)}</strong></span>
         ${openingFlags.preSetup ? `<span class="bf-sub">${openingFlags.zoneNote}</span>` : crystalsHtml(p, owner)}
+        ${plan.floatText ? `<span class="${plan.floatClass}" role="status" aria-label="生命${plan.hit ? '減少' : '回復'} ${plan.floatText.replace(/^[+-]/, '')}">${plan.floatText}</span>` : ''}
       </div>`;
+    };
     const deckTrashHtml = (p, owner) => `
       <div class="bf-zone bf-deck" title="牌庫"><span class="bf-label">牌庫</span><strong>🂠 ${p.deckCount}</strong></div>
       <div class="bf-zone bf-trash" title="棄牌區（付掉核心 ◆ 數）"><span class="bf-label bf-label--full">棄牌區</span><span class="bf-label bf-label--short" aria-hidden="true">棄牌</span><strong>${p.cardTrash?.length ?? 0}</strong>${coreTrashFold(p, isPortraitViewport(viewportSize())).folded ? `<span class="bf-core-trash-fold" title="付掉的核心數（摺疊顯示）">${coreTrashFold(p, true).chipText}</span>` : `<span class="bf-sub">${coreTrashFold(p, false).trashSub}</span>`}<button type="button" class="trash-view-btn" data-owner="${owner}">看內容</button></div>

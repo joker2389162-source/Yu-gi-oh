@@ -30,6 +30,8 @@ export const POINTER_NONE_DECORATIVE = [
   '.battlefield .fc-badges', // BP/核心徽章（唯讀，不擋核心晶片，批次52）
   '.pwa-offline-guide', // 離線引導列（唯讀文字，批次61）
   '.battlefield .effect-log', // 效果 toast 小膠囊（唯讀文字，批次74 P0 不擋點擊）
+  '.core-flight-pip', // 核心飛行回饋（唯讀動畫，批次84）
+  '.bf-life-float', // 生命受傷浮字（唯讀動畫，批次84）
 ];
 
 // 解析 CSS（去註解、攤平 @media 內容）成 [{selectors:[...], body}]。

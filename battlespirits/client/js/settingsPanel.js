@@ -8,6 +8,8 @@ export const SETTINGS_GROUPS = [
     { id: 'fontSize', label: '字體大小', kind: 'select',
       options: [['small', '小'], ['medium', '中'], ['large', '大']] },
     { id: 'colorblind', label: '色弱模式（顏色加形狀標籤）', kind: 'checkbox' },
+    { id: 'exhaustStyle', label: '疲勞樣式', kind: 'select',
+      options: [['art', '卡圖橫置（名稱可讀）'], ['card', '整卡橫置（像實體卡）'], ['dim', '只變暗（不旋轉）']] },
   ] },
   { id: 'sound', title: '🔊 音效', items: [
     { id: 'muted', label: '音效靜音', kind: 'checkbox' },
@@ -37,6 +39,7 @@ export function percentVolume(pct, fallback = 0.7) {
 
 const ANIM_LABELS = { normal: '標準', fast: '快速', off: '關閉' };
 const FONT_LABELS = { small: '小', medium: '中', large: '大' };
+const EXHAUST_LABELS = { art: '卡圖橫置', card: '整卡橫置', dim: '只變暗' };
 
 /** 目前設定一行摘要，讓玩家一頁看懂現在是什麼狀態。 */
 export function settingsSummary(s = {}) {
@@ -45,6 +48,7 @@ export function settingsSummary(s = {}) {
     `動畫 ${ANIM_LABELS[s.animSpeed] || '標準'}`,
     `字體 ${FONT_LABELS[s.fontSize] || '中'}`,
     `色弱 ${onOff(s.colorblind)}`,
+    `疲勞 ${EXHAUST_LABELS[s.exhaustStyle] || '卡圖橫置'}`,
     `音效 ${s.muted ? '靜音' : `開 ${volumePercent(s.soundVolume)}%`}`,
     `背景音樂 ${s.bgm ? `開 ${volumePercent(s.bgmVolume, 35)}%` : '關'}`,
     `行動提示 ${onOff(s.hints !== false)}`,
