@@ -65,8 +65,8 @@ const css = readFileSync(new URL('../../client/css/style.css', import.meta.url),
   assert.equal(a.innerInteractive, false);
   assert.equal(a.innerTag, 'span');
   assert.equal(a.tabStops, 1);
-  assert.match(playUI, /<span class="trash-view-btn" aria-hidden="true">看內容<\/span>/,
-    '看內容是裝飾 span 不是巢狀 button');
+  assert.doesNotMatch(playUI, /trash-view-btn" aria-hidden="true">看內容/,
+    '批次92 區域盒精簡拿掉看內容字，整區可點');
   assert.doesNotMatch(playUI, /<button type="button" class="trash-view-btn"/);
   assert.doesNotMatch(playUI, /querySelectorAll\('\.trash-view-btn'\)/,
     '不再綁內層按鈕 handler，整區 handler 處理');
@@ -94,8 +94,8 @@ const css = readFileSync(new URL('../../client/css/style.css', import.meta.url),
   assert.match(css, /\.battlefield--portrait \.bf-zone \{[^}]*overflow: visible/,
     '直式數字不截斷');
   assert.match(playUI, /bf-opp-handbacks/, '對手手牌卡背在上方');
-  assert.match(playUI, /bf-label-en">Reserve</);
-  assert.match(playUI, /bf-label-en">Life</);
+  assert.match(playUI, /bf-label bf-label-en">Reserve</);
+  assert.match(playUI, /bf-label bf-label-en">Life/);
   const { fieldBadgeText } = await import('../../client/js/batch52Ux.js');
   assert.equal(fieldBadgeText({ type: 'spirit', bpLevels: [{ lv: 1, cores: 1 }, { lv: 2, cores: 3 }] },
     { bp: 7000, cores: [1, 1, 1] }).main, 'Lv2 7000', 'Lv/BP 金字格式');
@@ -109,8 +109,8 @@ const css = readFileSync(new URL('../../client/css/style.css', import.meta.url),
 {
   const pwa = readFileSync(new URL('../../client/js/pwa.js', import.meta.url), 'utf8');
   const sw = readFileSync(new URL('../../client/sw.js', import.meta.url), 'utf8');
-  assert.match(pwa, /v93-improvements91/);
-  assert.match(sw, /bs-shell-v93/);
+  assert.match(pwa, /v94-improvements92/);
+  assert.match(sw, /bs-shell-v94/);
   ok('版號 v93');
 }
 console.log(`test-improvements91-ui: ${groups} groups passed`);

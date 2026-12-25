@@ -3918,3 +3918,194 @@ body.in-battle .pwa-banner-btn { display: none; }
     max-height: 24dvh;
   }
 }
+
+/* 批次92 摩擦3：回合橫幅不壓換牌框——開局待決時 plan 層
+   已抑制顯示，CSS 再把橫幅 z-index 降到對話框之下、位置
+   上移，任何殘留橫幅都不蓋猜拳/換牌按鈕。 */
+.turn-banner-fx { z-index: 40; top: 12%; }
+.battlefield .bf-dialogs { position: relative; z-index: 60; }
+.battlefield .mulligan-box { position: relative; z-index: 61; }
+/* 批次92 摩擦5：Flash/攔截決定按鈕委派後仍常駐可見，
+   按下即時回饋（委派處理 disabled 狀態不重複觸發）。 */
+.battlefield .flash-box button:active, .battlefield .combat-box button:active {
+  outline: 3px solid #ffd968; outline-offset: 1px; }
+.battlefield .flash-box button:disabled { opacity: .75; }
+/* 批次92：直式左右區域盒多隻精靈擁擠——任一方 >=5 隻時
+   區域盒縮欄（82→64px）、場地 margin 92→72px，多出 40px
+   給精靈；數字與標籤保留只縮字級/水晶，不截斷。 */
+@media (orientation: portrait) {
+  .battlefield--portrait-crowded .bf-corner { width: 64px; gap: 4px; }
+  .battlefield--portrait-crowded .bf-corner--tl,
+  .battlefield--portrait-crowded .bf-corner--bl { left: 4px; }
+  .battlefield--portrait-crowded .bf-corner--tr,
+  .battlefield--portrait-crowded .bf-corner--br { right: 4px; }
+  .battlefield--portrait-crowded .bf-field { left: 72px; right: 72px; }
+  .battlefield--portrait-crowded .bf-topstack { left: 72px; right: 72px; }
+  .battlefield--portrait-crowded .bf-zone {
+    min-height: 46px; padding: 4px 2px; font-size: 10px; }
+  .battlefield--portrait-crowded .bf-zone strong { font-size: 14px; }
+  .battlefield--portrait-crowded .bf-label { font-size: 10px; }
+  .battlefield--portrait-crowded .bf-label-en { font-size: 9px; }
+  .battlefield--portrait-crowded .bf-crystals {
+    grid-template-columns: repeat(3, 12px); }
+  .battlefield--portrait-crowded .bf-crystal { width: 12px; height: 12px; }
+  .battlefield--portrait-crowded .bf-reserve-pips { max-width: 58px; }
+  .battlefield--portrait-crowded .bf-reserve-pips .core-pip {
+    width: 10px; height: 10px; }
+  .battlefield--portrait-crowded .bf-reserve-pips .core-pip--soul {
+    width: 14px; height: 14px; }
+  .battlefield--portrait-crowded .bf-next { right: 72px; }
+}
+/* 批次92：多核蓋卡名優化——核 >=5 縮小逐顆限寬兩列往上
+   堆，卡名列墊高 z-index 且右側留白，晶核不遮卡名字。 */
+.battlefield .fc-name { z-index: 7; }
+.battlefield .field-card .fc-core-pips--many,
+.battlefield .field-card .fc-core-pips--dense {
+  max-width: 58%; flex-wrap: wrap-reverse; align-content: flex-end;
+  row-gap: 1px; bottom: 38px; }
+.battlefield .field-card .fc-core-pips--many .core-pip {
+  width: 12px; height: 12px; }
+.battlefield .field-card .fc-core-pips--many .core-pip--soul {
+  width: 16px; height: 16px; }
+.battlefield .field-card .fc-core-pips--dense .core-pip {
+  width: 10px; height: 10px; }
+.battlefield .field-card .fc-core-pips--dense .core-pip--soul {
+  width: 14px; height: 14px; }
+@media (orientation: portrait) {
+  .battlefield--portrait .field-card .fc-core-pips--many .core-pip {
+    width: 11px; height: 11px; }
+  .battlefield--portrait .field-card .fc-core-pips--many .core-pip--soul {
+    width: 15px; height: 15px; }
+  .battlefield--portrait .field-card .fc-core-pips--dense .core-pip {
+    width: 9px; height: 9px; }
+  .battlefield--portrait .field-card .fc-core-pips--dense .core-pip--soul {
+    width: 13px; height: 13px; }
+}
+/* 批次92 學習參考站手感（使用者指示：先有模有樣再超越，
+   素材自己畫）：開局換牌/猜拳框改深色石紋＋金框，與場地
+   區域盒同一語言；按鈕金色主行動、深色次行動，像參考站
+   的決定面板層級。 */
+.battlefield .mulligan-box {
+  background: linear-gradient(165deg, rgba(38,32,24,.96), rgba(14,12,10,.96));
+  border: 1px solid rgba(201,162,75,.85); border-radius: 12px;
+  color: #f3e5c3; padding: 12px 14px;
+  filter: drop-shadow(0 12px 24px rgba(0,0,0,.6)); }
+.battlefield .mulligan-box p { color: #f3e5c3; font-weight: 700; }
+.battlefield .mulligan-box button[data-redraw="1"],
+.battlefield .mulligan-box .first-choice-btn {
+  background: linear-gradient(180deg, #e8c98a, #b98a3e); color: #2a1c00; }
+.battlefield .mulligan-box button[data-redraw="0"] {
+  background: rgba(20,17,13,.9); color: #f3e5c3;
+  border: 1px solid rgba(201,162,75,.7); }
+
+/* 批次92 P0（使用者真機「直的跟橫的都會擋畫面」）：區域盒
+   精簡學參考站——只留英文標籤＋晶核/數字，盒縮小，詳細
+   說明點開才看；拿掉頂部藥丸列；下一步鈕改小固定右下；
+   紀錄鈕縮小深色不蓋生命盒；直式直欄縮窄中央變寬。 */
+.battlefield .bf-corner { width: 96px; gap: 4px; }
+.battlefield .bf-zone {
+  min-height: 0; padding: 4px 6px; gap: 1px; overflow: hidden; }
+.battlefield .bf-label-en {
+  font-family: Georgia, serif; font-style: italic; font-weight: 700;
+  font-size: 12px; letter-spacing: .04em; color: #e8c98a; line-height: 1.15; }
+.battlefield .bf-zone strong { font-size: 15px; line-height: 1.15; }
+.battlefield .bf-soul-chip {
+  font-size: 10px; font-weight: 800; color: #ffb3a3; white-space: nowrap;
+  max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.battlefield .bf-burst-back { width: 18px; height: 25px; font-size: 8px; }
+.battlefield .bf-crystals { gap: 2px; }
+.battlefield .bf-crystal { width: 14px; height: 14px; }
+.battlefield .bf-reserve-pips { max-width: 84px; }
+.battlefield .bf-opp-summary { display: none; }
+/* 下一步鈕：小顆固定右下手牌上方，不蓋精靈/牌庫盒 */
+.battlefield > .bf-next {
+  right: 104px; top: auto; transform: none;
+  bottom: calc(96px + env(safe-area-inset-bottom));
+  width: 104px; min-height: 44px; padding: 6px 8px;
+  font-size: 13px; line-height: 1.25; border-radius: 10px; z-index: 30; }
+/* 紀錄鈕：深色小標籤，不再白底大標籤蓋生命盒 */
+.battlefield .bf-log-btn {
+  flex: none; width: auto; min-height: 32px; padding: 4px 10px;
+  font-size: 12px; font-weight: 800; color: #f3e5c3;
+  background: rgba(16,13,10,.92); border: 1px solid rgba(201,162,75,.7);
+  border-radius: 999px; }
+@media (orientation: portrait) {
+  .battlefield--portrait .bf-corner { width: 64px; gap: 4px; }
+  .battlefield--portrait .bf-corner--tl,
+  .battlefield--portrait .bf-corner--bl { left: 4px; }
+  .battlefield--portrait .bf-corner--tr,
+  .battlefield--portrait .bf-corner--br { right: 4px; }
+  .battlefield--portrait .bf-field { left: 72px; right: 72px; }
+  .battlefield--portrait .bf-topstack { left: 72px; right: 72px; }
+  .battlefield--portrait .bf-zone { min-height: 0; padding: 4px 2px; }
+  .battlefield--portrait .bf-label-en { font-size: 11px; }
+  .battlefield--portrait .bf-zone strong { font-size: 14px; }
+  .battlefield--portrait .bf-crystals { grid-template-columns: repeat(3, 12px); }
+  .battlefield--portrait .bf-crystal { width: 12px; height: 12px; }
+  .battlefield--portrait .bf-reserve-pips { max-width: 58px; }
+  .battlefield--portrait .bf-reserve-pips .core-pip { width: 10px; height: 10px; }
+  .battlefield--portrait .bf-reserve-pips .core-pip--soul { width: 14px; height: 14px; }
+  .battlefield--portrait .bf-burst-back { width: 18px; height: 25px; }
+  .battlefield--portrait .bf-log-btn { width: auto; min-height: 32px; }
+  .battlefield--portrait > .bf-next {
+    right: 72px; width: 96px; min-height: 44px; font-size: 12px;
+    bottom: calc(150px + env(safe-area-inset-bottom)); }
+}
+@media (orientation: landscape) and (max-height: 500px) {
+  .battlefield .bf-corner { width: 84px; }
+  .battlefield .bf-field { left: 92px; right: 92px; }
+  .battlefield > .bf-next {
+    right: 92px; bottom: calc(72px + env(safe-area-inset-bottom)); }
+}
+/* 批次92 P0 追加（真機「太擠了」）：直式攔截決策面板精簡
+   一屏不切字——面板限高、短文案、按鈕文字完整換行，精靈
+   列在決策時仍看得到可點，標籤縮小不重疊，toast 不蓋精靈。 */
+.battlefield .combat-box, .battlefield .flash-box {
+  box-sizing: border-box; width: 100%; max-width: 100%;
+  overflow-x: hidden; overflow-wrap: anywhere; }
+.battlefield .combat-box button, .battlefield .flash-box button {
+  white-space: normal; overflow-wrap: anywhere; text-align: center; }
+@media (orientation: portrait) {
+  .battlefield--portrait .bf-dialogs { max-height: 30dvh; }
+  .battlefield--portrait .combat-box, .battlefield--portrait .flash-box {
+    max-height: 30dvh; font-size: 13px; line-height: 1.35; padding: 6px 8px; }
+  .battlefield--portrait .combat-box p { margin: 2px 0; }
+  .battlefield--portrait .attack-guide { display: none; }
+  .battlefield--portrait .block-choices { gap: 4px; }
+  .battlefield--portrait .block-choice-btn {
+    min-height: 44px; font-size: 14px; padding: 6px 8px; }
+  .battlefield--portrait .fc-badges { min-height: 14px; margin-top: 0; }
+  .battlefield--portrait .fc-badge { font-size: 11px; }
+  .battlefield--portrait .fc-badge--bp { font-size: 12px; }
+  .battlefield--portrait .fc-name { font-size: 10px; bottom: 22px; }
+  .battlefield--portrait .fc-tags { transform: scale(.85); transform-origin: top left; }
+  .battlefield--portrait .effect-log {
+    max-width: 72vw; margin-inline: auto; font-size: 12px; }
+  .battlefield--portrait .bf-topstack { max-height: 46dvh; }
+}
+/* 批次92 學 Switch 官方《連結鬥士》佈局概念（素材自己畫）：
+   區域極簡——小數字＋點列、拿掉大盒框；精靈標示照官方
+   位置：費用左上黑圈、核心數左下藍圈、Lv 青字、BP 黃字。 */
+.battlefield .bf-zone {
+  background: rgba(10,10,14,.42); border: 1px solid rgba(255,255,255,.08);
+  border-radius: 6px; }
+.battlefield .bf-zone strong { color: #fff; font-size: 18px; }
+.battlefield .bf-label-en { font-size: 10px; opacity: .85; }
+.battlefield .fc-badge--cost, .battlefield .fc-cost {
+  background: #111; color: #fff; border: 1.5px solid #fff;
+  border-radius: 50%; min-width: 20px; height: 20px; line-height: 18px;
+  text-align: center; font-weight: 900; }
+.battlefield .fc-badge--cores, .battlefield .fc-cores {
+  background: #1565d8; color: #fff; border-radius: 50%;
+  min-width: 20px; height: 20px; line-height: 20px; text-align: center;
+  font-weight: 900; }
+.battlefield .fc-badge--lv { color: #35e0d4; font-weight: 900;
+  text-shadow: 0 1px 2px #000; background: none; border: none; }
+.battlefield .fc-badge--bp, .battlefield .fc-bp {
+  color: #ffd83d; font-weight: 900; text-shadow: 0 1px 2px #000;
+  background: none; border: none; }
+@media (orientation: portrait) {
+  .battlefield--portrait .bf-zone strong { font-size: 16px; }
+  .battlefield--portrait .fc-badge--cost, .battlefield--portrait .fc-badge--cores {
+    min-width: 17px; height: 17px; line-height: 16px; font-size: 11px; }
+}

@@ -14,10 +14,10 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 const root = join(__dirname, '../..');
 const read = (f) => readFileSync(join(root, f), 'utf-8');
 let n = 0; const ok = (name) => { n++; console.log('ok -', name); };
-assert.equal(APP_VERSION, 'v93-improvements91');
-assert.match(read('client/sw.js'), /bs-shell-v93/);
+assert.equal(APP_VERSION, 'v94-improvements92');
+assert.match(read('client/sw.js'), /bs-shell-v94/);
 assert.ok(read('client/sw.js').includes("'./js/batch70Ux.js'"), 'SW 預快取 batch70Ux');
-ok('版本號 v93-improvements91＋SW v72');
+ok('版本號 v94-improvements92＋SW v72');
 
 // 1 徽章列互斥排序：BP 第一、疲勞入列、魂縮短、空值不佔位
 {
@@ -140,7 +140,7 @@ ok('版本號 v93-improvements91＋SW v72');
   assert.match(css, /\.battlefield--portrait \.bf-trash \.trash-view-btn \{[^}]*position: absolute/);
   assert.match(css, /\.battlefield--portrait \.bf-label--short \{ display: inline; \}/);
   const play = read('client/js/playUI.js');
-  assert.ok(play.includes('bf-label--short'), '直式短標籤接線');
+  assert.ok(play.includes('bf-label bf-label-en'), '批次92 英文標籤接線');
   ok('直式資訊條每格數字完整可見（390 幾何稽核）');
 }
 

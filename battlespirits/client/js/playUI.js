@@ -50,7 +50,7 @@ import { storySideNextLabel, rpsTieText, toastVisible } from './batch68Ux.js'; /
 import { coreExpandKey, openingBoardFlags, openingZoneValue, decisionButtonLabel, turnCountGuide } from './batch69Ux.js'; // 批次69 實測摩擦修復
 import { fieldBadgePlan, fieldTagPlan, coreTrashFold, hasBattleDialog, portraitFieldLayout } from './batch70Ux.js'; // 批次70 標籤碰撞/付掉摺疊/直式場地放大
 import { blockClickAction, FLASH_FIRST_BLOCK_HINT } from './batch72Ux.js'; // 批次72 攔截點擊判定
-import { createEffectToastQueue, lobbyRoomTags, pickQuickFormatDecks, quickDeckStorageKey, quickAiDeckStorageKey, quickDifficultyStorageKey, resolveQuickDifficulty, resetQuickEntrySettings, nextResetConfirm, RESET_CONFIRM_LABEL, RESET_CONFIRM_WINDOW_MS, tournamentFocusRound, corePipPlan, reservePipPlan, coreFlightPlan, coreFlightGeometry, lifeHitPlan, combatLinkPlan, combatLinkGeometry, portraitHandAudit, payFlightPlan, coreSpendFlightPlan, kourinCoreFlightPlan, targetLinkPlan, portraitFieldAudit, cardFlightPlan, touchTargetLinkPlan, destroyFxPlan, summonEnterPlan, opponentFieldPortraitAudit, magicCastPlan, burstRevealPlan, turnBannerPlan, burstTrashPortraitAudit, coreVanishWarningPlan, coreVanishDialogPlan, burstPeekPlan, effectVanishNoticePlan, magicBurstZoomPortraitAudit, trashZonePeekPlan, lifeZoneInfoPlan, reserveZoneInfoPlan, deckZoneInfoPlan } from './batch73Ux.js'; // 批次75 toast 佇列/76 大廳標籤/77 選預組/79 雙入口難度/80 一鍵重置/83 賽程定位
+import { createEffectToastQueue, lobbyRoomTags, pickQuickFormatDecks, quickDeckStorageKey, quickAiDeckStorageKey, quickDifficultyStorageKey, resolveQuickDifficulty, resetQuickEntrySettings, nextResetConfirm, RESET_CONFIRM_LABEL, RESET_CONFIRM_WINDOW_MS, tournamentFocusRound, corePipPlan, reservePipPlan, coreFlightPlan, coreFlightGeometry, lifeHitPlan, combatLinkPlan, combatLinkGeometry, portraitHandAudit, payFlightPlan, coreSpendFlightPlan, kourinCoreFlightPlan, targetLinkPlan, portraitFieldAudit, cardFlightPlan, touchTargetLinkPlan, destroyFxPlan, summonEnterPlan, opponentFieldPortraitAudit, magicCastPlan, burstRevealPlan, turnBannerPlan, burstTrashPortraitAudit, coreVanishWarningPlan, coreVanishDialogPlan, burstPeekPlan, effectVanishNoticePlan, magicBurstZoomPortraitAudit, trashZonePeekPlan, lifeZoneInfoPlan, reserveZoneInfoPlan, deckZoneInfoPlan, flashDecisionDelegationPlan, cornerCrowdPortraitAudit, multiCoreNamePlan, flashPromptModePlan } from './batch73Ux.js'; // 批次75 toast 佇列/76 大廳標籤/77 選預組/79 雙入口難度/80 一鍵重置/83 賽程定位
 import { openingModeFor, pendingStates, progressSignature, isStuck, renderSafely, stuckContext, attackPhaseGuide, costPreview } from './softLock.js'; // 批次45 防卡死＋46 線上/攻擊導引/費用預覽
 import { loadRank, applyRankResult, rankTierFor, rankResultText, RANK_WIN_POINTS, RANK_LOSS_POINTS } from '../../shared/engine/rank.js';
 import { preloadDeckArt, preloadStateArt } from './cardArtPreload.js';
@@ -145,6 +145,7 @@ function setPref(key, on) { try { localStorage.setItem(key, on ? '1' : '0'); } c
 const hintsOn = () => prefOn('bs_hints_on');
 const autoStepsOn = () => prefOn('bs_auto_steps');
 const flashAutoPassOn = () => { try { return localStorage.getItem(FLASH_AUTO_PASS_KEY) === '1'; } catch { return false; } }; // 批次51 預設關
+const flashPromptMode = () => { try { return flashPromptModePlan(localStorage.getItem('bs_flash_prompt_mode') || 'auto'); } catch { return flashPromptModePlan('auto'); } }; // 批次92 三檔預設自動
 
 function keywordLabel(k) {
   return KEYWORD_LABELS[k] || k;
@@ -238,6 +239,34 @@ export function initPlayTab({ db, deckStore, startersData }) {
   };
   root.addEventListener('pointerup', endPointer, true);
   root.addEventListener('pointercancel', endPointer, true);
+  // 批次92 摩擦5：防守 Flash/攔截決定按鈕事件委派（只綁一次）。
+  // 重繪換節點不再讓按鈕失效；動作對應走 flashDecisionDelegationPlan。
+  root.addEventListener('click', (e) => {
+    const btn = e.target?.closest?.('#pass-flash-btn, #pass-flash-rest-btn, #cancel-flash-skip-btn, .block-choice-btn, #flash-prompt-mode-btn, #flash-prompt-mode-btn-menu');
+    if (!btn || !root.contains(btn)) return;
+    if (btn.id === 'flash-prompt-mode-btn' || btn.id === 'flash-prompt-mode-btn-menu') {
+      try { localStorage.setItem('bs_flash_prompt_mode', flashPromptMode().next); } catch {}
+      flashAutoSig = null; renderBoard(); return;
+    }
+    const plan = flashDecisionDelegationPlan({ id: btn.id, disabled: btn.disabled,
+      isBlockChoice: btn.classList.contains('block-choice-btn'), uid: btn.dataset.uid });
+    const cb = lastBoardCallbacks;
+    if (!plan.action || !cb) return;
+    if (plan.action === 'pass-flash') {
+      btn.disabled = true; btn.textContent = plan.busyLabel;
+      requestAnimationFrame(() => cb.onPassFlash());
+    } else if (plan.action === 'pass-flash-rest') {
+      btn.disabled = true;
+      flashSkipRestKey = flashSkipKey({ turnNumber: lastBoardState?.turnNumber, attackerUid: lastBoardState?.pendingAttack?.attackerUid });
+      flashAutoSig = null; cb.onPassFlash();
+    } else if (plan.action === 'cancel-flash-skip') {
+      flashSkipRestKey = null; flashAutoSig = null;
+      coreFeedback = '↩️ 已取消 Flash 合併略過，後續 Flash 恢復詢問';
+      renderBoard();
+    } else if (plan.action === 'declare-block') {
+      cb.onDeclareBlock(plan.uid || null);
+    }
+  });
   let match = null; // { kind:'local', game, mode, aiIndex } | { kind:'online', net }
   // 線上對局計時器（批次20）：client 端由 state 推導，不需 server 廣播。
   let onlineTimer = null;
@@ -2910,8 +2939,8 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
 
     // 批次51：Flash 自動略過（玩家開啟且手上沒得打才自動放棄）。
     if (shouldAutoPassFlash({
-      enabled: flashAutoPassOn(), isFlashPriority: viewFlags.isFlashPriority,
-      hasPlayableFlash: hasPlayableFlash(state.players[viewer]),
+      enabled: flashPromptMode().autoPassEnabled, isFlashPriority: viewFlags.isFlashPriority,
+      hasPlayableFlash: flashPromptMode().autoPassEvenPlayable ? false : hasPlayableFlash(state.players[viewer]),
       winner: g.winner, pendingEffectChoice: !!g.pendingEffectChoice,
     }) || shouldSkipRestFlash({ skipKey: flashSkipRestKey, turnNumber: g.turnNumber, attackerUid: g.pendingAttack?.attackerUid, isFlashPriority: viewFlags.isFlashPriority, winner: g.winner, pendingEffectChoice: !!g.pendingEffectChoice })) {
       const sig = `local:${g.turnNumber}:${g.pendingAttack?.attackerUid}:${g.pendingAttack?.flashPhase}:${viewer}`;
@@ -3045,7 +3074,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
         : `🎪 限時活動「${rule?.name || ''}」挑戰失敗，本週 ${lm.weeklyResult.record.attempts} 場尚未獲勝——按「再來一場」重試，或回對戰頁換牌組。`;
     }
     root.innerHTML = boardHtml(state, {
-      viewer, mode: lm.mode, selectionMode, tutorialHint: hint, fx, autoMsg: freshToast('auto', lm.autoMsg || null), hintsOn: hintsOn(), autoStepsOn: autoStepsOn(), coreFeedback: freshToast('core', coreFeedback), flashAutoPass: flashAutoPassOn(), mission,
+      viewer, mode: lm.mode, selectionMode, tutorialHint: hint, fx, autoMsg: freshToast('auto', lm.autoMsg || null), hintsOn: hintsOn(), autoStepsOn: autoStepsOn(), coreFeedback: freshToast('core', coreFeedback), flashAutoPass: flashAutoPassOn(), flashPrompt: flashPromptMode(), mission,
       opponentThinking: lm.mode === 'pve' && opponentThinking(state, viewer),
       stuckHint: !!lm.stuckHint, pendingLabel: pendingStates(g)[0]?.label || null, pendingEscape: pendingStates(g)[0]?.escape || null,
       gameOverExtra, rematchState: 'local', resultSummary: lm.resultSummary || null,
@@ -3613,8 +3642,8 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
     });
     // 批次51：Flash 自動略過（線上同規則，簽章防重複送出）。
     if (shouldAutoPassFlash({
-      enabled: flashAutoPassOn(), isFlashPriority: viewFlags.isFlashPriority,
-      hasPlayableFlash: hasPlayableFlash(state.players[viewer]),
+      enabled: flashPromptMode().autoPassEnabled, isFlashPriority: viewFlags.isFlashPriority,
+      hasPlayableFlash: flashPromptMode().autoPassEvenPlayable ? false : hasPlayableFlash(state.players[viewer]),
       winner: state.winner, pendingEffectChoice: !!state.pendingEffectChoice, spectator,
     }) || (!spectator && shouldSkipRestFlash({ skipKey: flashSkipRestKey, turnNumber: state.turnNumber, attackerUid: state.pendingAttack?.attackerUid, isFlashPriority: viewFlags.isFlashPriority, winner: state.winner, pendingEffectChoice: !!state.pendingEffectChoice }))) {
       const sig = `online:${state.turnNumber}:${state.pendingAttack?.attackerUid}:${state.pendingAttack?.flashPhase}:${viewer}`;
@@ -3636,7 +3665,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
     const fx = computeFx(state, viewer, newEntries, spectator ? null : viewer);
     const ghosts = captureGhosts(fx.diff.goneFieldUids);
     root.innerHTML = boardHtml(state, {
-      viewer, mode: 'online', selectionMode, fx, autoMsg: freshToast('auto', net.autoMsg || null), hintsOn: hintsOn(), autoStepsOn: autoStepsOn(), coreFeedback: freshToast('core', coreFeedback), flashAutoPass: flashAutoPassOn(),
+      viewer, mode: 'online', selectionMode, fx, autoMsg: freshToast('auto', net.autoMsg || null), hintsOn: hintsOn(), autoStepsOn: autoStepsOn(), coreFeedback: freshToast('core', coreFeedback), flashAutoPass: flashAutoPassOn(), flashPrompt: flashPromptMode(),
       connBanner: reconnectBanner(net.connStatus, net.connDetail),
       connStatus: net.connStatus || null,
       opponentThinking: !spectator && opponentThinking(state, viewer),
@@ -4687,7 +4716,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
     // 批次83 P0：晶核逐顆顯示（藍寶石一般核＋紅色大顆魂核），
     // 核心移動/可選時高亮，不用猜放了幾顆、哪顆是魂核。
     const corePipsHtml = (plan, selectable) => plan.total
-      ? `<div class="fc-core-pips${selectable ? ' fc-core-pips--selectable' : ''}" aria-hidden="true" title="${escHtml(plan.label)}">${plan.pips.map((t) => `<span class="core-pip core-pip--${t}"></span>`).join('')}${plan.overflow ? `<span class="core-pip-overflow">+${plan.overflow}</span>` : ''}</div>`
+      ? `<div class="fc-core-pips${selectable ? ' fc-core-pips--selectable' : ''}${multiCoreNamePlan({ cores: plan.total, soulCore: plan.soul }).className ? ' ' + multiCoreNamePlan({ cores: plan.total, soulCore: plan.soul }).className : ''}" aria-hidden="true" title="${escHtml(plan.label)}">${plan.pips.map((t) => `<span class="core-pip core-pip--${t}"></span>`).join('')}${plan.overflow ? `<span class="core-pip-overflow">+${plan.overflow}</span>` : ''}</div>`
       : '';
     const renderField = (p, owner) => p.field.map((c) => {
       const card = safeCard(db,c.cardId);
@@ -4712,7 +4741,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
       return `<div class="field-card${selectable ? ' field-card--selectable' : ''}${targetCandidateUids.has(c.uid) ? ' field-card--target-candidate' : ''}${chosen ? ' field-card--chosen' : ''}${canAttack ? ' field-card--can-attack' : ''}${canBlock ? ' field-card--can-block' : ''}${canBlockSoon ? ' field-card--can-block-soon' : ''}${c.exhausted ? ' field-card--exhausted' : ''}${fxClass ? ' ' + fxClass : ''}" data-uid="${c.uid}" data-owner="${owner}" data-card-id="${card.id}"${enterPlan ? ` style="animation-delay:${enterPlan.delayMs}ms"` : ''} title="點一下放大看效果" tabindex="0" role="button" aria-label="${escHtml(fieldCardAriaLabel(card, c, { owner, canAttack, canBlock }))}">
         ${cardArtHtml(card, { small: true, eager: true })}
         ${enterPlan ? `<span class="fc-enter-ring" aria-hidden="true"></span><span class="fc-enter-label" role="status">${escHtml(enterPlan.label)}</span>` : ''}
-        <div class="fc-name">${escHtml(card.nameZh || card.name)}</div>
+        <div class="fc-name" title="${escHtml(card.nameZh || card.name)}">${escHtml(card.nameZh || card.name)}</div>
         ${colorBadgesHtml(card.colors)}
         <div class="fc-badges">${fieldBadgePlan({ ...fieldBadgeText(card, c), exhausted: !!c.exhausted, standby: !!c.standby, soulCore: !!c.soulCore, shinKaihou: /\[Lv2\]《真界放》/.test(card.text || '') && (c.soulCore || (c.cores || []).length >= (card.bpLevels?.find((l) => l.lv === 2)?.cores || 99)) }).map((b) => `<span class="fc-badge fc-badge--${b.kind}${b.kind === 'soul' ? ' fc-soul-core' : b.kind === 'shin' ? ' fc-shin-kaihou' : b.kind === 'standby' ? ' fc-standby' : b.kind === 'bp' ? ' fc-bp' : b.kind === 'cores' ? ' fc-cores' : ''}" title="${escHtml(b.title)}">${escHtml(b.text)}</span>`).join('')}</div>
         ${corePipsHtml(corePipPlan({ cores: (c.cores || []).length, soulCore: !!c.soulCore }), owner === 'me' && (ctx.canMoveCore || selectable))}
@@ -4767,32 +4796,30 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
       const holderName = holder ? (safeCard(db,holder.cardId).nameZh || safeCard(db,holder.cardId).name) : null;
       const soulLabel = soulCoreStatusLabel(p.soulCoreLocation || (p.soulCoreInReserve === false ? 'field' : 'reserve'), holderName);
       return `
-      <div class="bf-zone bf-reserve${openingFlags.preSetup ? ' bf-zone--opening' : ''}" data-reserve-owner="${owner}" role="button" tabindex="0" title="可用核心 Reserve（點開看說明）：出牌從這裡付；主要步驟可自由搬核心升降 Lv" aria-label="${owner === 'me' ? '你的' : '對手的'}可用核心 ${p.reserve}，點開看說明">
-        <span class="bf-label bf-label--full">可用核心 <span class="bf-label-en">Reserve</span></span><span class="bf-label bf-label--short" aria-hidden="true">核心</span>
+      <div class="bf-zone bf-reserve${openingFlags.preSetup ? ' bf-zone--opening' : ''}" data-reserve-owner="${owner}" role="button" tabindex="0" title="可用核心 Reserve（點開看說明）：${escHtml(soulLabel)}・爆發 ${p.burstZoneCount}・計數 ${p.counter || 0}・除外 ${(p.exileZone || []).length}" aria-label="${owner === 'me' ? '你的' : '對手的'}可用核心 ${p.reserve}，${escHtml(soulLabel)}，點開看說明">
+        <span class="bf-label bf-label-en">Reserve</span>
         <span class="bf-reserve-row">
           <span class="bf-core-crystal"><strong>${openingZoneValue(p.reserve, openingFlags)}</strong></span>
           <span class="bf-soul-core${p.soulCoreLocation === 'reserve' ? '' : ' bf-soul-core--used'}" title="${escHtml(soulLabel)}"></span>
         </span>
         ${(() => { const plan = reservePipPlan({ reserve: p.reserve, soulInReserve: p.soulCoreLocation === 'reserve' }); return plan.total ? `<span class="bf-reserve-pips${owner === 'me' && ctx.canMoveCore ? ' fc-core-pips--selectable' : ''}" role="img" aria-label="${escHtml(plan.label)}" title="${escHtml(plan.label)}">${plan.pips.map((t) => `<span class="core-pip core-pip--${t}"></span>`).join('')}${plan.overflow ? `<span class="core-pip-overflow">+${plan.overflow}</span>` : ''}</span>` : ''; })()}
-        <span class="bf-sub bf-soul-label">🔴 ${escHtml(soulLabel)}</span>
-        <span class="bf-sub">${p.soulCoreLocation === 'reserve' ? `一般 ${Math.max(0, p.reserve - 1)}＋魂1` : `一般 ${p.reserve}`}・爆發 ${p.burstZoneCount}${coreTrashFold(p, isPortraitViewport(viewportSize())).reserveSuffix}</span>
-        <span class="bf-sub">${openingFlags.zoneNote || `計數 ${p.counter || 0}・除外 ${(p.exileZone || []).length}`}</span>
+        ${p.soulCoreLocation && p.soulCoreLocation !== 'reserve' ? `<span class="bf-soul-chip" title="${escHtml(soulLabel)}">🔴魂・${p.soulCoreLocation === 'trash' ? '付掉' : p.soulCoreLocation === 'life' ? '生命' : p.soulCoreLocation === 'exile' ? '除外' : '場上'}</span>` : ''}
       </div>`;
     };
     const lifeHtml = (p, owner) => {
       const plan = openingFlags.preSetup ? lifeHitPlan({}) : lifePlanOf(p, owner);
       return `
       <div class="bf-zone bf-life${openingFlags.preSetup ? ' bf-zone--opening' : ''}${plan.zoneClass ? ' ' + plan.zoneClass : ''}" data-life-owner="${owner}" role="button" tabindex="0" title="生命 Life（點開看說明）" aria-label="${owner === 'me' ? '你的' : '對手的'}生命 ${p.life}，點開看說明">
-        <span class="bf-label">${ctx.playerNames ? `${escHtml(playerName(owner === 'me' ? ctx.viewer : (ctx.viewer === 0 ? 1 : 0)))}・` : ''}生命 <span class="bf-label-en">Life</span> <strong class="${plan.hit ? 'life-value--hit' : ''}">${openingZoneValue(p.life, openingFlags)}</strong></span>
+        <span class="bf-label bf-label-en">Life <strong class="${plan.hit ? 'life-value--hit' : ''}">${openingZoneValue(p.life, openingFlags)}</strong></span>
         ${openingFlags.preSetup ? `<span class="bf-sub">${openingFlags.zoneNote}</span>` : crystalsHtml(p, owner)}
         ${plan.floatText ? `<span class="${plan.floatClass}" role="status" aria-label="生命${plan.hit ? '減少' : '回復'} ${plan.floatText.replace(/^[+-]/, '')}">${plan.floatText}</span>` : ''}
       </div>`;
     };
     const deckTrashHtml = (p, owner) => `
-      <div class="bf-zone bf-deck" data-deck-owner="${owner}" role="button" tabindex="0" title="牌庫（點開看剩餘與說明）" aria-label="${owner === 'me' ? '你的' : '對手的'}牌庫剩 ${p.deckCount} 張，點開看說明"><span class="bf-label">牌庫 <span class="bf-label-en">Deck</span></span><strong>🂠 ${p.deckCount}</strong></div>
-      <div class="bf-zone bf-burst${(p.burstZoneCount || 0) ? ' bf-burst--set' : ''}" data-burst-owner="${owner}" role="button" tabindex="0" title="${owner === 'me' ? '爆發區（點開看自己埋伏的卡）' : '對手爆發區（覆蓋設置，卡面保密）'}" aria-label="${escHtml(burstTrashPortraitAudit({ burstCount: p.burstZoneCount || 0 }).burstLabel)}${owner === 'me' ? '，點開看自己埋伏卡' : '，覆蓋保密'}"><span class="bf-label bf-label--full">爆發區 <span class="bf-label-en">Burst</span></span><span class="bf-label bf-label--short" aria-hidden="true">爆發</span><span class="bf-burst-back" aria-hidden="true">BS</span><strong>${p.burstZoneCount || 0}</strong></div>
-      <div class="bf-zone bf-trash" data-trash-owner="${owner}" role="button" tabindex="0" title="棄牌區（點開看卡片與效果）" aria-label="${owner === 'me' ? '你的' : '對手的'}棄牌區，點開看卡片效果"><span class="bf-label bf-label--full">棄牌區 <span class="bf-label-en">Trash</span></span><span class="bf-label bf-label--short" aria-hidden="true">棄牌</span><strong>${p.cardTrash?.length ?? 0}</strong>${coreTrashFold(p, isPortraitViewport(viewportSize())).folded ? `<span class="bf-core-trash-fold" title="付掉的核心數（摺疊顯示）">${coreTrashFold(p, true).chipText}</span>` : `<span class="bf-sub">${coreTrashFold(p, false).trashSub}</span>`}<span class="trash-view-btn" aria-hidden="true">看內容</span></div>
-      <div class="bf-zone bf-opphand" title="${owner === 'opp' ? '對手手牌' : '你的手牌'}"><span class="bf-label">手牌</span><strong>${p.handCount ?? p.hand.length}</strong></div>`;
+      <div class="bf-zone bf-deck" data-deck-owner="${owner}" role="button" tabindex="0" title="牌庫（點開看剩餘與說明）" aria-label="${owner === 'me' ? '你的' : '對手的'}牌庫剩 ${p.deckCount} 張，點開看說明"><span class="bf-label bf-label-en">Deck</span><strong>🂠 ${p.deckCount}</strong></div>
+      <div class="bf-zone bf-burst${(p.burstZoneCount || 0) ? ' bf-burst--set' : ''}" data-burst-owner="${owner}" role="button" tabindex="0" title="${owner === 'me' ? '爆發區（點開看自己埋伏的卡）' : '對手爆發區（覆蓋設置，卡面保密）'}" aria-label="${escHtml(burstTrashPortraitAudit({ burstCount: p.burstZoneCount || 0 }).burstLabel)}${owner === 'me' ? '，點開看自己埋伏卡' : '，覆蓋保密'}"><span class="bf-label bf-label-en">Burst</span><span class="bf-burst-back" aria-hidden="true">BS</span><strong>${p.burstZoneCount || 0}</strong></div>
+      <div class="bf-zone bf-trash" data-trash-owner="${owner}" role="button" tabindex="0" title="棄牌區（點開看卡片與效果）" aria-label="${owner === 'me' ? '你的' : '對手的'}棄牌區，點開看卡片效果"><span class="bf-label bf-label-en">Trash</span><strong>${p.cardTrash?.length ?? 0}</strong>${coreTrashFold(p, isPortraitViewport(viewportSize())).folded ? `<span class="bf-core-trash-fold" title="付掉的核心數（摺疊顯示）">${coreTrashFold(p, true).chipText}</span>` : `<span class="bf-sub">${coreTrashFold(p, false).trashSub}</span>`}</div>
+      <div class="bf-zone bf-opphand" title="${owner === 'opp' ? '對手手牌' : '你的手牌'}"><span class="bf-label bf-label-en">Hand</span><strong>${p.handCount ?? p.hand.length}</strong></div>`;
 
     // 觀戰者的 pendingBurstHint 已遮蔽（只有 ownerIdx/count），不顯示發動面板。
     const showBurstPanel = !ctx.spectator && state.pendingBurstHint && state.pendingBurstHint.ownerIdx === ctx.viewer && !state.pendingEffectChoice;
@@ -4832,7 +4859,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
           <button type="button" id="hand-sheet-close" aria-label="關閉">✕</button></div>
         <div class="hand-cost-lines">${[...handCostLines(card, playCostParts(card, me), me.reserve), ...kourinDetailLines(card, { reserve: me.reserve })].map((l) => `<div>◆ ${escHtml(l)}</div>`).join('')}</div>
         ${status.playable ? '' : `<div class="hc-reason">${escHtml(status.reason)}</div>`}
-        <div class="hand-sheet-actions">${handActionsHtml(card, selHand.index, status)}</div>
+        <div class="hand-sheet-actions">${handActionsHtml(card, selHand.index, status)}<button type="button" id="hand-sheet-cancel">取消（不打出）</button></div>
       </div>`;
     }
 
@@ -4952,7 +4979,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
     ).join('');
 
     return `
-      <div class="battlefield${isPortrait ? ' battlefield--portrait' : ''} ${portraitFieldLayout({ isPortrait, hasDialog: hasBattleDialog(state, { sel, tutorialHint: ctx.tutorialHint && !ctx.mission, effectLog: state.recentLog?.some((l) => l.type === 'effect'), burstPanel: showBurstPanel }) }).className}" data-orientation="${isPortrait ? 'portrait' : 'landscape'}" data-target-source-kind="${targetPlan.sourceKind || ''}" data-target-source-uid="${targetPlan.sourceUid || ''}" data-target-source-hand="${targetPlan.sourceHandIndex ?? ''}" data-target-link-label="${escHtml(targetPlan.label || '')}">
+      <div class="battlefield${isPortrait ? ' battlefield--portrait' : ''}${cornerCrowdPortraitAudit({ width: typeof window !== 'undefined' ? window.innerWidth : 390, height: typeof window !== 'undefined' ? window.innerHeight : 844, myCount: me.field.length, oppCount: opp.field.length }).className ? ' ' + cornerCrowdPortraitAudit({ width: typeof window !== 'undefined' ? window.innerWidth : 390, height: typeof window !== 'undefined' ? window.innerHeight : 844, myCount: me.field.length, oppCount: opp.field.length }).className : ''} ${portraitFieldLayout({ isPortrait, hasDialog: hasBattleDialog(state, { sel, tutorialHint: ctx.tutorialHint && !ctx.mission, effectLog: state.recentLog?.some((l) => l.type === 'effect'), burstPanel: showBurstPanel }) }).className}" data-orientation="${isPortrait ? 'portrait' : 'landscape'}" data-target-source-kind="${targetPlan.sourceKind || ''}" data-target-source-uid="${targetPlan.sourceUid || ''}" data-target-source-hand="${targetPlan.sourceHandIndex ?? ''}" data-target-link-label="${escHtml(targetPlan.label || '')}">
         ${ctx.connBanner ? `<div class="conn-banner conn-banner--${ctx.connBanner.kind}" role="status" aria-live="polite">${escHtml(ctx.connBanner.text)}</div>` : ''}
         ${(() => { const hint = recoveryHint({ online: typeof navigator === 'undefined' ? true : navigator.onLine, connStatus: ctx.connStatus, inBattle: true, mode: ctx.mode, hasOnlineSession: !!localStorage.getItem('bs_online_session') }); return hint && (ctx.connStatus === 'failed' || (typeof navigator !== 'undefined' && !navigator.onLine)) ? `<div class="recovery-hint recovery-hint--${hint.kind}" role="alert">${escHtml(hint.text)}</div>` : ''; })()}
         <div class="sr-only" role="status" aria-live="polite" aria-atomic="true">${escHtml(boardAriaSummary(state, { viewer: ctx.viewer, prompt, stepLabel: STEP_PLAIN_LABELS[state.step] || STEP_LABELS[state.step] || '' }))}</div>
@@ -4963,11 +4990,11 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
         </div>
 
         <div class="bf-opp-handbacks" aria-hidden="true">${Array.from({ length: Math.min(opp.handCount ?? opp.hand?.length ?? 0, 8) }, () => '<span class="bf-cardback"></span>').join('')}</div>
-        <div class="bf-opp-summary" role="status" aria-label="對手資訊">${openingFlags.preSetup ? '<span class="bf-opp-stat">🃏 開局準備中（決定先後攻後生命與核心才設置）</span>' : opponentSummary(opp).map((s) => `<span class="bf-opp-stat" title="對手${s.label}">${s.icon} ${s.label} <strong>${s.value}</strong></span>`).join('')}</div>
+        <!-- 批次92 P0：拿掉頂部藥丸列（與區域盒重複且壓回合橫幅） -->
         <div class="bf-corner bf-corner--tl">${deckTrashHtml(opp, 'opp')}</div>
         <div class="bf-corner bf-corner--tr">${reserveHtml(opp, 'opp')}${lifeHtml(opp, 'opp')}</div>
         <div class="bf-corner bf-corner--bl">
-          <button type="button" id="bf-log-btn" class="bf-log-btn">對局紀錄</button>
+          <button type="button" id="bf-log-btn" class="bf-log-btn" title="對局紀錄">📜 紀錄</button>
           ${lifeHtml(me, 'me')}${reserveHtml(me, 'me')}
         </div>
         <div class="bf-corner bf-corner--br">${deckTrashHtml(me, 'me')}</div>
@@ -4978,7 +5005,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
           ${ctx.matchTimer ? `<div id="match-timer-chip" class="match-timer-chip${ctx.matchTimer.slowLevel === 1 ? ' match-timer-chip--slow' : ctx.matchTimer.slowLevel >= 2 ? ' match-timer-chip--very-slow' : ''}" role="timer" aria-label="對局計時（雙方累計思考時間與本回合時間）">${escHtml(ctx.matchTimer.chipText)}</div>
           <div id="match-slow-banner" class="match-slow-banner${ctx.matchTimer.reminder ? '' : ' match-slow-banner--hidden'}${ctx.matchTimer.reminder?.level >= 2 ? ' match-slow-banner--strong' : ''}" role="status"><span id="match-slow-text">${escHtml(ctx.matchTimer.reminder?.text || '')}</span><button type="button" id="match-slow-dismiss">知道了</button></div>` : ''}
           ${state.winner === null && ctx.opponentThinking ? '<div class="opp-thinking" role="status">⏳ 對手思考中<span class="opp-thinking-dots" aria-hidden="true"><span>.</span><span>.</span><span>.</span></span></div>' : ''}
-          ${state.winner === null && prompt ? `<div class="action-prompt bf-prompt" role="status">${prompt}</div>` : ''}
+          ${state.winner === null && prompt && !state.pendingAttack ? `<div class="action-prompt bf-prompt" role="status">${prompt}</div>` : ''}
           ${state.winner === null && ctx.autoMsg ? `<div class="auto-step-msg bf-automsg">${escHtml(ctx.autoMsg)}</div>` : ''}
           ${state.winner === null && ctx.coreFeedback ? `<div class="core-feedback bf-core-feedback" role="status" aria-live="polite">${escHtml(ctx.coreFeedback)}</div>` : ''}
           ${state.winner === null && summary && !state.pendingAttack ? `<div class="combat-summary bf-summary">${escHtml(summary)}</div>` : ''}
@@ -5025,24 +5052,24 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
 
         ${state.pendingAttack && ['preBlock', 'postBlock'].includes(state.pendingAttack.flashPhase) ? `
           <div class="flash-box">
-            ⚡ ${ctx.isFlashPriority ? '你的' : '對手的'} Flash 時機（${state.pendingAttack.flashPhase === 'preBlock' ? '攔截決定前' : '攔截決定後'}，雙方各有一次優先權）：
+            ⚡ ${ctx.isFlashPriority ? '你的' : '對手的'} Flash（${state.pendingAttack.flashPhase === 'preBlock' ? '攔截前' : '攔截後'}）：
             ${ctx.isFlashPriority
-              ? `輪到你，可以點手牌用 Flash 魔法，或直接繼續。${ctx.flashAutoPass ? '（Flash 自動略過已開：手上沒有可用的 Flash 時會自動繼續）' : ''}<button id="pass-flash-btn">不用 Flash（${state.pendingAttack.flashPhase === 'preBlock' ? '攔截前' : '攔截後'}），繼續 ▶</button>${state.pendingAttack.flashPhase === 'preBlock' ? `<button id="pass-flash-rest-btn" type="button">${FLASH_SKIP_REST_LABEL}</button>` : ''}`
-              : '等待對手決定是否使用 Flash，你先不用操作...'}
+              ? `點手牌用 Flash，或繼續。${ctx.flashAutoPass ? '（Flash 自動略過已開：手上沒有可用的 Flash 時會自動繼續）' : ''}<button type="button" id="flash-prompt-mode-btn" title="${escHtml(ctx.flashPrompt?.hint || '')}">${escHtml(ctx.flashPrompt?.label || '⚡提示：自動')}（點切換）</button><button id="pass-flash-btn">不用 Flash（${state.pendingAttack.flashPhase === 'preBlock' ? '攔截前' : '攔截後'}），繼續 ▶</button>${state.pendingAttack.flashPhase === 'preBlock' ? `<button id="pass-flash-rest-btn" type="button">${FLASH_SKIP_REST_LABEL}</button>` : ''}`
+              : '等對手 Flash…'}
             ${(() => { const cs = flashSkipCancelState({ skipKey: flashSkipRestKey, turnNumber: state.turnNumber, attackerUid: state.pendingAttack?.attackerUid, winner: state.winner, pendingAttack: !!state.pendingAttack }); return cs.active ? `<div class="flash-skip-cancel">${escHtml(cs.text)}<button id="cancel-flash-skip-btn" type="button">${escHtml(cs.label)}</button></div>` : ''; })()}
           </div>
         ` : ''}
 
         ${state.pendingAttack ? `
           <div class="combat-box">
-            ⚔️ ${state.activePlayerIndex === ctx.viewer ? '你的' : '對手的'}「${escHtml(attackerLabel(attackerCard))}」（BP ${attackerInst?.bp ?? ''}）攻擊中！
-            ${(() => { const plan = combatLinkPlan({ pendingAttack: state.pendingAttack, players: state.players }); const nameOfUid = (uid) => { const inst = [...state.players[0].field, ...state.players[1].field].find((c) => c.uid === uid); return inst ? `${escHtml(safeCard(db,inst.cardId).nameZh || safeCard(db,inst.cardId).name)}（BP ${inst.bp ?? ''}）` : ''; }; return plan.kind === 'block' ? `<div class="combat-pairing" role="status">🛡️ 配對：${nameOfUid(plan.blockerUids[0])}${plan.blockerUids.length > 1 ? ` 等 ${plan.blockerUids.length} 隻` : ''} 攔截「${escHtml(attackerLabel(attackerCard))}」・比 BP，輸的被破壞</div>` : plan.kind === 'designated' ? `<div class="combat-pairing" role="status">⚔️ 指定攻擊目標：${nameOfUid(state.pendingAttack.designatedUid)}</div>` : `<div class="combat-pairing" role="status">⚔️ 目標：${plan.defenderOwner === ctx.viewer ? '你的' : '對手的'}生命（不攔截扣 ${attackerSymbols} 點）</div>`; })()}
+            ⚔️「${escHtml(attackerLabel(attackerCard))}」BP ${attackerInst?.bp ?? ''} 攻擊中
+            ${(() => { const plan = combatLinkPlan({ pendingAttack: state.pendingAttack, players: state.players }); const nameOfUid = (uid) => { const inst = [...state.players[0].field, ...state.players[1].field].find((c) => c.uid === uid); return inst ? `${escHtml(safeCard(db,inst.cardId).nameZh || safeCard(db,inst.cardId).name)}（BP ${inst.bp ?? ''}）` : ''; }; return plan.kind === 'block' ? `<div class="combat-pairing" role="status">🛡️ ${nameOfUid(plan.blockerUids[0])}${plan.blockerUids.length > 1 ? ` 等 ${plan.blockerUids.length} 隻` : ''} 攔截・比 BP</div>` : plan.kind === 'designated' ? `<div class="combat-pairing" role="status">⚔️ 目標：${nameOfUid(state.pendingAttack.designatedUid)}</div>` : `<div class="combat-pairing" role="status">⚔️ 目標：${plan.defenderOwner === ctx.viewer ? '你的' : '對手的'}生命（-${attackerSymbols}）</div>`; })()}
             ${(() => { const guide = attackPhaseGuide(state.pendingAttack); return guide ? `<div class="attack-guide" aria-label="攻擊流程進度">${guide.steps.map((st) => `<span class="attack-guide-step attack-guide-step--${st.state}">${st.state === 'done' ? '✓' : st.state === 'current' ? '▶' : '・'}${st.label}</span>`).join('')}<div class="hint-small">${escHtml(guide.hint)}</div></div>` : ''; })()}
             ${ctx.isBlockDecision ? `
               <div class="block-choices">
-                <p>點你場上發光的精靈攔截（比 BP，輸的被破壞），或按下方按鈕：</p>
-                ${myBlockers.map((c) => `<button class="block-choice-btn" data-uid="${c.uid}">🛡️ 用「${escHtml(safeCard(db,c.cardId).nameZh || safeCard(db,c.cardId).name)}」（BP ${c.bp ?? ''}）攔截</button>`).join('')}
-                <button class="block-choice-btn block-choice-btn--pass" data-uid="">不攔截，承受 ${attackerSymbols} 點生命傷害</button>
+                <p>點發光精靈攔截，或：</p>
+                ${myBlockers.map((c) => `<button class="block-choice-btn" data-uid="${c.uid}">🛡️「${escHtml(safeCard(db,c.cardId).nameZh || safeCard(db,c.cardId).name)}」BP ${c.bp ?? ''} 攔截</button>`).join('')}
+                <button class="block-choice-btn block-choice-btn--pass" data-uid="">不攔截（-${attackerSymbols} 生命）</button>
               </div>
             ` : `<p class="hint-small">${['preBlock', 'postBlock'].includes(state.pendingAttack.flashPhase) ? 'Flash 時機進行中...' : '等待對手決定是否攔截...'}</p>`}
           </div>
@@ -5126,7 +5153,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
           ${!ctx.spectator && state.winner === null ? '<button id="surrender-btn" class="bf-menu-surrender">🏳️ 投降</button>' : ''}
           <label class="board-toggle"><input type="checkbox" id="hints-toggle" ${ctx.hintsOn === false ? '' : 'checked'} /> 行動提示</label>
           <label class="board-toggle"><input type="checkbox" id="auto-steps-toggle" ${ctx.autoStepsOn === false ? '' : 'checked'} /> 自動步驟</label>
-          <label class="board-toggle" title="手上沒有可用的 Flash 魔法/煌臨時，自動放棄 Flash 優先權，少點兩下"><input type="checkbox" id="flash-auto-pass-toggle" ${ctx.flashAutoPass ? 'checked' : ''} /> Flash 自動略過（沒得打時）</label>
+          <label class="board-toggle" title="手上沒有可用的 Flash 魔法/煌臨時，自動放棄 Flash 優先權，少點兩下"><input type="checkbox" id="flash-auto-pass-toggle" ${ctx.flashAutoPass ? 'checked' : ''} /> Flash 自動略過（沒得打時）</label><button type="button" id="flash-prompt-mode-btn-menu">${escHtml(ctx.flashPrompt?.label || '⚡提示：自動')}（點切換三檔）</button>
           <div class="bf-menu-keys hint-small">⌨️ 鍵盤：1~9 選手牌、Enter 操作卡片、←/→ 移動焦點、E 下一步、P 不用 Flash/不攔截、L 紀錄、M 選單、Esc 關閉</div>
           ${roomCode ? `<div class="room-code">房號：${roomCode}</div>
           <button type="button" id="copy-invite-btn" data-room-code="${escHtml(roomCode)}">🔗 複製邀請連結</button>` : ''}
@@ -5325,6 +5352,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
     });
     root.querySelector('#rules-quick-btn')?.addEventListener('click', () => { menuOpen = false; openRulesQuickRef(); });
     root.querySelector('#hand-sheet-close')?.addEventListener('click', () => { selectedHand = null; renderBoard(); });
+    root.querySelector('#hand-sheet-cancel')?.addEventListener('click', () => { selectedHand = null; renderBoard(); });
     root.querySelectorAll('.bf-fan .hand-card[data-card-id]').forEach((el) => {
       // 批次46：長按（450ms）直接放大看效果；批次60：拖曳狀態改存外層
       // handDragSession，render 換節點後新節點 handler 接續同一 session，
@@ -5535,31 +5563,13 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
     root.querySelectorAll('.attack-btn').forEach((btn) => {
       btn.addEventListener('click', () => cb.onDeclareAttack(btn.dataset.uid, btn.dataset.designated || null));
     });
-    root.querySelectorAll('.block-choice-btn').forEach((btn) => {
-      btn.addEventListener('click', () => cb.onDeclareBlock(btn.dataset.uid || null));
-    });
+    // 批次92：攔截/Flash 決定按鈕改 root 委派（見 initPlayTab），重繪不失效。
     root.querySelectorAll('.burst-activate-btn').forEach((btn) => {
       btn.addEventListener('click', () => cb.onActivateBurst(btn.dataset.uid));
     });
     root.querySelector('#skip-burst-btn')?.addEventListener('click', cb.onSkipBurst);
     root.querySelector('#soul-accept-btn')?.addEventListener('click', () => cb.onResolveSoulChoice?.(true));
     root.querySelector('#soul-decline-btn')?.addEventListener('click', () => cb.onResolveSoulChoice?.(false));
-    root.querySelector('#pass-flash-rest-btn')?.addEventListener('click', (e) => {
-      const btn = e.currentTarget; if (btn.disabled) return; btn.disabled = true;
-      flashSkipRestKey = flashSkipKey({ turnNumber: lastBoardState?.turnNumber, attackerUid: lastBoardState?.pendingAttack?.attackerUid });
-      flashAutoSig = null; cb.onPassFlash();
-    });
-    root.querySelector('#cancel-flash-skip-btn')?.addEventListener('click', () => {
-      flashSkipRestKey = null; flashAutoSig = null;
-      coreFeedback = '↩️ 已取消 Flash 合併略過，後續 Flash 恢復詢問';
-      renderBoard();
-    });
-    root.querySelector('#pass-flash-btn')?.addEventListener('click', (e) => {
-      const btn = e.currentTarget;
-      if (btn.disabled) return;
-      btn.disabled = true; btn.textContent = '⏳ 已放棄 Flash，等待結算…';
-      requestAnimationFrame(() => cb.onPassFlash());
-    });
     root.querySelectorAll('.soul-summon-btn').forEach((btn) => btn.addEventListener('click', () => cb.onSoulSummon(btn.dataset.uid)));
     root.querySelectorAll('.soul-kourin-btn').forEach((btn) => btn.addEventListener('click', () => {
       selectionMode = { type: 'soulKourin', soulUid: btn.dataset.uid };

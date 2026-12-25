@@ -14,10 +14,10 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 const root = join(__dirname, '../..');
 const read = (f) => readFileSync(join(root, f), 'utf-8');
 let n = 0; const ok = (name) => { n++; console.log('ok -', name); };
-assert.equal(APP_VERSION, 'v93-improvements91');
-assert.match(read('client/sw.js'), /bs-shell-v93/);
+assert.equal(APP_VERSION, 'v94-improvements92');
+assert.match(read('client/sw.js'), /bs-shell-v94/);
 assert.ok(read('client/sw.js').includes("'./js/batch69Ux.js'"), 'SW 預快取 batch69Ux');
-ok('版本號 v93-improvements91＋SW v71');
+ok('版本號 v94-improvements92＋SW v71');
 
 // 1 核心展開收合鍵：步驟切換必換鍵（主要→攻擊→第二主要）
 {
@@ -53,7 +53,7 @@ ok('版本號 v93-improvements91＋SW v71');
   assert.equal(openingBoardFlags(null).opening, false);
   const play = read('client/js/playUI.js');
   assert.ok(play.includes('bf-next--opening-hidden'), '開局隱藏下一步鈕');
-  assert.ok(play.includes('開局準備中（決定先後攻後生命與核心才設置）'), '對手資訊條開局標示');
+  assert.ok(!play.includes('class="bf-opp-summary"'), '批次92 拿掉藥丸列，開局由回合橫幅標示');
   assert.ok(read('client/css/style.css').includes('.bf-next--opening-hidden { display: none !important; }'));
   ok('開局背景生命/下一步不混淆');
 }

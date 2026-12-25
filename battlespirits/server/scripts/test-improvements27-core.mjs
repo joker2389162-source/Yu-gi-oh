@@ -138,14 +138,14 @@ const toMain = (g) => { while (g.currentStep !== 'main') g.nextStep(); };
 // 8. UI/伺服器接線（原始碼檢查）＋版本
 {
   const playUI = readFileSync(join(__dirname, '../../client/js/playUI.js'), 'utf-8');
-  for (const needle of ['core-plus-btn', 'core-minus-btn', 'core-move-btn', 'soul-swap-btn', 'fc-soul-core', 'bf-soul-label', "net.action('swap-soul-core'", "net.action('detach-core'", "net.action('move-core'"]) {
+  for (const needle of ['core-plus-btn', 'core-minus-btn', 'core-move-btn', 'soul-swap-btn', 'fc-soul-core', 'bf-soul-chip', "net.action('swap-soul-core'", "net.action('detach-core'", "net.action('move-core'"]) {
     assert.ok(playUI.includes(needle), `playUI 含 ${needle}`);
   }
   const server = readFileSync(join(__dirname, '../src/index.js'), 'utf-8');
   assert.ok(server.includes("'swap-soul-core'"), '伺服器 swap-soul-core 動作');
-  assert.equal(APP_VERSION, 'v93-improvements91');
+  assert.equal(APP_VERSION, 'v94-improvements92');
   const sw = readFileSync(join(__dirname, '../../client/sw.js'), 'utf-8');
-  assert.ok(/bs-shell-v93/.test(sw), 'SW v29');
+  assert.ok(/bs-shell-v94/.test(sw), 'SW v29');
   ok('UI/伺服器接線＋版本 v29');
 }
 

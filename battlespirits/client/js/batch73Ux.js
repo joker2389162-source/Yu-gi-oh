@@ -981,7 +981,9 @@ export function portraitFieldAudit(opts={}){
   const portrait=height>=width;
   const baseW=portrait?Math.min(92,Math.max(58,Math.round(width*0.19)))
     :Math.min(128,Math.max(58,Math.round(height*0.20)));
-  const avail=Math.max(160,width-(portrait?16:224));
+  // 批次92：直式 avail 扣左右區域盒（一般 92*2、多隻擁擠
+  // 縮欄後 72*2），舊版只扣 16 高估卡寬、多隻被擠出畫面。
+  const avail=Math.max(140,width-(portrait?(count>=7?128:144):224));
   const gap=count>=7?4:count>=5?6:8;
   const fitW=count?Math.floor((avail-gap*(count-1))/count):baseW;
   const cardW=Math.max(44,Math.min(baseW,fitW));
@@ -1115,6 +1117,10 @@ export function turnBannerPlan(opts={}){
   const prev=o.prev&&typeof o.prev==='object'?o.prev:null;
   const next=o.next&&typeof o.next==='object'?o.next:null;
   if(!prev||!next||next.winner!=null)return{show:false};
+  // 批次92 摩擦3：開局猜拳/換牌待決時不跳回合橫幅——橫幅在
+  // 畫面上段置中，正好壓住換牌框，玩家看不到重抽/保留按鈕。
+  if(next.pendingMulligan||next.pendingFirstPlayer||o.openingPending)
+    return{show:false,suppressed:'opening'};
   const switched=prev.activePlayerIndex!==next.activePlayerIndex;
   const startLog=(Array.isArray(o.newEntries)?o.newEntries:[])
     .some((e)=>e?.type==='step'&&e.step==='start'&&e.activePlayer===next.activePlayerIndex);
@@ -1356,4 +1362,81 @@ export function trashNestedButtonAudit(opts={}){
     innerTag:'span',innerAriaHidden:true,tabStops:1,
     keyboardOpen:['Enter',' '],wholeZoneClickable:true,
     viewLabel:String(o.viewLabel||'看內容')};
+}
+
+/** 批次92 摩擦5：防守 Flash/攔截決定按鈕改事件委派。
+ * 根因：按鈕 handler 在每次 render 後逐顆綁定，AI 演出拍/
+ * toast 計時/看門狗重繪換掉節點的瞬間點擊就落空（或新節點
+ * 還沒綁上），玩家感覺「不用 Flash 按了沒反應」。改在 root
+ * 上委派一次（節點換幾次都有效），以 id/class 對應動作；
+ * 已 disabled 的按鈕不重複觸發。 */
+export function flashDecisionDelegationPlan(opts={}){
+  const o=opts&&typeof opts==='object'?opts:{};
+  const id=String(o.id||'');
+  if(o.disabled)return{action:null,reason:'disabled'};
+  if(id==='pass-flash-btn')return{action:'pass-flash',disableFirst:true,
+    busyLabel:'⏳ 已放棄 Flash，等待結算…'};
+  if(id==='pass-flash-rest-btn')return{action:'pass-flash-rest',disableFirst:true};
+  if(id==='cancel-flash-skip-btn')return{action:'cancel-flash-skip'};
+  if(o.isBlockChoice)return{action:'declare-block',uid:o.uid||null};
+  return{action:null};
+}
+/** 批次92：直式左右區域盒多隻精靈擁擠複查。批次91 直式
+ * 左右金框直欄各 82px＋場地左右 margin 92px，390 寬場地
+ * 只剩 206px，多隻精靈被擠到橫捲且卡寬估算（avail 未扣
+ * 區域盒）過於樂觀。任一方 >=5 隻時區域盒縮到 64px、
+ * margin 72px，場地多出 40px；數字/標籤不截斷只縮字級。 */
+export function cornerCrowdPortraitAudit(opts={}){
+  const o=opts&&typeof opts==='object'?opts:{};
+  const width=num(o.width)||390,height=num(o.height)||844;
+  const portrait=height>=width;
+  const myCount=Math.max(0,Math.floor(num(o.myCount)));
+  const oppCount=Math.max(0,Math.floor(num(o.oppCount)));
+  const maxCount=Math.max(myCount,oppCount);
+  const crowded=portrait&&maxCount>=7;
+  const cornerW=!portrait?96:crowded?56:64;
+  const fieldMargin=!portrait?104:crowded?64:72;
+  const fieldW=Math.max(120,width-fieldMargin*2);
+  const gap=maxCount>=7?4:maxCount>=5?6:8;
+  const fitW=maxCount?Math.floor((fieldW-gap*(maxCount-1))/maxCount):92;
+  return{width,height,portrait,myCount,oppCount,maxCount,crowded,
+    cornerW,fieldMargin,fieldW,gap,fitW,
+    cardW:Math.max(44,Math.min(92,fitW)),
+    scrollable:maxCount>0&&fitW<44,
+    zoneFontPx:crowded?10:11,zoneStrongPx:crowded?14:16,
+    crystalPx:crowded?12:15,soulCrystalPx:crowded?16:20,
+    numbersKept:true,labelsKept:true,
+    className:crowded?'battlefield--portrait-crowded':''};
+}
+/** 批次92：多核蓋卡名優化。晶核放卡圖上逐顆排列（批次91）
+ * 核多時整排往左蓋住卡名列。核 >=5 縮小逐顆、>=8 再縮並
+ * 限兩列往上堆（不往下壓卡名），卡名列 z-index 墊高且
+ * 右側留白避開晶核區，長卡名 ellipsis 不被晶核遮字。 */
+export function multiCoreNamePlan(opts={}){
+  const o=opts&&typeof opts==='object'?opts:{};
+  const total=Math.max(0,Math.floor(num(o.cores)));
+  const soul=!!o.soulCore&&total>0;
+  const level=total>=8?'dense':total>=5?'many':'normal';
+  const pipPx=level==='dense'?10:level==='many'?12:14;
+  const soulPipPx=level==='dense'?14:level==='many'?16:19;
+  const perRow=level==='dense'?5:level==='many'?4:6;
+  const rows=total?Math.ceil(Math.min(total,10)/perRow):0;
+  return{total,soul,level,pipPx,soulPipPx,perRow,rows,
+    maxRows:2,stackUp:true,nameZAbove:true,
+    nameReservePx:level==='normal'?0:Math.min(64,perRow*(pipPx+2)),
+    className:level==='normal'?'':`fc-core-pips--${level}`,
+    soulDistinct:soulPipPx>pipPx};
+}
+
+// 批次92 學 Master Duel：Flash 提示三檔（自動/常開/關閉）。
+// 自動=沒得打才略過；常開=每次都問；關閉=一律自動放棄 Flash
+// （攔截決策不受影響，仍必須玩家決定）。
+export const FLASH_PROMPT_MODES=['auto','on','off'];
+export function flashPromptModePlan(mode='auto'){
+  const m=FLASH_PROMPT_MODES.includes(mode)?mode:'auto';
+  const label={auto:'⚡提示：自動',on:'⚡提示：常開',off:'⚡提示：關閉'}[m];
+  const next=FLASH_PROMPT_MODES[(FLASH_PROMPT_MODES.indexOf(m)+1)%3];
+  return {mode:m,label,next,
+    autoPassEnabled:m!=='on', autoPassEvenPlayable:m==='off',
+    hint:{auto:'有可用 Flash 才問，沒得打自動略過',on:'每次 Flash 時機都問',off:'不問 Flash，自動放棄（攔截仍要決定）'}[m]};
 }

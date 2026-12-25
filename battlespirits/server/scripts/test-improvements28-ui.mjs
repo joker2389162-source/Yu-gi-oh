@@ -119,7 +119,7 @@ const toMain = (g) => { while (g.currentStep !== 'main') g.nextStep(); };
 // 7. UI/伺服器接線（原始碼檢查）＋版本
 {
   const playUI = readFileSync(join(__dirname, '../../client/js/playUI.js'), 'utf-8');
-  for (const needle of ['trash-view-btn', 'openTrashViewer', 'rules-quick-btn', 'openRulesQuickRef',
+  for (const needle of ['data-trash-owner', 'openTrashViewer', 'rules-quick-btn', 'openRulesQuickRef',
     "net.action('skip-burst')", "net.action('play-from-zone'", 'onPlayFromZone',
     'data-brave-card-id', 'soul-mirage-zone--opp', 'c.animated',
     "guidedUi.notify('core-move')", "guidedUi.notify('soul-swap')"]) {
@@ -130,9 +130,9 @@ const toMain = (g) => { while (g.currentStep !== 'main') g.nextStep(); };
   for (const needle of ["'skip-burst'", "'play-from-zone'", 'flashWindow', 'pendingBurstHint']) {
     assert.ok(server.includes(needle), `server 含 ${needle}`);
   }
-  assert.equal(APP_VERSION, 'v93-improvements91');
+  assert.equal(APP_VERSION, 'v94-improvements92');
   const sw = readFileSync(join(__dirname, '../../client/sw.js'), 'utf-8');
-  assert.ok(/bs-shell-v93/.test(sw) && sw.includes('rulesAudit.js'), 'SW v30＋預快取 rulesAudit');
+  assert.ok(/bs-shell-v94/.test(sw) && sw.includes('rulesAudit.js'), 'SW v30＋預快取 rulesAudit');
   ok('UI/伺服器接線＋版本 v30');
 }
 
