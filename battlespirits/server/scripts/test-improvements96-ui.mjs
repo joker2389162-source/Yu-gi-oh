@@ -97,8 +97,8 @@ const read = (rel) => readFileSync(new URL(rel, import.meta.url), 'utf8');
 }
 // 8. 版號
 {
-  assert.match(read('../../client/js/pwa.js'), /v103-improvements101/);
-  assert.match(read('../../client/sw.js'), /bs-shell-v103/);
+  assert.match(read('../../client/js/pwa.js'), /v104-improvements102/);
+  assert.match(read('../../client/sw.js'), /bs-shell-v104/);
   ok('版號 v98');
 }
 console.log(`test-improvements96-ui: ${groups} groups passed`);

@@ -51,6 +51,8 @@ export function sanitizeAccessibility(raw) {
     // 批次100：決策等待條/提示音開關（預設開，關閉只少提示不影響決策）。
     decisionWaitBar: obj.decisionWaitBar !== false,
     decisionCueSound: obj.decisionCueSound !== false,
+    // 批次102：離開步驟守門（還有可打/可攻先提醒，預設開）。
+    leaveStepGuard: obj.leaveStepGuard !== false,
   };
 }
 
@@ -96,6 +98,7 @@ export function applyAccessibility(settings, doc = typeof document !== 'undefine
     root.dataset.revealFx = clean.revealFx;
     root.dataset.decisionWaitBar = clean.decisionWaitBar ? 'on' : 'off';
     root.dataset.decisionCueSound = clean.decisionCueSound ? 'on' : 'off';
+    root.dataset.leaveStepGuard = clean.leaveStepGuard ? 'on' : 'off';
     root.style?.setProperty?.('--font-scale', String(FONT_SIZES[clean.fontSize].scale));
     root.style?.setProperty?.('--fx-scale', String(ANIM_SPEEDS[clean.animSpeed].fxScale));
   }

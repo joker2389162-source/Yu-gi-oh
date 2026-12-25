@@ -197,12 +197,12 @@ function fakeStorage() {
 
 // 5. 無障礙：設定清理/保存/套用、色弱形狀標籤
 {
-  assert.deepEqual(sanitizeAccessibility(null), { fontSize: 'medium', colorblind: false, animSpeed: 'normal', exhaustStyle: 'art', revealFx: 'always', decisionWaitBar: true, decisionCueSound: true });
+  assert.deepEqual(sanitizeAccessibility(null), { fontSize: 'medium', colorblind: false, animSpeed: 'normal', exhaustStyle: 'art', revealFx: 'always', decisionWaitBar: true, decisionCueSound: true, leaveStepGuard: true });
   assert.deepEqual(sanitizeAccessibility({ fontSize: 'huge', colorblind: 'yes' }),
-    { fontSize: 'medium', colorblind: false, animSpeed: 'normal', exhaustStyle: 'art', revealFx: 'always', decisionWaitBar: true, decisionCueSound: true });
+    { fontSize: 'medium', colorblind: false, animSpeed: 'normal', exhaustStyle: 'art', revealFx: 'always', decisionWaitBar: true, decisionCueSound: true, leaveStepGuard: true });
   const storage = fakeStorage();
-  saveAccessibility({ fontSize: 'large', colorblind: true, animSpeed: 'normal', exhaustStyle: 'art', revealFx: 'always', decisionWaitBar: true, decisionCueSound: true }, storage);
-  assert.deepEqual(loadAccessibility(storage), { fontSize: 'large', colorblind: true, animSpeed: 'normal', exhaustStyle: 'art', revealFx: 'always', decisionWaitBar: true, decisionCueSound: true });
+  saveAccessibility({ fontSize: 'large', colorblind: true, animSpeed: 'normal', exhaustStyle: 'art', revealFx: 'always', decisionWaitBar: true, decisionCueSound: true, leaveStepGuard: true }, storage);
+  assert.deepEqual(loadAccessibility(storage), { fontSize: 'large', colorblind: true, animSpeed: 'normal', exhaustStyle: 'art', revealFx: 'always', decisionWaitBar: true, decisionCueSound: true, leaveStepGuard: true });
 
   const vars = {};
   const fakeDoc = { documentElement: { dataset: {}, style: { setProperty: (k, v) => { vars[k] = v; } } } };

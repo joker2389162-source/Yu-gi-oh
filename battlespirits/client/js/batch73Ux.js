@@ -1941,3 +1941,67 @@ export function preflightAudit101(opts={}){
     allOk:flow.allOk&&crowd.centerReadable&&crowd.summaryClearsHand
       &&pace.decisionReadable&&pace.summaryReadable};
 }
+
+/** 批次102 學習打磨（學 Master Duel/官方，素材自製）：
+ * 1) 自己爆發半透明透視（MD 自己蓋卡可讀、對手不可見）——
+ *    只在本人非觀戰時給截斷卡名 chip，對手/觀戰永遠不給。 */
+export function ownBurstGhostPlan102(opts={}){
+  const o=opts&&typeof opts==='object'?opts:{};
+  const cards=Array.isArray(o.cards)?o.cards:[];
+  const show=!!o.mine&&!o.spectator&&cards.length>0;
+  const names=show?cards.map(c=>String(c?.name||'').trim()).filter(Boolean)
+    .map(n=>n.length>7?n.slice(0,7)+'…':n):[];
+  return {show:show&&names.length>0,names,
+    chipText:names.length?`💥 ${names.join('・')}`:'',
+    className:'bf-burst-ghost',opacity:.72,
+    title:names.length?`自己埋伏（只有你看得到）：${names.join('、')}`:''};
+}
+/** 2) Flash 提示 Switch 常駐晶片（MD 右下切換鈕概念）：
+ *    循環順序與既有三檔一致 auto→on→off，晶片常駐場邊一鍵切，
+ *    不必等 Flash 面板或開選單；觀戰不顯示。 */
+export function flashToggleChipPlan102(opts={}){
+  const o=opts&&typeof opts==='object'?opts:{};
+  const plan=flashPromptModePlan(o.mode||'auto');
+  return {show:!o.spectator,mode:plan.mode,next:plan.next,
+    label:plan.label,hint:plan.hint,
+    className:`bf-flash-toggle bf-flash-toggle--${plan.mode}`,
+    ariaLabel:`Flash 提示目前${plan.label}，點一下切換（${plan.hint}）`};
+}
+/** 3) 離開步驟提案守門（MD 離開階段是提案、防誤觸跳步）：
+ *    主要步驟還有可打手牌、攻擊步驟還有可攻擊精靈時，
+ *    第一次按下一步只提醒、3 秒內再按才真的離開。 */
+export const LEAVE_GUARD_WINDOW_MS=3000;
+export function leaveStepGuardPlan102(opts={}){
+  const o=opts&&typeof opts==='object'?opts:{};
+  const enabled=o.enabled!==false&&!o.spectator&&!!o.canAdvance&&!!o.isMyTurn
+    &&!o.pendingAttack&&!o.opening;
+  const playable=Math.max(0,Number(o.playableCount)||0);
+  const attackers=Math.max(0,Number(o.attackerCount)||0);
+  let reason='';
+  if(enabled&&['main','main2'].includes(o.step)&&playable>0)
+    reason=`還有 ${playable} 張手牌打得起`;
+  else if(enabled&&o.step==='attack'&&attackers>0)
+    reason=`還有 ${attackers} 隻精靈可以攻擊`;
+  const key=reason?`${o.turnNumber||0}:${o.step}:${playable}:${attackers}`:'';
+  const armed=!!key&&o.armedKey===key
+    &&(Number(o.now)||0)-(Number(o.armedAt)||0)<=LEAVE_GUARD_WINDOW_MS
+    &&(Number(o.now)||0)>=(Number(o.armedAt)||0);
+  return {guard:!!reason,reason,key,armed,
+    proceed:!reason||armed,
+    confirmLabel:reason?`⚠️ ${reason}，再按一次離開`:'',
+    windowMs:LEAVE_GUARD_WINDOW_MS};
+}
+/** 4) 直式場地再對照 Switch 官方：區域只留標籤＋數字/點列，
+ *    晶片（Flash 切換/爆發透視）不新增浮層列、貼既有區域盒，
+ *    中央寬度守門（幾何稽核非實測）。 */
+export function portraitFieldSlimPlan102(opts={}){
+  const o=opts&&typeof opts==='object'?opts:{};
+  const width=num(o.width)||390,height=num(o.height)||844;
+  const portrait=height>width;
+  const railPx=portrait?64:96;
+  const centerPx=width-railPx*2-16;
+  return {width,height,portrait,railPx,centerPx,
+    centerReadable:centerPx>=220,
+    chipInZoneBox:true,noNewOverlay:true,
+    flashChipMinTouchPx:44};
+}

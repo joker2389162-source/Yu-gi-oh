@@ -25,6 +25,7 @@ export const SETTINGS_GROUPS = [
     { id: 'flashAutoPass', label: 'Flash 自動略過（沒得打時自動放棄，預設關）', kind: 'checkbox' },
     { id: 'decisionWaitBar', label: '決策等待條（輪到你決定時顯示等待進度）', kind: 'checkbox' },
     { id: 'decisionCueSound', label: '決策提示音（輪到你決定時響一聲）', kind: 'checkbox' },
+    { id: 'leaveStepGuard', label: '離開步驟守門（還有可打/可攻時先提醒再按才離開）', kind: 'checkbox' },
   ] },
 ];
 
@@ -62,5 +63,6 @@ export function settingsSummary(s = {}) {
     `Flash自動略過 ${onOff(!!s.flashAutoPass)}`,
     `等待條 ${onOff(s.decisionWaitBar !== false)}`,
     `決策提示音 ${onOff(s.decisionCueSound !== false)}`,
+    `離開守門 ${onOff(s.leaveStepGuard !== false)}`,
   ].join('・');
 }

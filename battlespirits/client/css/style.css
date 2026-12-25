@@ -4373,3 +4373,14 @@ body.in-battle .pwa-banner-btn { display: none; }
 /* 效能：will-change 只給選取/抬起的手牌，不給整扇（省合成層記憶體） */
 .battlefield .bf-fan .hand-card{will-change:auto}
 .battlefield .bf-fan .hand-card--selected,.battlefield .bf-fan .hand-card:hover{will-change:transform}
+
+/* 批次102 學習打磨：自己爆發半透明透視 chip（貼爆發盒內、
+   不新增浮層）、Flash 提示常駐切換晶片（場邊小鈕 ≥44px）、
+   離開步驟守門提醒態。直式晶片縮字不擠中央。 */
+.bf-burst-ghost{display:block;font-size:10px;line-height:1.25;color:#ffd9c4;opacity:.72;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.bf-flash-toggle{position:absolute;right:max(8px,env(safe-area-inset-right));bottom:calc(150px + env(safe-area-inset-bottom));z-index:95;min-height:44px;padding:6px 12px;border-radius:999px;border:1px solid rgba(255,215,106,.65);background:rgba(20,16,8,.82);color:#ffd76a;font-size:12px;font-weight:700;cursor:pointer}
+.bf-flash-toggle--off{color:#b9b3a4;border-color:rgba(185,179,164,.5)}
+.bf-flash-toggle--on{color:#bfe0ff;border-color:#5aa2ff}
+.battlefield--portrait .bf-flash-toggle{bottom:calc(268px + env(safe-area-inset-bottom));font-size:11px;padding:6px 9px}
+.bf-next--guard{background:linear-gradient(180deg,#ff9a3d,#e65100)!important;color:#fff!important}
+@media (prefers-reduced-motion: reduce){.bf-flash-toggle{transition:none}}
