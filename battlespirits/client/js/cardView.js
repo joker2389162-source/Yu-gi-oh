@@ -176,8 +176,10 @@ export function openCardZoom(card) {
       ${card.nameZh && card.nameZh !== card.name ? `<div class="card-zoom-jpname">${escHtml(card.name)}</div>` : ''}
       <div class="card-zoom-meta">${escHtml(cardTitleLine(card))} ・ ${escHtml(card.id)} ・ 點任何地方關閉</div>
       <div class="card-zoom-text">${escHtml(card.textZh || card.text || '（沒有效果文字）')}</div>
+      ${card.textZh && card.text && card.textZh !== card.text ? `<details class="card-zoom-jptext"><summary>日文原文對照</summary><div>${escHtml(card.text)}</div></details>` : ''}
       <button type="button" class="card-zoom-close">關閉</button>
     </div>`;
+  overlay.querySelector('.card-zoom-jptext')?.addEventListener('click', (e) => e.stopPropagation());
   overlay.addEventListener('click', () => overlay.remove());
   overlay.addEventListener('keydown', (e) => { if (e.key === 'Escape') overlay.remove(); });
   document.body.appendChild(overlay);

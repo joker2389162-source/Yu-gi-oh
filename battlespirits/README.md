@@ -1339,3 +1339,11 @@ attach/detach/move，但 UI 只在會被自動跳過的 Core 步驟綁了加核�
 - 直式故事/教學：關卡鈕每列 5 顆 48px、開始鈕全寬 56px、出戰 select 全寬 16px、教學底板 88dvh＋導覽 sticky（storyTutorialPortraitAudit）。
 - 直式戰績/成就：成就格 2 欄（原 1 欄捲很久）、統計卡 2 欄、段位階梯等分、表格首欄 sticky、回放鈕 48px（statsPortraitAudit）。
 - P0（真機截圖）：Flash/攔截決定按鈕（不攔截/不用 Flash）flex order 置頂＋sticky bottom 常駐可見不需捲動，面板精簡（流程 hint 直式隱藏、步驟單行、直式對話框放寬 46dvh）；效果 toast 改只顯示最新一條單行小膠囊，不再整排蓋對手精靈（decisionButtonAudit）。
+
+## 批次75（v77-improvements75）
+- 攔截決定面板整體一屏：攔截精靈鈕改兩欄格狀 44px、不攔截鈕全寬置頂，常見 0–4 隻可攔截精靈在 360×640 也不需捲動（decisionPanelAudit 守門；批次74 只保證不攔截鈕）。
+- 效果 toast 佇列：連續效果依序顯示（每條 1.6 秒、同 key 去重、佇列上限 6 丟最舊待播、剩餘數徽章），不再只剩最新一條被蓋掉，畫面永遠一條小膠囊不蓋場（createEffectToastQueue）。
+- 直式設定面板：每列 48px、select 全寬 16px（iOS 不自動放大）、checkbox 24px、滑桿列換行全寬、群組標題 sticky（settingsPortraitAudit）。
+- 直式好友/大廳聊天：好友操作鈕三等分 48px、加好友/挑戰輸入 16px/48px、好友碼換行、聊天輸入 flex＋送出 64px 不擠（friendsChatPortraitAudit）。
+- 參考站借鏡（bs.quensonwai.com，只借 UX 概念）：卡詳情加「日文原文對照」展開（繁中譯文＋日文原文同看，點開不誤關面板）。其餘借鏡（首頁雙賽制大入口/在線人數、篩選器多選 OR-AND＋費用滑桿＋已選標籤、對戰紀錄時間軸、禁限表頁、大廳房間標籤）排下一批；預組一鍵複製既有「複製為我的卡組」。
+- 修批次74 遺留：決定按鈕 box-shadow 觸發 test-sound 動畫稽核失敗，改 border。

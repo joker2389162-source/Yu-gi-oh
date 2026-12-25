@@ -50,6 +50,7 @@ import { storySideNextLabel, rpsTieText, toastVisible } from './batch68Ux.js'; /
 import { coreExpandKey, openingBoardFlags, openingZoneValue, decisionButtonLabel, turnCountGuide } from './batch69Ux.js'; // 批次69 實測摩擦修復
 import { fieldBadgePlan, fieldTagPlan, coreTrashFold, hasBattleDialog, portraitFieldLayout } from './batch70Ux.js'; // 批次70 標籤碰撞/付掉摺疊/直式場地放大
 import { blockClickAction, FLASH_FIRST_BLOCK_HINT } from './batch72Ux.js'; // 批次72 攔截點擊判定
+import { createEffectToastQueue } from './batch73Ux.js'; // 批次75 效果 toast 佇列
 import { openingModeFor, pendingStates, progressSignature, isStuck, renderSafely, stuckContext, attackPhaseGuide, costPreview } from './softLock.js'; // 批次45 防卡死＋46 線上/攻擊導引/費用預覽
 import { loadRank, applyRankResult, rankTierFor, rankResultText, RANK_WIN_POINTS, RANK_LOSS_POINTS } from '../../shared/engine/rank.js';
 import { preloadDeckArt, preloadStateArt } from './cardArtPreload.js';
@@ -271,6 +272,38 @@ export function initPlayTab({ db, deckStore, startersData }) {
       return text;
     }
     return toastVisible({ text, shownAt: prev.at, now }) ? text : null;
+  }
+  // 批次75：效果 toast 佇列——連續效果依序顯示（每條 1.6 秒），
+  // 不再只剩最新一條、也不整排蓋場；新效果以 recentLog 差異入列。
+  const effectToastQueue = createEffectToastQueue({ showMs: 1600, maxQueue: 6 });
+  let effectToastPrevLog = null;
+  let effectToastSeq = 0;
+  let effectToastTimer = null;
+  function effectToastText(l) {
+    const name = (safeCard(db, l.cardId)?.nameZh || safeCard(db, l.cardId)?.name) || l.cardId;
+    const target = l.target && !/^u\d+$/.test(l.target) && db.hasCard?.(l.target)
+      ? ' → ' + ((safeCard(db, l.target)?.nameZh || safeCard(db, l.target)?.name) || '') : '';
+    return `✨ ${name} 效果：${EFFECT_ACTION_LABELS[l.action] || l.action}${target}${l.count ? ' ×' + l.count : ''}${l.amount ? ' BP' + (l.amount > 0 ? '+' : '') + l.amount : ''}`;
+  }
+  function currentEffectToast(state) {
+    const recent = state.recentLog || [];
+    if (effectToastPrevLog === null) {
+      effectToastPrevLog = recent; // 首繪/續局不重播舊效果
+    } else {
+      const fresh = diffRecentLog(effectToastPrevLog, recent).filter((l) => l.type === 'effect');
+      effectToastPrevLog = recent;
+      if (fresh.length) {
+        effectToastQueue.enqueue(fresh.map((l) => ({ key: `fx${++effectToastSeq}`, text: effectToastText(l) })), Date.now());
+      }
+    }
+    const cur = effectToastQueue.current(Date.now());
+    if (cur && !effectToastTimer) {
+      effectToastTimer = setTimeout(() => {
+        effectToastTimer = null;
+        try { renderBoard(); } catch { /* 對局已離開 */ }
+      }, cur.nextInMs + 30);
+    }
+    return cur;
   }
   let flashAutoSig = null;
   let flashSkipRestKey = null; // 批次55 本次攻擊都不用 Flash
@@ -4282,12 +4315,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
           </div>
         ` : ''}
 
-        ${state.recentLog?.some((l) => l.type === 'effect') ? `
-          <div class="effect-log">
-            ${state.recentLog.filter((l) => l.type === 'effect').slice(-4).map((l) =>
-              `<div>✨ ${escHtml((safeCard(db,l.cardId)?.nameZh || safeCard(db,l.cardId)?.name) || l.cardId)} 效果：${escHtml(EFFECT_ACTION_LABELS[l.action] || l.action)}${l.target && !/^u\d+$/.test(l.target) ? ' → ' + escHtml((db.hasCard?.(l.target) ? (safeCard(db,l.target)?.nameZh || safeCard(db,l.target)?.name) : null) || '') : ''}${l.count ? ' ×' + l.count : ''}${l.amount ? ' BP' + (l.amount > 0 ? '+' : '') + l.amount : ''}</div>`).join('')}
-          </div>
-        ` : ''}
+        ${(() => { const t = currentEffectToast(state); return t ? `<div class="effect-log" role="status" aria-live="polite"><div>${escHtml(t.text)}${t.remaining ? ` <span class="effect-log-more">＋${t.remaining}</span>` : ''}</div></div>` : ''; })()}
 
         ${effectChoiceHtml}
 

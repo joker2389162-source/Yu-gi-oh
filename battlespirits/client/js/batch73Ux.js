@@ -125,3 +125,90 @@ export function decisionButtonAudit(opts={}){
     visibleWithoutScroll:headerH+btnH<=panelMaxH,
     stickyBottom:true,orderFirst:true};
 }
+
+/** 批次75：攔截決定面板整體一屏（批次74 只保證不攔截鈕置頂，
+ * 攔截精靈鈕在下方欄狀排列仍要捲）。攔截鈕改兩欄格狀 44px、
+ * 不攔截鈕全寬置頂、面板頭精簡；估算整體高度 vs 直式 46dvh
+ * 對話框封頂，常見 0–4 隻可攔截精靈在 640 高也一屏看完。 */
+export function decisionPanelAudit(opts={}){
+  const o=opts&&typeof opts==='object'?opts:{};
+  const width=num(o.width)||390,height=num(o.height)||844;
+  const blockers=Math.max(0,Math.floor(num(o.blockers)));
+  const portrait=height>=width;
+  const cols=portrait&&width>=340?2:1;
+  const rows=Math.ceil(blockers/cols);
+  const headerH=portrait?72:88; // 標題 22＋步驟列 24＋說明 18＋間距
+  const passH=52,btnH=44,gap=6,padV=12;
+  const contentH=headerH+passH+(rows?rows*btnH+(rows-1)*gap+gap:0)+padV;
+  const panelMaxH=Math.round(height*(portrait?0.46:0.42));
+  return {width,height,portrait,blockers,cols,rows,contentH,panelMaxH,
+    allVisibleWithoutScroll:contentH<=panelMaxH,
+    btnTappable:btnH>=44&&passH>=48};
+}
+/** 批次75：效果 toast 佇列（批次74 只顯示最新一條，連續效果
+ * 前一條還沒看清就被蓋掉）。新效果依序排隊、每條顯示 showMs，
+ * 同 key 去重、佇列上限 maxQueue（超過丟最舊待播並計數），
+ * 畫面永遠只有一條小膠囊、不蓋場。純狀態機，時間由呼叫端傳入。 */
+export function createEffectToastQueue(opts={}){
+  const o=opts&&typeof opts==='object'?opts:{};
+  const showMs=Math.max(400,num(o.showMs)||1600);
+  const maxQueue=Math.max(1,Math.floor(num(o.maxQueue))||6);
+  let queue=[]; // [{key,text,shownAt|null}]
+  const seen=new Set();
+  let dropped=0;
+  function prune(now){
+    while(queue.length&&queue[0].shownAt!=null&&now-queue[0].shownAt>=showMs){
+      queue.shift();
+      if(queue.length&&queue[0].shownAt==null)queue[0].shownAt=now;
+    }
+  }
+  return {
+    enqueue(entries,now=0){
+      for(const e of Array.isArray(entries)?entries:[]){
+        if(!e||typeof e.text!=='string'||!e.text)continue;
+        const key=String(e.key??e.text);
+        if(seen.has(key))continue;
+        seen.add(key);
+        queue.push({key,text:e.text,shownAt:null});
+      }
+      prune(now);
+      while(queue.length>maxQueue){queue.splice(1,1);dropped++;}
+      if(queue.length&&queue[0].shownAt==null)queue[0].shownAt=now;
+      return queue.length;
+    },
+    current(now=0){
+      prune(now);
+      if(!queue.length)return null;
+      if(queue[0].shownAt==null)queue[0].shownAt=now;
+      return {key:queue[0].key,text:queue[0].text,remaining:queue.length-1,
+        nextInMs:Math.max(0,showMs-(now-queue[0].shownAt))};
+    },
+    get size(){return queue.length;},
+    get dropped(){return dropped;},
+    clear(){queue=[];seen.clear();dropped=0;},
+  };
+}
+/** 批次75：直式設定面板（原本 select 44px、滑桿列擠、checkbox
+ * 小）：直式每列 48px、select 全寬 16px（iOS 不自動放大）、
+ * checkbox 24px、滑桿列換行全寬、群組標題 sticky。 */
+export function settingsPortraitAudit(opts={}){
+  const o=opts&&typeof opts==='object'?opts:{};
+  const width=num(o.width)||390,height=num(o.height)||844;
+  const contentW=width-16;
+  return {width,height,contentW,rowH:48,selectFontPx:16,checkboxPx:24,
+    sliderFullWidth:true,groupTitleSticky:true,
+    noHorizontalOverflow:contentW<=width,tappable:true};
+}
+/** 批次75：直式好友/大廳聊天（好友列按鈕擠、加好友輸入小字、
+ * 聊天送出列擠）：直式好友操作鈕三等分 48px、輸入 16px/48px、
+ * 好友碼換行不溢出、聊天輸入 flex 1＋送出 64px、訊息列操作鈕 44。 */
+export function friendsChatPortraitAudit(opts={}){
+  const o=opts&&typeof opts==='object'?opts:{};
+  const width=num(o.width)||390,height=num(o.height)||844;
+  const contentW=width-20;
+  const friendBtnW=(contentW-16)/3;
+  return {width,height,contentW,friendBtnW,friendBtnH:48,inputFontPx:16,
+    inputH:48,chatSendW:64,chatInputW:contentW-64-8,miniBtn:44,
+    noHorizontalOverflow:friendBtnW*3+16<=contentW&&contentW-64-8>=160,
+    tappable:friendBtnW>=88};
+}

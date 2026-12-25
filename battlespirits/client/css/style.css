@@ -2814,14 +2814,14 @@ body.in-battle .home-quick { display: none; }
   order: 1; position: sticky; bottom: 0; z-index: 3;
   min-height: 52px; font-size: 16px; font-weight: 800;
   background: linear-gradient(135deg, #ffb84d, #ff8a5c); color: #2a1400;
-  border: none; border-radius: 10px; box-shadow: 0 -4px 14px rgba(0,0,0,.45);
+  border: 2px solid #fff3; border-radius: 10px;
 }
 .battlefield .block-choice-btn:not(.block-choice-btn--pass) { order: 2; min-height: 48px; }
 .battlefield #pass-flash-btn {
   order: -1; position: sticky; bottom: 0; z-index: 3;
   min-height: 52px; font-size: 16px; font-weight: 800; width: 100%;
   background: linear-gradient(135deg, #ffb84d, #ff8a5c); color: #2a1400;
-  border: none; border-radius: 10px; box-shadow: 0 -4px 14px rgba(0,0,0,.45);
+  border: 2px solid #fff3; border-radius: 10px;
 }
 .battlefield #pass-flash-rest-btn { order: 0; min-height: 48px; width: 100%; }
 .battlefield .attack-guide { flex-wrap: nowrap; overflow-x: auto; justify-content: flex-start; scrollbar-width: none; }
@@ -2845,3 +2845,52 @@ body.in-battle .home-quick { display: none; }
 }
 .battlefield .effect-log > div:not(:last-child) { display: none; }
 .battlefield .effect-log > div { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* 批次75：攔截決定面板整體一屏——攔截精靈鈕兩欄格狀 44px、
+   不攔截鈕全寬置頂，常見 0–4 隻可攔截精靈不需捲動全看見 */
+.battlefield .block-choices { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.battlefield .block-choices > p { grid-column: 1 / -1; }
+.battlefield .block-choice-btn--pass { grid-column: 1 / -1; }
+.battlefield .block-choice-btn:not(.block-choice-btn--pass) {
+  min-height: 44px; padding: 6px 8px; font-size: 13px; line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 339px) {
+  .battlefield .block-choices { grid-template-columns: 1fr; }
+}
+/* 批次75：效果 toast 佇列剩餘數徽章 */
+.battlefield .effect-log-more {
+  background: rgba(255,255,255,.18); border-radius: 999px;
+  padding: 0 7px; font-size: 11px; font-weight: 700;
+}
+/* 批次75：直式設定面板——每列 48px、select 全寬 16px、
+   checkbox 24px、滑桿列換行全寬、群組標題 sticky */
+@media (orientation: portrait) {
+  .settings-panel { margin: 8px; padding: 12px 8px; }
+  .settings-grid { grid-template-columns: 1fr; gap: 14px; }
+  .settings-group h3 {
+    position: sticky; top: 0; z-index: 1; padding: 6px 0;
+    background: var(--panel-2, #1c2233);
+  }
+  .settings-group label { min-height: 48px; flex-wrap: wrap; }
+  .settings-group select { flex: 1 1 100%; min-height: 48px; font-size: 16px; }
+  .settings-group input[type="checkbox"] { width: 24px; height: 24px; flex: none; }
+  .settings-group input[type="range"] { flex: 1 1 100%; min-height: 48px; }
+  /* 批次75：直式好友/大廳聊天——操作鈕三等分 48px、輸入
+     16px/48px（iOS 不自動放大）、好友碼換行、聊天送出列不擠 */
+  .friends-panel button { min-height: 48px; }
+  .friends-row { display: flex; flex-wrap: wrap; gap: 8px; width: 100%; }
+  .friends-row button { flex: 1 1 30%; }
+  .friend-item .friends-row button { flex: 1 1 30%; min-height: 48px; }
+  .friends-add input, .friends-challenge-deck select,
+  .friend-challenge-box input { font-size: 16px; min-height: 48px; width: 100%; box-sizing: border-box; }
+  .friends-own-code { overflow-wrap: anywhere; }
+  .lobby-chat-send { display: flex; gap: 8px; }
+  .lobby-chat-send input { flex: 1; min-width: 0; font-size: 16px; min-height: 48px; }
+  .lobby-chat-send button { flex: none; width: 64px; min-height: 48px; }
+  .lobby-chat-log { max-height: min(240px, 36dvh); }
+}
+/* 批次75 參考站借鏡：卡詳情繁中譯文＋日文原文對照切換 */
+.card-zoom-jptext { margin-top: 8px; font-size: 13px; color: var(--text-dim); }
+.card-zoom-jptext summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; font-weight: 700; }
+.card-zoom-jptext div { white-space: pre-wrap; overflow-wrap: anywhere; padding: 6px 2px; }
