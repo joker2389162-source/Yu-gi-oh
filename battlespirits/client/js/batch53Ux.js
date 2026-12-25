@@ -45,9 +45,9 @@ export function gameOverSummary({ winner = null, viewer = 0, spectator = false, 
 
 // ---- 4 AI 難度體驗說明：明示放水程度與建議玩家（平衡複查後文案）----
 export const AI_DIFFICULTY_GUIDE = {
-  easy: '放水：隨機出牌、少用 Flash、攔截不精準——第一次玩或練新預組選這個',
-  normal: '正常強度：會正常出牌、攻擊與攔截——熟悉規則後的主力難度',
-  hard: '全力：規劃折抵、保留 Flash 核心、計算交換與致命——想挑戰再選',
+  easy: '放水：隨機出牌、少用 Flash、攔截不精準——第一次玩或練新預組選這個。',
+  normal: '正常強度：會正常出牌、攻擊與攔截——熟悉規則後的主力難度。',
+  hard: '全力：規劃折抵、保留 Flash 核心、計算交換與致命——想挑戰再選。',
 };
 export function aiDifficultyGuide(level) {
   return AI_DIFFICULTY_GUIDE[level] || AI_DIFFICULTY_GUIDE.normal;

@@ -28,7 +28,7 @@ export function spectateGuide({ spectatableCount = 0, publicCount = 0, hasPasswo
 // ---- 3 牌組分享/匯入體驗 ----
 export function deckShareGuide({ deckCount = 0, qrSupported = false, poolComplete = true } = {}) {
   if (deckCount === 0) {
-    return '🃏 還沒有自己的卡組：可先「複製為我的卡組」從預組開始，或貼上朋友給的牌組代碼匯入；匯入後會自動健檢並列修正建議。';
+    return '🃏 還沒有自己的牌組：可先「複製為我的卡組」從預組開始，或貼上朋友給的牌組代碼匯入；匯入後會自動健檢並列修正建議。';
   }
   const qr = qrSupported
     ? (poolComplete ? '面對面可用牌組 QR 讓朋友掃描匯入' : 'QR 需完整卡池載入完成，載入中先用代碼')

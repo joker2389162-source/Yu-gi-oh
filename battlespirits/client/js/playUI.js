@@ -40,6 +40,7 @@ import { tournamentGuide, spectateGuide } from './batch57Ux.js'; // 批次57 錦
 import { lobbyLiveGuide, filterRulesAudit, rulesSearchSummary } from './batch58Ux.js'; // 批次58 大廳即時/規則搜尋
 import { classifyHandGesture, dragTransform } from './batch59Ux.js'; // 批次59 手牌拖曳
 import { createHandDragSession, updateHandDragSession, dragRestoreState, shouldSuppressHandClick } from './batch60Ux.js'; // 批次60 拖曳換節點跟手保留
+import { passPlayGuide, coopGuide } from './batch61Ux.js'; // 批次61 雙人同機/合作引導
 import { openingModeFor, pendingStates, progressSignature, isStuck, renderSafely, stuckContext, attackPhaseGuide, costPreview } from './softLock.js'; // 批次45 防卡死＋46 線上/攻擊導引/費用預覽
 import { loadRank, applyRankResult, rankTierFor, rankResultText, RANK_WIN_POINTS, RANK_LOSS_POINTS } from '../../shared/engine/rank.js';
 import { preloadDeckArt, preloadStateArt } from './cardArtPreload.js';
@@ -1144,6 +1145,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
         <label>玩家1 卡組 <select id="hs-deck-a">${deckSelectOptions()}</select></label>
         <label>玩家2 名字 <input id="hs-name-b" type="text" maxlength="12" value="玩家2" /></label>
         <label>玩家2 卡組 <select id="hs-deck-b">${deckSelectOptions()}</select></label>
+        <p class="hint-small" id="hs-guide" aria-live="polite"></p>
         <div id="hs-deck-status" class="deck-status"></div>
         <label class="chk"><input type="checkbox" id="hs-tutorial" checked /> 顯示行動提示</label>
         <button id="hs-start" class="begin-battle-btn">⚔️ 開始對戰 Begin Battle</button>
@@ -1160,9 +1162,17 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
         statusEl.className = 'deck-status ' + (!blockA && !blockB ? 'ok' : waiting ? 'waiting' : 'bad');
         statusEl.textContent = (blockA ? '玩家1 ' + blockA : `玩家1 ✅（${formatLabel(a)}）`)
           + ' ／ ' + (blockB ? '玩家2 ' + blockB : `玩家2 ✅（${formatLabel(b)}）`);
+        // 批次61：雙人同機引導隨名字/是否同副牌組即時更新
+        const hsGuide = body.querySelector('#hs-guide');
+        if (hsGuide) hsGuide.textContent = passPlayGuide({
+          names: [body.querySelector('#hs-name-a')?.value, body.querySelector('#hs-name-b')?.value],
+          sameDeck: !!a && !!b && selA.value === selB.value,
+        });
       }
       selA.onchange = checkStatus;
       selB.onchange = checkStatus;
+      body.querySelector('#hs-name-a').oninput = checkStatus;
+      body.querySelector('#hs-name-b').oninput = checkStatus;
       checkStatus();
       body.querySelector('#hs-start').onclick = (e) => guardStart(e.currentTarget, () => {
         const a = resolveDeck(selA.value);
@@ -1220,12 +1230,24 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
           ${AI_DIFFICULTIES.map((d) => `<option value="${d}"${d === storedAiDifficulty() ? ' selected' : ''}>${AI_DIFFICULTY_LABELS[d]}</option>`).join('')}
         </select></label>
         <label class="chk"><input type="checkbox" id="coop-solo" /> 單人操控兩副（一個人打兩場）</label>
+        <p class="hint-small" id="coop-guide" aria-live="polite"></p>
         <div id="coop-status" class="deck-status"></div>
         ${historyHtml}
         <button id="coop-start" class="begin-battle-btn">🤝 開始合作接力（第 1 場）</button>
       `;
       const sel = (id) => body.querySelector(id);
       function checkStatus() {
+        // 批次61：合作引導依接力進度/比分/單人模式即時更新
+        const coopGuideEl = sel('#coop-guide');
+        if (coopGuideEl) {
+          const doneLegs = saved ? saved.legs.filter((l) => l.status === 'done').length : 0;
+          coopGuideEl.textContent = coopGuide({
+            status: saved && saved.status === 'finished' ? 'finished' : doneLegs >= 1 ? 'leg2' : 'new',
+            solo: sel('#coop-solo')?.checked,
+            teamScore: saved?.teamScore ?? 0, aiScore: saved?.aiScore ?? 0,
+            outcome: saved?.outcome ?? null,
+          });
+        }
         const decks = [resolveDeck(sel('#coop-deck1').value), resolveDeck(sel('#coop-deck2').value),
           startersData.starters.find((x) => x.id === sel('#coop-ai1').value),
           startersData.starters.find((x) => x.id === sel('#coop-ai2').value)];
@@ -1235,7 +1257,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
         el.textContent = block || '✅ 四副牌組皆合法，可以開始合作接力';
         return block;
       }
-      ['#coop-deck1', '#coop-deck2', '#coop-ai1', '#coop-ai2'].forEach((id) => { sel(id).onchange = checkStatus; });
+      ['#coop-deck1', '#coop-deck2', '#coop-ai1', '#coop-ai2', '#coop-solo'].forEach((id) => { sel(id).onchange = checkStatus; });
       checkStatus();
       sel('#coop-start').onclick = (e) => guardStart(e.currentTarget, () => {
         if (checkStatus()) return alert(checkStatus());

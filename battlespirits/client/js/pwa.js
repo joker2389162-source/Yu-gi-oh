@@ -11,7 +11,9 @@
 //   頂欄按鈕可隨時重開說明卡。
 // - 引導卡可關閉並記住（localStorage），之後不再自動彈；頂欄按鈕保留
 //   作為低調入口（使用者主動點才再顯示/觸發），不每次打擾。
-export const APP_VERSION = 'v62-improvements60';
+import { offlineGuide } from './batch61Ux.js'; // 批次61 離線/PWA 引導
+
+export const APP_VERSION = 'v63-improvements61';
 
 // 批次44：版本比對純函式。實測曾等 6 分鐘仍舊版：SW script 被 HTTP
 // 快取、檢查間隔 30 分鐘太久。改 updateViaCache:'none'＋5 分鐘檢查
@@ -105,6 +107,7 @@ export function initPwa() {
   const verEl = document.getElementById('app-version');
   if (verEl) verEl.textContent = `版本 ${APP_VERSION}`;
   initInstallPrompt();
+  initOfflineGuide();
   if (!('serviceWorker' in navigator)) return;
   navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).then((reg) => {
     const inBattle = () => document.body.classList.contains('in-battle');
@@ -218,6 +221,7 @@ function initInstallPrompt() {
     if (state.banner === 'ios') {
       card.innerHTML = `
         <strong>📱 加入主畫面，離線也能打 AI</strong>
+        <p class="pwa-install-desc">${offlineGuide({ online: navigator.onLine !== false, iosSafari: true })}</p>
         <ol class="pwa-install-steps">
           <li>點 Safari 下方（或上方）的「分享」按鈕 <span aria-hidden="true">⎋</span></li>
           <li>往下找，點「加入主畫面」</li>
@@ -229,7 +233,7 @@ function initInstallPrompt() {
     } else {
       card.innerHTML = `
         <strong>📱 安裝到主畫面（離線可打 AI）</strong>
-        <p class="pwa-install-desc">安裝後像 App 一樣全螢幕開啟，沒網路也能組牌、打電腦。</p>
+        <p class="pwa-install-desc">${offlineGuide({ online: navigator.onLine !== false, hasPrompt: true })}</p>
         <div class="pwa-install-actions">
           <button type="button" id="pwa-install-btn" class="pwa-install-primary">加入主畫面</button>
           <button type="button" id="pwa-install-dismiss">不要再提醒</button>
@@ -284,4 +288,30 @@ function initInstallPrompt() {
     render(); // 卡片與頂欄按鈕全部隱藏
   });
   render(); // iOS Safari 一進站就依狀態顯示（已關閉記住則只留頂欄按鈕）
+}
+
+// 批次61：離線/恢復連線時顯示一行引導（離線能玩什麼、什麼要等網路），
+// 8 秒後自動消失，不擋操作（pointer-events 由 CSS 關閉）。
+function initOfflineGuide() {
+  const show = () => {
+    document.getElementById('pwa-offline-guide')?.remove();
+    const el = document.createElement('div');
+    el.id = 'pwa-offline-guide';
+    el.className = 'pwa-offline-guide';
+    el.setAttribute('role', 'status');
+    el.setAttribute('aria-live', 'polite');
+    el.textContent = offlineGuide({
+      online: navigator.onLine !== false,
+      standalone: isStandaloneDisplay({
+        matchMediaMatches: typeof window.matchMedia === 'function'
+          && window.matchMedia('(display-mode: standalone)').matches,
+        navigatorStandalone: window.navigator?.standalone === true,
+      }),
+    });
+    document.body.appendChild(el);
+    setTimeout(() => el.remove(), 8000);
+  };
+  window.addEventListener('offline', show);
+  window.addEventListener('online', show);
+  if (navigator.onLine === false) show(); // 離線開啟（主畫面 App）立即說明
 }
