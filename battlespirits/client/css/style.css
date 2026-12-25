@@ -2684,3 +2684,66 @@ body.in-battle .home-quick { display: none; }
 /* 批次72：攔截前 Flash 階段可攔截精靈標示（點了提示先決定 Flash） */
 .field-card--can-block-soon { outline: 2px dashed rgba(125,211,252,.9); outline-offset: 2px; }
 .fc-action--soon { background: rgba(14,60,90,.92); color: #bae6fd; }
+
+/* 批次73：直式效果選擇/指定目標面板不蓋場——含 effect-choice 時
+   對話框區放寬 34dvh（原本直式 118px 封頂、候選多要捲很久）、
+   候選鈕兩欄格狀、標題 sticky 常駐、半透明深底看得到場緣 */
+@media (orientation: portrait) {
+  .battlefield--portrait .bf-dialogs:has(.effect-choice-box) { max-height: 34dvh; }
+  .battlefield--portrait .effect-choice-box {
+    background: rgba(10,24,44,.92); border: 1px solid rgba(125,211,252,.55);
+    border-radius: 12px; padding: 8px 10px; text-align: left;
+  }
+  .battlefield--portrait .effect-choice-box > p {
+    position: sticky; top: -8px; z-index: 1; margin: 0 0 8px;
+    padding: 6px 2px; background: rgba(10,24,44,.96); font-weight: 700;
+  }
+  .battlefield--portrait .effect-choice-box .effect-choice-btn:not(.effect-search-card) {
+    display: inline-flex; align-items: center; justify-content: center;
+    width: calc(50% - 3px); min-height: 44px; margin: 0 0 6px;
+    vertical-align: top; font-size: 13px; line-height: 1.35;
+  }
+  .battlefield--portrait .effect-choice-box .effect-choice-btn:not(.effect-search-card):nth-of-type(odd) { margin-right: 6px; }
+  .battlefield--portrait .effect-choice-box #skip-effect-btn,
+  .battlefield--portrait .effect-choice-box .effect-optional-btn {
+    width: 100%; min-height: 48px; margin-top: 4px; font-weight: 700;
+  }
+  .battlefield--portrait .effect-search-grid { grid-template-columns: repeat(4, 1fr); gap: 6px; }
+  .battlefield--portrait .effect-search-card { width: auto; min-height: 44px; }
+}
+/* 批次73：直式結算畫面完整可見——含 game-over 時對話框區放寬
+   62dvh（原本被直式 118px 封頂、再戰按鈕被切要捲）、按鈕全寬
+   堆疊 52px、標題放大，結算一屏看完 */
+@media (orientation: portrait) {
+  .battlefield--portrait .bf-dialogs:has(.game-over) { max-height: 62dvh; }
+  .battlefield--portrait .game-over {
+    flex-direction: column; align-items: stretch; gap: 8px;
+    padding: 16px 14px calc(16px + env(safe-area-inset-bottom));
+    border-radius: 14px;
+  }
+  .battlefield--portrait .game-over-title { font-size: 24px; text-align: center; }
+  .battlefield--portrait .game-over-reason,
+  .battlefield--portrait .game-over-extra { text-align: center; overflow-wrap: anywhere; }
+  .battlefield--portrait .game-over button {
+    width: 100%; min-height: 52px; font-size: 16px; font-weight: 700;
+  }
+}
+/* 批次73：直式線上房間/配對畫面——主按鈕全寬堆疊 48px、輸入框
+   16px（iOS 聚焦不自動放大）、房號/密碼欄全寬、配對等待列不擠 */
+@media (orientation: portrait) and (max-width: 759px) {
+  .online-actions { flex-direction: column; align-items: stretch; gap: 8px; }
+  .online-actions button { width: 100%; min-height: 48px; font-size: 16px; font-weight: 700; }
+  .online-actions input[type="text"], .online-actions input[type="password"] {
+    width: 100% !important; box-sizing: border-box; min-height: 48px; font-size: 16px;
+  }
+  .online-actions .public-room-label { min-height: 44px; display: flex; align-items: center; gap: 8px; }
+  .online-actions .rank-chip { text-align: center; }
+  #ws-url, #online-nickname, #online-my-deck {
+    width: 100%; box-sizing: border-box; min-height: 48px; font-size: 16px; margin-top: 4px;
+  }
+  .queue-waiting { flex-direction: column; align-items: stretch; text-align: center; }
+  .queue-waiting button { width: 100%; min-height: 48px; }
+  .lobby-panel { padding: 10px 8px; }
+  .lobby-chat-send input { font-size: 16px; min-height: 48px; }
+  .lobby-chat-send button { min-height: 48px; }
+}

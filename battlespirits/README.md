@@ -1326,3 +1326,9 @@ attach/detach/move，但 UI 只在會被自動跳過的 Core 步驟綁了加核�
 - 直式卡片詳情面板改底部底板：68dvh 封頂、卡圖 min(46vw,180px) 置中、關閉鈕 sticky，不再 92vh 佔滿全畫面（cardDetailSheetAudit 守門）。
 - 強制攔截點精靈直接攔截：攔截決定階段點自己精靈直接攔截（優先於選取/詳情）；攔截前 Flash 階段可攔截精靈標示「🛡️ Flash 後點我攔截」，點下去提示先決定 Flash，不再只開詳情擋路（blockClickAction 判定）。
 - 直式召喚確認面板不蓋手牌：hand-sheet 上移到手牌上方（bottom 196px、36dvh 封頂可捲）、選取卡上浮 -34%→-18%（handSheetAudit 360–540 寬守門）。
+
+## 批次73（v75-improvements73）
+- flaky 測試根治：test-improvements53 AI 平衡鏡像對局注入 seeded rng（根因：Game seed 只管洗牌、AI 難度傳字串時 rngFor 走 Math.random），整局確定性、門檻不放寬。
+- 直式效果選擇/指定目標面板不蓋場：含 effect-choice 時對話框區放寬 34dvh、候選鈕兩欄格狀 44px、標題 sticky、半透明深底（effectChoiceAudit 守門）。
+- 直式結算畫面完整可見：含 game-over 時對話框區放寬 62dvh（原本被直式 118px 封頂壓住）、按鈕全寬堆疊 52px（gameOverAudit 守門）。
+- 直式線上房間/配對畫面：主按鈕全寬 48px、輸入框 16px（iOS 不自動放大）、房號/密碼全寬、配對等待列堆疊（onlinePortraitAudit 守門）。

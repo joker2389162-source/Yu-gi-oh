@@ -12,10 +12,10 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 const read = (f) => readFileSync(join(__dirname, '../..', f), 'utf-8');
 const load = (f) => JSON.parse(readFileSync(join(__dirname, '../../shared/data', f), 'utf-8'));
 let n = 0; const ok = (name) => { n++; console.log('ok -', name); };
-assert.equal(APP_VERSION, 'v74-improvements72');
-assert.match(read('client/sw.js'), /bs-shell-v74/);
+assert.equal(APP_VERSION, 'v75-improvements73');
+assert.match(read('client/sw.js'), /bs-shell-v75/);
 assert.ok(read('client/sw.js').includes("'./js/batch53Ux.js'"), 'SW 預快取 batch53Ux');
-ok('版本號 v74-improvements72＋SW v55');
+ok('版本號 v75-improvements73＋SW v55');
 
 // 1 核心展開列多卡擁擠分級＋同時只展開一張＋四版面幾何
 {
@@ -105,11 +105,22 @@ ok('版本號 v74-improvements72＋SW v55');
   assert.ok(ui.includes("aiDifficultyGuide('easy')"), '難度說明接線');
   const db = createCardDatabase({ cardsData: { cards: [...load('cards.json').cards, ...load('cards-supplement.json').cards] }, setsData: load('sets.json'), banlistData: load('banlist.json'), symbolsData: load('symbols.json') });
   const starters = load('starters.json').starters.filter((s) => s.group === 'standard');
+  // 批次73 flaky 根治：Game seed 只管洗牌/效果選目標，AI 難度傳字串時
+  // rngFor 走 Math.random，鏡像勝負每次跑都不同（曾 normal 7 vs easy 9
+  // 隨機失敗）。改注入 seeded rng（mulberry32）讓整局確定性，門檻不放寬。
+  const seededRng = (seed) => () => {
+    seed |= 0; seed = (seed + 0x6D2B79F5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
   const play = (d0, d1, seed, deck) => {
     const g = new Game([deck, deck], db, { seed, aiDifficulties: { 0: d0, 1: d1 } });
+    const rngs = [seededRng(seed * 2 + 1), seededRng(seed * 2 + 2)];
     g.start(); let safety = 0;
     while (g.winner === null && safety++ < 3000) {
-      const step = g.currentStep; const a = g.activePlayerIndex; const d = a === 0 ? d0 : d1;
+      const step = g.currentStep; const a = g.activePlayerIndex;
+      const d = { level: a === 0 ? d0 : d1, rng: rngs[a] };
       if (step === 'core') aiRunCoreStep(g, a);
       else if (step === 'main' || step === 'main2') aiRunMainStep(g, a, d);
       else if (step === 'attack') aiRunAttackStep(g, a, d);
