@@ -730,16 +730,17 @@ export function battlefieldCoreVisualAudit(opts={}){
 
 /** 批次84：核心放置飛行/落點回饋。玩家放核心要看得到飛到哪：
  * 依操作決定飛行起訖（reserve=儲備區、uid=場上卡）與魂/一般；
- * 無飛行路徑的操作（煌臨/合體/分離）只給落點脈衝。 */
+ * 煌臨/契約煌臨（批次86）儲備核心飛到疊放目標；合體/分離只給落點脈衝。 */
 export function coreFlightPlan(action, opts={}){
   const o=opts&&typeof opts==='object'?opts:{};
   const uid=o.uid||null,targetUid=o.targetUid||null;
-  const soul=action==='soul-swap'||action==='soul-attach'||action==='soul-detach';
+  const soul=action==='soul-swap'||action==='soul-attach'||action==='soul-detach'||!!o.soul;
   let from=null,to=null;
   if(action==='attach'||action==='soul-attach'||action==='soul-swap'){from='reserve';to=uid;}
   else if(action==='detach'||action==='soul-detach'){from=uid;to='reserve';}
   else if(action==='move'){from=uid;to=targetUid;}
-  else if(uid){to=uid;} // kourin/soul-kourin/combine/separate：落點脈衝
+  else if(action==='kourin'||action==='soul-kourin'){from='reserve';to=uid;}
+  else if(uid){to=uid;} // combine/separate：落點脈衝
   if(!to)return null;
   return {from,to,soul,fly:!!from&&from!==to,
     pipClass:soul?'core-pip core-pip--soul':'core-pip core-pip--core',
@@ -888,4 +889,144 @@ export function payFlightPlan(opts={}){
     pips:pips.slice(0,cap),overflow:Math.max(0,pips.length-cap),
     label:total?`付費 ◆${total}（儲備 ${reservePaid}${fieldPaid?`＋場上 ${fieldPaid}`:''}）`:'',
     staggerMs:70,durationMs:520};
+}
+/** 批次86：效果付費/消耗飛行計畫。由前後 state 推導：棄核區
+ * 增加量＝這次付掉/消耗核心；來源只認實際減少的儲備與場上
+ * 核心（uid 對照），來源不足標 partial 不假裝。魂核在儲備且
+ * 儲備只剩魂核時，飛金色大顆；一般核心優先（引擎 spendReserve
+ * 同規則）。上限 8 顆，超過合併 +n。 */
+export function coreSpendFlightPlan(prevPlayers,nextPlayers){
+  const flights=[];let budget=8;
+  for(let owner=0;owner<2;owner++){
+    const prev=prevPlayers?.[owner],next=nextPlayers?.[owner];
+    if(!prev||!next)continue;
+    const total=Math.max(0,Math.floor(num(next.coreTrash))-Math.floor(num(prev.coreTrash)));
+    if(!total)continue;
+    const reservePaid=Math.max(0,Math.floor(num(prev.reserve))-Math.floor(num(next.reserve)));
+    const prevCores=new Map((prev.field||[]).map((c)=>[c?.uid,Math.max(0,Math.floor(num(c?.cores?.length??c?.cores)))]));
+    const fieldPicks=[];
+    for(const c of next.field||[]){
+      const lost=Math.max(0,(prevCores.get(c?.uid)||0)-Math.max(0,Math.floor(num(c?.cores?.length??c?.cores))));
+      if(lost&&c?.uid!=null)fieldPicks.push({uid:c.uid,count:lost});
+    }
+    const fieldPaid=fieldPicks.reduce((s,p)=>s+p.count,0);
+    const soulSpent=prev.soulCoreLocation==='reserve'
+      &&Math.floor(num(prev.reserve))===1&&reservePaid>=1;
+    const pips=[];
+    for(let i=0;i<reservePaid;i++)pips.push({from:'reserve',soul:soulSpent&&i===0});
+    for(const p of fieldPicks)for(let i=0;i<p.count;i++)pips.push({from:p.uid,soul:false});
+    const known=Math.min(total,pips.length);
+    const shown=pips.slice(0,Math.min(known,budget));budget-=shown.length;
+    flights.push({owner,total,reservePaid,fieldPaid,known,
+      partial:known<total,pips:shown,overflow:Math.max(0,known-shown.length),
+      soulSpent,label:`效果付費 ◆${total}（儲備 ${Math.min(reservePaid,total)}${fieldPaid?`＋場上 ${fieldPaid}`:''}）`,
+      staggerMs:70,durationMs:520});
+  }
+  return {flights,total:flights.reduce((s,f)=>s+f.total,0),
+    partial:flights.some((f)=>f.partial)};
+}
+/** 批次86：煌臨消耗飛行。煌臨移動儲備 1 顆到疊放目標（不是
+ * 進棄核）；一般核心優先，儲備只剩魂核才飛金色大顆。 */
+export function kourinCoreFlightPlan(player={}){
+  const reserve=Math.max(0,Math.floor(num(player?.reserve)));
+  const soul=reserve===1&&player?.soulCoreLocation==='reserve';
+  return {total:reserve?1:0,from:'reserve',soul,
+    pipClass:soul?'core-pip core-pip--soul':'core-pip core-pip--core',
+    label:soul?'煌臨消耗：魂核心移到疊放精靈':'煌臨消耗：儲備核心移到疊放精靈',
+    durationMs:520,landingMs:700};
+}
+/** 批次86：目標選擇連線計畫。效果候選（key 對得到場上 uid）、
+ * 煌臨/合體/搬核心/究極犧牲等 selectionMode 共用：回傳來源、
+ * 候選 uid、已選 uid 與標籤；來源不在場上時用手牌/面板。 */
+export function targetLinkPlan(opts={}){
+  const o=opts&&typeof opts==='object'?opts:{};
+  const players=Array.isArray(o.players)?o.players:[];
+  const fieldUids=new Set(players.flatMap((p)=>(p?.field||[]).map((c)=>c?.uid)).filter((u)=>u!=null));
+  const pending=o.pending&&typeof o.pending==='object'&&!o.pending.waiting?o.pending:null;
+  if(pending&&Array.isArray(pending.candidates)){
+    const candidateUids=[...new Set(pending.candidates.map((c)=>c?.key)
+      .filter((k)=>fieldUids.has(k)))];
+    if(candidateUids.length){
+      const sourcePool=players[pending.sourcePlayerIdx??pending.playerIdx]?.field||[];
+      const sameSource=sourcePool.filter((c)=>c?.cardId===pending.sourceCardId);
+      return {show:true,kind:'effect',sourceKind:sameSource.length===1?'field':'panel',
+        sourceUid:sameSource.length===1?sameSource[0].uid:null,
+        candidateUids,chosenUids:[],label:'🎯 效果目標'};
+    }
+  }
+  const sel=o.selectionMode&&typeof o.selectionMode==='object'?o.selectionMode:null;
+  if(!sel)return {show:false,candidateUids:[],chosenUids:[],label:''};
+  const viewer=Number.isInteger(o.viewer)?o.viewer:0;
+  const own=(players[viewer]?.field||[]).map((c)=>c?.uid).filter((u)=>u!=null);
+  const labels={kourin:'🎯 煌臨疊放目標',soulKourin:'🎯 契約煌臨目標',
+    directBrave:'🎯 合體目標',combine:'🎯 合體目標',coreMove:'🎯 搬核心目標',
+    ultimate:'🎯 究極犧牲選擇'};
+  if(!labels[sel.type])return {show:false,candidateUids:[],chosenUids:[],label:''};
+  const sourceUid=sel.sourceUid||sel.braveUid||sel.soulUid||null;
+  return {show:true,kind:sel.type,
+    sourceKind:fieldUids.has(sourceUid)?'field':sel.handIndex!=null?'hand':'panel',
+    sourceUid:fieldUids.has(sourceUid)?sourceUid:null,
+    sourceHandIndex:sel.handIndex??null,
+    candidateUids:own.filter((u)=>u!==sourceUid),
+    chosenUids:(sel.chosen||[]).filter((u)=>fieldUids.has(u)),
+    label:labels[sel.type]};
+}
+/** 批次86：直式場地多隻排版稽核。卡寬依隻數縮到塞得下
+ * （下限 44px 保可點/核心逐顆可辨），塞不下改橫捲＋提示，
+ * 不再置中溢出兩側摸不到；名稱/徽章/逐顆隨卡寬縮放。 */
+export function portraitFieldAudit(opts={}){
+  const o=opts&&typeof opts==='object'?opts:{};
+  const width=num(o.width)||390,height=num(o.height)||844;
+  const count=Math.max(0,Math.floor(num(o.fieldCount)));
+  const portrait=height>=width;
+  const baseW=portrait?Math.min(92,Math.max(58,Math.round(width*0.19)))
+    :Math.min(128,Math.max(58,Math.round(height*0.20)));
+  const avail=Math.max(160,width-(portrait?16:224));
+  const gap=count>=7?4:count>=5?6:8;
+  const fitW=count?Math.floor((avail-gap*(count-1))/count):baseW;
+  const cardW=Math.max(44,Math.min(baseW,fitW));
+  const totalW=count?cardW*count+gap*(count-1):0;
+  const scrollable=totalW>avail;
+  return {width,height,portrait,fieldCount:count,baseW,avail,gap,fitW,cardW,
+    totalW,scrollable,scrollHint:scrollable?`場上 ${count} 隻・左右滑看全部`:'',
+    edgeFade:scrollable,tappable:cardW>=44,
+    corePipPx:cardW<56?9:11,soulPipPx:cardW<56?12:15,
+    namePx:cardW<56?9:11,badgePx:cardW<56?9:11,
+    noOverflow:!scrollable||cardW>=44};
+}
+/** 批次86：抽牌/棄牌飛行計畫。由牌庫/手牌/棄牌張數增減推導：
+ * 牌庫↓＋手牌↑＝抽牌、棄牌↑＝棄牌（來源手牌；同時牌庫↓且
+ * 手牌沒↑＝牌庫送棄）、棄牌↓＋手牌↑＝回收。只飛已知張數，
+ * 上限每類 4 張、總量合併顯示，不猜卡面。 */
+export function cardFlightPlan(prevPlayers,nextPlayers){
+  const flights=[];let budget=6;
+  const count=(p,key)=>Math.max(0,Math.floor(num(
+    key==='hand'?(p?.handCount??p?.hand?.length)
+    :key==='trash'?(p?.cardTrash?.length??p?.trashCount)
+    :p?.deckCount)));
+  for(let owner=0;owner<2;owner++){
+    const prev=prevPlayers?.[owner],next=nextPlayers?.[owner];
+    if(!prev||!next)continue;
+    const deckDown=Math.max(0,count(prev,'deck')-count(next,'deck'));
+    const handUp=Math.max(0,count(next,'hand')-count(prev,'hand'));
+    const handDown=Math.max(0,count(prev,'hand')-count(next,'hand'));
+    const trashUp=Math.max(0,count(next,'trash')-count(prev,'trash'));
+    const trashDown=Math.max(0,count(prev,'trash')-count(next,'trash'));
+    const draw=Math.min(deckDown,handUp);
+    const mill=Math.min(Math.max(0,deckDown-draw),trashUp);
+    const discard=Math.max(0,trashUp-mill);
+    const recover=Math.min(trashDown,Math.max(0,handUp-draw));
+    for(const [kind,n,from,to,label] of [
+      ['draw',draw,'deck','hand',`抽牌 ${draw} 張`],
+      ['mill',mill,'deck','trash',`牌庫送棄 ${mill} 張`],
+      ['discard',discard,'hand','trash',`棄牌 ${discard} 張`],
+      ['recover',recover,'trash','hand',`棄牌回收 ${recover} 張`],
+    ]){
+      if(!n)continue;
+      const shown=Math.min(n,4,budget);budget-=shown;
+      flights.push({owner,kind,count:n,shown,overflow:n-shown,from,to,
+        label,staggerMs:90,durationMs:560,handDown});
+    }
+  }
+  return {flights,total:flights.reduce((s,f)=>s+f.count,0)};
 }

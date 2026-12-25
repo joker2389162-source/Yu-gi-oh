@@ -34,6 +34,9 @@ export const POINTER_NONE_DECORATIVE = [
   '.bf-life-float', // 生命受傷浮字（唯讀動畫，批次84）
   '.combat-link-overlay', // 攻擊/攔截連線層（唯讀箭頭，批次85）
   '.bf-hand-scroll-hint', // 手牌捲動提示（唯讀文字，批次85）
+  '.card-flight-card', // 抽棄牌飛行小卡背（唯讀動畫，批次86）
+  '.target-link-overlay', // 目標選擇連線層（唯讀箭頭，批次86）
+  '.bf-field-scroll-hint', // 場地捲動提示（唯讀文字，批次86）
 ];
 
 // 解析 CSS（去註解、攤平 @media 內容）成 [{selectors:[...], body}]。

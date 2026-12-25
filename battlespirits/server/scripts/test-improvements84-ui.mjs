@@ -14,9 +14,9 @@ import { SETTINGS_GROUPS, settingsSummary } from '../../client/js/settingsPanel.
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const read = (f) => readFileSync(join(__dirname, '../..', f), 'utf-8');
 let n = 0; const ok = (name) => { n++; console.log('ok -', name); };
-assert.equal(APP_VERSION, 'v87-improvements85');
-assert.match(read('client/sw.js'), /bs-shell-v87/);
-ok('版本號 v87-improvements85＋SW v86');
+assert.equal(APP_VERSION, 'v88-improvements86');
+assert.match(read('client/sw.js'), /bs-shell-v88/);
+ok('版本號 v88-improvements86＋SW v86');
 const css = read('client/css/style.css');
 const playUI = read('client/js/playUI.js');
 const portrait = [[390, 844], [360, 640], [540, 1171], [320, 640]];
@@ -31,7 +31,7 @@ const landscape = [[844, 390], [1440, 900]];
   assert.equal(coreFlightPlan('move', { uid: 'u1', targetUid: 'u2' }).to, 'u2');
   assert.equal(coreFlightPlan('soul-attach', { uid: 'u1' }).soul, true);
   assert.match(coreFlightPlan('soul-detach', { uid: 'u1' }).pipClass, /core-pip--soul/);
-  assert.equal(coreFlightPlan('kourin', { uid: 'u1' }).fly, false);
+  assert.equal(coreFlightPlan('kourin', { uid: 'u1' }).fly, true); // 批次86 煌臨消耗飛行
   assert.equal(coreFlightPlan('kourin', { uid: 'u1' }).to, 'u1');
   assert.equal(coreFlightPlan('attach', {}), null);
   assert.equal(coreFlightPlan('bogus', {}), null);

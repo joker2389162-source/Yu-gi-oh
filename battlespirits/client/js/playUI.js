@@ -50,7 +50,7 @@ import { storySideNextLabel, rpsTieText, toastVisible } from './batch68Ux.js'; /
 import { coreExpandKey, openingBoardFlags, openingZoneValue, decisionButtonLabel, turnCountGuide } from './batch69Ux.js'; // 批次69 實測摩擦修復
 import { fieldBadgePlan, fieldTagPlan, coreTrashFold, hasBattleDialog, portraitFieldLayout } from './batch70Ux.js'; // 批次70 標籤碰撞/付掉摺疊/直式場地放大
 import { blockClickAction, FLASH_FIRST_BLOCK_HINT } from './batch72Ux.js'; // 批次72 攔截點擊判定
-import { createEffectToastQueue, lobbyRoomTags, pickQuickFormatDecks, quickDeckStorageKey, quickAiDeckStorageKey, quickDifficultyStorageKey, resolveQuickDifficulty, resetQuickEntrySettings, nextResetConfirm, RESET_CONFIRM_LABEL, RESET_CONFIRM_WINDOW_MS, tournamentFocusRound, corePipPlan, reservePipPlan, coreFlightPlan, coreFlightGeometry, lifeHitPlan, combatLinkPlan, combatLinkGeometry, portraitHandAudit, payFlightPlan } from './batch73Ux.js'; // 批次75 toast 佇列/76 大廳標籤/77 選預組/79 雙入口難度/80 一鍵重置/83 賽程定位
+import { createEffectToastQueue, lobbyRoomTags, pickQuickFormatDecks, quickDeckStorageKey, quickAiDeckStorageKey, quickDifficultyStorageKey, resolveQuickDifficulty, resetQuickEntrySettings, nextResetConfirm, RESET_CONFIRM_LABEL, RESET_CONFIRM_WINDOW_MS, tournamentFocusRound, corePipPlan, reservePipPlan, coreFlightPlan, coreFlightGeometry, lifeHitPlan, combatLinkPlan, combatLinkGeometry, portraitHandAudit, payFlightPlan, coreSpendFlightPlan, kourinCoreFlightPlan, targetLinkPlan, portraitFieldAudit, cardFlightPlan } from './batch73Ux.js'; // 批次75 toast 佇列/76 大廳標籤/77 選預組/79 雙入口難度/80 一鍵重置/83 賽程定位
 import { openingModeFor, pendingStates, progressSignature, isStuck, renderSafely, stuckContext, attackPhaseGuide, costPreview } from './softLock.js'; // 批次45 防卡死＋46 線上/攻擊導引/費用預覽
 import { loadRank, applyRankResult, rankTierFor, rankResultText, RANK_WIN_POINTS, RANK_LOSS_POINTS } from '../../shared/engine/rank.js';
 import { preloadDeckArt, preloadStateArt } from './cardArtPreload.js';
@@ -262,6 +262,9 @@ export function initPlayTab({ db, deckStore, startersData }) {
   // render 後飛一顆核心過去＋落點脈衝，看得到放去哪。
   let pendingCoreFlight = null;
   let pendingPayFlight = null; // 批次85 付費核心飛行
+  let pendingEffectPayFlights = null; // 批次86 效果付費/消耗飛行（state 差異推導）
+  let pendingCardFlights = null; // 批次86 抽牌/棄牌飛行（state 差異推導）
+  let pendingKourinFlight = null; // 批次86 煌臨消耗飛行（等狀態確認才播）
   // 批次68：toast（核心回饋/自動步驟訊息）6 秒過期，不再殘留多回合；
   // 文字換了重新計時，過期後排一次重繪讓它真的消失。
   const toastShownAt = new Map();
@@ -320,7 +323,8 @@ export function initPlayTab({ db, deckStore, startersData }) {
       const card = inst ? safeCard(db, inst.cardId) : null;
       const cores = inst ? Math.max(0, (inst.cores || []).length + delta) : null;
       const preview = card && cores != null ? coreMovePreview(card, cores, 0, { soulCore: !!inst.soulCore }) : null;
-      const flight = coreFlightPlan(action, { uid, targetUid });
+      const flight = ['kourin', 'soul-kourin'].includes(action) ? null // 批次86 煌臨飛行由 queueKourinFlight 處理，避免雙飛
+        : coreFlightPlan(action, { uid, targetUid });
       if (flight) {
         const rectOf = (key) => {
           const el = key === 'reserve'
@@ -437,9 +441,13 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
       winner: state.winner,
       pendingAttack: state.pendingAttack ? { ...state.pendingAttack } : null,
       players: state.players.map((p) => ({
-        life: p.life,
+        life: p.life, reserve: p.reserve, coreTrash: p.coreTrash,
+        soulCoreLocation: p.soulCoreLocation, deckCount: p.deckCount,
+        handCount: p.handCount ?? p.hand?.length ?? 0,
+        cardTrash: new Array(p.cardTrash?.length ?? 0),
         hand: new Array(p.hand?.length ?? p.handCount ?? 0),
-        field: (p.field || []).map((c) => ({ uid: c.uid })),
+        field: (p.field || []).map((c) => ({ uid: c.uid, cardId: c.cardId,
+          cores: new Array(c.cores?.length ?? 0), soulCore: !!c.soulCore })),
       })),
     };
   }
@@ -460,6 +468,21 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
         if (e.type === 'declare-attack') attackerUid = e.uid;
         if (e.type === 'declare-block' && e.uid) blockerUid = e.uid;
       }
+    }
+    if (!diff.baseline && fxPrevState) {
+      // 批次86：效果付費/消耗與抽棄牌飛行由 state 差異推導；
+      // 已有打出付費飛行時不重複飛同一筆錢。
+      if (!pendingPayFlight) {
+        const spend = coreSpendFlightPlan(fxPrevState.players, state.players);
+        if (spend.flights.length) pendingEffectPayFlights = { plan: spend, viewer, at: Date.now() };
+      }
+      if (pendingKourinFlight && !pendingKourinFlight.ready) {
+        const prevP = fxPrevState.players[pendingKourinFlight.viewer];
+        const nextP = state.players[pendingKourinFlight.viewer];
+        if (nextP && prevP && nextP.reserve < prevP.reserve) pendingKourinFlight.ready = true;
+      }
+      const cards = cardFlightPlan(fxPrevState.players, state.players);
+      if (cards.flights.length) pendingCardFlights = { plan: cards, viewer, at: Date.now() };
     }
     fxPrevState = snapshotFxState(state);
     fxPrevViewer = viewer;
@@ -645,6 +668,160 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
         setTimeout(() => { if (el.isConnected) done(); }, f.plan.durationMs + pip.delay + 300);
       }
     } catch { /* 付費飛行失敗不影響對局 */ }
+  }
+
+  // 批次86：區域元素定位（依觀看者相對位置，四角固定區）。
+  function zoneEl(owner, viewer, zone) {
+    const mine = owner === viewer;
+    const sel = zone === 'reserve' ? (mine ? '.bf-corner--bl .bf-reserve' : '.bf-corner--tr .bf-reserve')
+      : zone === 'deck' ? (mine ? '.bf-corner--br .bf-deck' : '.bf-corner--tl .bf-deck')
+      : zone === 'trash' ? (mine ? '.bf-corner--br .bf-trash' : '.bf-corner--tl .bf-trash')
+      : zone === 'hand' ? (mine ? '.bf-hand' : '.bf-corner--tl .bf-opphand')
+      : null;
+    return sel ? root.querySelector(sel) : null;
+  }
+  function flyPip(fromRect, toEl, { soul = false, delay = 0, durationMs = 520, label = '' } = {}) {
+    if (!toEl) return;
+    const geo = coreFlightGeometry(fromRect, toEl.getBoundingClientRect());
+    const land = () => { toEl.classList.add('core-landed');
+      setTimeout(() => toEl.classList.remove('core-landed'), 700); };
+    if (!geo?.worthFlying) { land(); return; }
+    const el = document.createElement('span');
+    el.className = `core-pip core-pip--${soul ? 'soul' : 'core'} core-flight-pip effect-pay-flight-pip`;
+    el.setAttribute('aria-hidden', 'true');
+    if (label) el.title = label;
+    document.body.appendChild(el);
+    const size = soul ? 22 : 17;
+    const anim = el.animate([
+      { transform: `translate(${geo.from.x - size / 2}px, ${geo.from.y - size / 2}px) scale(1)`, opacity: 0 },
+      { transform: `translate(${geo.from.x - size / 2}px, ${geo.from.y - size / 2}px) scale(1.25)`, opacity: 1, offset: 0.12 },
+      { transform: `translate(${geo.mid.x - size / 2}px, ${geo.mid.y - size / 2}px) scale(1.35)`, opacity: 1, offset: 0.6 },
+      { transform: `translate(${geo.to.x - size / 2}px, ${geo.to.y - size / 2}px) scale(0.85)`, opacity: 0.95 },
+    ], { duration: durationMs, delay, easing: 'cubic-bezier(.3,.7,.4,1)', fill: 'backwards' });
+    const done = () => { el.remove(); land(); };
+    anim.onfinish = done;
+    setTimeout(() => { if (el.isConnected) done(); }, durationMs + delay + 300);
+  }
+  // 批次86：效果付費/消耗飛行——付掉核心逐顆飛到棄牌區，
+  // 魂核金色大顆；來源只飛 state 差異確認的儲備/場上核心。
+  function spawnEffectPayFlight() {
+    const f = pendingEffectPayFlights; pendingEffectPayFlights = null;
+    if (!f || Date.now() - f.at > 2500) return;
+    if (prefersReducedMotion() || loadAccessibility().animSpeed === 'off') return;
+    try {
+      for (const flight of f.plan.flights) {
+        const trashEl = zoneEl(flight.owner, f.viewer, 'trash');
+        flight.pips.forEach((pip, i) => {
+          const fromEl = pip.from === 'reserve'
+            ? zoneEl(flight.owner, f.viewer, 'reserve')
+            : root.querySelector(`.field-card[data-uid="${String(pip.from).replace(/["\\]/g, '\\$&')}"]`);
+          const r = fromEl?.getBoundingClientRect?.();
+          flyPip(r && r.width ? { left: r.left, top: r.top, width: r.width, height: r.height } : null,
+            trashEl, { soul: pip.soul, delay: i * flight.staggerMs,
+              durationMs: flight.durationMs, label: flight.label });
+        });
+      }
+    } catch { /* 效果付費飛行失敗不影響對局 */ }
+  }
+  // 批次86：煌臨消耗——操作前記儲備位置與魂/一般，狀態確認
+  // 儲備真的減少後，飛 1 顆到疊放目標＋落點脈衝。
+  function queueKourinFlight(player, viewer, targetUid) {
+    try {
+      const plan = kourinCoreFlightPlan(player);
+      if (!plan.total) return;
+      const el = zoneEl(viewer, viewer, 'reserve');
+      const r = el?.getBoundingClientRect?.();
+      pendingKourinFlight = { plan, viewer, targetUid, ready: false, at: Date.now(),
+        fromRect: r && r.width ? { left: r.left, top: r.top, width: r.width, height: r.height } : null };
+    } catch { pendingKourinFlight = null; }
+  }
+  function spawnKourinFlight() {
+    const f = pendingKourinFlight;
+    if (!f) return;
+    if (Date.now() - f.at > 4000) { pendingKourinFlight = null; return; }
+    if (!f.ready) return;
+    pendingKourinFlight = null;
+    if (prefersReducedMotion() || loadAccessibility().animSpeed === 'off') return;
+    try {
+      const targetEl = root.querySelector(
+        `.field-card[data-uid="${String(f.targetUid).replace(/["\\]/g, '\\$&')}"]`);
+      flyPip(f.fromRect, targetEl, { soul: f.plan.soul,
+        durationMs: f.plan.durationMs, label: f.plan.label });
+    } catch { /* 煌臨飛行失敗不影響對局 */ }
+  }
+  // 批次86：抽牌/棄牌飛行——小卡背從牌庫飛到手牌、手牌飛到
+  // 棄牌區、牌庫送棄、棄牌回收；不顯示卡面（不洩漏資訊）。
+  function spawnCardFlights() {
+    const f = pendingCardFlights; pendingCardFlights = null;
+    if (!f || Date.now() - f.at > 2500) return;
+    if (prefersReducedMotion() || loadAccessibility().animSpeed === 'off') return;
+    try {
+      for (const flight of f.plan.flights) {
+        const fromEl = zoneEl(flight.owner, f.viewer, flight.from);
+        const toEl = zoneEl(flight.owner, f.viewer, flight.to);
+        if (!fromEl || !toEl) continue;
+        const geo = coreFlightGeometry(fromEl.getBoundingClientRect(), toEl.getBoundingClientRect());
+        if (!geo?.worthFlying) continue;
+        for (let i = 0; i < flight.shown; i++) {
+          const el = document.createElement('span');
+          el.className = `card-flight-card card-flight-card--${flight.kind}`;
+          el.setAttribute('aria-hidden', 'true');
+          el.title = flight.label;
+          document.body.appendChild(el);
+          const w = 34, h = 48;
+          const anim = el.animate([
+            { transform: `translate(${geo.from.x - w / 2}px, ${geo.from.y - h / 2}px) rotate(-6deg) scale(.8)`, opacity: 0 },
+            { transform: `translate(${geo.from.x - w / 2}px, ${geo.from.y - h / 2}px) rotate(-6deg) scale(1)`, opacity: 1, offset: 0.15 },
+            { transform: `translate(${geo.mid.x - w / 2}px, ${geo.mid.y - h / 2}px) rotate(4deg) scale(1.08)`, opacity: 1, offset: 0.6 },
+            { transform: `translate(${geo.to.x - w / 2}px, ${geo.to.y - h / 2}px) rotate(0deg) scale(.85)`, opacity: 0.95 },
+          ], { duration: flight.durationMs, delay: i * flight.staggerMs,
+            easing: 'cubic-bezier(.3,.7,.4,1)', fill: 'backwards' });
+          const done = () => { el.remove();
+            toEl.classList.add('core-landed');
+            setTimeout(() => toEl.classList.remove('core-landed'), 600); };
+          anim.onfinish = done;
+          setTimeout(() => { if (el.isConnected) done(); },
+            flight.durationMs + i * flight.staggerMs + 300);
+        }
+      }
+    } catch { /* 抽棄牌飛行失敗不影響對局 */ }
+  }
+  // 批次86：目標選擇連線——候選目標高亮，hover/聚焦某一隻時
+  // 從效果來源（場上卡/手牌/選擇面板）畫弧線到該目標。
+  function drawTargetLink(targetUid) {
+    try {
+      document.querySelector('.target-link-overlay')?.remove();
+      if (!targetUid) return;
+      const bf = root.querySelector('.battlefield');
+      const sourceUid = bf?.dataset.targetSourceUid || null;
+      const sourceKind = bf?.dataset.targetSourceKind || 'panel';
+      const fromEl = sourceKind === 'field' && sourceUid
+        ? root.querySelector(`.field-card[data-uid="${String(sourceUid).replace(/["\\]/g, '\\$&')}"]`)
+        : sourceKind === 'hand'
+          ? root.querySelector(`.hand-card[data-idx="${bf?.dataset.targetSourceHand || ''}"]`)
+          : root.querySelector('.effect-choice-box, .selection-box');
+      const toEl = root.querySelector(
+        `.field-card[data-uid="${String(targetUid).replace(/["\\]/g, '\\$&')}"]`);
+      if (!fromEl || !toEl || fromEl === toEl) return;
+      const geo = combatLinkGeometry(fromEl.getBoundingClientRect(), toEl.getBoundingClientRect());
+      if (!geo?.worthDrawing) return;
+      const overlay = document.createElement('div');
+      overlay.className = 'target-link-overlay';
+      overlay.setAttribute('aria-hidden', 'true');
+      overlay.innerHTML = `<svg class="target-link-svg" width="100%" height="100%">
+        <defs><marker id="target-arrow" viewBox="0 0 10 10" refX="8" refY="5"
+          markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+          <path d="M0 0L10 5L0 10z" class="target-arrow-head" /></marker></defs>
+        <path class="target-link-path" d="${geo.path}" marker-end="url(#target-arrow)" /></svg>
+        <span class="target-link-label" style="left:${Math.round(geo.mid.x)}px;top:${Math.round(geo.mid.y)}px">${escHtml(bf?.dataset.targetLinkLabel || '🎯 目標')}</span>`;
+      document.body.appendChild(overlay);
+      toEl.classList.add('field-card--target-hover');
+    } catch { /* 目標連線失敗不影響選擇 */ }
+  }
+  function clearTargetLink() {
+    document.querySelector('.target-link-overlay')?.remove();
+    root.querySelectorAll('.field-card--target-hover')
+      .forEach((el) => el.classList.remove('field-card--target-hover'));
   }
 
   // ---- 錦標賽（批次12）：8 人單淘汰，你的場次親自打、其他場 AI 模擬 ----
@@ -2428,7 +2605,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
         match.stuckHint = false;
       }
     }
-    if (res.ok) { drawCombatLink(); spawnPayFlight(); }
+    if (res.ok) { drawCombatLink(); spawnPayFlight(); spawnEffectPayFlight(); spawnKourinFlight(); spawnCardFlights(); }
     return res.ok;
   }
 
@@ -2897,6 +3074,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
         } else if (selectionMode.type === 'soulKourin') {
           const soulUid = selectionMode.soulUid;
           selectionMode = null;
+          queueKourinFlight(g.players[viewer], viewer, uid);
           try {
             g.kourinFromSoul(viewer, soulUid, uid);
           } catch (e) {
@@ -2905,6 +3083,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
           setCoreFeedback('soul-kourin', g.players[viewer], uid);
           renderBoard();
         } else if (selectionMode.type === 'kourin') {
+          queueKourinFlight(g.players[viewer], viewer, uid);
           try {
             g.kourinPlace(viewer, selectionMode.handIndex, uid);
           } catch (e) {
@@ -3440,10 +3619,12 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
           if (sourceUid !== uid) net.action('move-core', { sourceUid, targetUid: uid });
           renderBoard();
         } else if (selectionMode.type === 'soulKourin') {
+          queueKourinFlight(state.players[viewer], viewer, uid);
           net.action('soul-kourin', { soulUid: selectionMode.soulUid, targetUid: uid });
           selectionMode = null;
           renderBoard();
         } else if (selectionMode.type === 'kourin') {
+          queueKourinFlight(state.players[viewer], viewer, uid);
           net.action('kourin', { handIndex: selectionMode.handIndex, targetUid: uid });
           selectionMode = null;
           renderBoard();
@@ -4238,6 +4419,9 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
     const opp = state.players[ctx.viewer === 0 ? 1 : 0];
     const openingFlags = openingBoardFlags(state); // 批次69 開局背景不誤導
     const sel = ctx.selectionMode;
+    const targetPlan = targetLinkPlan({ pending: state.pendingEffectChoice,
+      selectionMode: sel, players: state.players, viewer: ctx.viewer });
+    const targetCandidateUids = new Set(targetPlan.candidateUids || []);
     const fx = ctx.fx || null;
     const enterUids = new Set(fx?.diff.newFieldUids || []);
     const isCombatType = (c) => ['spirit', 'ultimate', 'brave'].includes(safeCard(db,c.cardId).type) || !!c.animated; // 批次28：animated Nexus 可攻擊/攔截
@@ -4298,7 +4482,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
         fx?.attackerUid === c.uid ? (owner === 'me' ? 'field-card--attack-up' : 'field-card--attack-down') : '',
         fx?.blockerUid === c.uid ? 'field-card--block' : '',
       ].filter(Boolean).join(' ');
-      return `<div class="field-card${selectable ? ' field-card--selectable' : ''}${chosen ? ' field-card--chosen' : ''}${canAttack ? ' field-card--can-attack' : ''}${canBlock ? ' field-card--can-block' : ''}${canBlockSoon ? ' field-card--can-block-soon' : ''}${c.exhausted ? ' field-card--exhausted' : ''}${fxClass ? ' ' + fxClass : ''}" data-uid="${c.uid}" data-owner="${owner}" data-card-id="${card.id}" title="點一下放大看效果" tabindex="0" role="button" aria-label="${escHtml(fieldCardAriaLabel(card, c, { owner, canAttack, canBlock }))}">
+      return `<div class="field-card${selectable ? ' field-card--selectable' : ''}${targetCandidateUids.has(c.uid) ? ' field-card--target-candidate' : ''}${chosen ? ' field-card--chosen' : ''}${canAttack ? ' field-card--can-attack' : ''}${canBlock ? ' field-card--can-block' : ''}${canBlockSoon ? ' field-card--can-block-soon' : ''}${c.exhausted ? ' field-card--exhausted' : ''}${fxClass ? ' ' + fxClass : ''}" data-uid="${c.uid}" data-owner="${owner}" data-card-id="${card.id}" title="點一下放大看效果" tabindex="0" role="button" aria-label="${escHtml(fieldCardAriaLabel(card, c, { owner, canAttack, canBlock }))}">
         ${cardArtHtml(card, { small: true, eager: true })}
         <div class="fc-name">${escHtml(card.nameZh || card.name)}</div>
         ${colorBadgesHtml(card.colors)}
@@ -4517,7 +4701,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
       // kind === 'target'（既有行為；無 kind 的舊狀態也走這裡）
       return `<div class="effect-choice-box" role="dialog" aria-label="效果目標選擇">
             <p>${escHtml(state.pendingAttack ? flashTargetGuide({ sourceName, remaining }) : `✨ 「${sourceName}」效果（${actionLabel}）：點一個目標（還需選 ${remaining} 個）`)}</p>
-            ${candidates.map((c) => `<button type="button" class="effect-choice-btn" data-key="${escHtml(c.key)}">${c.ownerIdx != null ? (c.ownerIdx === ctx.viewer ? '自己・' : '對手・') : ''}${escHtml((safeCard(db,c.cardId)?.nameZh || safeCard(db,c.cardId)?.name) || c.cardId || c.key)}${c.hostCardId ? `（合體於「${escHtml(safeCard(db,c.hostCardId)?.nameZh || safeCard(db,c.hostCardId)?.name || c.hostCardId)}」）` : ''}${c.bp != null ? `（BP ${c.bp}）` : ''}${c.cores != null ? ` ◆${c.cores}` : ''}${c.exhausted ? ' 疲勞中' : ''}${effectZoneLabel(c, ctx.viewer)}</button>`).join('')}
+            ${candidates.map((c) => `<button type="button" class="effect-choice-btn" data-key="${escHtml(c.key)}" data-target-uid="${targetCandidateUids.has(c.key) ? escHtml(c.key) : ''}">${c.ownerIdx != null ? (c.ownerIdx === ctx.viewer ? '自己・' : '對手・') : ''}${escHtml((safeCard(db,c.cardId)?.nameZh || safeCard(db,c.cardId)?.name) || c.cardId || c.key)}${c.hostCardId ? `（合體於「${escHtml(safeCard(db,c.hostCardId)?.nameZh || safeCard(db,c.hostCardId)?.name || c.hostCardId)}」）` : ''}${c.bp != null ? `（BP ${c.bp}）` : ''}${c.cores != null ? ` ◆${c.cores}` : ''}${c.exhausted ? ' 疲勞中' : ''}${effectZoneLabel(c, ctx.viewer)}</button>`).join('')}
             ${pending.optional ? '<button type="button" id="skip-effect-btn">不發動這個效果</button>' : ''}
           </div>`;
     })();
@@ -4534,14 +4718,14 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
     ).join('');
 
     return `
-      <div class="battlefield${isPortrait ? ' battlefield--portrait' : ''} ${portraitFieldLayout({ isPortrait, hasDialog: hasBattleDialog(state, { sel, tutorialHint: ctx.tutorialHint && !ctx.mission, effectLog: state.recentLog?.some((l) => l.type === 'effect'), burstPanel: showBurstPanel }) }).className}" data-orientation="${isPortrait ? 'portrait' : 'landscape'}">
+      <div class="battlefield${isPortrait ? ' battlefield--portrait' : ''} ${portraitFieldLayout({ isPortrait, hasDialog: hasBattleDialog(state, { sel, tutorialHint: ctx.tutorialHint && !ctx.mission, effectLog: state.recentLog?.some((l) => l.type === 'effect'), burstPanel: showBurstPanel }) }).className}" data-orientation="${isPortrait ? 'portrait' : 'landscape'}" data-target-source-kind="${targetPlan.sourceKind || ''}" data-target-source-uid="${targetPlan.sourceUid || ''}" data-target-source-hand="${targetPlan.sourceHandIndex ?? ''}" data-target-link-label="${escHtml(targetPlan.label || '')}">
         ${ctx.connBanner ? `<div class="conn-banner conn-banner--${ctx.connBanner.kind}" role="status" aria-live="polite">${escHtml(ctx.connBanner.text)}</div>` : ''}
         ${(() => { const hint = recoveryHint({ online: typeof navigator === 'undefined' ? true : navigator.onLine, connStatus: ctx.connStatus, inBattle: true, mode: ctx.mode, hasOnlineSession: !!localStorage.getItem('bs_online_session') }); return hint && (ctx.connStatus === 'failed' || (typeof navigator !== 'undefined' && !navigator.onLine)) ? `<div class="recovery-hint recovery-hint--${hint.kind}" role="alert">${escHtml(hint.text)}</div>` : ''; })()}
         <div class="sr-only" role="status" aria-live="polite" aria-atomic="true">${escHtml(boardAriaSummary(state, { viewer: ctx.viewer, prompt, stepLabel: STEP_PLAIN_LABELS[state.step] || STEP_LABELS[state.step] || '' }))}</div>
         <div class="bf-field" aria-label="戰場">
           <div class="bf-emblem" aria-hidden="true">BS</div>
-          ${(() => { const vw = typeof window !== 'undefined' ? window.innerWidth : 390; const vh = typeof window !== 'undefined' ? window.innerHeight : 844; const lo = measuredCoreLayout({ count: opp.field.length, viewportW: vw, viewportH: vh }); const lm = measuredCoreLayout({ count: me.field.length, viewportW: vw, viewportH: vh }); return `<div class="bf-half bf-half--opp"><div class="field ${lo.className}" data-field-count="${opp.field.length}" data-card-width="${lo.cardWidthPx}" style="--fc-controls-w:${lo.controlsWidthPx}px;--fc-reserve-bottom:${lo.reserveBottomPx}px">${renderField(opp, 'opp')}</div></div>
-          <div class="bf-half bf-half--me"><div class="field ${lm.className}" data-field-count="${me.field.length}" data-card-width="${lm.cardWidthPx}" style="--fc-controls-w:${lm.controlsWidthPx}px;--fc-reserve-bottom:${lm.reserveBottomPx}px">${renderField(me, 'me')}</div></div>`; })()}
+          ${(() => { const vw = typeof window !== 'undefined' ? window.innerWidth : 390; const vh = typeof window !== 'undefined' ? window.innerHeight : 844; const lo = measuredCoreLayout({ count: opp.field.length, viewportW: vw, viewportH: vh }); const lm = measuredCoreLayout({ count: me.field.length, viewportW: vw, viewportH: vh }); const fo = portraitFieldAudit({ width: vw, height: vh, fieldCount: opp.field.length }); const fm = portraitFieldAudit({ width: vw, height: vh, fieldCount: me.field.length }); return `<div class="bf-half bf-half--opp"><div class="field ${lo.className}${fo.scrollable ? ' field--scrollable' : ''}" data-field-count="${opp.field.length}" data-card-width="${lo.cardWidthPx}" style="--fc-controls-w:${lo.controlsWidthPx}px;--fc-reserve-bottom:${lo.reserveBottomPx}px;--fc-fit-w:${fo.cardW}px;--fc-gap:${fo.gap}px">${renderField(opp, 'opp')}</div>${fo.scrollHint ? `<div class="bf-field-scroll-hint" role="status">${escHtml(fo.scrollHint)}</div>` : ''}</div>
+          <div class="bf-half bf-half--me"><div class="field ${lm.className}${fm.scrollable ? ' field--scrollable' : ''}" data-field-count="${me.field.length}" data-card-width="${lm.cardWidthPx}" style="--fc-controls-w:${lm.controlsWidthPx}px;--fc-reserve-bottom:${lm.reserveBottomPx}px;--fc-fit-w:${fm.cardW}px;--fc-gap:${fm.gap}px">${renderField(me, 'me')}</div>${fm.scrollHint ? `<div class="bf-field-scroll-hint" role="status">${escHtml(fm.scrollHint)}</div>` : ''}</div>`; })()}
         </div>
 
         <div class="bf-opp-summary" role="status" aria-label="對手資訊">${openingFlags.preSetup ? '<span class="bf-opp-stat">🃏 開局準備中（決定先後攻後生命與核心才設置）</span>' : opponentSummary(opp).map((s) => `<span class="bf-opp-stat" title="對手${s.label}">${s.icon} ${s.label} <strong>${s.value}</strong></span>`).join('')}</div>
@@ -5108,6 +5292,18 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
     root.querySelectorAll('.manifest-btn').forEach((btn) => btn.addEventListener('click', () => cb.onManifest(Number(btn.dataset.idx))));
     root.querySelectorAll('.effect-choice-btn').forEach((btn) => {
       btn.addEventListener('click', () => cb.onChooseEffect(btn.dataset.key));
+      if (btn.dataset.targetUid) {
+        btn.addEventListener('mouseenter', () => drawTargetLink(btn.dataset.targetUid));
+        btn.addEventListener('focus', () => drawTargetLink(btn.dataset.targetUid));
+        btn.addEventListener('mouseleave', clearTargetLink);
+        btn.addEventListener('blur', clearTargetLink);
+      }
+    });
+    root.querySelectorAll('.field-card--target-candidate, .field-card--selectable').forEach((el) => {
+      el.addEventListener('mouseenter', () => drawTargetLink(el.dataset.uid));
+      el.addEventListener('focus', () => drawTargetLink(el.dataset.uid));
+      el.addEventListener('mouseleave', clearTargetLink);
+      el.addEventListener('blur', clearTargetLink);
     });
     root.querySelector('#skip-effect-btn')?.addEventListener('click', cb.onSkipEffect);
     // 批次29：optional 發動/不發動（search/chooseEffect/target 共用上方按鈕）。
