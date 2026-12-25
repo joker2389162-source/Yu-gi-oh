@@ -14,7 +14,7 @@
 import { offlineGuide } from './batch61Ux.js'; // 批次61 離線/PWA 引導
 import { updateAction, AUTO_UPDATE_KEY } from './batch71Ux.js'; // 批次71 快取更新決策
 
-export const APP_VERSION = 'v86-improvements84';
+export const APP_VERSION = 'v87-improvements85';
 
 // 批次62：完整卡池即時狀態（app.js 載入後傳入）。null＝尚未得知，
 // 離線引導先以「還沒載完」文案顯示，不誤稱完整卡池可用；

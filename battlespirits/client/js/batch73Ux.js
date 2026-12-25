@@ -804,3 +804,88 @@ export function portraitCornerAudit(opts={}){
     trashTapOverlay:true,noHorizontalOverflow:cornerW*2+16<=width,
     tappable:cornerW>=120};
 }
+/** 批次85：攻擊/攔截連線計畫。pendingAttack 存在時，攻擊者要
+ * 連到誰一目了然：有攔截者連攔截者（配對）、指定攻擊連指定
+ * 目標、否則連防守方生命區；多體攔截的額外攔截者各一條。
+ * 純函式：只吃 pendingAttack 與雙方場上 uid 清單。 */
+export function combatLinkPlan(opts={}){
+  const o=opts&&typeof opts==='object'?opts:{};
+  const pa=o.pendingAttack&&typeof o.pendingAttack==='object'?o.pendingAttack:null;
+  if(!pa||pa.attackerUid==null)return {show:false,links:[],kind:null,label:''};
+  const fields=[0,1].map((i)=>new Set((o.players?.[i]?.field||[]).map((c)=>c?.uid)));
+  const attackerOwner=fields[0].has(pa.attackerUid)?0:fields[1].has(pa.attackerUid)?1:null;
+  if(attackerOwner===null)return {show:false,links:[],kind:null,label:''};
+  const defenderOwner=1-attackerOwner;
+  const links=[];
+  const blockers=[pa.blockerUid,...(Array.isArray(pa.extraBlockerUids)?pa.extraBlockerUids:[])]
+    .filter((u)=>u!=null&&fields[defenderOwner].has(u));
+  if(blockers.length){
+    for(const u of blockers)links.push({fromUid:pa.attackerUid,toUid:u,toKind:'blocker',kind:'block'});
+    return {show:true,links,kind:'block',attackerUid:pa.attackerUid,attackerOwner,defenderOwner,
+      blockerUids:blockers,label:blockers.length>1?`🛡️ ${blockers.length} 隻攔截中`:'🛡️ 攔截中・比 BP'};
+  }
+  if(pa.designatedUid!=null&&fields[defenderOwner].has(pa.designatedUid)){
+    links.push({fromUid:pa.attackerUid,toUid:pa.designatedUid,toKind:'designated',kind:'attack'});
+    return {show:true,links,kind:'designated',attackerUid:pa.attackerUid,attackerOwner,defenderOwner,
+      blockerUids:[],label:'⚔️ 指定攻擊'};
+  }
+  links.push({fromUid:pa.attackerUid,toUid:null,toKind:'life',kind:'attack'});
+  return {show:true,links,kind:'attack',attackerUid:pa.attackerUid,attackerOwner,defenderOwner,
+    blockerUids:[],label:'⚔️ 攻擊生命中'};
+}
+/** 批次85：連線幾何——起訖中心點、弧線控制點（往場中央鼓）、
+ * SVG path 與標籤位置。距離太近不畫（卡幾乎重疊時連線只會糊）。 */
+export function combatLinkGeometry(fromRect,toRect){
+  const c=(r)=>r&&Number.isFinite(r.left)&&Number.isFinite(r.top)
+    ?{x:r.left+(r.width||0)/2,y:r.top+(r.height||0)/2}:null;
+  const a=c(fromRect),b=c(toRect);
+  if(!a||!b)return null;
+  const dx=b.x-a.x,dy=b.y-a.y,dist=Math.hypot(dx,dy);
+  const bend=Math.min(70,Math.max(18,dist*0.22));
+  const nx=dist?-dy/dist:0,ny=dist?dx/dist:0;
+  const ctrl={x:a.x+dx/2+nx*bend*0.4,y:a.y+dy/2+ny*bend*0.4-bend*0.35};
+  const mid={x:a.x*0.25+ctrl.x*0.5+b.x*0.25,y:a.y*0.25+ctrl.y*0.5+b.y*0.25};
+  const f=(n)=>Math.round(n*10)/10;
+  return {from:a,to:b,ctrl,mid,dist,worthDrawing:dist>=44,
+    path:`M ${f(a.x)} ${f(a.y)} Q ${f(ctrl.x)} ${f(ctrl.y)} ${f(b.x)} ${f(b.y)}`};
+}
+/** 批次85：直式手牌扇形/捲動複查幾何。卡寬 clamp(56,18vw,88)、
+ * 重疊依張數；總寬超過畫面就必須可橫捲（舊版置中溢出兩側
+ * 摸不到），並給捲動提示與邊緣漸層。 */
+export function portraitHandAudit(opts={}){
+  const o=opts&&typeof opts==='object'?opts:{};
+  const width=num(o.width)||390,height=num(o.height)||844;
+  const hand=Math.max(0,Math.floor(num(o.handCount)));
+  const portrait=height>=width;
+  const cardW=portrait?Math.min(88,Math.max(56,Math.round(width*0.18)))
+    :Math.min(168,Math.max(72,Math.round(height*0.23)));
+  const overlap=Math.min(hand<=1?0:hand<=4?18:hand<=6?34:hand<=8?48:60,portrait?36:60); // 直式重疊封頂36，露出至少34px可點寬，多的橫捲
+  const totalW=hand?cardW+(hand-1)*(cardW-overlap):0;
+  const scrollable=totalW>width-8;
+  return {width,height,portrait,handCount:hand,cardW,overlap,totalW,scrollable,
+    visibleCards:scrollable?Math.max(1,Math.floor((width-cardW)/Math.max(1,cardW-overlap))+1):hand,
+    scrollHint:scrollable?`手牌 ${hand} 張・左右滑看全部`:'',
+    edgeFade:scrollable,tappable:cardW-overlap>=28||!scrollable};
+}
+/** 批次85：核心付費飛行計畫。付費核心從儲備/場上來源飛到
+ * 棄牌區，看得到「錢從哪付」。已知來源逐顆飛（上限 8 顆、
+ * 超過合併顯示 +n）；自動選擇的場上來源未知，只飛儲備部分
+ * 並標 partial，不假裝知道來源。 */
+export function payFlightPlan(opts={}){
+  const o=opts&&typeof opts==='object'?opts:{};
+  const total=Math.max(0,Math.floor(num(o.total)));
+  const reservePaid=Math.min(total,Math.max(0,Math.floor(num(o.reservePaid))));
+  const picks=(Array.isArray(o.fieldPicks)?o.fieldPicks:[])
+    .filter((p)=>p&&p.uid!=null&&num(p.count)>0)
+    .map((p)=>({uid:p.uid,count:Math.floor(num(p.count))}));
+  const fieldPaid=picks.reduce((s,p)=>s+p.count,0);
+  const known=reservePaid+fieldPaid;
+  const pips=[];
+  for(let i=0;i<reservePaid;i++)pips.push({from:'reserve'});
+  for(const p of picks)for(let i=0;i<p.count;i++)pips.push({from:p.uid});
+  const cap=8;
+  return {total,reservePaid,fieldPaid,known,partial:known<total,
+    pips:pips.slice(0,cap),overflow:Math.max(0,pips.length-cap),
+    label:total?`付費 ◆${total}（儲備 ${reservePaid}${fieldPaid?`＋場上 ${fieldPaid}`:''}）`:'',
+    staggerMs:70,durationMs:520};
+}

@@ -50,7 +50,7 @@ import { storySideNextLabel, rpsTieText, toastVisible } from './batch68Ux.js'; /
 import { coreExpandKey, openingBoardFlags, openingZoneValue, decisionButtonLabel, turnCountGuide } from './batch69Ux.js'; // 批次69 實測摩擦修復
 import { fieldBadgePlan, fieldTagPlan, coreTrashFold, hasBattleDialog, portraitFieldLayout } from './batch70Ux.js'; // 批次70 標籤碰撞/付掉摺疊/直式場地放大
 import { blockClickAction, FLASH_FIRST_BLOCK_HINT } from './batch72Ux.js'; // 批次72 攔截點擊判定
-import { createEffectToastQueue, lobbyRoomTags, pickQuickFormatDecks, quickDeckStorageKey, quickAiDeckStorageKey, quickDifficultyStorageKey, resolveQuickDifficulty, resetQuickEntrySettings, nextResetConfirm, RESET_CONFIRM_LABEL, RESET_CONFIRM_WINDOW_MS, tournamentFocusRound, corePipPlan, reservePipPlan, coreFlightPlan, coreFlightGeometry, lifeHitPlan } from './batch73Ux.js'; // 批次75 toast 佇列/76 大廳標籤/77 選預組/79 雙入口難度/80 一鍵重置/83 賽程定位
+import { createEffectToastQueue, lobbyRoomTags, pickQuickFormatDecks, quickDeckStorageKey, quickAiDeckStorageKey, quickDifficultyStorageKey, resolveQuickDifficulty, resetQuickEntrySettings, nextResetConfirm, RESET_CONFIRM_LABEL, RESET_CONFIRM_WINDOW_MS, tournamentFocusRound, corePipPlan, reservePipPlan, coreFlightPlan, coreFlightGeometry, lifeHitPlan, combatLinkPlan, combatLinkGeometry, portraitHandAudit, payFlightPlan } from './batch73Ux.js'; // 批次75 toast 佇列/76 大廳標籤/77 選預組/79 雙入口難度/80 一鍵重置/83 賽程定位
 import { openingModeFor, pendingStates, progressSignature, isStuck, renderSafely, stuckContext, attackPhaseGuide, costPreview } from './softLock.js'; // 批次45 防卡死＋46 線上/攻擊導引/費用預覽
 import { loadRank, applyRankResult, rankTierFor, rankResultText, RANK_WIN_POINTS, RANK_LOSS_POINTS } from '../../shared/engine/rank.js';
 import { preloadDeckArt, preloadStateArt } from './cardArtPreload.js';
@@ -261,6 +261,7 @@ export function initPlayTab({ db, deckStore, startersData }) {
   // 批次84：核心飛行/落點回饋——操作當下（render 前）記起訖位置，
   // render 後飛一顆核心過去＋落點脈衝，看得到放去哪。
   let pendingCoreFlight = null;
+  let pendingPayFlight = null; // 批次85 付費核心飛行
   // 批次68：toast（核心回饋/自動步驟訊息）6 秒過期，不再殘留多回合；
   // 文字換了重新計時，過期後排一次重繪讓它真的消失。
   const toastShownAt = new Map();
@@ -533,6 +534,117 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
       anim.onfinish = done;
       setTimeout(() => { if (pip.isConnected) done(); }, f.durationMs + 250);
     } catch { /* 飛行回饋失敗不影響對局 */ }
+  }
+
+  // 批次85：攻擊/攔截連線層。render 後依 pendingAttack 畫弧線箭頭：
+  // 攻擊連防守方生命、攔截連攔截者（誰擋誰），中點標籤寫狀態；
+  // 攻擊者/攔截者加常駐框與角色徽章。不擋操作（pointer-events:none），
+  // 無 pendingAttack 或離開對局自動移除；resize 重畫對齊新位置。
+  function drawCombatLink() {
+    try {
+      document.querySelector('.combat-link-overlay')?.remove();
+      root.querySelectorAll('.field-card--combat-attacker,.field-card--combat-blocker')
+        .forEach((el) => { el.classList.remove('field-card--combat-attacker', 'field-card--combat-blocker'); el.removeAttribute('data-combat-role'); });
+      const state = lastBoardState;
+      if (!match || !state?.pendingAttack) return;
+      const plan = combatLinkPlan({ pendingAttack: state.pendingAttack, players: state.players });
+      if (!plan.show) return;
+      const elOf = (uid) => root.querySelector(`.field-card[data-uid="${String(uid).replace(/["\\]/g, '\\$&')}"]`);
+      const atkEl = elOf(plan.attackerUid);
+      if (!atkEl) return;
+      atkEl.classList.add('field-card--combat-attacker');
+      atkEl.dataset.combatRole = '⚔️ 攻擊者';
+      for (const u of plan.blockerUids) {
+        const b = elOf(u);
+        if (b) { b.classList.add('field-card--combat-blocker'); b.dataset.combatRole = '🛡️ 攔截者'; }
+      }
+      const lifeEl = () => root.querySelector(plan.defenderOwner === lastBoardViewer
+        ? '.bf-corner--bl .bf-life' : '.bf-corner--tr .bf-life');
+      const paths = [];
+      let labelAt = null;
+      for (const link of plan.links) {
+        const toEl = link.toKind === 'life' ? lifeEl() : elOf(link.toUid);
+        if (!toEl) continue;
+        const geo = combatLinkGeometry(atkEl.getBoundingClientRect(), toEl.getBoundingClientRect());
+        if (!geo?.worthDrawing) continue;
+        paths.push(`<path class="combat-link-path combat-link-path--${link.kind}" d="${geo.path}" marker-end="url(#combat-arrow-${link.kind})" />`);
+        labelAt = labelAt || geo.mid;
+      }
+      if (!paths.length) return;
+      const overlay = document.createElement('div');
+      overlay.className = 'combat-link-overlay';
+      overlay.setAttribute('aria-hidden', 'true');
+      overlay.innerHTML = `<svg class="combat-link-svg" width="100%" height="100%">
+        <defs>
+          <marker id="combat-arrow-attack" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="combat-arrow-head combat-arrow-head--attack" /></marker>
+          <marker id="combat-arrow-block" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="combat-arrow-head combat-arrow-head--block" /></marker>
+        </defs>${paths.join('')}</svg>
+        <span class="combat-link-label combat-link-label--${plan.kind}" style="left:${Math.round(labelAt.x)}px;top:${Math.round(labelAt.y)}px">${escHtml(plan.label)}</span>`;
+      document.body.appendChild(overlay);
+    } catch { /* 連線層失敗不影響對局，combat-box 文字配對仍在 */ }
+  }
+  let combatLinkResizeRaf = null;
+  window.addEventListener('resize', () => {
+    if (combatLinkResizeRaf) return;
+    combatLinkResizeRaf = requestAnimationFrame(() => { combatLinkResizeRaf = null; if (match) drawCombatLink(); });
+  });
+
+  // 批次85：付費飛行。打出前記來源位置（儲備/場上指定來源），
+  // render 後逐顆飛到棄牌區＋落點脈衝，看得到錢從哪付。
+  function queuePayFlight(me, card, paySources) {
+    try {
+      if (!me || !card) return;
+      const total = playCostTotal(card, me);
+      if (!total) return;
+      const reservePaid = Math.min(me.reserve || 0, total);
+      const plan = payFlightPlan({ total, reservePaid,
+        fieldPicks: Array.isArray(paySources) ? paySources : [] });
+      if (!plan.pips.length) return;
+      const rectOf = (key) => {
+        const el = key === 'reserve'
+          ? root.querySelector('.bf-corner--bl .bf-reserve')
+          : root.querySelector(`.field-card[data-uid="${String(key).replace(/["\\]/g, '\\$&')}"]`);
+        const r = el?.getBoundingClientRect?.();
+        return r && r.width ? { left: r.left, top: r.top, width: r.width, height: r.height } : null;
+      };
+      pendingPayFlight = { plan, at: Date.now(),
+        pips: plan.pips.map((pip, i) => ({ fromRect: rectOf(pip.from), delay: i * plan.staggerMs })) };
+    } catch { pendingPayFlight = null; }
+  }
+  function spawnPayFlight() {
+    const f = pendingPayFlight;
+    pendingPayFlight = null;
+    if (!f || Date.now() - f.at > 2500) return;
+    if (prefersReducedMotion() || loadAccessibility().animSpeed === 'off') return;
+    try {
+      const trashEl = root.querySelector('.bf-corner--br .bf-trash');
+      if (!trashEl) return;
+      const tr = trashEl.getBoundingClientRect();
+      let landed = false;
+      const land = () => {
+        if (landed) return; landed = true;
+        trashEl.classList.add('core-landed');
+        setTimeout(() => trashEl.classList.remove('core-landed'), 700);
+      };
+      for (const pip of f.pips) {
+        const geo = coreFlightGeometry(pip.fromRect, tr);
+        if (!geo?.worthFlying) { land(); continue; }
+        const el = document.createElement('span');
+        el.className = 'core-pip core-pip--core core-flight-pip pay-flight-pip';
+        el.setAttribute('aria-hidden', 'true');
+        document.body.appendChild(el);
+        const size = 17;
+        const anim = el.animate([
+          { transform: `translate(${geo.from.x - size / 2}px, ${geo.from.y - size / 2}px) scale(1)`, opacity: 0 },
+          { transform: `translate(${geo.from.x - size / 2}px, ${geo.from.y - size / 2}px) scale(1.2)`, opacity: 1, offset: 0.12 },
+          { transform: `translate(${geo.mid.x - size / 2}px, ${geo.mid.y - size / 2}px) scale(1.3)`, opacity: 1, offset: 0.6 },
+          { transform: `translate(${geo.to.x - size / 2}px, ${geo.to.y - size / 2}px) scale(0.85)`, opacity: 0.9 },
+        ], { duration: f.plan.durationMs, delay: pip.delay, easing: 'cubic-bezier(.3,.7,.4,1)', fill: 'backwards' });
+        const done = () => { el.remove(); land(); };
+        anim.onfinish = done;
+        setTimeout(() => { if (el.isConnected) done(); }, f.plan.durationMs + pip.delay + 300);
+      }
+    } catch { /* 付費飛行失敗不影響對局 */ }
   }
 
   // ---- 錦標賽（批次12）：8 人單淘汰，你的場次親自打、其他場 AI 模擬 ----
@@ -2316,6 +2428,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
         match.stuckHint = false;
       }
     }
+    if (res.ok) { drawCombatLink(); spawnPayFlight(); }
     return res.ok;
   }
 
@@ -2671,6 +2784,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
         const paySources = await promptPaySources(g.players[viewer],
           safeCard(db,g.players[viewer].hand[handIndex]));
         if (paySources === false) return;
+        queuePayFlight(g.players[viewer], safeCard(db,g.players[viewer].hand[handIndex]), paySources);
         try {
           g.playCard(viewer, handIndex, { paySources });
         } catch (e) {
@@ -3273,6 +3387,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
         const me = state.players[viewer];
         const paySources = await promptPaySources(me, safeCard(db,me.hand?.[handIndex]));
         if (paySources === false) return;
+        queuePayFlight(me, safeCard(db,me.hand?.[handIndex]), paySources);
         net.action('play', { handIndex, paySources });
       },
       onSetBurst: (handIndex) => net.action('set-burst', { handIndex }),
@@ -4502,6 +4617,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
         ${state.pendingAttack ? `
           <div class="combat-box">
             ⚔️ ${state.activePlayerIndex === ctx.viewer ? '你的' : '對手的'}「${escHtml(attackerLabel(attackerCard))}」（BP ${attackerInst?.bp ?? ''}）攻擊中！
+            ${(() => { const plan = combatLinkPlan({ pendingAttack: state.pendingAttack, players: state.players }); const nameOfUid = (uid) => { const inst = [...state.players[0].field, ...state.players[1].field].find((c) => c.uid === uid); return inst ? `${escHtml(safeCard(db,inst.cardId).nameZh || safeCard(db,inst.cardId).name)}（BP ${inst.bp ?? ''}）` : ''; }; return plan.kind === 'block' ? `<div class="combat-pairing" role="status">🛡️ 配對：${nameOfUid(plan.blockerUids[0])}${plan.blockerUids.length > 1 ? ` 等 ${plan.blockerUids.length} 隻` : ''} 攔截「${escHtml(attackerLabel(attackerCard))}」・比 BP，輸的被破壞</div>` : plan.kind === 'designated' ? `<div class="combat-pairing" role="status">⚔️ 指定攻擊目標：${nameOfUid(state.pendingAttack.designatedUid)}</div>` : `<div class="combat-pairing" role="status">⚔️ 目標：${plan.defenderOwner === ctx.viewer ? '你的' : '對手的'}生命（不攔截扣 ${attackerSymbols} 點）</div>`; })()}
             ${(() => { const guide = attackPhaseGuide(state.pendingAttack); return guide ? `<div class="attack-guide" aria-label="攻擊流程進度">${guide.steps.map((st) => `<span class="attack-guide-step attack-guide-step--${st.state}">${st.state === 'done' ? '✓' : st.state === 'current' ? '▶' : '・'}${st.label}</span>`).join('')}<div class="hint-small">${escHtml(guide.hint)}</div></div>` : ''; })()}
             ${ctx.isBlockDecision ? `
               <div class="block-choices">
@@ -4626,7 +4742,8 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
 
         ${handSheetHtml}
 
-        <div class="hand bf-hand">
+        <div class="hand bf-hand${portraitHandAudit({ width: vp.width, height: vp.height, handCount: me.hand.length }).scrollable ? ' bf-hand--scrollable' : ''}">
+          ${(() => { const ha = portraitHandAudit({ width: vp.width, height: vp.height, handCount: me.hand.length }); return ha.scrollHint ? `<div class="bf-hand-scroll-hint" role="status">${escHtml(ha.scrollHint)}</div>` : ''; })()}
           <div class="hand-cards bf-fan" style="--fan-overlap:${fanOverlap(me.hand.length)}px" aria-label="${ctx.spectator ? `${escHtml(playerName(ctx.viewer))} 的手牌（觀戰隱藏）` : '你的手牌'} ${me.hand.length} 張">
             ${me.hand.map((cardId, i) => {
               const fan = fanTransform(i, me.hand.length);

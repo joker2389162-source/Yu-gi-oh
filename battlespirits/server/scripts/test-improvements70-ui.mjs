@@ -14,10 +14,10 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 const root = join(__dirname, '../..');
 const read = (f) => readFileSync(join(root, f), 'utf-8');
 let n = 0; const ok = (name) => { n++; console.log('ok -', name); };
-assert.equal(APP_VERSION, 'v86-improvements84');
-assert.match(read('client/sw.js'), /bs-shell-v86/);
+assert.equal(APP_VERSION, 'v87-improvements85');
+assert.match(read('client/sw.js'), /bs-shell-v87/);
 assert.ok(read('client/sw.js').includes("'./js/batch70Ux.js'"), 'SW 預快取 batch70Ux');
-ok('版本號 v86-improvements84＋SW v72');
+ok('版本號 v87-improvements85＋SW v72');
 
 // 1 徽章列互斥排序：BP 第一、疲勞入列、魂縮短、空值不佔位
 {

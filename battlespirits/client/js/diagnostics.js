@@ -32,6 +32,8 @@ export const POINTER_NONE_DECORATIVE = [
   '.battlefield .effect-log', // 效果 toast 小膠囊（唯讀文字，批次74 P0 不擋點擊）
   '.core-flight-pip', // 核心飛行回饋（唯讀動畫，批次84）
   '.bf-life-float', // 生命受傷浮字（唯讀動畫，批次84）
+  '.combat-link-overlay', // 攻擊/攔截連線層（唯讀箭頭，批次85）
+  '.bf-hand-scroll-hint', // 手牌捲動提示（唯讀文字，批次85）
 ];
 
 // 解析 CSS（去註解、攤平 @media 內容）成 [{selectors:[...], body}]。
