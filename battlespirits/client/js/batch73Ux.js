@@ -1079,3 +1079,87 @@ export function opponentFieldPortraitAudit(opts={}){
     coreReadable:base.soulPipPx>base.corePipPx,
     noControls:true};
 }
+
+/** 批次88：魔法發動視覺。卡放大置中＋效果標籤；標籤優先用
+ * 同批 log 已結算的效果動作，否則用卡文首句摘要，不猜效果。 */
+export function magicCastPlan(opts={}){
+  const o=opts&&typeof opts==='object'?opts:{};
+  const name=String(o.cardName||'魔法卡').trim()||'魔法卡';
+  const actions=[...new Set((Array.isArray(o.effectActions)?o.effectActions:[])
+    .map((a)=>String(a||'').trim()).filter(Boolean))].slice(0,4);
+  const raw=String(o.effectText||'').replace(/\s+/g,' ').trim();
+  const summary=raw.length>46?`${raw.slice(0,46)}…`:raw;
+  return{show:!!o.cardId,kind:'magic',cardId:o.cardId||null,
+    owner:o.owner==='opp'?'opp':'me',title:`🪄 魔法發動・${name}`,
+    labels:actions.length?actions:(summary?[summary]:['效果結算中']),
+    durationMs:1250,pointerEventsNone:true,className:'card-reveal-fx--magic'};
+}
+/** 批次88：爆發翻開視覺。設置時只顯示卡背埋伏；發動時翻面
+ * 放大＋「💥 爆發翻開」標籤，讓雙方都知道埋伏的是哪張。 */
+export function burstRevealPlan(opts={}){
+  const o=opts&&typeof opts==='object'?opts:{};
+  const name=String(o.cardName||'爆發卡').trim()||'爆發卡';
+  const set=o.phase==='set';
+  return{show:!!o.cardId||set,kind:set?'burst-set':'burst',cardId:o.cardId||null,
+    owner:o.owner==='opp'?'opp':'me',
+    title:set?'💥 爆發設置（覆蓋）':`💥 爆發翻開・${name}`,
+    labels:set?['條件達成時可發動']:(Array.isArray(o.effectActions)&&o.effectActions.length
+      ?[...new Set(o.effectActions.map(String))].slice(0,4):['爆發效果結算中']),
+    flip:!set,faceDown:set,durationMs:set?760:1350,
+    pointerEventsNone:true,className:set?'card-reveal-fx--burst-set':'card-reveal-fx--burst'};
+}
+/** 批次88：回合切換橫幅。只在行動方真的換人（或 step=start
+ * 新 log）時顯示；開局 baseline/同回合步驟切換不跳橫幅。 */
+export function turnBannerPlan(opts={}){
+  const o=opts&&typeof opts==='object'?opts:{};
+  const prev=o.prev&&typeof o.prev==='object'?o.prev:null;
+  const next=o.next&&typeof o.next==='object'?o.next:null;
+  if(!prev||!next||next.winner!=null)return{show:false};
+  const switched=prev.activePlayerIndex!==next.activePlayerIndex;
+  const startLog=(Array.isArray(o.newEntries)?o.newEntries:[])
+    .some((e)=>e?.type==='step'&&e.step==='start'&&e.activePlayer===next.activePlayerIndex);
+  if(!switched&&!startLog)return{show:false};
+  const viewer=Number.isInteger(o.viewer)?o.viewer:null;
+  const mine=viewer!==null&&next.activePlayerIndex===viewer;
+  const turn=Math.max(1,Math.floor(num(next.turnNumber))||1);
+  return{show:true,turnNumber:turn,activePlayerIndex:next.activePlayerIndex,
+    mine,title:viewer===null?`第 ${turn} 回合開始`:mine?'✨ 你的回合':'對手回合',
+    subtitle:`第 ${turn} 回合（雙方合計）`,durationMs:1150,
+    pointerEventsNone:true,className:mine?'turn-banner--mine':'turn-banner--opp'};
+}
+/** 批次88：直式爆發區/棄牌區複查。爆發獨立成格（卡背＋張數，
+ * 不再只藏在儲備小字）；棄牌保留張數＋看內容 44px；四格在
+ * 直式角落兩欄排，不橫向溢出、數字不截斷。 */
+export function burstTrashPortraitAudit(opts={}){
+  const o=opts&&typeof opts==='object'?opts:{};
+  const width=num(o.width)||390,height=num(o.height)||844;
+  const portrait=height>=width;
+  const cornerW=portrait?Math.floor(width*0.54)-8:150;
+  const gap=4,cellW=Math.floor((cornerW-gap)/2);
+  const burstCount=Math.max(0,Math.floor(num(o.burstCount)));
+  const trashCount=Math.max(0,Math.floor(num(o.trashCount)));
+  return{width,height,portrait,cornerW,cellW,burstCount,trashCount,
+    burstLabel:`爆發 ${burstCount}`,trashLabel:`棄牌 ${trashCount}`,
+    burstFaceDown:true,burstSeparateZone:true,trashViewPx:44,
+    countReadable:cellW>=64,noOverflow:cellW*2+gap<=cornerW,
+    labelsShort:width<380};
+}
+
+/** 批次88 P0：核心低於 Lv1 維持警告。玩家真機回報「移動晶核
+ * 歸零卡就到廢棄區」——官方規則沒錯，但必須先講清楚再執行。
+ * 移回儲備/搬到另一張/移魂核心共用；確認文案固定。 */
+export function coreVanishWarningPlan(opts={}){
+  const o=opts&&typeof opts==='object'?opts:{};
+  const cores=Math.max(0,Math.floor(num(o.cores)));
+  const minCores=Math.max(0,Math.floor(num(o.minCores)));
+  const remove=Math.max(1,Math.floor(num(o.remove))||1);
+  const next=Math.max(0,cores-remove);
+  const willVanish=next<minCores;
+  const name=String(o.cardName||'這張卡').trim()||'這張卡';
+  return{cores,minCores,next,remove,willVanish,
+    atMinimum:cores<=minCores,
+    statusText:`Lv1 維持 ◆${minCores}・目前 ◆${cores}・移1顆後 ◆${next}${willVanish?'（會消滅！）':''}`,
+    confirmText:willVanish
+      ?`「${name}」核心不足 Lv1 維持（需 ◆${minCores}，移動後剩 ◆${next}），這張卡會消滅進入棄牌區，確定要移動嗎？`
+      :''};
+}

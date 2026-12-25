@@ -3543,3 +3543,94 @@ html[data-anim-speed="off"] .fc-enter-label { display: none; }
     background: rgba(10,14,24,.85); color: #ffd968; font-size: 12px;
     font-weight: 700; white-space: nowrap; pointer-events: none; }
 }
+
+/* 批次88：魔法發動放大＋效果標籤、爆發翻開、回合橫幅。
+   全部 pointer-events:none，不擋 Flash/攔截/結束回合操作。 */
+.card-reveal-fx { position: fixed; left: 50%; top: 46%; z-index: 430;
+  transform: translate(-50%, -50%); width: min(240px, 62vw);
+  display: flex; flex-direction: column; align-items: center; gap: 8px;
+  pointer-events: none; animation: card-reveal-pop calc(1.25s * var(--fx-scale, 1)) ease-out forwards; }
+.card-reveal-card { width: min(168px, 44vw); aspect-ratio: 63 / 88;
+  border-radius: 12px; overflow: hidden; border: 3px solid #ffd968;
+  background: #10182e; filter: drop-shadow(0 18px 28px rgba(0,0,0,.65)); }
+.card-reveal-card .bs-card-art, .card-reveal-card img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.card-reveal-back { width: 100%; height: 100%; display: flex; align-items: center; justify-content: center;
+  background: linear-gradient(145deg, #26355e, #10182e 60%, #3a2a12);
+  font: italic 800 42px Georgia, serif; color: rgba(255,217,104,.9); }
+.card-reveal-title { padding: 5px 14px; border-radius: 999px; background: rgba(10,14,24,.94);
+  color: #ffd968; font-size: 16px; font-weight: 900; text-align: center; max-width: 92vw; }
+.card-reveal-labels { display: flex; flex-wrap: wrap; justify-content: center; gap: 5px; max-width: 92vw; }
+.card-reveal-labels span { padding: 3px 10px; border-radius: 999px; background: rgba(255,217,104,.96);
+  color: #2a1c00; font-size: 13px; font-weight: 800; text-align: center; }
+.card-reveal-fx--burst .card-reveal-card { border-color: #ff8a65;
+  animation: burst-flip calc(.72s * var(--fx-scale, 1)) ease-out; }
+.card-reveal-fx--burst .card-reveal-title { color: #ffb199; }
+.card-reveal-fx--burst-set { width: min(150px, 44vw); }
+.card-reveal-fx--burst-set .card-reveal-card { width: min(92px, 28vw); border-color: #9aa7bd; }
+@keyframes card-reveal-pop {
+  0% { opacity: 0; transform: translate(-50%, -42%) scale(.62); }
+  16% { opacity: 1; transform: translate(-50%, -50%) scale(1.06); }
+  28% { transform: translate(-50%, -50%) scale(1); }
+  82% { opacity: 1; }
+  100% { opacity: 0; transform: translate(-50%, -56%) scale(.96); } }
+@keyframes burst-flip {
+  0% { transform: rotateY(88deg) scale(.82); filter: brightness(1.8); }
+  55% { transform: rotateY(-12deg) scale(1.06); }
+  100% { transform: rotateY(0) scale(1); filter: none; } }
+.turn-banner-fx { position: fixed; left: 50%; top: 18%; z-index: 429;
+  transform: translateX(-50%); min-width: min(320px, 84vw); padding: 10px 22px;
+  border-radius: 16px; border: 2px solid #ffd968; background: rgba(10,14,24,.94);
+  color: #fff; text-align: center; pointer-events: none;
+  filter: drop-shadow(0 14px 24px rgba(0,0,0,.55));
+  animation: turn-banner-in calc(1.15s * var(--fx-scale, 1)) ease-out forwards; }
+.turn-banner-fx strong { display: block; font-size: 26px; letter-spacing: .06em; }
+.turn-banner-fx span { display: block; margin-top: 2px; color: #ffd968; font-size: 13px; font-weight: 800; }
+.turn-banner--opp { border-color: #90caf9; }
+.turn-banner--opp span { color: #90caf9; }
+@keyframes turn-banner-in {
+  0% { opacity: 0; transform: translateX(-50%) translateY(-18px) scale(.92); }
+  18% { opacity: 1; transform: translateX(-50%) translateY(0) scale(1.03); }
+  30% { transform: translateX(-50%) scale(1); }
+  82% { opacity: 1; }
+  100% { opacity: 0; transform: translateX(-50%) translateY(-10px) scale(.98); } }
+html[data-anim-speed="off"] .card-reveal-fx,
+html[data-anim-speed="off"] .turn-banner-fx,
+html[data-anim-speed="off"] .card-reveal-fx--burst .card-reveal-card { animation: none; }
+@media (prefers-reduced-motion: reduce) {
+  .card-reveal-fx, .turn-banner-fx,
+  .card-reveal-fx--burst .card-reveal-card { animation: none; } }
+
+/* 批次88：爆發區獨立格（卡背＋張數）＋直式棄牌區複查。
+   爆發不再只藏在儲備小字；棄牌看內容維持 44px。 */
+.bf-burst { position: relative; }
+.bf-burst-back { display: inline-flex; align-items: center; justify-content: center;
+  width: 22px; height: 30px; border-radius: 4px; border: 2px solid #d9b45b;
+  background: linear-gradient(145deg, #26355e, #10182e 60%, #3a2a12);
+  font: italic 700 10px Georgia, serif; color: rgba(255,217,104,.9); }
+.bf-burst--set { border-color: #ff8a65; outline: 1px solid rgba(255,138,101,.55); outline-offset: -3px; }
+.bf-burst--set strong { color: #ffb199; }
+@media (orientation: portrait) {
+  .battlefield--portrait .bf-deck { flex: 1.05 1 0; }
+  .battlefield--portrait .bf-burst { flex: 1.05 1 0; }
+  .battlefield--portrait .bf-trash { flex: 1.35 1 0; }
+  .battlefield--portrait .bf-opphand { flex: .85 1 0; }
+  .battlefield--portrait .bf-burst-back { width: 18px; height: 25px; font-size: 9px; }
+  .battlefield--portrait .bf-trash .trash-view-btn { min-height: 44px; }
+}
+@media (orientation: portrait) and (max-width: 379px) {
+  .battlefield--portrait .bf-burst .bf-label--full,
+  .battlefield--portrait .bf-trash .bf-label--full { display: none; }
+  .battlefield--portrait .bf-burst .bf-label--short,
+  .battlefield--portrait .bf-trash .bf-label--short { display: inline; }
+}
+
+/* 批次88 P0：核心低於 Lv1 維持警告——面板即時標示維持數與
+   移後結果，會消滅紅字＋危險按鈕紅框，確認後才執行。 */
+.fc-core-maintain { flex: 1 1 100%; text-align: center; font-size: 12px;
+  font-weight: 800; color: #cfe3ff; line-height: 1.35; }
+.fc-core-maintain--vanish { color: #ff8a80; }
+.core-btn--vanish { border: 2px solid #ff5252 !important; color: #ffcdd2 !important;
+  background: rgba(120, 18, 18, .72) !important; }
+.core-expand-btn--at-minimum { border: 2px solid #ff8a65 !important; }
+.core-minimum-badge { margin-left: 4px; padding: 1px 6px; border-radius: 999px;
+  background: #c62828; color: #fff; font-size: 10px; font-weight: 900; }
