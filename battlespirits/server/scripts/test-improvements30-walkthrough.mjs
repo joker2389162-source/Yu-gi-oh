@@ -379,7 +379,7 @@ const playUiSrc = readFileSync(join(__dirname, '../../client/js/playUI.js'), 'ut
     "querySelectorAll('.setburst-btn')", "querySelectorAll('.kourin-btn')",
     "querySelectorAll('.combine-btn')", "querySelectorAll('.separate-btn')",
     // 攔截/不攔截、Flash pass、爆發發動/先不用
-    'block-choice-btn--pass', '不攔截（-', "flashDecisionDelegationPlan",
+    'block-choice-btn--pass', 'noBlockLifePreviewPlan107', "flashDecisionDelegationPlan",
     'id="pass-flash-btn"', 'decision-primary', "querySelector('#pass-flash-btn')",
     'burst-activate-btn', '發動爆發', 'id="skip-burst-btn"', '先不用',
     "querySelectorAll('.burst-activate-btn')", "querySelector('#skip-burst-btn')",

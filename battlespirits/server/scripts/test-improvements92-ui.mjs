@@ -112,7 +112,7 @@ const css = readFileSync(new URL('../../client/css/style.css', import.meta.url),
   assert.match(css, /\.battlefield--portrait \.bf-corner \{ width: 64px;/, '直式直欄縮窄');
   assert.match(css, /\.battlefield > \.bf-next \{[^}]*width: 104px/, '下一步鈕改小');
   assert.match(css, /\.battlefield \.bf-log-btn \{[^}]*border-radius: 999px/, '紀錄鈕小標籤');
-  assert.match(playUI, /不攔截（-\$\{attackerSymbols\} 生命）/, '不攔截鈕短文案不切字');
+  assert.match(playUI, /noBlockLifePreviewPlan107/, '不攔截鈕生命預覽短文案不切字（批次107）');
   assert.match(playUI, /prompt && !state\.pendingAttack/, '決策時提示不重複蓋精靈');
   assert.match(css, /太擠了/, '決策面板精簡 CSS');
   assert.match(css, /\.battlefield--portrait \.attack-guide \{ display: none; \}/);
@@ -131,8 +131,8 @@ const css = readFileSync(new URL('../../client/css/style.css', import.meta.url),
 {
   const pwa = readFileSync(new URL('../../client/js/pwa.js', import.meta.url), 'utf8');
   const sw = readFileSync(new URL('../../client/sw.js', import.meta.url), 'utf8');
-  assert.match(pwa, /v108-improvements106/);
-  assert.match(sw, /bs-shell-v108/);
+  assert.match(pwa, /v109-improvements107/);
+  assert.match(sw, /bs-shell-v109/);
   ok('版號 v94');
 }
 console.log(`test-improvements92-ui: ${groups} groups passed`);

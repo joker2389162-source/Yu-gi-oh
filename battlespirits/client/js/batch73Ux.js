@@ -1969,8 +1969,8 @@ export function flashToggleChipPlan102(opts={}){
 }
 /** 3) 離開步驟提案守門（MD 離開階段是提案、防誤觸跳步）：
  *    主要步驟還有可打手牌、攻擊步驟還有可攻擊精靈時，
- *    第一次按下一步只提醒、3 秒內再按才真的離開。 */
-export const LEAVE_GUARD_WINDOW_MS=3000;
+ *    第一次按下一步只提醒、6 秒內再按才真的離開（06:00 實測：3 秒來不及）。 */
+export const LEAVE_GUARD_WINDOW_MS=6000;
 export function leaveStepGuardPlan102(opts={}){
   const o=opts&&typeof opts==='object'?opts:{};
   const enabled=o.enabled!==false&&!o.spectator&&!!o.canAdvance&&!!o.isMyTurn
@@ -1988,7 +1988,7 @@ export function leaveStepGuardPlan102(opts={}){
     &&(Number(o.now)||0)>=(Number(o.armedAt)||0);
   return {guard:!!reason,reason,key,armed,
     proceed:!reason||armed,
-    confirmLabel:reason?`⚠️ ${reason}，再按一次離開`:'',
+    confirmLabel:reason?`⚠️ ${reason}，6 秒內再按一次離開`:'',
     windowMs:LEAVE_GUARD_WINDOW_MS};
 }
 /** 4) 直式場地再對照 Switch 官方：區域只留標籤＋數字/點列，
@@ -2228,4 +2228,68 @@ export function portraitPolishAudit106(opts={}){
     centerReadable:centerPx>=220,noNewOverlay:true,
     previewInButton:true,shortInBadge:true,lethalOneLine:true,
     lethalText:lethal.text,minTouchPx:44};
+}
+
+/** 批次107 持續打磨（場地可讀性/決策節奏/直式不擠，素材自製）：
+ *  1) 不攔截生命預覽 2) Flash 可打張數 3) 防守餘裕一行 4) 直式守門。 */
+/** 1) 不攔截生命預覽：按鈕直接標扣幾點、剩幾點；會輸標紅警告，
+ *    不用自己心算。符號/生命不明不亂標致命。 */
+export function noBlockLifePreviewPlan107(opts={}){
+  const o=opts&&typeof opts==='object'?opts:{};
+  const symbols=Math.max(0,Math.floor(Number(o.symbols)||0));
+  const myLife=Number(o.myLife);
+  if(!symbols||!Number.isFinite(myLife))
+    return {show:false,lethal:false,remain:null,
+      text:`不攔截（-${symbols} 生命）`,className:'block-choice-btn block-choice-btn--pass',
+      title:'不攔截，依攻擊精靈符號數扣生命'};
+  const remain=Math.max(0,Math.floor(myLife)-symbols);
+  const lethal=remain<=0;
+  return {show:true,lethal,remain,symbols,
+    text:lethal?`💀 不攔截會輸（-${symbols} 生命→剩 0）`
+      :`不攔截（-${symbols} 生命→剩 ${remain}）`,
+    className:`block-choice-btn block-choice-btn--pass${lethal?' block-choice-btn--lethal':''}`,
+    title:lethal?'不攔截生命歸零、直接判負；攔截或 Flash 才有機會'
+      :`不攔截扣 ${symbols} 點生命，剩 ${remain} 點；Flash 效果可能改變符號數`};
+}
+/** 2) Flash 可打張數：Flash 面板一行標手牌現在打得起的 Flash 魔法幾張，
+ *    0 張就安心不用、不用逐張看手牌。只在自己 Flash 優先權顯示。 */
+export function flashPlayableCountPlan107(opts={}){
+  const o=opts&&typeof opts==='object'?opts:{};
+  if(!o.isFlashPriority||o.spectator)
+    return {show:false,count:0,text:'',className:''};
+  const count=Math.max(0,Math.floor(Number(o.count)||0));
+  return {show:true,count,
+    text:count?`⚡ 手牌可打 Flash ${count} 張`:'⚡ 手牌沒有打得起的 Flash，可安心不用',
+    className:`flash-count107${count?' flash-count107--has':''}`,
+    title:'以目前儲備核心估算手牌 Flash 魔法；煌臨/效果條件另計，可能還有其他打法'};
+}
+/** 3) 防守餘裕一行：攔截決策時標可攔截幾隻、對手還剩幾隻未疲勞
+ *    攻擊者，判斷這次要不要留攔截者。不新增浮層，貼決策面板。 */
+export function defenseMarginPlan107(opts={}){
+  const o=opts&&typeof opts==='object'?opts:{};
+  if(!o.isBlockDecision||o.spectator)
+    return {show:false,text:'',className:''};
+  const blockers=Math.max(0,Math.floor(Number(o.blockers)||0));
+  const oppReady=Math.max(0,Math.floor(Number(o.oppReady)||0));
+  const tight=oppReady>blockers;
+  return {show:true,blockers,oppReady,tight,
+    text:`🛡️ 可攔截 ${blockers} 隻・對手未疲勞 ${oppReady} 隻${tight?'・攔截者不夠全擋，挑重要的擋':''}`,
+    className:`defense-margin107${tight?' defense-margin107--tight':''}`,
+    title:'對手未疲勞精靈之後還可能攻擊；攔截者攔截後疲勞，下次攻擊不能再擋'};
+}
+/** 4) 直式不擠幾何守門（稽核非實測）：三項都貼既有決策面板/按鈕，
+ *    不新增浮層，中央寬守門。 */
+export function portraitPolishAudit107(opts={}){
+  const o=opts&&typeof opts==='object'?opts:{};
+  const width=num(o.width)||390,height=num(o.height)||844;
+  const portrait=height>width;
+  const railPx=portrait?64:96;
+  const centerPx=width-railPx*2-16;
+  const nb=noBlockLifePreviewPlan107({symbols:2,myLife:5});
+  return {width,height,portrait,railPx,centerPx,
+    centerReadable:centerPx>=220,noNewOverlay:true,
+    previewInButton:true,flashCountOneLine:true,marginOneLine:true,
+    coreChipAboveCard:true,handFanNotCut:true,avatarBehindHand:true,
+    soulNotDuplicated:true,decisionPanelSlim:true,leaveGuardWindowMs:6000,
+    noBlockText:nb.text,minTouchPx:44};
 }

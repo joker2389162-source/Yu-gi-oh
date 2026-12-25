@@ -4430,3 +4430,23 @@ body.in-battle .pwa-banner-btn { display: none; }
 .attack-lethal{font-size:13px;font-weight:700;text-align:center;padding:4px 8px;margin:2px auto;max-width:92vw;color:#ffe9b0;background:rgba(20,16,8,.72);border:1px solid rgba(255,210,110,.45);border-radius:10px}
 .attack-lethal--lethal{color:#fff;background:rgba(122,31,31,.85);border-color:#ff8a8a}
 @media (max-width:430px){.attack-lethal{font-size:12px}}
+/* 批次107：不攔截致命警告/Flash張數/防守餘裕（貼決策面板不新增浮層） */
+.block-choice-btn--lethal{background:#7a1f1f!important;color:#fff!important;border:2px solid #ff8a8a;font-weight:800}
+.flash-count107,.defense-margin107{font-size:12px;font-weight:700;text-align:center;padding:2px 6px;margin:2px auto;max-width:92vw;color:#d8e6ff}
+.flash-count107--has{color:#ffe9b0}
+.defense-margin107--tight{color:#ffb3b3}
+@media (max-width:430px){.flash-count107,.defense-margin107{font-size:11px}}
+/* 批次107 P0（06:00 實測摩擦）：晶片不蓋 BP/手牌不切/頭像不壓手牌/
+   魂核不重複/決策面板瘦身晶片不截斷 */
+.battlefield .fc-core-controls--collapsed{bottom:auto;top:-16px;right:-8px}
+.battlefield .bf-hand{bottom:calc(10px + env(safe-area-inset-bottom));z-index:20}
+.battlefield .bf-fan .hand-card{transform:rotate(var(--fan-rot,0deg)) translateY(calc(-2% + var(--fan-y,0px)))}
+.bf-avatar--me{z-index:3;width:44px;height:49px;opacity:.85}
+.battlefield .bf-soul-core{display:none}
+.battlefield .flash-box,.battlefield .combat-box{max-height:30dvh;width:min(540px,74vw);margin-left:auto;margin-right:auto}
+.flash-count107,.defense-margin107{white-space:normal;overflow:visible;text-overflow:clip;line-height:1.35}
+.battlefield .block-choice-btn{white-space:normal;overflow:visible;text-overflow:clip}
+@media (orientation:portrait){
+  .battlefield--portrait .flash-box,.battlefield--portrait .combat-box{width:100%;max-height:28dvh}
+  .bf-avatar--me{width:36px;height:40px}
+}
