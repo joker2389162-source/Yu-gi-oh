@@ -8,6 +8,7 @@
 import { loadingGuide } from './batch55Ux.js'; // 批次55 載入體驗
 import { diagnosticGuide } from './batch64Ux.js'; // 批次64 診斷引導
 import { soundBgmGuide, keyboardGuide } from './batch65Ux.js'; // 批次65 音效/鍵盤引導
+import { fontColorGuide, animSpeedGuide } from './batch66Ux.js'; // 批次66 字體色弱/動畫引導
 import { loadDatabase } from './dataLoader.js';
 import { deckStore } from './deckStore.js';
 import { initCardsTab } from './cardsUI.js';
@@ -113,6 +114,18 @@ const a11y = initAccessibility({
       $('settings-sound-guide').textContent = soundBgmGuide({
         muted: getSoundSettings().muted, soundVolume: getSoundSettings().volume,
         bgm: isBgmEnabled(), bgmVolume: getBgmSettings().volume,
+      });
+    }
+    if ($('settings-font-guide')) {
+      $('settings-font-guide').textContent = fontColorGuide({
+        fontSize: a.fontSize, colorblind: a.colorblind,
+      });
+    }
+    if ($('settings-anim-guide')) {
+      let reducedMotion = false;
+      try { reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true; } catch { /* ignore */ }
+      $('settings-anim-guide').textContent = animSpeedGuide({
+        animSpeed: a.animSpeed, reducedMotion,
       });
     }
     if ($('settings-keyboard-guide')) {

@@ -2445,4 +2445,5 @@ body.in-battle .home-quick { display: none; }
 }
 
 /* 批次65：音效/鍵盤引導不截斷（直式滿寬換行） */
-.sound-bgm-guide, .keyboard-guide { overflow-wrap: anywhere; line-height: 1.5; }
+.sound-bgm-guide, .keyboard-guide, .font-color-guide, .anim-speed-guide, .mission-guide { overflow-wrap: anywhere; line-height: 1.5; }
+.mission-guide { margin: 6px 0 0; font-size: 13px; opacity: .92; }

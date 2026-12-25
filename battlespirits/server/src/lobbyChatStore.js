@@ -34,8 +34,10 @@ export class LobbyChatStore {
     try {
       const parsed = JSON.parse(readFileSync(this.filePath, 'utf-8'));
       for (const m of Array.isArray(parsed.history) ? parsed.history : []) {
-        const clean = sanitizeLobbyMessage(m);
-        if (clean?.id) this.history = appendLobbyMessage(this.history, clean, LOBBY_CHAT_HISTORY_LIMIT);
+        // 批次66：舊版存檔可能缺 id，不再整則丟棄——sanitize 補
+        // legacy_ id（避開已載入 id），歷史每則必有 id。
+        const clean = sanitizeLobbyMessage(m, this.history.map((x) => x.id));
+        if (clean) this.history = appendLobbyMessage(this.history, clean, LOBBY_CHAT_HISTORY_LIMIT);
       }
       this.reports = (Array.isArray(parsed.reports) ? parsed.reports : [])
         .filter((r) => r && typeof r.messageId === 'string' && typeof r.reporter === 'string')
@@ -61,10 +63,17 @@ export class LobbyChatStore {
     return this.persisted;
   }
 
+  /**
+   * 加入一則訊息並回傳實際存入的訊息（批次66）：先 sanitize 保證
+   * id 且不與歷史碰撞（重啟序號歸零也不撞），廣播應使用回傳值，
+   * client 收到的一定是歷史裡那則。不合法回 null。
+   */
   addMessage(message) {
-    this.history = appendLobbyMessage(this.history, message, LOBBY_CHAT_HISTORY_LIMIT);
+    const clean = sanitizeLobbyMessage(message, this.history.map((x) => x.id));
+    if (!clean) return null;
+    this.history = appendLobbyMessage(this.history, clean, LOBBY_CHAT_HISTORY_LIMIT);
     this.persist();
-    return this.history;
+    return this.history.find((m) => m.id === clean.id) || clean;
   }
 
   /**

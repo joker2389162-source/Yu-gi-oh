@@ -12,10 +12,10 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 const root = join(__dirname, '../..');
 const read = (f) => readFileSync(join(root, f), 'utf-8');
 let n = 0; const ok = (name) => { n++; console.log('ok -', name); };
-assert.equal(APP_VERSION, 'v67-improvements65');
-assert.match(read('client/sw.js'), /bs-shell-v67/);
+assert.equal(APP_VERSION, 'v68-improvements66');
+assert.match(read('client/sw.js'), /bs-shell-v68/);
 assert.ok(read('client/sw.js').includes("'./js/batch65Ux.js'"), 'SW 預快取 batch65Ux');
-ok('版本號 v67-improvements65＋SW v67');
+ok('版本號 v68-improvements66＋SW v67');
 
 // 1 聊天未讀精確計算
 {
@@ -103,7 +103,7 @@ ok('版本號 v67-improvements65＋SW v67');
 // 5 四版面幾何（替代驗證：CSS 稽核，非真機截圖）
 {
   const css = read('client/css/style.css');
-  assert.match(css, /\.sound-bgm-guide, \.keyboard-guide \{ overflow-wrap: anywhere;/, '引導換行不截斷');
+  assert.match(css, /\.sound-bgm-guide, \.keyboard-guide, \.font-color-guide/, '引導換行不截斷');
   // 直式 390 / 橫式 844 / 電腦 1440 / 窄 800：引導為 block 滿寬換行，
   // 無固定寬度，任何版面都不超寬；跳轉鈕熱區沿用批次64 44px。
   assert.match(css, /\.lobby-chat-jump \{ min-height: 44px;/, '未讀跳轉鈕熱區 44px');

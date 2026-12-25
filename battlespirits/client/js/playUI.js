@@ -44,6 +44,7 @@ import { passPlayGuide, coopGuide } from './batch61Ux.js'; // 批次61 雙人同
 import { lobbyChatGuide, moderationGuide } from './batch63Ux.js'; // 批次63 大廳聊天/檢舉靜音引導
 import { shouldStickChatScroll, chatScrollGuide, diagnosticGuide } from './batch64Ux.js'; // 批次64 聊天捲動/診斷引導
 import { chatUnreadState, chatUnreadLabel } from './batch65Ux.js'; // 批次65 聊天未讀精確計算
+import { tutorialMissionGuide } from './batch66Ux.js'; // 批次66 教學任務引導
 import { openingModeFor, pendingStates, progressSignature, isStuck, renderSafely, stuckContext, attackPhaseGuide, costPreview } from './softLock.js'; // 批次45 防卡死＋46 線上/攻擊導引/費用預覽
 import { loadRank, applyRankResult, rankTierFor, rankResultText, RANK_WIN_POINTS, RANK_LOSS_POINTS } from '../../shared/engine/rank.js';
 import { preloadDeckArt, preloadStateArt } from './cardArtPreload.js';
@@ -2354,6 +2355,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
         lm.currentMissionId = current.id;
         mission = { ...current, index: Math.min(missionList.indexOf(current), missionList.length - 1),
           total: missionList.length, auto: !!lm.missionAuto,
+          chapter2: !!lm.chapter2, done: current.id === 'ch2-done',
           canBack: lm.missionSeen.length > 0 };
         if (lm.missionAuto && !lm.missionReview) {
           clearTimeout(lm.missionTimer);
@@ -4352,6 +4354,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
         ${ctx.mission ? `<div class="mission-box bf-mission" role="dialog" aria-label="教學任務">
           <div class="mission-head">🎓 ${escHtml(ctx.mission.title)}<span class="mission-count">${ctx.mission.index + 1} / ${ctx.mission.total || TUTORIAL_MISSIONS.length}</span></div>
           <p class="mission-text">${escHtml(ctx.mission.text)}</p>
+          <p class="mission-guide" role="status">${escHtml(tutorialMissionGuide({ index: ctx.mission.index, total: ctx.mission.total, chapter2: ctx.mission.chapter2, auto: ctx.mission.auto, done: ctx.mission.done }))}</p>
           <div class="mission-nav">
             <button id="mission-back" type="button" ${ctx.mission.canBack ? '' : 'disabled'}>◀ 上一個</button>
             <button id="mission-auto" type="button" aria-pressed="${!!ctx.mission.auto}">${ctx.mission.auto ? '⏸ 停止自動' : '▶ 自動'}</button>

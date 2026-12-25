@@ -108,31 +108,58 @@ export function shouldShowChat({ from, myIndex, muted }) {
 export const LOBBY_CHAT_HISTORY_LIMIT = 50;
 
 /**
+ * 訊息 id 全面保證（批次66）：任何進歷史/廣播的訊息都必有非空
+ * 字串 id，未讀計算（批次65）與檢舉/去重才不會退化。已有合法
+ * id 原樣保留（截 64 字）；缺 id 的舊資料以內容雜湊產生
+ * legacy_ id，並在 existingIds 內避開碰撞（同內容同時間的兩則
+ * 會拿到不同 id，不會被去重誤刪）。
+ */
+export function ensureMessageId(message, existingIds = []) {
+  const raw = message && typeof message.id === 'string' ? message.id.trim() : '';
+  if (raw) return raw.slice(0, 64);
+  const taken = new Set((Array.isArray(existingIds) ? existingIds : []).map((v) => String(v)));
+  const seed = `${message?.nickname || ''}|${message?.text || ''}|${message?.at || ''}`;
+  let h = 5381;
+  for (let i = 0; i < seed.length; i++) h = ((h << 5) + h + seed.charCodeAt(i)) >>> 0;
+  const base = `legacy_${h.toString(36)}`;
+  let candidate = base;
+  for (let n = 2; taken.has(candidate); n++) candidate = `${base}_${n}`;
+  return candidate;
+}
+
+/**
  * 把一則大廳訊息加入歷史（純函式，不修改輸入）：
  * 訊息形狀 { id, nickname, text, at }；同 id 去重（廣播與歷史補送
  * 可能重疊），超過上限刪最舊。壞訊息（無 text）直接忽略。
+ * 缺 id 時先補 legacy_ id（ensureMessageId）再加入，歷史內
+ * 每則必有 id。
  */
 export function appendLobbyMessage(history, message, limit = LOBBY_CHAT_HISTORY_LIMIT) {
   const list = Array.isArray(history) ? history : [];
   if (!message || typeof message.text !== 'string' || !message.text) return [...list];
   if (message.id && list.some((m) => m.id === message.id)) return [...list];
   const cap = Number.isFinite(limit) && limit > 0 ? Math.floor(limit) : LOBBY_CHAT_HISTORY_LIMIT;
-  return [...list, message].slice(-cap);
+  const withId = { ...message, id: ensureMessageId(message, list.map((m) => m?.id)) };
+  return [...list, withId].slice(-cap);
 }
 
-/** 清理一則大廳訊息（server 廣播/歷史、client 顯示共用）；不合法回 null。 */
-export function sanitizeLobbyMessage(raw) {
+/**
+ * 清理一則大廳訊息（server 廣播/歷史、client 顯示共用）；不合法回 null。
+ * 回傳必有 id（批次66）：缺 id 補 legacy_ id；傳入 existingIds
+ * （目前歷史的 id 清單）時保證不與既有訊息碰撞——server 重啟後
+ * 序號歸零、同毫秒產生的 id 也不會撞掉舊訊息。
+ */
+export function sanitizeLobbyMessage(raw, existingIds = []) {
   if (!raw || typeof raw !== 'object') return null;
   const checked = sanitizeChatText(raw.text);
   if (!checked.ok) return null;
   const nickname = typeof raw.nickname === 'string' && raw.nickname.trim()
     ? raw.nickname.trim().slice(0, 24) : '匿名玩家';
-  return {
-    id: typeof raw.id === 'string' && raw.id ? raw.id.slice(0, 64) : null,
-    nickname,
-    text: checked.text,
-    at: Number.isFinite(raw.at) && raw.at > 0 ? Math.floor(raw.at) : Date.now(),
-  };
+  const at = Number.isFinite(raw.at) && raw.at > 0 ? Math.floor(raw.at) : Date.now();
+  const taken = new Set((Array.isArray(existingIds) ? existingIds : []).map((v) => String(v)));
+  let id = ensureMessageId({ id: raw.id, nickname, text: checked.text, at }, existingIds);
+  if (taken.has(id)) id = ensureMessageId({ nickname, text: checked.text, at }, existingIds);
+  return { id, nickname, text: checked.text, at };
 }
 
 // ---- 大廳檢舉/靜音（批次11）----

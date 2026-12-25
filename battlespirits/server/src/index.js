@@ -204,6 +204,7 @@ const lobbyChatStore = new LobbyChatStore(
   process.env.LOBBY_CHAT_FILE || join(__dirname, '../data/lobby-chat.json'),
 );
 let lobbyChatSeq = 0;
+let roomChatSeq = 0; // 批次66：房間聊天/表情/彈幕訊息 id 序號
 function broadcastLobbyChat(message) {
   for (const client of wss.clients) {
     if (client.lobbyWatch && client.readyState === client.OPEN) {
@@ -1435,8 +1436,9 @@ wss.on('connection', (ws, req) => {
           text: checked.text,
           at: Date.now(),
         });
-        lobbyChatStore.addMessage(message);
-        broadcastLobbyChat(message);
+        // 批次66：廣播實際存入的訊息（id 已保證且不與歷史碰撞）。
+        const stored = lobbyChatStore.addMessage(message);
+        if (stored) broadcastLobbyChat(stored);
         return;
       }
       if (msg.type === 'lobby_chat_report') {
@@ -1856,13 +1858,13 @@ wss.on('connection', (ws, req) => {
           const label = spectatorEmoteLabel(msg.emoteId);
           if (!label) throw new Error('未知的觀戰表情');
           out = {
-            type: 'spectator_emote', emoteId: msg.emoteId, label,
+            type: 'spectator_emote', id: `room_${Date.now().toString(36)}_${++roomChatSeq}`, emoteId: msg.emoteId, label,
             icon: spectatorEmoteIcon(msg.emoteId), fromNickname: ws.nickname || '觀戰者',
           };
         } else {
           const checked = sanitizeDanmakuText(msg.text);
           if (!checked.ok) throw new Error(checked.error);
-          out = { type: 'danmaku', text: checked.text, fromNickname: ws.nickname || '觀戰者' };
+          out = { type: 'danmaku', id: `room_${Date.now().toString(36)}_${++roomChatSeq}`, text: checked.text, fromNickname: ws.nickname || '觀戰者' };
         }
         if (!danmakuRateAllowed(ws.danmakuTimes)) {
           throw new Error('彈幕太頻繁，請稍等一下（10 秒最多 3 則）');
@@ -1882,11 +1884,11 @@ wss.on('connection', (ws, req) => {
         if (msg.type === 'emote') {
           const label = emoteLabel(msg.emoteId);
           if (!label) throw new Error('未知的表情');
-          out = { type: 'emote', from: ws.playerIndex, emoteId: msg.emoteId, label, icon: emoteIcon(msg.emoteId), fromNickname: room.nicknames[ws.playerIndex] || '' };
+          out = { type: 'emote', id: `room_${Date.now().toString(36)}_${++roomChatSeq}`, from: ws.playerIndex, emoteId: msg.emoteId, label, icon: emoteIcon(msg.emoteId), fromNickname: room.nicknames[ws.playerIndex] || '' };
         } else {
           const checked = sanitizeChatText(msg.text);
           if (!checked.ok) throw new Error(checked.error);
-          out = { type: 'chat', from: ws.playerIndex, text: checked.text, fromNickname: room.nicknames[ws.playerIndex] || '' };
+          out = { type: 'chat', id: `room_${Date.now().toString(36)}_${++roomChatSeq}`, from: ws.playerIndex, text: checked.text, fromNickname: room.nicknames[ws.playerIndex] || '' };
         }
         if (!chatRateAllowed(ws.chatTimes)) throw new Error('訊息太頻繁，請稍等一下');
         // 轉發給同房對手與觀戰者（不回送自己，client 本地顯示）；不保存，重連不重播。
