@@ -9,8 +9,8 @@ import { stuckContext, attackPhaseGuide, costPreview, isStuck }
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const read = (f) => readFileSync(join(__dirname, '../..', f), 'utf-8');
 let n = 0; const ok = (name) => { n++; console.log('ok -', name); };
-assert.equal(APP_VERSION, 'v61-improvements59'); ok('版本號 v61-improvements59');
-assert.match(read('client/sw.js'), /bs-shell-v61/); ok('SW v48');
+assert.equal(APP_VERSION, 'v62-improvements60'); ok('版本號 v62-improvements60');
+assert.match(read('client/sw.js'), /bs-shell-v62/); ok('SW v48');
 
 // 1 線上卡住文案：逃生門含重連、排位提醒；本機維持原逃生門
 {
@@ -62,7 +62,7 @@ assert.match(read('client/sw.js'), /bs-shell-v61/); ok('SW v48');
 {
   const play = read('client/js/playUI.js');
   assert.ok(play.includes("addEventListener('pointerdown'") && play.includes('450'), '長按 450ms');
-  assert.ok(play.includes('if (longPressed) { longPressed = false; return; }'), '長按抑制 click');
+  assert.ok(play.includes('if (session?.longPressed) { session.longPressed = false; return; }'), '長按抑制 click（批次60 session）');
   assert.ok(play.includes("cardArtHtml(card, { small: true, eager: true, priority: 'high' })"), '手牌卡圖 eager+high');
   ok('長按看效果與卡圖效能');
 }

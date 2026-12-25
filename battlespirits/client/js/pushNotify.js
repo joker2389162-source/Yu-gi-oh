@@ -16,6 +16,7 @@ import {
   loadNotifySettings, saveNotifySettings, isNotifyTime, requestNotifyPermission,
 } from './dailyNotify.js';
 import { dateKeyOf, loadDailyRecords } from './dailyChallenge.js';
+import { pushReminderGuide } from './batch60Ux.js'; // 批次60 推播引導
 
 export const PUSH_KEY = 'bs_push_v1';
 
@@ -231,6 +232,11 @@ export function initPushPanel(root, { serverUrl } = {}) {
     root.innerHTML = `
       <div class="push-panel">
         <div class="tournament-head">🔔 每日挑戰推播提醒</div>
+        <p class="daily-desc batch60-guide">${pushReminderGuide({
+          support, permission: typeof Notification !== 'undefined' ? Notification.permission : 'default',
+          pushEnabled: settings.enabled, localEnabled: notify.enabled, time: notify.time,
+          todayDone: !!loadDailyRecords()?.[dateKeyOf(new Date())],
+        })}</p>
         <p class="daily-desc">伺服器推播：網站關閉也能收到（需授權通知；iOS 請先加入主畫面）。
         免費伺服器休眠時不推播、醒來當天補推；今日挑戰完成後開過網站，伺服器今天就不會再推。</p>
         <div class="daily-row">

@@ -8,7 +8,7 @@ export const PANEL_GEOMETRY = {
   // 召喚確認 hand-sheet：橫向左偏寬 min(420px,40vw)、直式置中 min(420px,92vw)，高上限橫向 58dvh/直式 40dvh（批次59 稽核修復）
   handSheet: { landscapeW: (w) => Math.min(420, w * 0.4), portraitW: (w) => Math.min(420, w * 0.92), maxH: (h, p) => h * (p ? 0.40 : 0.58) },
   // Flash/攔截對話框：寬 min(520px,62vw)，堆疊高上限 34dvh（直式 30dvh）
-  flashDialog: { landscapeW: (w) => Math.min(520, w * 0.62), portraitW: (w) => Math.min(520, w * 0.92), maxH: (h, p) => h * (p ? 0.3 : 0.34) },
+  flashDialog: { landscapeW: (w) => Math.min(520, w * 0.62), portraitW: (w) => Math.min(520, w * 0.86), maxH: (h, p) => h * (p ? 0.22 : 0.34) }, // 批次60 直式 86vw/22dvh
   // 核心展開列：寬 min(248px,72vw)，高約 96px（兩列按鈕）
   coreControls: { landscapeW: (w) => Math.min(248, w * 0.72), portraitW: (w) => Math.min(248, w * 0.72), maxH: () => 96 },
   // 結算面板：寬 min(520px,92vw)，高上限 72dvh（直式 62dvh）

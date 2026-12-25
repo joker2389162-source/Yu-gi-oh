@@ -47,6 +47,7 @@ import { loadFriends } from './friends.js'; // 批次21：本機排行榜好友�
 import { statsGuide } from './batch57Ux.js'; // 批次57 戰績總覽引導
 import { achievementGuideArgs } from './batch58Ux.js'; // 批次58 成就接線補完
 import { weeklyPassGuide, seasonGuide } from './batch59Ux.js'; // 批次59 每週/賽季引導
+import { leaderboardGuide } from './batch60Ux.js'; // 批次60 排行榜引導
 import { weekDaysLeft } from './weeklyPass.js';
 import {
   buildLocalLeaderboard, // 批次21：本機排行榜排序
@@ -354,6 +355,7 @@ export function initStatsTab({ db = null } = {}) {
       </tr>`).join('');
     return `<div class="leaderboard-stats">
       <h4>🏆 本機排行榜（你與好友・依段位分排序）</h4>
+      <p class="hint-small batch60-guide">${escHtml(leaderboardGuide({ localRows: board.rows, globalRows: globalBoard?.rows ?? null, selfRank: globalBoard?.selfRank ?? null, submitted: !!globalBoard }))}</p>
       <p class="hint-small">這是本機榜、不是伺服器全域榜：只用這台裝置的資料。你的段位與勝場是排位成績；好友勝場/勝率只計「與你的對戰紀錄」，好友段位是最近一次對戰時記錄到的分數（沒記錄到顯示未知、排在已知段位之後）。</p>
       ${board.friendCount === 0
         ? '<p class="hint-small">還沒有好友——點上方「👥 好友」用好友碼加朋友，打過對戰後這裡就會出現你們的段位排名。</p>'

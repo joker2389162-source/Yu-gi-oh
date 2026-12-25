@@ -2412,3 +2412,13 @@ body.in-battle .home-quick { display: none; }
 .batch59-guide { overflow-wrap: anywhere; }
 /* 批次59 面板遮擋稽核修復：直式召喚面板限高 40dvh（原 58dvh 估遮戰場約79%） */
 .battlefield--portrait .hand-sheet { max-height: 40dvh; overflow-y: auto; }
+
+/* 批次60：直式 Flash/攔截面板遮擋降低（86vw/22dvh/半透明可捲，對手卡緣露出） */
+.battlefield--portrait .bf-topstack { max-height: 22dvh; }
+.battlefield--portrait .flash-box, .battlefield--portrait .combat-box {
+  max-width: min(520px, 86vw); margin-inline: auto;
+  background: rgba(20,16,8,.78); padding: 6px 8px; font-size: 12.5px;
+  max-height: 22dvh; overflow-y: auto;
+}
+.battlefield--portrait .flash-box button, .battlefield--portrait .combat-box button { min-height: 44px; }
+.batch60-guide { overflow-wrap: anywhere; }

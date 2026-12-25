@@ -39,6 +39,7 @@ import { flashSkipCancelState, kourinDetailLines, dailyEventGuide, friendRoomGui
 import { tournamentGuide, spectateGuide } from './batch57Ux.js'; // 批次57 錦標賽/觀戰引導
 import { lobbyLiveGuide, filterRulesAudit, rulesSearchSummary } from './batch58Ux.js'; // 批次58 大廳即時/規則搜尋
 import { classifyHandGesture, dragTransform } from './batch59Ux.js'; // 批次59 手牌拖曳
+import { createHandDragSession, updateHandDragSession, dragRestoreState, shouldSuppressHandClick } from './batch60Ux.js'; // 批次60 拖曳換節點跟手保留
 import { openingModeFor, pendingStates, progressSignature, isStuck, renderSafely, stuckContext, attackPhaseGuide, costPreview } from './softLock.js'; // 批次45 防卡死＋46 線上/攻擊導引/費用預覽
 import { loadRank, applyRankResult, rankTierFor, rankResultText, RANK_WIN_POINTS, RANK_LOSS_POINTS } from '../../shared/engine/rank.js';
 import { preloadDeckArt, preloadStateArt } from './cardArtPreload.js';
@@ -247,6 +248,7 @@ export function initPlayTab({ db, deckStore, startersData }) {
   let coreFeedback = null;
   let flashAutoSig = null;
   let flashSkipRestKey = null; // 批次55 本次攻擊都不用 Flash
+  let handDragSession = null; // 批次60 拖曳 session 跨 render 保存（換節點跟手保留）
   function setCoreFeedback(action, player, uid, { targetUid = null, delta = 0 } = {}) {
     try {
       const inst = (player?.field || []).find((c) => c.uid === uid);
@@ -1983,6 +1985,17 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
         match = null; document.body.classList.remove('in-battle'); renderSetup();
       });
     });
+    // 批次60：render 換節點後把拖曳跟手位移套回同 idx 新節點，
+    // 按住拖超過 render 延後上限（900ms）卡片不再跳回原位。
+    if (res.ok && handDragSession?.dragging) {
+      const handIds = [...root.querySelectorAll('.bf-fan .hand-card[data-card-id]')]
+        .map((el) => el.dataset.cardId);
+      const restore = dragRestoreState(handDragSession, handIds);
+      if (restore) {
+        const el = root.querySelector(`.bf-fan .hand-card[data-idx="${restore.idx}"]`);
+        if (el) { el.classList.add(restore.className); el.style.transform = restore.transform; }
+      }
+    }
     if (res.ok && match?.kind === 'local') {
       const sig = progressSignature(match.game);
       if (sig !== match.progressSig) {
@@ -4402,9 +4415,11 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
     root.querySelector('#rules-quick-btn')?.addEventListener('click', () => { menuOpen = false; openRulesQuickRef(); });
     root.querySelector('#hand-sheet-close')?.addEventListener('click', () => { selectedHand = null; renderBoard(); });
     root.querySelectorAll('.bf-fan .hand-card[data-card-id]').forEach((el) => {
-      // 批次46：長按（450ms）直接放大看效果，不必先點開面板再按看效果；
-      // 長按觸發後抑制接下來的 click，避免同時開操作面板。
-      let pressTimer = null; let longPressed = false; let suppressClick = false; let downAt = 0;
+      // 批次46：長按（450ms）直接放大看效果；批次60：拖曳狀態改存外層
+      // handDragSession，render 換節點後新節點 handler 接續同一 session，
+      // 跟手位移由 renderBoard 套回，拖曳不再中斷、click 抑制跨節點有效。
+      let pressTimer = null;
+      const cancelPress = () => { if (pressTimer) clearTimeout(pressTimer); pressTimer = null; };
       const selectThisHand = () => {
         const idx = Number(el.dataset.idx);
         selectedHand = selectedHand && selectedHand.index === idx
@@ -4413,45 +4428,64 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
         cb.onSelectHand?.();
         renderBoard({ force: true });
       };
-      let downX = 0; let downY = 0; let dragging = false;
+      const mySession = () => (handDragSession
+        && handDragSession.idx === Number(el.dataset.idx)
+        && handDragSession.cardId === el.dataset.cardId ? handDragSession : null);
       el.addEventListener('pointerdown', (e) => {
         el.classList.add('hand-card--pressed'); // 批次52 首次點擊即時回饋
-        longPressed = false; suppressClick = false; downAt = Date.now();
-        downX = e.clientX || 0; downY = e.clientY || 0; dragging = false;
-        pressTimer = setTimeout(() => { longPressed = true; openCardZoom(safeCard(db,el.dataset.cardId)); }, 450);
+        handDragSession = createHandDragSession({
+          idx: el.dataset.idx, cardId: el.dataset.cardId,
+          x: e.clientX || 0, y: e.clientY || 0,
+        });
+        const session = handDragSession;
+        pressTimer = setTimeout(() => {
+          if (handDragSession === session && !session.dragging) {
+            session.longPressed = true;
+            openCardZoom(safeCard(db, el.dataset.cardId));
+          }
+        }, 450);
       });
-      // 批次59 手牌拖曳：跟手位移，往上拖放開＝出牌意圖開面板，橫拖不選取。
+      // 批次59 手牌拖曳跟手；批次60 session 跨 render，換節點後繼續跟手。
       el.addEventListener('pointermove', (e) => {
-        if (!downAt || longPressed) return;
-        const dx = (e.clientX || 0) - downX; const dy = (e.clientY || 0) - downY;
-        if (Math.abs(dx) > 8 || Math.abs(dy) > 8) {
-          dragging = true; cancelPress();
+        const session = mySession();
+        if (!session || session.longPressed) return;
+        updateHandDragSession(session, { x: e.clientX || 0, y: e.clientY || 0 });
+        if (session.dragging) {
+          cancelPress();
           el.classList.add('hand-card--dragging');
-          el.style.transform = dragTransform(dx, dy);
+          el.style.transform = dragTransform(session.dx, session.dy);
         }
       });
-      const cancelPress = () => { if (pressTimer) clearTimeout(pressTimer); pressTimer = null; };
-      // 批次58：短按在 pointerup 直接選取（render 換節點時 click 可能遺失，
-      // 偶發點手牌無反應）；後續 click 抑制避免重複切換。鍵盤 click 不受影響。
+      // 批次58：短按在 pointerup 直接選取；後續 click 以 session 時間窗抑制。
       el.addEventListener('pointerup', (e) => {
         cancelPress();
+        const session = mySession();
         el.classList.remove('hand-card--dragging'); el.style.transform = '';
-        if (!longPressed && downAt) {
+        if (session && !session.longPressed) {
+          updateHandDragSession(session, { x: e.clientX || 0, y: e.clientY || 0 });
           const gesture = classifyHandGesture({
-            dx: (e.clientX || 0) - downX, dy: (e.clientY || 0) - downY,
-            durationMs: Date.now() - downAt,
+            dx: session.dx, dy: session.dy,
+            durationMs: Date.now() - session.downAt,
           });
-          if (gesture === 'tap' || gesture === 'drag-up') { suppressClick = true; selectThisHand(); }
-          else if (dragging) { suppressClick = true; }
+          if (gesture === 'tap' || gesture === 'drag-up') {
+            session.suppressClickUntil = Date.now() + 600;
+            selectThisHand();
+          } else if (session.dragging) {
+            session.suppressClickUntil = Date.now() + 600;
+          }
+          session.dragging = false;
         }
-        dragging = false; downAt = 0;
       });
       el.addEventListener('pointerleave', cancelPress);
-      el.addEventListener('pointercancel', cancelPress);
-      el.addEventListener('contextmenu', (e) => { if (longPressed) e.preventDefault(); });
+      el.addEventListener('pointercancel', () => {
+        cancelPress();
+        if (mySession()) { handDragSession.dragging = false; handDragSession = null; }
+      });
+      el.addEventListener('contextmenu', (e) => { if (mySession()?.longPressed) e.preventDefault(); });
       el.addEventListener('click', () => {
-        if (longPressed) { longPressed = false; return; }
-        if (suppressClick) { suppressClick = false; return; }
+        const session = mySession();
+        if (session?.longPressed) { session.longPressed = false; return; }
+        if (shouldSuppressHandClick(session)) return;
         selectThisHand();
       });
     });
