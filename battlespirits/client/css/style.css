@@ -2556,3 +2556,55 @@ body.in-battle .home-quick { display: none; }
 .bf-next--opening-hidden { display: none !important; }
 .bf-zone--opening { opacity: .55; }
 .bf-log-guide { padding: 4px 10px; overflow-wrap: anywhere; }
+
+/* 批次70：場上標籤碰撞整理（左上標籤堆疊逐列、徽章列互斥排序） */
+.battlefield .fc-tags { position: absolute; top: 2px; left: 2px; z-index: 3; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; max-width: calc(100% - 4px); }
+.battlefield .fc-tags .tag { position: static; font-size: 10px; line-height: 1.3; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.battlefield .fc-badges { flex-wrap: wrap; height: auto; min-height: 16px; row-gap: 1px; }
+.battlefield .fc-badge { flex: 0 0 auto; white-space: nowrap; }
+.battlefield .fc-badge--exhausted { background: #4a3a2a; color: #ffcf99; border-radius: 4px; padding: 0 4px; }
+.battlefield .fc-badge--standby { background: #8a6d1f; color: #fff; border-radius: 4px; padding: 0 4px; }
+/* 批次70：直式付掉核心摺疊晶片（明細列隱藏時仍看得到付掉數） */
+.bf-core-trash-fold { display: none; }
+@media (orientation: portrait) {
+  .battlefield--portrait .bf-core-trash-fold { display: inline-flex; align-items: center; font-size: 10px; font-weight: 700; background: rgba(255,255,255,.14); border-radius: 999px; padding: 1px 6px; white-space: nowrap; }
+  /* 批次70：直式無對話框時場地放大（提示區空白還給場地） */
+  .battlefield--portrait.bf-no-dialog .bf-field { top: 132px; }
+  .battlefield--portrait.bf-no-dialog .field-card { width: clamp(58px, 19vw, 92px); }
+  .battlefield--portrait.bf-has-dialog .bf-field { top: 218px; }
+}
+
+/* 批次70 P0 直式資訊條數字不截斷（真機 v70：可用核心數字被切、
+   牌庫35被切、棄牌右緣白條）。根因：四角各佔半寬、格等分，
+   內容寬>格寬被 overflow hidden 切。改上下排格寬依內容分配、
+   直式短標籤（核心/棄牌）、牌庫圖示隱藏、看內容鈕改覆蓋層。 */
+.bf-label--short { display: none; }
+@media (orientation: portrait) {
+  .battlefield--portrait .bf-label--full { display: none; }
+  .battlefield--portrait .bf-label--short { display: inline; }
+  .battlefield--portrait .bf-corner--tl { width: calc(54% - 8px); }
+  .battlefield--portrait .bf-corner--tr { width: calc(44% - 8px); }
+  .battlefield--portrait .bf-corner--bl { width: calc(50.3% - 8px); }
+  .battlefield--portrait .bf-corner--br { width: calc(47.6% - 8px); }
+  .battlefield--portrait .bf-zone { padding: 2px 4px; gap: 3px; }
+  .battlefield--portrait .bf-deck { flex: 1.25 1 0; }
+  .battlefield--portrait .bf-trash { flex: 1.4 1 0; position: relative; }
+  .battlefield--portrait .bf-opphand { flex: 0.9 1 0; }
+  .battlefield--portrait .bf-reserve { flex: 1.7 1 0; }
+  .battlefield--portrait .bf-life { flex: 0.95 1 0; }
+  .battlefield--portrait .bf-corner--bl .bf-reserve { flex: 1.85 1 0; }
+  .battlefield--portrait .bf-corner--bl .bf-life { flex: 1 1 0; }
+  .battlefield--portrait .bf-log-btn { flex: 0 0 50px; }
+  .battlefield--portrait .bf-zone strong { font-size: 13px; letter-spacing: -0.5px; }
+  .battlefield--portrait .bf-core-crystal { width: 20px; height: 19px; flex: 0 0 auto; }
+  .battlefield--portrait .bf-core-crystal strong { font-size: 12px; }
+  .battlefield--portrait .bf-soul-core { width: 16px; height: 16px; flex: 0 0 auto; }
+  .battlefield--portrait .bf-reserve-row { gap: 3px; flex: 0 0 auto; }
+  /* 看內容：透明覆蓋整格（點棄牌區看內容），不再佔寬擠出白條 */
+  .battlefield--portrait .bf-trash .trash-view-btn {
+    position: absolute; inset: 0; width: 100%; height: 100%;
+    min-height: 0; padding: 0; background: transparent; border: none;
+    color: transparent; font-size: 0;
+  }
+  .battlefield--portrait .bf-core-trash-fold { font-size: 9px; padding: 1px 4px; }
+}

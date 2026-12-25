@@ -48,6 +48,7 @@ import { tutorialMissionGuide } from './batch66Ux.js'; // 批次66 教學任務�
 import { createRoomChatDedup, storyProgressGuide, dailyStreakGuide } from './batch67Ux.js'; // 批次67 房間聊天去重/故事每日引導
 import { storySideNextLabel, rpsTieText, toastVisible } from './batch68Ux.js'; // 批次68 外傳下一關/平手回饋/toast 過期
 import { coreExpandKey, openingBoardFlags, openingZoneValue, decisionButtonLabel, turnCountGuide } from './batch69Ux.js'; // 批次69 實測摩擦修復
+import { fieldBadgePlan, fieldTagPlan, coreTrashFold, hasBattleDialog, portraitFieldLayout } from './batch70Ux.js'; // 批次70 標籤碰撞/付掉摺疊/直式場地放大
 import { openingModeFor, pendingStates, progressSignature, isStuck, renderSafely, stuckContext, attackPhaseGuide, costPreview } from './softLock.js'; // 批次45 防卡死＋46 線上/攻擊導引/費用預覽
 import { loadRank, applyRankResult, rankTierFor, rankResultText, RANK_WIN_POINTS, RANK_LOSS_POINTS } from '../../shared/engine/rank.js';
 import { preloadDeckArt, preloadStateArt } from './cardArtPreload.js';
@@ -3961,7 +3962,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
         ${cardArtHtml(card, { small: true, eager: true })}
         <div class="fc-name">${escHtml(card.nameZh || card.name)}</div>
         ${colorBadgesHtml(card.colors)}
-        <div class="fc-badges"><span class="fc-bp">${fieldBadgeText(card, c).main}</span><span class="fc-cores" title="身上的核心">${fieldBadgeText(card, c).cores}</span>${c.standby ? '<span class="fc-standby" title="待機狀態：誘發效果結算完才離場">待機</span>' : ''}${c.soulCore ? '<span class="fc-soul-core" title="魂核心在這張卡上">🔴魂核心</span>' : ''}${/\[Lv2\]《真界放》/.test(safeCard(db,c.cardId).text || '') && (c.soulCore || (c.cores || []).length >= (safeCard(db,c.cardId).bpLevels?.find((l) => l.lv === 2)?.cores || 99)) ? '<span class="fc-shin-kaihou" title="真界放狀態（Lv2）">真界放</span>' : ''}</div>
+        <div class="fc-badges">${fieldBadgePlan({ ...fieldBadgeText(card, c), exhausted: !!c.exhausted, standby: !!c.standby, soulCore: !!c.soulCore, shinKaihou: /\[Lv2\]《真界放》/.test(card.text || '') && (c.soulCore || (c.cores || []).length >= (card.bpLevels?.find((l) => l.lv === 2)?.cores || 99)) }).map((b) => `<span class="fc-badge fc-badge--${b.kind}${b.kind === 'soul' ? ' fc-soul-core' : b.kind === 'shin' ? ' fc-shin-kaihou' : b.kind === 'standby' ? ' fc-standby' : b.kind === 'bp' ? ' fc-bp' : b.kind === 'cores' ? ' fc-cores' : ''}" title="${escHtml(b.title)}">${escHtml(b.text)}</span>`).join('')}</div>
         ${owner === 'me' && ctx.canMoveCore && !sel ? (() => {
           const cores = (c.cores || []).length;
           const minus = coreMovePreview(card, cores, -1, { soulCore: !!c.soulCore });
@@ -3984,12 +3985,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
             ${c.soulCore ? `<button type="button" class="soul-detach-btn" data-uid="${c.uid}" title="只把魂核心移回儲備（核心數量-1）">🔴−</button>` : ''}
           </div>`;
         })() : ''}
-        ${c.exhausted ? '<span class="tag tag--exhausted">疲勞（橫置）</span>' : ''}
-        ${c.awakened ? '<span class="tag tag--awaken">已轉醒</span>' : ''}
-        ${c.kourinStack && c.kourinStack.length > 1 ? '<span class="tag tag--kourin">已煌臨</span>' : ''}
-        ${(c.bravedWith || []).map((b) => b.standby
-          ? `<span class="tag tag--brave-standby" title="Brave 待機狀態：加成已停止，誘發結算完進棄牌區">待機Brave：${escHtml((safeCard(db,b.cardId).nameZh || safeCard(db,b.cardId).name))}（加成停止）</span>`
-          : `<span class="tag tag--brave">合體：${escHtml((safeCard(db,b.cardId).nameZh || safeCard(db,b.cardId).name))}</span>`).join('')}
+        ${(() => { const tags = fieldTagPlan(c, (c.bravedWith || []).map((b) => ({ name: safeCard(db,b.cardId).nameZh || safeCard(db,b.cardId).name, standby: !!b.standby }))); return tags.length ? `<div class="fc-tags">${tags.map((t) => `<span class="tag tag--${t.kind}" data-slot="${t.slot}" title="${escHtml(t.title)}">${escHtml(t.text)}</span>`).join('')}</div>` : ''; })()}
         ${canAttack ? '<div class="fc-action">⚔️ 點我攻擊</div>' : ''}
         ${canBlock ? '<div class="fc-action">🛡️ 點我攔截</div>' : ''}
         ${owner === 'me' && ctx.isMyTurnMain && card.type === 'brave' ? `<button class="combine-btn" data-uid="${c.uid}">合體</button>` : ''}
@@ -4011,13 +4007,13 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
       const soulLabel = soulCoreStatusLabel(p.soulCoreLocation || (p.soulCoreInReserve === false ? 'field' : 'reserve'), holderName);
       return `
       <div class="bf-zone bf-reserve${openingFlags.preSetup ? ' bf-zone--opening' : ''}" title="可用核心 Reserve：出牌從這裡付；主要步驟可自由搬核心升降 Lv">
-        <span class="bf-label">可用核心</span>
+        <span class="bf-label bf-label--full">可用核心</span><span class="bf-label bf-label--short" aria-hidden="true">核心</span>
         <span class="bf-reserve-row">
           <span class="bf-core-crystal"><strong>${openingZoneValue(p.reserve, openingFlags)}</strong></span>
           <span class="bf-soul-core${p.soulCoreLocation === 'reserve' ? '' : ' bf-soul-core--used'}" title="${escHtml(soulLabel)}"></span>
         </span>
         <span class="bf-sub bf-soul-label">🔴 ${escHtml(soulLabel)}</span>
-        <span class="bf-sub">${p.soulCoreLocation === 'reserve' ? `一般 ${Math.max(0, p.reserve - 1)}＋魂1` : `一般 ${p.reserve}`}・爆發 ${p.burstZoneCount}・付掉 ${p.coreTrash}</span>
+        <span class="bf-sub">${p.soulCoreLocation === 'reserve' ? `一般 ${Math.max(0, p.reserve - 1)}＋魂1` : `一般 ${p.reserve}`}・爆發 ${p.burstZoneCount}${coreTrashFold(p, isPortraitViewport(viewportSize())).reserveSuffix}</span>
         <span class="bf-sub">${openingFlags.zoneNote || `計數 ${p.counter || 0}・除外 ${(p.exileZone || []).length}`}</span>
       </div>`;
     };
@@ -4028,7 +4024,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
       </div>`;
     const deckTrashHtml = (p, owner) => `
       <div class="bf-zone bf-deck" title="牌庫"><span class="bf-label">牌庫</span><strong>🂠 ${p.deckCount}</strong></div>
-      <div class="bf-zone bf-trash" title="棄牌區（付掉核心 ◆ 數）"><span class="bf-label">棄牌區</span><strong>${p.cardTrash?.length ?? 0}</strong><span class="bf-sub">◆付掉 ${p.coreTrash}</span><button type="button" class="trash-view-btn" data-owner="${owner}">看內容</button></div>
+      <div class="bf-zone bf-trash" title="棄牌區（付掉核心 ◆ 數）"><span class="bf-label bf-label--full">棄牌區</span><span class="bf-label bf-label--short" aria-hidden="true">棄牌</span><strong>${p.cardTrash?.length ?? 0}</strong>${coreTrashFold(p, isPortraitViewport(viewportSize())).folded ? `<span class="bf-core-trash-fold" title="付掉的核心數（摺疊顯示）">${coreTrashFold(p, true).chipText}</span>` : `<span class="bf-sub">${coreTrashFold(p, false).trashSub}</span>`}<button type="button" class="trash-view-btn" data-owner="${owner}">看內容</button></div>
       <div class="bf-zone bf-opphand" title="${owner === 'opp' ? '對手手牌' : '你的手牌'}"><span class="bf-label">手牌</span><strong>${p.handCount ?? p.hand.length}</strong></div>`;
 
     // 觀戰者的 pendingBurstHint 已遮蔽（只有 ownerIdx/count），不顯示發動面板。
@@ -4184,7 +4180,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
     ).join('');
 
     return `
-      <div class="battlefield${isPortrait ? ' battlefield--portrait' : ''}" data-orientation="${isPortrait ? 'portrait' : 'landscape'}">
+      <div class="battlefield${isPortrait ? ' battlefield--portrait' : ''} ${portraitFieldLayout({ isPortrait, hasDialog: hasBattleDialog(state, { sel, tutorialHint: ctx.tutorialHint && !ctx.mission, effectLog: state.recentLog?.some((l) => l.type === 'effect'), burstPanel: showBurstPanel }) }).className}" data-orientation="${isPortrait ? 'portrait' : 'landscape'}">
         ${ctx.connBanner ? `<div class="conn-banner conn-banner--${ctx.connBanner.kind}" role="status" aria-live="polite">${escHtml(ctx.connBanner.text)}</div>` : ''}
         ${(() => { const hint = recoveryHint({ online: typeof navigator === 'undefined' ? true : navigator.onLine, connStatus: ctx.connStatus, inBattle: true, mode: ctx.mode, hasOnlineSession: !!localStorage.getItem('bs_online_session') }); return hint && (ctx.connStatus === 'failed' || (typeof navigator !== 'undefined' && !navigator.onLine)) ? `<div class="recovery-hint recovery-hint--${hint.kind}" role="alert">${escHtml(hint.text)}</div>` : ''; })()}
         <div class="sr-only" role="status" aria-live="polite" aria-atomic="true">${escHtml(boardAriaSummary(state, { viewer: ctx.viewer, prompt, stepLabel: STEP_PLAIN_LABELS[state.step] || STEP_LABELS[state.step] || '' }))}</div>

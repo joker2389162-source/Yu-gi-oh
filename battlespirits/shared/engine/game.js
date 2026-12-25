@@ -765,7 +765,7 @@ export class Game {
       if (victim) {
         p.coreTrash += victim.cores.length;
         victim.cores = [];
-        this.log.push({ type: 'combat-pay', player: ownerIdx, mode, payKind: due.payKind, target: victim.cardId });
+        this.log.push({ type: 'combat-pay', player: ownerIdx, mode, payKind: due.payKind, target: victim.cardId, targetPlayer: ownerIdx });
         this._vanishIfBelowMinLevel(ownerIdx, victim.uid);
       }
       return;
@@ -1777,7 +1777,7 @@ export class Game {
       { target: target.soulCore ? null : target, soul: !!opts.soul });
     for (let i = 0; i < amount; i++) target.cores.push(1);
     this._exhaustOnCoreMove(playerIdx, target);
-    this.log.push({ type: 'attach-core', player: playerIdx, target: targetUid, targetCardId: target.cardId, amount, soul: !!usesSoul }); // 批次50 targetCardId 供 Log 顯示卡名
+    this.log.push({ type: 'attach-core', player: playerIdx, target: targetUid, targetCardId: target.cardId, targetPlayer: playerIdx, amount, soul: !!usesSoul }); // 批次50 targetCardId 供 Log 顯示卡名
   }
 
   // ---- 把場上卡片身上的能量移回儲備區（官方規則校正：能量數量是可增可減的
@@ -1834,7 +1834,7 @@ export class Game {
     }
     this._exhaustOnCoreMove(playerIdx, source);
     this._exhaustOnCoreMove(playerIdx, target);
-    this.log.push({ type: 'move-core', player: playerIdx, source: sourceUid, sourceCardId: source.cardId, target: targetUid, targetCardId: target.cardId, amount, soul: movesSoul });
+    this.log.push({ type: 'move-core', player: playerIdx, source: sourceUid, sourceCardId: source.cardId, target: targetUid, targetCardId: target.cardId, targetPlayer: playerIdx, amount, soul: movesSoul });
     this._vanishIfBelowMinLevel(playerIdx, sourceUid);
   }
 
@@ -1869,7 +1869,7 @@ export class Game {
     if (holder) holder.soulCore = false;
     target.soulCore = true;
     this._setSoulCoreLocation(p, target.uid);
-    this.log.push({ type: 'swap-soul-core', player: playerIdx, source: holder?.uid || null, sourceCardId: holder?.cardId || null, target: targetUid, targetCardId: target.cardId });
+    this.log.push({ type: 'swap-soul-core', player: playerIdx, source: holder?.uid || null, sourceCardId: holder?.cardId || null, target: targetUid, targetCardId: target.cardId, targetPlayer: playerIdx });
   }
 
   // 官方真實機制「BP/コア」：卡片印刷面上直接記載多階段的「貼滿N個核心時BP
@@ -7210,6 +7210,26 @@ export class Game {
     return card?.nameZh || card?.name || cardId;
   }
 
+  // 批次70：log 目標卡方別。target 可能是 cardId 或場上 uid；
+  // 只有一方場上有該卡時回該方，雙方同名卡時用 hint（candidate
+  // ownerIdx／action.side 推得）消歧，仍不明回 undefined 不誤標。
+  _logTargetPlayer(target, hintIdx = null) {
+    if (hintIdx === 0 || hintIdx === 1) return hintIdx;
+    if (!target || typeof target !== 'string') return undefined;
+    const hits = this.players
+      .map((pl, i) => (pl.field.some((c) => c.cardId === target || c.uid === target) ? i : -1))
+      .filter((i) => i !== -1);
+    return hits.length === 1 ? hits[0] : undefined;
+  }
+
+  // 批次70：effect log 統一入口——extra.target 存在時自動補
+  // targetPlayer（hint 優先），logLine 才能標「對手・卡名」。
+  _pushEffectLog(base, extra = {}, hintIdx = null) {
+    const target = extra.target ?? extra.targetCardId;
+    const tp = extra.targetPlayer ?? this._logTargetPlayer(target, hintIdx);
+    this.log.push({ ...base, ...extra, ...(tp === 0 || tp === 1 ? { targetPlayer: tp } : {}) });
+  }
+
   _actionLabel(action) {
     const labels = {
       destroy: '破壞', exhaust: '疲勞', refresh: '回復', bounce: '回手牌',
@@ -7635,7 +7655,7 @@ export class Game {
     this._lastOpenedCard[playerIdx] = { cardId: candidate.cardId, turn: this.turnCounter };
     this.log.push({
       type: 'effect', player: playerIdx, cardId: sourceInst?.cardId,
-      trigger: clause.trigger, action: 'search', target: candidate.cardId,
+      trigger: clause.trigger, action: 'search', target: candidate.cardId, targetPlayer: playerIdx,
       destination: dest,
     });
     return true;
@@ -7745,10 +7765,10 @@ export class Game {
   _resolveSearch(playerIdx, sourceInst, clause, action) {
     const p = this._p(playerIdx);
     const plan = this._searchPlan(clause, action);
-    const logEffect = (extra = {}) => this.log.push({
+    const logEffect = (extra = {}) => this._pushEffectLog({
       type: 'effect', player: playerIdx, cardId: sourceInst?.cardId,
-      trigger: clause.trigger, action: 'search', ...extra,
-    });
+      trigger: clause.trigger, action: 'search',
+    }, extra, playerIdx); // 批次70 search 目標是自己牌庫卡
     // 批次16/30：手札增益封鎖只擋入手去向，召喚/配置/破棄去向照常。
     const destOptions = plan.destinations || [plan.destination];
     if (destOptions.every((d) => d === 'hand') && this._handGainLocked(playerIdx)) {
@@ -7923,10 +7943,10 @@ export class Game {
       const { plan } = ctx;
       if (pending.phase === 'destination') {
         ctx.destination = candidate.destination;
-        const logEffect = (extra = {}) => this.log.push({
+        const logEffect = (extra = {}) => this._pushEffectLog({
           type: 'effect', player: playerIdx, cardId: pending.sourceCardId,
-          trigger: pending.clause.trigger, action: 'search', ...extra,
-        });
+          trigger: pending.clause.trigger, action: 'search',
+        }, extra, playerIdx); // 批次70 search 目標自己牌庫
         this._startSearchPick(playerIdx, pending.sourceInst, pending.clause,
           pending.action, ctx, logEffect, true);
         return this.pendingEffectChoice;
@@ -8069,7 +8089,7 @@ export class Game {
     this.log.push({
       type: 'effect', player: pending.sourcePlayerIdx,
       cardId: pending.sourceCardId, trigger: pending.clause.trigger,
-      action: 'discardOpponentHand', count: discarded.length,
+      action: 'discardOpponentHand', targetPlayer: oppIdx, count: discarded.length,
       kept: pending.discard?.kept || 0,
     });
     this.pendingEffectChoice = null;
@@ -8119,10 +8139,10 @@ export class Game {
     const p = this._p(playerIdx);
     const oppIdx = this.opponentIndex(playerIdx);
     const opp = this._p(oppIdx);
-    const logEffect = (extra = {}) => this.log.push({
+    const logEffect = (extra = {}) => this._pushEffectLog({
       type: 'effect', player: playerIdx, cardId: sourceInst?.cardId,
-      trigger: clause.trigger, action: action.type, ...extra,
-    });
+      trigger: clause.trigger, action: action.type,
+    }, extra, candidate.ownerIdx ?? null); // 批次70 candidate 方別消歧同名卡
     if (candidate.zone) {
       if (candidate.zone === 'soul') {
         const idx = p.soulStateZone.findIndex((c) => c.cardId === candidate.cardId);
@@ -8585,10 +8605,10 @@ export class Game {
     const p = this._p(playerIdx);
     const oppIdx = this.opponentIndex(playerIdx);
     const opp = this._p(oppIdx);
-    const logEffect = (extra = {}) => this.log.push({
+    const logEffect = (extra = {}) => this._pushEffectLog({
       type: 'effect', player: playerIdx, cardId: sourceInst?.cardId,
-      trigger: clause.trigger, action: action.type, ...extra,
-    });
+      trigger: clause.trigger, action: action.type,
+    }, extra, action.side === 'opponent' ? oppIdx : (action.side === 'own' || action.side === 'self' ? playerIdx : null)); // 批次70 side 消歧
 
     // 自身免費召喚（爆發條款已在 activateBurst 過濾，這裡處理其他來源）
     if (action.type === 'summonFree' && action.from === 'self') {
@@ -11874,7 +11894,7 @@ export class Game {
           victim.cores = [];
           if (tensho.to === 'トラッシュ') p.coreTrash += moved;
           else if (tensho.to === '指定場所') p.reserve += moved;
-          this.log.push({ type: 'tensho', player: playerIdx, cardId, target: victim.cardId, count: moved });
+          this.log.push({ type: 'tensho', player: playerIdx, cardId, target: victim.cardId, targetPlayer: playerIdx, count: moved });
           this._bumpEvent('tenshoTarget', playerIdx, 1, victim.cardId);
           this._fireEventClauses(playerIdx, /転召[^。]{0,30}対象になったとき|の対象になったとき/,
             { tenshoTarget: victim });

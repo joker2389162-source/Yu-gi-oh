@@ -13,7 +13,7 @@
 //   作為低調入口（使用者主動點才再顯示/觸發），不每次打擾。
 import { offlineGuide } from './batch61Ux.js'; // 批次61 離線/PWA 引導
 
-export const APP_VERSION = 'v71-improvements69';
+export const APP_VERSION = 'v72-improvements70';
 
 // 批次62：完整卡池即時狀態（app.js 載入後傳入）。null＝尚未得知，
 // 離線引導先以「還沒載完」文案顯示，不誤稱完整卡池可用；
