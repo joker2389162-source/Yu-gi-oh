@@ -39,13 +39,15 @@ export function createRoomChatDedup(limit = 200) {
 export function storyProgressGuide(_opts = {}) {
   const {
     cleared = 0, total = 0, sideCleared = 0, sideTotal = 0, nextLabel = '',
+    nextSideLabel = '',
   } = _opts || {};
   const c = num(cleared); const t = num(total);
   const sc = num(sideCleared); const st = num(sideTotal);
   const next = text(nextLabel, 30);
   if (t && c >= t) {
     if (st && sc >= st) return '📖 正傳與外傳都全通關了：可重打任一關刷更少回合的最佳通關紀錄。';
-    return `📖 正傳 ${t} 關已全通關：接著挑戰外傳（已通 ${sc}/${st || 5} 關），每關要達成特殊勝利條件才算通關。`;
+    const sideNext = text(nextSideLabel, 30);
+    return `📖 正傳 ${t} 關已全通關：接著挑戰外傳（已通 ${sc}/${st || 5} 關）${sideNext ? `，下一關是${sideNext}` : ''}，每關要達成特殊勝利條件才算通關。`;
   }
   if (!c) return '📖 故事從第 1 關開始依序解鎖：先選好出戰牌組，通關後自動開啟下一關。';
   return `📖 已通關 ${c}/${t || 30} 關${next ? `，下一關是${next}` : ''}：卡關時換一副牌組或看下方攻略提示再試。`;

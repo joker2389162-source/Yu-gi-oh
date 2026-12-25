@@ -2386,6 +2386,7 @@ body.in-battle .home-quick { display: none; }
 .flash-skip-cancel button { min-height: 44px; }
 .daily-event-guide, .friend-room-guide, .tournament-guide, .spectate-guide, .deck-share-guide, .stats-guide { overflow-wrap: anywhere; }
 .batch67-guide { overflow-wrap: anywhere; }
+.batch68-guide { overflow-wrap: anywhere; }
 
 
 /* 批次58：大廳即時/收藏引導/規則搜尋 */
@@ -2448,3 +2449,106 @@ body.in-battle .home-quick { display: none; }
 /* 批次65：音效/鍵盤引導不截斷（直式滿寬換行） */
 .sound-bgm-guide, .keyboard-guide, .font-color-guide, .anim-speed-guide, .mission-guide { overflow-wrap: anywhere; line-height: 1.5; }
 .mission-guide { margin: 6px 0 0; font-size: 13px; opacity: .92; }
+
+/* ---- 批次68 P0 直式版面重整（真機截圖：開局重抽全部擠在一起）----
+   根因：對手膠囊列與四角資訊重複且同佔頂部、提示堆疊與角落區重疊、
+   底部生命/儲備/牌庫框太高蓋手牌。直式改資訊密度：
+   對手/我方各一條 36px 緊湊資訊條（隱藏重複膠囊與次要明細）、
+   提示堆疊固定在資訊條下方、場地/手牌/資訊條分段互斥（幾何稽核
+   portraitLayoutAudit 以 390×844 驗證）。 */
+@media (orientation: portrait) {
+  .battlefield--portrait .bf-opp-summary { display: none; }
+  .battlefield--portrait .bf-corner {
+    width: calc(50% - 12px); flex-direction: row; flex-wrap: nowrap; gap: 4px;
+  }
+  .battlefield--portrait .bf-corner--tl { top: 6px; left: 8px; }
+  .battlefield--portrait .bf-corner--tr { top: 6px; right: 8px; }
+  .battlefield--portrait .bf-corner--bl {
+    top: auto; bottom: calc(6px + env(safe-area-inset-bottom)); left: 8px; z-index: 20;
+  }
+  .battlefield--portrait .bf-corner--br {
+    bottom: calc(6px + env(safe-area-inset-bottom)); right: 8px;
+  }
+  .battlefield--portrait .bf-zone {
+    flex: 1 1 0; min-width: 0; height: 36px; box-sizing: border-box;
+    display: flex; align-items: center; gap: 4px;
+    padding: 2px 5px; font-size: 11px; overflow: hidden; white-space: nowrap;
+  }
+  .battlefield--portrait .bf-zone strong { font-size: 14px; }
+  .battlefield--portrait .bf-label { display: inline; font-size: 10px; }
+  .battlefield--portrait .bf-sub, .battlefield--portrait .bf-crystals { display: none; }
+  .battlefield--portrait .bf-reserve-row { margin: 0; gap: 4px; }
+  .battlefield--portrait .bf-core-crystal { width: 24px; height: 22px; }
+  .battlefield--portrait .bf-core-crystal strong { font-size: 13px; }
+  .battlefield--portrait .bf-soul-core { width: 18px; height: 18px; }
+  .battlefield--portrait .bf-trash .trash-view-btn {
+    min-height: 32px; padding: 2px 6px; font-size: 11px;
+  }
+  .battlefield--portrait .bf-log-btn {
+    flex: 0 0 62px; min-height: 36px; height: 36px; font-size: 12px;
+  }
+  .battlefield--portrait .bf-topstack {
+    top: 46px; left: 50%; width: calc(100% - 16px); max-height: 168px;
+  }
+  .battlefield--portrait:has(.bf-mission) .bf-topstack { left: 50%; width: calc(100% - 16px); }
+  .battlefield--portrait .bf-dialogs { max-height: 118px; overflow-y: auto; }
+  .battlefield--portrait .bf-prompt { font-size: 13px; padding: 4px 10px; }
+  .battlefield--portrait .mulligan-box,
+  .battlefield--portrait .flash-box,
+  .battlefield--portrait .combat-box {
+    background: rgba(14,20,34,.94); border: 1px solid rgba(255,255,255,.3);
+    border-radius: 12px; padding: 8px 10px; font-size: 14px; text-align: center;
+  }
+  .battlefield--portrait .mulligan-box p { margin: 2px 0 8px; }
+  .battlefield--portrait .mulligan-box button { min-height: 44px; font-size: 15px; }
+  .battlefield--portrait .bf-field { left: 8px; right: 8px; top: 218px; bottom: 150px; }
+  .battlefield--portrait .bf-hand { bottom: calc(48px + env(safe-area-inset-bottom)); }
+  .battlefield--portrait .bf-fan .hand-card {
+    width: clamp(56px, 18vw, 88px);
+    transform: rotate(var(--fan-rot, 0deg)) translateY(calc(3% + var(--fan-y, 0px)));
+  }
+  .battlefield--portrait .bf-next {
+    right: 60px; bottom: calc(156px + env(safe-area-inset-bottom));
+    width: 104px; min-height: 48px;
+  }
+  .battlefield--portrait .bf-menu-btn {
+    right: max(8px, env(safe-area-inset-right));
+    bottom: calc(156px + env(safe-area-inset-bottom));
+  }
+  .battlefield--portrait .bf-menu {
+    right: max(8px, env(safe-area-inset-right));
+    bottom: calc(208px + env(safe-area-inset-bottom));
+    max-height: calc(100dvh - 260px);
+  }
+  .battlefield--portrait .hand-sheet { bottom: calc(156px + env(safe-area-inset-bottom)); }
+  .battlefield--portrait .bf-mission {
+    left: 8px; right: 124px; width: auto;
+    bottom: calc(156px + env(safe-area-inset-bottom)); max-height: 26dvh;
+  }
+}
+/* 批次68 橫式摩擦：Flash/攔截面板按鈕整排可見可捲、手牌下緣不裁切、
+   核心晶片白字配深底（原本白字在淺色按鈕底上看不見）。 */
+.battlefield .bf-dialogs { max-height: 42dvh; overflow-y: auto; }
+.battlefield .flash-box button, .battlefield .combat-box button {
+  display: block; width: 100%; min-height: 44px; margin-top: 6px;
+}
+.battlefield .bf-fan .hand-card {
+  transform: rotate(var(--fan-rot, 0deg)) translateY(calc(3% + var(--fan-y, 0px)));
+}
+.battlefield .bf-hand { padding-bottom: calc(8px + env(safe-area-inset-bottom)); }
+.battlefield .core-expand-btn { background: rgba(10,14,24,.88); color: #fff; }
+.battlefield .bf-topstack { max-height: 52dvh; }
+.battlefield .flash-box, .battlefield .combat-box {
+  background: rgba(14,20,34,.9); border-radius: 12px; padding: 8px 10px;
+}
+@media (orientation: portrait) {
+  .battlefield--portrait .bf-fan .hand-card--selected {
+    transform: rotate(0deg) translateY(-34%) scale(1.16);
+  }
+  .battlefield--portrait .bf-fan .hand-card:hover {
+    transform: rotate(0deg) translateY(-6%) scale(1.08);
+  }
+}
+.rps-tie { font-weight: 800; font-size: 16px; margin: 2px 0 6px; }
+/* 批次68：旋轉建議覆蓋層蓋過下一步/選單鈕（原本 z20 < 按鈕 z96，鈕浮在覆蓋層上） */
+.bf-rotate-overlay { z-index: 120; }

@@ -52,6 +52,7 @@ import { replayGuide } from './batch62Ux.js'; // 批次62 回放引導
 import { cloudSyncGuide, nicknameFriendGuide } from './batch64Ux.js'; // 批次64 同步/暱稱引導
 import { crossDeviceSyncGuide, deviceLabel } from './batch65Ux.js'; // 批次65 跨裝置同步提示
 import { achievementGuide, dailyStreakGuide } from './batch67Ux.js'; // 批次67 成就/每日連勝引導
+import { rankGuide } from './batch68Ux.js'; // 批次68 段位下一步引導
 import { weekDaysLeft } from './weeklyPass.js';
 import {
   buildLocalLeaderboard, // 批次21：本機排行榜排序
@@ -335,6 +336,7 @@ export function initStatsTab({ db = null } = {}) {
         <div class="rank-progress-bar" style="width:${Math.round(tier.progress * 100)}%"></div>
       </div>
       <div class="rank-ladder">${ladder}</div>
+      <p class="hint-small batch68-guide" aria-live="polite">${escHtml(rankGuide({ wins: rank.wins, losses: rank.losses, tierLabel: tier.label, nextLabel: tier.next?.label || '', pointsToNext: tier.pointsToNext, pointsAboveFloor: rank.rating - tier.min, canDrop: tier.index > 0, winPoints: RANK_WIN_POINTS, lossPoints: RANK_LOSS_POINTS }))}</p>
       <p class="hint-small">隨機對戰勝 +${RANK_WIN_POINTS} 分、敗 -${RANK_LOSS_POINTS} 分（下限 0）；配對優先找接近分數的對手，等越久範圍越寬。房號房、再戰、單機與教學不計分。段位分會隨下方同步碼雲端備份：換裝置輸入同一組同步碼下載還原即可接續（合併以較新的段位整包為準，敗場扣分也會同步；兩台同時打排位再同步，後同步者勝）。</p>
       ${seasonSectionHtml(rank.rating)}
     </div>`;

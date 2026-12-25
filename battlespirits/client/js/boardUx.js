@@ -341,15 +341,19 @@ export function bpForCores(card, cores) {
   for (const l of card.bpLevels) if (cores >= l.cores && l.bp !== null) bp = l.bp;
   return bp;
 }
-export function coreMovePreview(card, cores, delta) {
+export function coreMovePreview(card, cores, delta, { soulCore = false } = {}) {
   const next = cores + delta;
   const min = minCoresForCard(card);
-  return {
-    cores: next, minCores: min,
-    level: levelForCores(card, Math.max(0, next)),
-    bp: bpForCores(card, Math.max(0, next)),
-    willVanish: next < min,
-  };
+  let level = levelForCores(card, Math.max(0, next));
+  let bp = bpForCores(card, Math.max(0, next));
+  // 批次68：[Lv2]《真界放》魂核心在卡上即 Lv2（引擎 effectiveBp 同規則），
+  // 預覽提示原本只看核心數，BP 比卡面少算一階（提示3000 vs 卡面5000）。
+  if (soulCore && /\[Lv2\]《真界放》/.test(card?.text || '')) {
+    level = Math.max(level, 2);
+    const lv2 = (card.bpLevels || []).find((l) => l.lv === 2);
+    if (lv2?.bp != null) bp = Math.max(bp ?? 0, lv2.bp);
+  }
+  return { cores: next, minCores: min, level, bp, willVanish: next < min };
 }
 // 魂核心狀態文字：location 'reserve'|'trash'|'life'|'exile'|holder uid。
 export function soulCoreStatusLabel(location, holderName = null) {

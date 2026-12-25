@@ -23,6 +23,7 @@ import { deckCopyLimitState } from './batch52Ux.js'; // 批次52 同名上限即
 import { deckShareGuide } from './batch57Ux.js'; // 批次57 分享/匯入引導
 import { cloudSyncGuide } from './batch64Ux.js'; // 批次64 雲端同步引導
 import { crossDeviceSyncGuide, deviceLabel } from './batch65Ux.js'; // 批次65 跨裝置同步提示
+import { deckHealthGuide } from './batch68Ux.js'; // 批次68 健檢優先順序引導
 const escHtml = (v) => String(v ?? '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
 
 export function initDeckTab({ db, deckStore, startersData, setEditingDeckId, getEditingDeckId, cardsUIRef }) {
@@ -263,6 +264,7 @@ export function initDeckTab({ db, deckStore, startersData, setEditingDeckId, get
       <div class="analysis-line">種類：${typeLine}</div>
       <div class="analysis-line">系統：${familyLine}</div>
       <div class="analysis-line">折抵：${allevLine}</div>
+      <p class="hint-small batch68-guide" aria-live="polite">${escHtml(deckHealthGuide({ total: a.total, unknown: a.unknown, badCount: a.tips.filter((t) => t.level === 'bad').length, warnCount: a.tips.filter((t) => t.level === 'warn').length, infoCount: a.tips.filter((t) => t.level === 'info').length }))}</p>
       ${a.tips.map((t) => `<div class="analysis-tip tip-${t.level}">${tipIcon[t.level] || ''} ${escHtml(t.message)}</div>`).join('')}
       <div class="deck-health-share-row">
         <button id="deck-health-share-btn" type="button">🩺 下載健檢分享圖（PNG）</button>

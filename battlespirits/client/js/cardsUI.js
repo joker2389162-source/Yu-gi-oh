@@ -20,8 +20,9 @@ export function cardPageWindow(total, shownCount, pageSize = CARD_PAGE_SIZE) {
   };
 }
 import { loadFavoriteCardIdSet, toggleFavoriteCard, loadNickname } from './profileCore.js'; // 批次41 首屏輕量
-import { RARITY_GROUPS, rarityGroupOf, loadOwnedIds, toggleOwned, collectionProgress, collectionScore } from './collection.js';
+import { RARITY_GROUPS, rarityGroupOf, loadOwnedIds, toggleOwned, collectionProgress, collectionScore, TOTAL_OWNED_MILESTONES, COMPLETE_SET_MILESTONES } from './collection.js';
 import { collectionGuide, closestIncompleteSet } from './batch58Ux.js'; // 批次58 收藏冊引導
+import { collectionMilestoneGuide } from './batch68Ux.js'; // 批次68 收藏里程碑引導
 import {
   collectStarterArtPack, loadOfflineArtPackState, startOfflineArtPackDownload,
 } from './cardArtPreload.js';
@@ -464,6 +465,7 @@ export function initCardsTab({ db, setsData, startersData, getEditingDeckId, dec
     collectionEl.innerHTML = `
       <h3>📚 系列收集冊</h3>
       <p class="hint-small collection-guide">${collectionGuide({ ownedTotal: prog.ownedTotal, total: prog.total, completeSets: prog.completeSets, closestSet: closest })}</p>
+      <p class="hint-small batch68-guide" aria-live="polite">${collectionMilestoneGuide({ ownedTotal: prog.ownedTotal, completeSets: prog.completeSets, ownedTargets: TOTAL_OWNED_MILESTONES, setTargets: COMPLETE_SET_MILESTONES })}</p>
       <p class="hint">卡池收錄進度：已擁有 ${prog.ownedTotal}/${prog.total} 張（${(prog.rate * 100).toFixed(1)}%）・完成系列 ${prog.completeSets} 個・收藏分數 ${score}（稀有度加權，非市價；資料無價格欄位）。點系列可篩選，卡片右側 ⬜ 標記已擁有。僅列 20 張以上系列。</p>
       <p class="collection-share-row"><button type="button" id="collection-share-btn" class="collection-share-btn">🖼️ 收藏冊分享圖</button>
       <span class="hint-small" id="collection-share-status" aria-live="polite">產生含完成率、系列進度、稀有度分布與星號卡的 PNG。</span></p>

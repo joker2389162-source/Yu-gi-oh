@@ -46,6 +46,7 @@ import { shouldStickChatScroll, chatScrollGuide, diagnosticGuide } from './batch
 import { chatUnreadState, chatUnreadLabel } from './batch65Ux.js'; // 批次65 聊天未讀精確計算
 import { tutorialMissionGuide } from './batch66Ux.js'; // 批次66 教學任務引導
 import { createRoomChatDedup, storyProgressGuide, dailyStreakGuide } from './batch67Ux.js'; // 批次67 房間聊天去重/故事每日引導
+import { storySideNextLabel, rpsTieText, toastVisible } from './batch68Ux.js'; // 批次68 外傳下一關/平手回饋/toast 過期
 import { openingModeFor, pendingStates, progressSignature, isStuck, renderSafely, stuckContext, attackPhaseGuide, costPreview } from './softLock.js'; // 批次45 防卡死＋46 線上/攻擊導引/費用預覽
 import { loadRank, applyRankResult, rankTierFor, rankResultText, RANK_WIN_POINTS, RANK_LOSS_POINTS } from '../../shared/engine/rank.js';
 import { preloadDeckArt, preloadStateArt } from './cardArtPreload.js';
@@ -252,6 +253,22 @@ export function initPlayTab({ db, deckStore, startersData }) {
   let coreExpandedTurnKey = null; // 批次58 展開狀態不延續下一回合
   // 批次51：核心操作回饋（操作後一句確認）＋Flash 自動略過防重複觸發簽章。
   let coreFeedback = null;
+  // 批次68：toast（核心回饋/自動步驟訊息）6 秒過期，不再殘留多回合；
+  // 文字換了重新計時，過期後排一次重繪讓它真的消失。
+  const toastShownAt = new Map();
+  let toastExpireTimer = null;
+  function freshToast(key, text) {
+    if (!text) { toastShownAt.delete(key); return null; }
+    const now = Date.now();
+    const prev = toastShownAt.get(key);
+    if (!prev || prev.text !== text) {
+      toastShownAt.set(key, { text, at: now });
+      if (toastExpireTimer) clearTimeout(toastExpireTimer);
+      toastExpireTimer = setTimeout(() => { try { renderBoard(); } catch { /* 對局已離開 */ } }, 6200);
+      return text;
+    }
+    return toastVisible({ text, shownAt: prev.at, now }) ? text : null;
+  }
   let flashAutoSig = null;
   let flashSkipRestKey = null; // 批次55 本次攻擊都不用 Flash
   let handDragSession = null; // 批次60 拖曳 session 跨 render 保存（換節點跟手保留）
@@ -261,7 +278,7 @@ export function initPlayTab({ db, deckStore, startersData }) {
       const target = targetUid ? (player?.field || []).find((c) => c.uid === targetUid) : null;
       const card = inst ? safeCard(db, inst.cardId) : null;
       const cores = inst ? Math.max(0, (inst.cores || []).length + delta) : null;
-      const preview = card && cores != null ? coreMovePreview(card, cores, 0) : null;
+      const preview = card && cores != null ? coreMovePreview(card, cores, 0, { soulCore: !!inst.soulCore }) : null;
       coreFeedback = coreActionFeedback(action, {
         cardName: card ? (card.nameZh || card.name) : '',
         targetName: target ? safeCardName(db, target.cardId) : '',
@@ -795,7 +812,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
         <div class="story-stage-row" role="group" aria-label="${escHtml(part.label)}關卡選擇">${part.stages.map(stageButton).join('')}</div>`).join('');
       panel.innerHTML = `
         <div class="story-head">📖 故事模式《六色燈塔》<span class="story-progress">${escHtml(sum.text)}</span></div>
-        <p class="hint-small batch67-guide" aria-live="polite">${escHtml(storyProgressGuide({ cleared: sum.clearedCount, total: sum.total, sideCleared: sideProg.clearedCount, sideTotal: sideProg.total, nextLabel: next ? `第 ${storyStageIndex(next.id) + 1} 關「${next.title}」` : '' }))}</p>
+        <p class="hint-small batch67-guide" aria-live="polite">${escHtml(storyProgressGuide({ cleared: sum.clearedCount, total: sum.total, sideCleared: sideProg.clearedCount, sideTotal: sideProg.total, nextLabel: next ? `第 ${storyStageIndex(next.id) + 1} 關「${next.title}」` : '', nextSideLabel: storySideNextLabel(sideProg.nextStage, sideProg.nextStage ? storySideStageIndex(sideProg.nextStage.id) : 0) }))}</p>
         <p class="daily-desc">原創劇情共 ${STORY_STAGES.length} 關：第一部《六色燈塔》10 關＋第二部《第八色》10 關＋第三部《第九色》10 關，依序解鎖（後一部需先通關前一部）；難度靠 AI 難度、對手預組與特殊條件遞增。通關記錄與稱號（點燈人／六色巡禮者／第七色的見證者／霧海領航者／第八色的守燈人／潮汐圖書館的讀者／第九色的命名者）存在這台裝置並隨同步碼雲端備份，成就頁也看得到。</p>
         ${partRows}
         ${sideRows}
@@ -2418,7 +2435,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
         : `🎪 限時活動「${rule?.name || ''}」挑戰失敗，本週 ${lm.weeklyResult.record.attempts} 場尚未獲勝——按「再來一場」重試，或回對戰頁換牌組。`;
     }
     root.innerHTML = boardHtml(state, {
-      viewer, mode: lm.mode, selectionMode, tutorialHint: hint, fx, autoMsg: lm.autoMsg || null, hintsOn: hintsOn(), autoStepsOn: autoStepsOn(), coreFeedback, flashAutoPass: flashAutoPassOn(), mission,
+      viewer, mode: lm.mode, selectionMode, tutorialHint: hint, fx, autoMsg: freshToast('auto', lm.autoMsg || null), hintsOn: hintsOn(), autoStepsOn: autoStepsOn(), coreFeedback: freshToast('core', coreFeedback), flashAutoPass: flashAutoPassOn(), mission,
       opponentThinking: lm.mode === 'pve' && opponentThinking(state, viewer),
       stuckHint: !!lm.stuckHint, pendingLabel: pendingStates(g)[0]?.label || null, pendingEscape: pendingStates(g)[0]?.escape || null,
       gameOverExtra, rematchState: 'local', resultSummary: lm.resultSummary || null,
@@ -3004,7 +3021,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
     const fx = computeFx(state, viewer, newEntries, spectator ? null : viewer);
     const ghosts = captureGhosts(fx.diff.goneFieldUids);
     root.innerHTML = boardHtml(state, {
-      viewer, mode: 'online', selectionMode, fx, autoMsg: net.autoMsg || null, hintsOn: hintsOn(), autoStepsOn: autoStepsOn(), coreFeedback, flashAutoPass: flashAutoPassOn(),
+      viewer, mode: 'online', selectionMode, fx, autoMsg: freshToast('auto', net.autoMsg || null), hintsOn: hintsOn(), autoStepsOn: autoStepsOn(), coreFeedback: freshToast('core', coreFeedback), flashAutoPass: flashAutoPassOn(),
       connBanner: reconnectBanner(net.connStatus, net.connDetail),
       connStatus: net.connStatus || null,
       opponentThinking: !spectator && opponentThinking(state, viewer),
@@ -3944,8 +3961,8 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
         <div class="fc-badges"><span class="fc-bp">${fieldBadgeText(card, c).main}</span><span class="fc-cores" title="身上的核心">${fieldBadgeText(card, c).cores}</span>${c.standby ? '<span class="fc-standby" title="待機狀態：誘發效果結算完才離場">待機</span>' : ''}${c.soulCore ? '<span class="fc-soul-core" title="魂核心在這張卡上">🔴魂核心</span>' : ''}${/\[Lv2\]《真界放》/.test(safeCard(db,c.cardId).text || '') && (c.soulCore || (c.cores || []).length >= (safeCard(db,c.cardId).bpLevels?.find((l) => l.lv === 2)?.cores || 99)) ? '<span class="fc-shin-kaihou" title="真界放狀態（Lv2）">真界放</span>' : ''}</div>
         ${owner === 'me' && ctx.canMoveCore && !sel ? (() => {
           const cores = (c.cores || []).length;
-          const minus = coreMovePreview(card, cores, -1);
-          const plus = coreMovePreview(card, cores, 1);
+          const minus = coreMovePreview(card, cores, -1, { soulCore: !!c.soulCore });
+          const plus = coreMovePreview(card, cores, 1, { soulCore: !!c.soulCore });
           if (!coreExpandedUids.has(c.uid) && !guidedUi) {
             return `<div class="fc-core-controls fc-core-controls--collapsed" role="group" aria-label="核心移動（收合）">
               <button type="button" class="core-expand-btn" data-uid="${c.uid}" aria-expanded="false" title="展開核心移動（−/＋/搬→/魂核心）">◆${cores} ⚙</button>
@@ -4200,7 +4217,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
           ${state.pendingFirstPlayer.phase === 'rps'
             ? (state.pendingFirstPlayer.chosen.includes(ctx.viewer) && !ctx.spectator
               ? '<p>✊ 已出拳，等待對手出拳…</p>'
-              : `<p>✊✌️✋ 猜拳決定先後攻：勝者選擇先攻或後攻${state.pendingFirstPlayer.lastResult?.tie ? '（平手，再猜一次）' : ''}</p>
+              : `${state.pendingFirstPlayer.lastResult?.tie ? `<p class="rps-tie" role="status" aria-live="polite">${escHtml(rpsTieText(state.pendingFirstPlayer.lastResult, ctx.viewer))}</p>` : ''}<p>✊✌️✋ 猜拳決定先後攻：勝者選擇先攻或後攻</p>
                  <button type="button" class="rps-btn" data-rps="rock">✊ 石頭</button>
                  <button type="button" class="rps-btn" data-rps="scissors">✌️ 剪刀</button>
                  <button type="button" class="rps-btn" data-rps="paper">✋ 布</button>
@@ -4250,7 +4267,8 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
             ${(() => { const guide = attackPhaseGuide(state.pendingAttack); return guide ? `<div class="attack-guide" aria-label="攻擊流程進度">${guide.steps.map((st) => `<span class="attack-guide-step attack-guide-step--${st.state}">${st.state === 'done' ? '✓' : st.state === 'current' ? '▶' : '・'}${st.label}</span>`).join('')}<div class="hint-small">${escHtml(guide.hint)}</div></div>` : ''; })()}
             ${ctx.isBlockDecision ? `
               <div class="block-choices">
-                <p>點你場上發光的精靈攔截（比 BP，輸的被破壞），或：</p>
+                <p>點你場上發光的精靈攔截（比 BP，輸的被破壞），或按下方按鈕：</p>
+                ${myBlockers.map((c) => `<button class="block-choice-btn" data-uid="${c.uid}">🛡️ 用「${escHtml(safeCard(db,c.cardId).nameZh || safeCard(db,c.cardId).name)}」（BP ${c.bp ?? ''}）攔截</button>`).join('')}
                 <button class="block-choice-btn block-choice-btn--pass" data-uid="">不攔截，承受 ${attackerSymbols} 點生命傷害</button>
               </div>
             ` : `<p class="hint-small">${['preBlock', 'postBlock'].includes(state.pendingAttack.flashPhase) ? 'Flash 時機進行中...' : '等待對手決定是否攔截...'}</p>`}
