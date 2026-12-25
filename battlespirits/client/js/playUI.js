@@ -38,6 +38,7 @@ import { handCostLines, flashSkipKey, shouldSkipRestFlash, FLASH_SKIP_REST_LABEL
 import { flashSkipCancelState, kourinDetailLines, dailyEventGuide, friendRoomGuide } from './batch56Ux.js'; // 批次56 Flash取消/煌臨明細/活動好友引導
 import { tournamentGuide, spectateGuide } from './batch57Ux.js'; // 批次57 錦標賽/觀戰引導
 import { lobbyLiveGuide, filterRulesAudit, rulesSearchSummary } from './batch58Ux.js'; // 批次58 大廳即時/規則搜尋
+import { classifyHandGesture, dragTransform } from './batch59Ux.js'; // 批次59 手牌拖曳
 import { openingModeFor, pendingStates, progressSignature, isStuck, renderSafely, stuckContext, attackPhaseGuide, costPreview } from './softLock.js'; // 批次45 防卡死＋46 線上/攻擊導引/費用預覽
 import { loadRank, applyRankResult, rankTierFor, rankResultText, RANK_WIN_POINTS, RANK_LOSS_POINTS } from '../../shared/engine/rank.js';
 import { preloadDeckArt, preloadStateArt } from './cardArtPreload.js';
@@ -4412,18 +4413,38 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
         cb.onSelectHand?.();
         renderBoard({ force: true });
       };
-      el.addEventListener('pointerdown', () => {
+      let downX = 0; let downY = 0; let dragging = false;
+      el.addEventListener('pointerdown', (e) => {
         el.classList.add('hand-card--pressed'); // 批次52 首次點擊即時回饋
         longPressed = false; suppressClick = false; downAt = Date.now();
+        downX = e.clientX || 0; downY = e.clientY || 0; dragging = false;
         pressTimer = setTimeout(() => { longPressed = true; openCardZoom(safeCard(db,el.dataset.cardId)); }, 450);
+      });
+      // 批次59 手牌拖曳：跟手位移，往上拖放開＝出牌意圖開面板，橫拖不選取。
+      el.addEventListener('pointermove', (e) => {
+        if (!downAt || longPressed) return;
+        const dx = (e.clientX || 0) - downX; const dy = (e.clientY || 0) - downY;
+        if (Math.abs(dx) > 8 || Math.abs(dy) > 8) {
+          dragging = true; cancelPress();
+          el.classList.add('hand-card--dragging');
+          el.style.transform = dragTransform(dx, dy);
+        }
       });
       const cancelPress = () => { if (pressTimer) clearTimeout(pressTimer); pressTimer = null; };
       // 批次58：短按在 pointerup 直接選取（render 換節點時 click 可能遺失，
       // 偶發點手牌無反應）；後續 click 抑制避免重複切換。鍵盤 click 不受影響。
-      el.addEventListener('pointerup', () => {
+      el.addEventListener('pointerup', (e) => {
         cancelPress();
-        if (!longPressed && downAt && Date.now() - downAt < 450) { suppressClick = true; selectThisHand(); }
-        downAt = 0;
+        el.classList.remove('hand-card--dragging'); el.style.transform = '';
+        if (!longPressed && downAt) {
+          const gesture = classifyHandGesture({
+            dx: (e.clientX || 0) - downX, dy: (e.clientY || 0) - downY,
+            durationMs: Date.now() - downAt,
+          });
+          if (gesture === 'tap' || gesture === 'drag-up') { suppressClick = true; selectThisHand(); }
+          else if (dragging) { suppressClick = true; }
+        }
+        dragging = false; downAt = 0;
       });
       el.addEventListener('pointerleave', cancelPress);
       el.addEventListener('pointercancel', cancelPress);

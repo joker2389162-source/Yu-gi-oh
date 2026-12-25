@@ -8,10 +8,10 @@ import { tournamentGuide, spectateGuide, deckShareGuide, statsGuide } from '../.
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const read = (f) => readFileSync(join(__dirname, '../..', f), 'utf-8');
 let n = 0; const ok = (name) => { n++; console.log('ok -', name); };
-assert.equal(APP_VERSION, 'v60-improvements58');
-assert.match(read('client/sw.js'), /bs-shell-v60/);
+assert.equal(APP_VERSION, 'v61-improvements59');
+assert.match(read('client/sw.js'), /bs-shell-v61/);
 assert.ok(read('client/sw.js').includes("'./js/batch57Ux.js'"), 'SW 預快取 batch57Ux');
-ok('版本號 v60-improvements58＋SW v60');
+ok('版本號 v61-improvements59＋SW v60');
 
 // 1 錦標賽
 {

@@ -106,11 +106,11 @@ function fakeStorage(initial = {}) {
   assert.match(pwa, /appinstalled/, 'appinstalled 後隱藏');
   assert.match(pwa, /display-mode: standalone/, 'standalone 不顯示');
   assert.match(pwa, /加入主畫面/, 'iOS 說明卡步驟');
-  assert.equal(APP_VERSION, 'v60-improvements58', '批次21 版本號');
+  assert.equal(APP_VERSION, 'v61-improvements59', '批次21 版本號');
   const html = read('client/index.html');
   assert.match(html, /id="pwa-install-top-btn"[^>]*hidden/, '頂欄加入主畫面按鈕（預設隱藏）');
   const sw = read('client/sw.js');
-  assert.match(sw, /bs-shell-v60/, '批次21 SW 快取版本');
+  assert.match(sw, /bs-shell-v61/, '批次21 SW 快取版本');
   for (const mod of ['passPlay.js', 'deckHistory.js']) { // leaderboard 批次40瘦身改 runtime cache
     assert.ok(sw.includes(`./js/${mod}`), `SW 預快取含 ${mod}`);
   }

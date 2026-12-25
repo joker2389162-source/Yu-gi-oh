@@ -46,6 +46,8 @@ import { loadWeeklyEventRecords } from './weeklyEvent.js'; // 批次20：活動�
 import { loadFriends } from './friends.js'; // 批次21：本機排行榜好友名單
 import { statsGuide } from './batch57Ux.js'; // 批次57 戰績總覽引導
 import { achievementGuideArgs } from './batch58Ux.js'; // 批次58 成就接線補完
+import { weeklyPassGuide, seasonGuide } from './batch59Ux.js'; // 批次59 每週/賽季引導
+import { weekDaysLeft } from './weeklyPass.js';
 import {
   buildLocalLeaderboard, // 批次21：本機排行榜排序
   loadOrCreateLeaderboardPlayerId, buildLeaderboardSubmitPayload, buildRecentRankedSummary,
@@ -499,6 +501,7 @@ export function initStatsTab({ db = null } = {}) {
       : '<p class="hint-small">尚無已結算賽季；本月結束後，下個月第一次開啟會結算本月最高段位並發放獎勵，歷季段位會展示在這面歷史段位牆上。</p>';
     return `<div class="season-stats">
       <h5>🗓️ ${escHtml(sum.label)}（剩 ${sum.daysLeft} 天）</h5>
+      <p class="hint-small batch59-guide">${escHtml(seasonGuide(sum))}</p>
       ${sum.pending ? `<div class="season-settlement" role="status">
         <span>${escHtml(seasonSettlementText(sum.pending))}</span>
         <button id="season-ack-btn" type="button">知道了</button>
@@ -602,7 +605,7 @@ export function initStatsTab({ db = null } = {}) {
     const { state } = rolloverWeeklyPass(input);
     const progress = computeWeeklyProgress(input);
     lastWeekly = { progress, state };
-    return weeklyPassSectionHtml(progress, state);
+    return `<p class="hint-small batch59-guide">${escHtml(weeklyPassGuide(progress, { daysLeft: weekDaysLeft() }))}</p>` + weeklyPassSectionHtml(progress, state);
   }
 
   function wireWeeklySection() {

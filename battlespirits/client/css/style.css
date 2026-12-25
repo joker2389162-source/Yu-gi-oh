@@ -2406,3 +2406,9 @@ body.in-battle .home-quick { display: none; }
 .home-quick-difficulty { display:inline-flex; align-items:center; gap:6px; font-size:14px; }
 .home-quick-difficulty select { min-height:44px; font-size:16px; }
 @media (orientation: portrait) { .home-quick-difficulty { flex:1 1 100%; } .home-quick-difficulty select { flex:1; } }
+
+/* 批次59：手牌拖曳跟手/引導文案 */
+.battlefield .bf-fan .hand-card--dragging { z-index: 40; transition: none; filter: brightness(1.12); touch-action: none; }
+.batch59-guide { overflow-wrap: anywhere; }
+/* 批次59 面板遮擋稽核修復：直式召喚面板限高 40dvh（原 58dvh 估遮戰場約79%） */
+.battlefield--portrait .hand-sheet { max-height: 40dvh; overflow-y: auto; }
