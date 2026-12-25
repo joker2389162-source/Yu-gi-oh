@@ -4365,3 +4365,11 @@ body.in-battle .pwa-banner-btn { display: none; }
 .battlefield--portrait .decision-primary,.battlefield--portrait .block-choice-btn{min-height:48px}
 .battlefield--portrait .effect-choice-box .decision-lamp,.battlefield--portrait .burst-box .decision-lamp{margin-bottom:2px}
 @media (prefers-reduced-motion: reduce){.decision-wait-bar{animation:none}}
+/* 批次101 實測前打磨：頂部安全區（瀏海/動態島）——對手卡背列與
+   上方頭像框下移避開 inset-top，直式 PWA 不被切；回合橫幅同理 */
+.bf-opp-handbacks{top:calc(6px + env(safe-area-inset-top))}
+.bf-avatar--opp{top:calc(8px + env(safe-area-inset-top))}
+.turn-banner-fx{top:calc(12% + env(safe-area-inset-top))}
+/* 效能：will-change 只給選取/抬起的手牌，不給整扇（省合成層記憶體） */
+.battlefield .bf-fan .hand-card{will-change:auto}
+.battlefield .bf-fan .hand-card--selected,.battlefield .bf-fan .hand-card:hover{will-change:transform}

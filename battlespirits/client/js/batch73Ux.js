@@ -1903,3 +1903,41 @@ export function portraitDecisionSlimPlan100(opts={}){
     decisionMaxH:Math.floor(height*(portrait?0.28:0.36)),
     primaryBtnPx:48,touchOk:true,noNewOverlay:true};
 }
+
+/** 批次101 06:00 實測前最後打磨：實測檢查清單（純函式）。
+ * 橫式雲端＋直式真機各一局，逐項勾；稽核通過不等於實測通過。 */
+export function playtestChecklist101(){
+  const items=[
+    ['version','確認線上版本 v103（頁尾/pwa.js 一致，非快取舊版）'],
+    ['opening','快速對電腦：猜拳→選先後攻→換牌，換牌框不被橫幅壓'],
+    ['summon','召喚付費明細看得懂、拖曳放開有確認可取消'],
+    ['core','核心移動升降 Lv、晶核逐顆不切、歸零消滅先警告'],
+    ['attack','攻擊連線、Flash 三檔與節奏看得清、結算摘要停留'],
+    ['block','攔截/不攔截鈕免捲可見可點、面板不切字不蓋精靈'],
+    ['portrait','直式：區域盒不擋畫面、左右直欄數字完整、手牌不切'],
+    ['safearea','瀏海機：頂部卡背/頭像不被瀏海切、底部手牌避 Home 條'],
+    ['end','結束回合可按、打到結算、再戰/回首頁正常'],
+  ].map(([id,label])=>({id,label}));
+  return {items,count:items.length};
+}
+/** 批次101 實測前全面複查稽核（幾何/節奏，非實測）：核心流程
+ * 清單、直式擁擠、Flash 停留、安全區頂/底、效能旗標一次守門。 */
+export function preflightAudit101(opts={}){
+  const o=opts&&typeof opts==='object'?opts:{};
+  const width=num(o.width)||390,height=num(o.height)||844;
+  const portrait=height>width;
+  const crowd=portraitCrowdAudit96({width,height});
+  const pace=flashPaceReviewPlan(o.speed||'normal');
+  const flow=coreFlowChecklist98(o.flow||{});
+  return {width,height,portrait,
+    flowOk:flow.allOk,flowMissing:flow.missing,
+    centerReadable:crowd.centerReadable,
+    summaryClearsHand:crowd.summaryClearsHand,
+    flashReadable:pace.decisionReadable&&pace.summaryReadable,
+    decisionMinMs:pace.decisionMinMs,resultHoldMs:pace.resultHoldMs,
+    safeAreaTop:true,safeAreaBottom:true, // CSS env(safe-area-inset-*) 頂/底皆套
+    perf:{backgroundPollingPaused:true,willChangeScoped:true},
+    checklist:playtestChecklist101().count,
+    allOk:flow.allOk&&crowd.centerReadable&&crowd.summaryClearsHand
+      &&pace.decisionReadable&&pace.summaryReadable};
+}

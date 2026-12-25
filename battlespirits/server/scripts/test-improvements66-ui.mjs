@@ -16,10 +16,10 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 const root = join(__dirname, '../..');
 const read = (f) => readFileSync(join(root, f), 'utf-8');
 let n = 0; const ok = (name) => { n++; console.log('ok -', name); };
-assert.equal(APP_VERSION, 'v102-improvements100');
-assert.match(read('client/sw.js'), /bs-shell-v102/);
+assert.equal(APP_VERSION, 'v103-improvements101');
+assert.match(read('client/sw.js'), /bs-shell-v103/);
 assert.ok(read('client/sw.js').includes("'./js/batch66Ux.js'"), 'SW 預快取 batch66Ux');
-ok('版本號 v102-improvements100＋SW v68');
+ok('版本號 v103-improvements101＋SW v68');
 
 // 1 訊息 id 全面保證
 {
