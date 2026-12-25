@@ -2552,3 +2552,7 @@ body.in-battle .home-quick { display: none; }
 .rps-tie { font-weight: 800; font-size: 16px; margin: 2px 0 6px; }
 /* 批次68：旋轉建議覆蓋層蓋過下一步/選單鈕（原本 z20 < 按鈕 z96，鈕浮在覆蓋層上） */
 .bf-rotate-overlay { z-index: 120; }
+/* 批次69：開局（猜拳/換牌）隱藏下一步鈕、生命/儲備區淡化標示準備中 */
+.bf-next--opening-hidden { display: none !important; }
+.bf-zone--opening { opacity: .55; }
+.bf-log-guide { padding: 4px 10px; overflow-wrap: anywhere; }

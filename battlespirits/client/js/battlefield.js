@@ -1,6 +1,7 @@
 // 全屏戰場佈局的純函式（學官方教學 App 的佈局模式，樣式 CSS 自製）：
 // 扇形手牌角度、生命水晶格、直式旋轉提示判斷、Log 抽屜文字。
 // 抽成純函式讓 node 測試可以直接驗，不需要瀏覽器。
+import { logSideLabel, logCardSidePrefix } from './batch69Ux.js'; // 批次69 log 方別
 
 // 扇形手牌：第 i 張（共 n 張）的旋轉角與下沉量。
 // 中央最直、最浮起，兩側逐漸傾斜下沉，像握在手裡的扇子。
@@ -143,7 +144,7 @@ const LOG_ACTION_LABELS = {
   bpModify: 'BP 修正', mill: '牌庫送棄牌區', draw: '抽牌',
   coreToReserve: '核心回儲備', exhaust: '疲勞', refresh: '回復',
 };
-export function logLine(entry, nameOf = () => null) {
+export function logLine(entry, nameOf = () => null, viewer = null) {
   if (!entry || typeof entry !== 'object') return '';
   // 批次51：欄位型別防禦——舊存檔/線上 state 的 log 可能帶怪型別，
   // 顯示路徑永遠不拋錯、不噴 [object Object]。
@@ -154,13 +155,19 @@ export function logLine(entry, nameOf = () => null) {
   const targetName = safeLogName(nameOf, entry.targetCardId)
     || safeLogName(nameOf, entry.target)
     || safeLogName(nameOf, entry.sourceCardId);
-  const who = entry.player === 0 || entry.player === 1 ? `P${entry.player + 1} ` : '';
+  // 批次69：viewer 已知時標你/對手，同名卡分得清是誰的（實測 v68
+  // 「太陽斯波恩被破壞」看不出方別）；觀戰維持 P1/P2。
+  const side = logSideLabel(entry.player, viewer);
+  const who = side ? `${side} ` : '';
   const parts = [who + label];
-  if (cardName) parts.push(`「${cardName}」`);
+  if (cardName) parts.push(`「${logCardSidePrefix(entry.player, viewer)}${cardName}」`);
   if (typeof entry.action === 'string' && entry.action) {
     parts.push(LOG_ACTION_LABELS[entry.action] || entry.action);
   }
-  if (targetName) parts.push(`→「${targetName}」`);
+  if (targetName) {
+    const tSide = logCardSidePrefix(entry.targetPlayer ?? entry.ownerIdx, viewer);
+    parts.push(`→「${tSide}${targetName}」`);
+  }
   const count = Number(entry.count);
   if (Number.isFinite(count) && count) parts.push(`×${count}`);
   const amount = Number(entry.amount);
@@ -209,7 +216,7 @@ export function isKeyLogEntry(entry) {
  * 每組 { turn: number|null, activePlayer: 0|1|null, label, rows: [entry...] }；
  * step 事件本身不列入 rows（回合分隔標題已表達），但推進回合歸屬。
  */
-export function groupLogByTurn(entries = []) {
+export function groupLogByTurn(entries = [], viewer = null) {
   const groups = [];
   let current = null;
   const ensure = (turn, activePlayer) => {
@@ -241,7 +248,7 @@ export function groupLogByTurn(entries = []) {
       label: g.turn === null
         ? (g.rows.some((e) => ['game-start', 'first-player', 'mulligan'].includes(e.type))
           ? '開局' : '更早紀錄（視窗外回合已省略）')
-        : `第 ${g.turn} 回合${g.activePlayer === 0 || g.activePlayer === 1 ? `・P${g.activePlayer + 1}` : ''}`,
+        : `第 ${g.turn} 回合${g.activePlayer === 0 || g.activePlayer === 1 ? `・${viewer === 0 || viewer === 1 ? (g.activePlayer === viewer ? '你的回合' : '對手回合') : `P${g.activePlayer + 1}`}` : ''}`,
       rows: [...g.rows].reverse(),
     }))
     .reverse();

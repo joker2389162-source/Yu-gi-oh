@@ -47,6 +47,7 @@ import { chatUnreadState, chatUnreadLabel } from './batch65Ux.js'; // 批次65 �
 import { tutorialMissionGuide } from './batch66Ux.js'; // 批次66 教學任務引導
 import { createRoomChatDedup, storyProgressGuide, dailyStreakGuide } from './batch67Ux.js'; // 批次67 房間聊天去重/故事每日引導
 import { storySideNextLabel, rpsTieText, toastVisible } from './batch68Ux.js'; // 批次68 外傳下一關/平手回饋/toast 過期
+import { coreExpandKey, openingBoardFlags, openingZoneValue, decisionButtonLabel, turnCountGuide } from './batch69Ux.js'; // 批次69 實測摩擦修復
 import { openingModeFor, pendingStates, progressSignature, isStuck, renderSafely, stuckContext, attackPhaseGuide, costPreview } from './softLock.js'; // 批次45 防卡死＋46 線上/攻擊導引/費用預覽
 import { loadRank, applyRankResult, rankTierFor, rankResultText, RANK_WIN_POINTS, RANK_LOSS_POINTS } from '../../shared/engine/rank.js';
 import { preloadDeckArt, preloadStateArt } from './cardArtPreload.js';
@@ -2055,8 +2056,9 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
 
   function renderBoard(opts = {}) {
     if (!match) return;
-    // 批次58：核心展開列回合/行動方切換自動收合，不蓋相鄰精靈到下一回合。
-    const turnKey = match.game ? `${match.game.turnCounter}:${match.game.activePlayerIndex}` : null;
+    // 批次58/69：核心展開列回合/行動方/步驟/攻擊階段切換自動收合，
+    // 不保留到第二主要步驟蓋鄰卡（實測 v68）；線上用最近盤面 state。
+    const turnKey = coreExpandKey(match.game || lastBoardState);
     if (turnKey !== coreExpandedTurnKey) { coreExpandedTurnKey = turnKey; coreExpandedUids.clear(); }
     if (shouldDeferRender({ pointerDownAt, force: !!opts.force })) { deferredRender = true; return false; }
     deferredRender = false;
@@ -3904,6 +3906,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
     });
     const me = state.players[ctx.viewer];
     const opp = state.players[ctx.viewer === 0 ? 1 : 0];
+    const openingFlags = openingBoardFlags(state); // 批次69 開局背景不誤導
     const sel = ctx.selectionMode;
     const fx = ctx.fx || null;
     const enterUids = new Set(fx?.diff.newFieldUids || []);
@@ -4007,21 +4010,21 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
       const holderName = holder ? (safeCard(db,holder.cardId).nameZh || safeCard(db,holder.cardId).name) : null;
       const soulLabel = soulCoreStatusLabel(p.soulCoreLocation || (p.soulCoreInReserve === false ? 'field' : 'reserve'), holderName);
       return `
-      <div class="bf-zone bf-reserve" title="可用核心 Reserve：出牌從這裡付；主要步驟可自由搬核心升降 Lv">
+      <div class="bf-zone bf-reserve${openingFlags.preSetup ? ' bf-zone--opening' : ''}" title="可用核心 Reserve：出牌從這裡付；主要步驟可自由搬核心升降 Lv">
         <span class="bf-label">可用核心</span>
         <span class="bf-reserve-row">
-          <span class="bf-core-crystal"><strong>${p.reserve}</strong></span>
+          <span class="bf-core-crystal"><strong>${openingZoneValue(p.reserve, openingFlags)}</strong></span>
           <span class="bf-soul-core${p.soulCoreLocation === 'reserve' ? '' : ' bf-soul-core--used'}" title="${escHtml(soulLabel)}"></span>
         </span>
         <span class="bf-sub bf-soul-label">🔴 ${escHtml(soulLabel)}</span>
         <span class="bf-sub">${p.soulCoreLocation === 'reserve' ? `一般 ${Math.max(0, p.reserve - 1)}＋魂1` : `一般 ${p.reserve}`}・爆發 ${p.burstZoneCount}・付掉 ${p.coreTrash}</span>
-        <span class="bf-sub">計數 ${p.counter || 0}・除外 ${(p.exileZone || []).length}</span>
+        <span class="bf-sub">${openingFlags.zoneNote || `計數 ${p.counter || 0}・除外 ${(p.exileZone || []).length}`}</span>
       </div>`;
     };
     const lifeHtml = (p, owner) => `
-      <div class="bf-zone bf-life" title="生命 Life（被打掉就輸）">
-        <span class="bf-label">${ctx.playerNames ? `${escHtml(playerName(owner === 'me' ? ctx.viewer : (ctx.viewer === 0 ? 1 : 0)))}・` : ''}生命 <strong class="${fx && fx.diff.lifeDelta[owner === 'me' ? ctx.viewer : (ctx.viewer === 0 ? 1 : 0)] < 0 ? 'life-value--hit' : ''}">${p.life}</strong></span>
-        ${crystalsHtml(p, owner)}
+      <div class="bf-zone bf-life${openingFlags.preSetup ? ' bf-zone--opening' : ''}" title="生命 Life（被打掉就輸）">
+        <span class="bf-label">${ctx.playerNames ? `${escHtml(playerName(owner === 'me' ? ctx.viewer : (ctx.viewer === 0 ? 1 : 0)))}・` : ''}生命 <strong class="${fx && fx.diff.lifeDelta[owner === 'me' ? ctx.viewer : (ctx.viewer === 0 ? 1 : 0)] < 0 ? 'life-value--hit' : ''}">${openingZoneValue(p.life, openingFlags)}</strong></span>
+        ${openingFlags.preSetup ? `<span class="bf-sub">${openingFlags.zoneNote}</span>` : crystalsHtml(p, owner)}
       </div>`;
     const deckTrashHtml = (p, owner) => `
       <div class="bf-zone bf-deck" title="牌庫"><span class="bf-label">牌庫</span><strong>🂠 ${p.deckCount}</strong></div>
@@ -4175,9 +4178,9 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
     })();
 
     // 批次49：Log 依回合分組＋關鍵事件標示（最新回合在上）。
-    const logRows = groupLogByTurn(state.logWindow || state.recentLog || []).map((g) => // 批次50 logLine 已防 uid 查名
+    const logRows = groupLogByTurn(state.logWindow || state.recentLog || [], ctx.spectator ? null : ctx.viewer).map((g) => // 批次50/69 logLine 防 uid 查名＋方別
       `<div class="bf-log-turn" role="separator">${escHtml(g.label)}</div>`
-      + g.rows.map((e) => `<div class="bf-log-row${isKeyLogEntry(e) ? ' bf-log-row--key' : ''}">${isKeyLogEntry(e) ? '★ ' : ''}${escHtml(logLine(e, (id) => safeCard(db,id)?.nameZh || safeCard(db,id)?.name))}</div>`).join('')
+      + g.rows.map((e) => `<div class="bf-log-row${isKeyLogEntry(e) ? ' bf-log-row--key' : ''}">${isKeyLogEntry(e) ? '★ ' : ''}${escHtml(logLine(e, (id) => safeCard(db,id)?.nameZh || safeCard(db,id)?.name, ctx.spectator ? null : ctx.viewer))}</div>`).join('')
     ).join('');
 
     return `
@@ -4191,7 +4194,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
           <div class="bf-half bf-half--me"><div class="field ${lm.className}" data-field-count="${me.field.length}" data-card-width="${lm.cardWidthPx}" style="--fc-controls-w:${lm.controlsWidthPx}px;--fc-reserve-bottom:${lm.reserveBottomPx}px">${renderField(me, 'me')}</div></div>`; })()}
         </div>
 
-        <div class="bf-opp-summary" role="status" aria-label="對手資訊">${opponentSummary(opp).map((s) => `<span class="bf-opp-stat" title="對手${s.label}">${s.icon} ${s.label} <strong>${s.value}</strong></span>`).join('')}</div>
+        <div class="bf-opp-summary" role="status" aria-label="對手資訊">${openingFlags.preSetup ? '<span class="bf-opp-stat">🃏 開局準備中（決定先後攻後生命與核心才設置）</span>' : opponentSummary(opp).map((s) => `<span class="bf-opp-stat" title="對手${s.label}">${s.icon} ${s.label} <strong>${s.value}</strong></span>`).join('')}</div>
         <div class="bf-corner bf-corner--tl">${deckTrashHtml(opp, 'opp')}</div>
         <div class="bf-corner bf-corner--tr">${reserveHtml(opp, 'opp')}${lifeHtml(opp, 'opp')}</div>
         <div class="bf-corner bf-corner--bl">
@@ -4202,7 +4205,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
 
         <div class="bf-topstack">
         <div class="bf-topcenter">
-          <div class="bf-turn-chip">第 ${state.turnNumber} 回合・${STEP_PLAIN_LABELS[state.step] || STEP_LABELS[state.step]}・${ctx.spectator ? `${escHtml(playerName(state.activePlayerIndex))} 的回合` : state.activePlayerIndex === ctx.viewer ? '你的回合' : '對手回合'}${ctx.playerNames ? `・${escHtml(playerName(0))} vs ${escHtml(playerName(1))}` : ''}${ctx.spectatorCount ? `・👀 觀戰 ${ctx.spectatorCount} 人` : ''}${ctx.aiDifficultyLabel ? `・電腦：${ctx.aiDifficultyLabel}` : ''}${roomCode ? `・房號 ${roomCode}` : ''}</div>
+          <div class="bf-turn-chip" title="${escHtml(turnCountGuide(state.turnNumber))}">${openingFlags.opening ? openingFlags.chipLabel : `第 ${state.turnNumber} 回合（雙方合計）・${STEP_PLAIN_LABELS[state.step] || STEP_LABELS[state.step]}・${ctx.spectator ? `${escHtml(playerName(state.activePlayerIndex))} 的回合` : state.activePlayerIndex === ctx.viewer ? '你的回合' : '對手回合'}`}${ctx.playerNames ? `・${escHtml(playerName(0))} vs ${escHtml(playerName(1))}` : ''}${ctx.spectatorCount ? `・👀 觀戰 ${ctx.spectatorCount} 人` : ''}${ctx.aiDifficultyLabel ? `・電腦：${ctx.aiDifficultyLabel}` : ''}${roomCode ? `・房號 ${roomCode}` : ''}</div>
           ${ctx.matchTimer ? `<div id="match-timer-chip" class="match-timer-chip${ctx.matchTimer.slowLevel === 1 ? ' match-timer-chip--slow' : ctx.matchTimer.slowLevel >= 2 ? ' match-timer-chip--very-slow' : ''}" role="timer" aria-label="對局計時（雙方累計思考時間與本回合時間）">${escHtml(ctx.matchTimer.chipText)}</div>
           <div id="match-slow-banner" class="match-slow-banner${ctx.matchTimer.reminder ? '' : ' match-slow-banner--hidden'}${ctx.matchTimer.reminder?.level >= 2 ? ' match-slow-banner--strong' : ''}" role="status"><span id="match-slow-text">${escHtml(ctx.matchTimer.reminder?.text || '')}</span><button type="button" id="match-slow-dismiss">知道了</button></div>` : ''}
           ${state.winner === null && ctx.opponentThinking ? '<div class="opp-thinking" role="status">⏳ 對手思考中<span class="opp-thinking-dots" aria-hidden="true"><span>.</span><span>.</span><span>.</span></span></div>' : ''}
@@ -4376,7 +4379,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
           <button type="button" class="escape-cancel-btn">取消目前選擇</button>
           <button type="button" class="escape-rerender-btn">重新整理畫面</button>
           <button type="button" id="stuck-dismiss-btn">我知道了</button></div>` : ''}
-        <button id="next-step-btn" class="bf-next" ${ctx.canAdvance ? '' : 'disabled'}>${ctx.spectator ? '👀 觀戰中（唯讀）' : nextStepLabel({ step: state.step, format: state.format, turnNumber: state.turnNumber, isMyTurn: state.activePlayerIndex === ctx.viewer })}</button>
+        <button id="next-step-btn" class="bf-next${openingFlags.hideNextStep ? ' bf-next--opening-hidden' : ''}" ${ctx.canAdvance && !openingFlags.hideNextStep ? '' : 'disabled'}${openingFlags.hideNextStep ? ' aria-hidden="true" tabindex="-1"' : ''}>${ctx.spectator ? '👀 觀戰中（唯讀）' : (decisionButtonLabel({ opening: openingFlags.opening, isMyTurn: state.activePlayerIndex === ctx.viewer, isFlashPriority: ctx.isFlashPriority, isBlockDecision: ctx.isBlockDecision, pendingEffectMine: !!state.pendingEffectChoice && state.pendingEffectChoice.playerIdx === ctx.viewer, pendingBurstMine: !!state.pendingBurstHint && state.pendingBurstHint.ownerIdx === ctx.viewer, pendingAttack: !!state.pendingAttack }) || nextStepLabel({ step: state.step, format: state.format, turnNumber: state.turnNumber, isMyTurn: state.activePlayerIndex === ctx.viewer }))}</button>
 
         ${ctx.mission ? `<div class="mission-box bf-mission" role="dialog" aria-label="教學任務">
           <div class="mission-head">🎓 ${escHtml(ctx.mission.title)}<span class="mission-count">${ctx.mission.index + 1} / ${ctx.mission.total || TUTORIAL_MISSIONS.length}</span></div>
@@ -4421,6 +4424,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
 
         ${logOpen ? `<div class="bf-log-drawer" role="dialog" aria-label="對戰紀錄">
           <div class="bf-log-head"><strong>對戰紀錄（★ 關鍵事件）</strong><button type="button" id="bf-log-close">✕</button></div>
+          <div class="bf-log-guide hint-small">${escHtml(turnCountGuide(state.turnNumber))}</div>
           <div class="bf-log-rows">${logRows || '<div class="bf-log-row">（還沒有紀錄）</div>'}</div>
         </div>` : ''}
 
