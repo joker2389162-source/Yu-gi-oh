@@ -29,7 +29,7 @@ import { ensureOwnFriendIdentity } from './friends.js';
 import { colorBadgesHtml, battleKeyAction, boardAriaSummary, handCardAriaLabel, fieldCardAriaLabel, loadAccessibility, ANIM_SPEEDS } from './accessibility.js';
 import { recordSeasonRating } from './season.js';
 import { actionPrompt, handCardStatus, nextStepLabel, shouldAutoAdvance, isOpeningPending, AUTO_STEP_MESSAGES, STEP_PLAIN_LABELS, combatSummary, nextMission, TUTORIAL_MISSIONS, opponentThinking, aiNeedsDrive, boardViewFlags, coreMovePreview, soulCoreStatusLabel, effectChoiceKind, SEARCH_DESTINATION_LABELS } from './boardUx.js';
-import { fanTransform, fanOverlap, lifeCrystals, shouldShowRotateOverlay, isPortraitViewport, logLine, opponentSummary, groupLogByTurn, isKeyLogEntry } from './battlefield.js';
+import { fanTransform, fanOverlap, lifeCrystals, shouldShowRotateOverlay, isPortraitViewport, logLine, opponentSummary, groupLogByTurn, isKeyLogEntry, logTimeline } from './battlefield.js';
 import { recordError, loadErrorLog, formatErrorLog } from './entryGuard.js'; // 批次47 入口稽核＋錯誤緩衝
 import { queueWaitState, fieldBadgeText } from './batch52Ux.js'; // 批次52 配對等待
 import { shouldDeferRender, gameOverSummary, aiDifficultyGuide } from './batch53Ux.js'; // 批次53 首次點擊/結算/難度說明
@@ -50,7 +50,7 @@ import { storySideNextLabel, rpsTieText, toastVisible } from './batch68Ux.js'; /
 import { coreExpandKey, openingBoardFlags, openingZoneValue, decisionButtonLabel, turnCountGuide } from './batch69Ux.js'; // 批次69 實測摩擦修復
 import { fieldBadgePlan, fieldTagPlan, coreTrashFold, hasBattleDialog, portraitFieldLayout } from './batch70Ux.js'; // 批次70 標籤碰撞/付掉摺疊/直式場地放大
 import { blockClickAction, FLASH_FIRST_BLOCK_HINT } from './batch72Ux.js'; // 批次72 攔截點擊判定
-import { createEffectToastQueue, lobbyRoomTags } from './batch73Ux.js'; // 批次75 toast 佇列/76 大廳標籤
+import { createEffectToastQueue, lobbyRoomTags, pickQuickFormatDecks, quickDeckStorageKey } from './batch73Ux.js'; // 批次75 toast 佇列/76 大廳標籤/77 選預組
 import { openingModeFor, pendingStates, progressSignature, isStuck, renderSafely, stuckContext, attackPhaseGuide, costPreview } from './softLock.js'; // 批次45 防卡死＋46 線上/攻擊導引/費用預覽
 import { loadRank, applyRankResult, rankTierFor, rankResultText, RANK_WIN_POINTS, RANK_LOSS_POINTS } from '../../shared/engine/rank.js';
 import { preloadDeckArt, preloadStateArt } from './cardArtPreload.js';
@@ -677,6 +677,17 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
           <button id="quick-pve-btn" type="button">⚔️ 快速對電腦${loadLastPveDecks() ? '（沿用上次預組）' : ''}</button>
           <button id="quick-pve-standard-btn" type="button">🟦 Standard 標準賽快速對電腦</button>
           <button id="quick-pve-eternal-btn" type="button">🟪 Eternal 永恆賽快速對電腦</button>
+          <label class="quick-deck-pick">標準賽預組
+            <select id="quick-deck-standard" aria-label="標準賽快速對電腦使用的預組">
+              <option value="">🎲 隨機預組</option>
+              ${startersData.starters.filter((x) => x.group === 'standard').map((d) => `<option value="${escHtml(d.id)}">${escHtml(d.name)}</option>`).join('')}
+            </select></label>
+          <label class="quick-deck-pick">永恆賽預組
+            <select id="quick-deck-eternal" aria-label="永恆賽快速對電腦使用的預組">
+              <option value="">🎲 隨機預組</option>
+              ${startersData.starters.filter((x) => x.group === 'eternal').map((d) => `<option value="${escHtml(d.id)}">${escHtml(d.name)}</option>`).join('')}
+            </select></label>
+          <span class="hint-small">選了預組就用那副打（AI 隨機另一副）；選「隨機預組」則雙方都隨機。選擇會記住，首頁雙入口共用。</span>
           <span class="hint-small">想自己選預組/難度，往下捲到「🤖 單機對電腦」表單即可。</span>
         </div>
         ${listResumeSlots(loadResumeSlots()).map(({ slot, label, snap }) => `<div class="quick-start resume-start" aria-label="繼續${label}">
@@ -747,9 +758,13 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
       if (!pool.length) return alert('預組尚未載入，請稍候再試。');
       if (format === 'eternal' && !db.isComplete())
         return alert('⏳ 完整卡池背景載入中，永恆賽預組需等載入完成才能開局（標準賽可先玩）。');
-      const shuffled = [...pool].sort(() => Math.random() - 0.5);
-      const myDeck = shuffled[0];
-      const aiDeck = shuffled.find((x) => x.id !== myDeck.id) || shuffled[1];
+      // 批次77：玩家可選預組（首頁/對戰頁共用 localStorage 選擇），
+      // 未選或已不存在才隨機；AI 永遠隨機另一副。
+      let chosenId = '';
+      try { chosenId = localStorage.getItem(quickDeckStorageKey(format)) || ''; } catch { /* 隱私模式略過 */ }
+      const picked = pickQuickFormatDecks(pool, chosenId);
+      const myDeck = picked?.myDeck;
+      const aiDeck = picked?.aiDeck;
       if (!myDeck || !aiDeck) return alert('預組尚未載入，請稍候再試。');
       const block = deckBlockMessage(myDeck) || deckBlockMessage(aiDeck)
         || formatMismatchMessage(myDeck, aiDeck);
@@ -759,6 +774,16 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
     };
     root.querySelector('#quick-pve-standard-btn').onclick = (e) => guardStart(e.currentTarget, () => startQuickFormat('standard'));
     root.querySelector('#quick-pve-eternal-btn').onclick = (e) => guardStart(e.currentTarget, () => startQuickFormat('eternal'));
+    // 批次77：預組下拉與首頁共用選擇（localStorage）。
+    for (const format of ['standard', 'eternal']) {
+      const sel = root.querySelector(`#quick-deck-${format}`);
+      if (!sel) continue;
+      try { sel.value = localStorage.getItem(quickDeckStorageKey(format)) || ''; } catch { /* 略過 */ }
+      if (sel.value && ![...sel.options].some((o) => o.value === sel.value)) sel.value = '';
+      sel.addEventListener('change', () => {
+        try { localStorage.setItem(quickDeckStorageKey(format), sel.value); } catch { /* 略過 */ }
+      });
+    }
     root.querySelectorAll('.resume-discard-btn').forEach((btn) => btn.addEventListener('click', () => {
       clearLocalResume(btn.dataset.resumeSlot); renderSetup();
     }));
@@ -4240,9 +4265,11 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
     })();
 
     // 批次49：Log 依回合分組＋關鍵事件標示（最新回合在上）。
-    const logRows = groupLogByTurn(state.logWindow || state.recentLog || [], ctx.spectator ? null : ctx.viewer).map((g) => // 批次50/69 logLine 防 uid 查名＋方別
-      `<div class="bf-log-turn" role="separator">${escHtml(g.label)}</div>`
-      + g.rows.map((e) => `<div class="bf-log-row${isKeyLogEntry(e) ? ' bf-log-row--key' : ''}">${isKeyLogEntry(e) ? '★ ' : ''}${escHtml(logLine(e, (id) => safeCard(db,id)?.nameZh || safeCard(db,id)?.name, ctx.spectator ? null : ctx.viewer))}</div>`).join('')
+    // 批次77：時間軸——T{n} 回合標籤＋卡名標籤列（借鏡參考站最後一項）。
+    const logRows = logTimeline(state.logWindow || state.recentLog || [], ctx.spectator ? null : ctx.viewer,
+      (id) => safeCard(db, id)?.nameZh || safeCard(db, id)?.name).map((g) =>
+      `<div class="bf-log-turn" role="separator"><span class="bf-log-tlabel">${escHtml(g.tLabel)}</span>${escHtml(g.label)}</div>`
+      + g.rows.map((r) => `<div class="bf-log-row${r.key ? ' bf-log-row--key' : ''}">${r.key ? '★ ' : ''}${r.tags.map((t) => `<span class="bf-log-tag">${escHtml(t)}</span>`).join('')}${escHtml(r.text)}</div>`).join('')
     ).join('');
 
     return `

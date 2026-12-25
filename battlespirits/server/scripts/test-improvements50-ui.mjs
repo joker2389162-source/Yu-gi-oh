@@ -18,9 +18,9 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 const read = (f) => readFileSync(join(__dirname, '../..', f), 'utf-8');
 const load = (f) => JSON.parse(read(`shared/data/${f}`));
 let n = 0; const ok = (name) => { n++; console.log('ok -', name); };
-assert.equal(APP_VERSION, 'v78-improvements76');
-assert.match(read('client/sw.js'), /bs-shell-v78/);
-ok('版本號 v78-improvements76＋SW v52');
+assert.equal(APP_VERSION, 'v79-improvements77');
+assert.match(read('client/sw.js'), /bs-shell-v79/);
+ok('版本號 v79-improvements77＋SW v52');
 
 // 1 音量鏡像純邏輯＋接線
 {
@@ -86,7 +86,7 @@ ok('版本號 v78-improvements76＋SW v52');
   assert.ok(!JSON.stringify(masked.logWindow).includes('SECRET'), 'logWindow 觀戰遮罩');
   assert.equal(masked.logWindow.length, 3);
   const ui = read('client/js/playUI.js');
-  assert.ok(ui.includes('groupLogByTurn(state.logWindow || state.recentLog'), 'Log 抽屜用 logWindow');
+  assert.ok(ui.includes('logTimeline(state.logWindow || state.recentLog'), 'Log 抽屜用 logWindow');
   assert.ok(read('shared/engine/game.js').includes('logWindow: this.log.slice(-160)'), '引擎 logWindow 160');
   ok('Log 視窗截斷修復（160 筆＋更早紀錄標示＋觀戰遮罩）');
 }

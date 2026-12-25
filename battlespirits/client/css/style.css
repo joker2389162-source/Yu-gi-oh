@@ -2957,3 +2957,30 @@ body.in-battle .home-presence { display: none; }
 @media (max-width: 360px) {
   .home-format { grid-template-columns: 1fr; }
 }
+
+/* 批次77：對戰紀錄時間軸（T{n} 標籤＋卡名標籤） */
+.bf-log-tlabel { display: inline-block; min-width: 34px; text-align: center; padding: 1px 8px; margin-right: 8px; border-radius: 999px; background: var(--accent, #ffd166); color: #1a1405; font-weight: 900; font-size: 12px; }
+.bf-log-tag { display: inline-block; padding: 0 8px; margin: 0 4px 2px 0; border-radius: 999px; border: 1px solid rgba(255,209,102,.55); background: rgba(255,209,102,.12); font-size: 11.5px; font-weight: 700; overflow-wrap: anywhere; }
+.bf-log-row { line-height: 1.55; }
+/* 批次77：首頁/對戰頁雙入口可選預組 */
+.home-deck-pick, .quick-deck-pick { display: flex; flex-direction: column; gap: 4px; font-size: 13px; font-weight: 700; color: var(--text-dim); min-width: 0; }
+.home-deck-pick select, .quick-deck-pick select { width: 100%; min-height: 48px; font-size: 16px; padding: 8px; border-radius: 8px; border: 1px solid var(--border); background: var(--panel-2); color: var(--text); box-sizing: border-box; }
+.quick-deck-pick { flex: 1 1 220px; }
+.effect-chip-count { font-size: 13px; font-weight: 700; color: var(--accent-2); }
+@media (max-width: 759px) {
+  /* 批次77 直式複查：禁限賽制鈕三等分一列（原三列太高）、
+     篩選標籤列單行橫捲不擠壓結果、標籤熱區 44、效果 chips 44。 */
+  .banlist-format-row { flex-wrap: nowrap; }
+  .banlist-format-btn { flex: 1 1 0; min-height: 48px; padding: 8px 4px; font-size: 13px; }
+  .banlist-card { min-height: 52px; }
+  .filter-tags { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 4px; scrollbar-width: thin; }
+  .filter-tag { flex: none; min-height: 44px; }
+  .filter-tags-label { flex: none; }
+  .filter-dims { gap: 6px 10px; }
+  .filter-mode select { min-height: 48px; }
+  .home-deck-pick select { min-height: 48px; }
+  .quick-deck-pick { flex: 1 1 100%; }
+}
+@media (max-width: 360px) {
+  .banlist-format-btn { font-size: 12px; }
+}

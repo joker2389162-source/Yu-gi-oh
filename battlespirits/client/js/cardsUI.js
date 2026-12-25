@@ -44,6 +44,13 @@ export const EFFECT_KEYWORD_CHIPS = [
   { label: '封印', aliases: ['封印'] },
   { label: '爆發', aliases: ['爆發', 'バースト'] },
   { label: '轉醒', aliases: ['轉醒', '転醒'] },
+  // 批次77：效果關鍵字多選擴充（時機/資源類常用詞，中日別名同查）。
+  { label: '召喚時', aliases: ['召喚時', '召喚時'] },
+  { label: '攻擊時', aliases: ['攻擊時', 'アタック時'] },
+  { label: '破壞時', aliases: ['破壞時', '破壊時'] },
+  { label: '手牌', aliases: ['手牌', '手札'] },
+  { label: '核心', aliases: ['核心', 'コア'] },
+  { label: '生命', aliases: ['生命', 'ライフ'] },
 ];
 
 // 滑桿上限同時代表「以上不限」：費用拉到 12＝12 費用以上全收（含 13–30 費
@@ -70,16 +77,19 @@ export function cardEffectText(card) {
 }
 
 // terms：自由輸入關鍵字（全部都要命中，AND）；chips：已選 chip label
-// （chip 之間 AND、同一 chip 的中日別名 OR）。兩者都只查效果文，不查卡名。
-export function cardMatchesEffect(card, { terms = [], chips = [] } = {}) {
+// （批次77 起 chipMode 可切換：'and' 全部命中（預設）/'or' 任一命中；
+// 同一 chip 的中日別名永遠 OR）。兩者都只查效果文，不查卡名。
+export function cardMatchesEffect(card, { terms = [], chips = [], chipMode = 'and' } = {}) {
   if (!terms.length && !chips.length) return true;
   const text = cardEffectText(card);
   if (!terms.every((t) => text.includes(String(t).toLowerCase()))) return false;
-  return chips.every((label) => {
+  if (!chips.length) return true;
+  const hit = (label) => {
     const chip = EFFECT_KEYWORD_CHIPS.find((c) => c.label === label);
     const aliases = chip ? chip.aliases : [label];
     return aliases.some((a) => text.includes(a.toLowerCase()));
-  });
+  };
+  return chipMode === 'or' ? chips.some(hit) : chips.every(hit);
 }
 
 // 費用/BP 範圍：BP 篩選有啟動（下限>0 或上限<15000）時，無 BP 的卡
@@ -173,9 +183,16 @@ export function initCardsTab({ db, setsData, startersData, getEditingDeckId, dec
     <div class="adv-filter" aria-label="進階篩選：效果關鍵字、費用與 BP 範圍">
       <div class="adv-filter-row">
         <input id="card-effect-search" type="search" placeholder="效果關鍵字（只查效果文，空格分隔，例：破壞 抽牌）" aria-label="效果關鍵字搜尋" />
-        <div class="effect-chips" role="group" aria-label="常用效果關鍵字">
+        <div class="effect-chips" role="group" aria-label="常用效果關鍵字（可多選）">
           ${EFFECT_KEYWORD_CHIPS.map((c) => `<button type="button" class="effect-chip" data-effect-chip="${c.label}" aria-pressed="false">${c.label}</button>`).join('')}
         </div>
+        <label class="filter-mode">關鍵字間
+          <select id="card-effect-chip-mode" aria-label="效果關鍵字多選判定方式">
+            <option value="and">全部符合（AND）</option>
+            <option value="or">任一符合（OR）</option>
+          </select>
+        </label>
+        <span class="effect-chip-count" id="effect-chip-count" role="status" aria-live="polite"></span>
       </div>
       <div class="adv-filter-row adv-range-row">
         <span class="adv-range-name">費用</span>
@@ -213,6 +230,8 @@ export function initCardsTab({ db, setsData, startersData, getEditingDeckId, dec
   const bpMaxEl = root.querySelector('#card-bp-max');
   const advClearEl = root.querySelector('#card-adv-clear');
   const selectedChips = new Set();
+  const chipModeEl = root.querySelector('#card-effect-chip-mode');
+  const chipCountEl = root.querySelector('#effect-chip-count');
   const sortEl = root.querySelector('#card-sort');
   const awokenEl = root.querySelector('#card-awoken-filter');
   const demoEl = root.querySelector('#card-demo-filter');
@@ -270,7 +289,9 @@ export function initCardsTab({ db, setsData, startersData, getEditingDeckId, dec
     const effectTerms = effectSearchEl.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
     const [costMin, costMax] = clampRangePair(costMinEl.value, costMaxEl.value, 0, COST_SLIDER_MAX);
     const [bpMin, bpMax] = clampRangePair(bpMinEl.value, bpMaxEl.value, 0, BP_SLIDER_MAX);
-    const advState = { terms: effectTerms, chips: [...selectedChips], costMin, costMax, bpMin, bpMax };
+    const advState = { terms: effectTerms, chips: [...selectedChips], chipMode: chipModeEl?.value || 'and', costMin, costMax, bpMin, bpMax };
+    if (chipCountEl) chipCountEl.textContent = selectedChips.size
+      ? `已選 ${selectedChips.size} 個關鍵字（${advState.chipMode === 'or' ? '任一符合' : '全部符合'}）` : '';
     advClearEl.disabled = !advancedFilterActive(advState);
     const list = appending ? cachedList : db.allCards().filter((c) => {
       if (!showAwoken && c.awokenForm) return false;
@@ -315,7 +336,7 @@ export function initCardsTab({ db, setsData, startersData, getEditingDeckId, dec
         colors: [...selectedDims.color], rarities: [...selectedDims.rarity],
         set: setFilter, owned: ownedFilter, collab: collabOnly,
         favorite: favoriteOnly, demo: demoEl?.checked, awoken: showAwoken,
-        effectQuery: effectSearchEl.value, effectChips: [...selectedChips],
+        effectQuery: effectSearchEl.value, effectChips: [...selectedChips], effectChipMode: chipModeEl?.value || 'and',
         costMin, costMax, bpMin, bpMax, mode: filterModeEl.value,
       });
       filterTagsEl.innerHTML = tags.length
@@ -625,6 +646,7 @@ export function initCardsTab({ db, setsData, startersData, getEditingDeckId, dec
       render();
     };
   });
+  chipModeEl?.addEventListener('change', () => render()); // 批次77 關鍵字 AND/OR
   // 滑桿：拖動即更新數值標籤並防抖重繪；min 拉過 max 時把另一端推過去，
   // 不讓範圍反轉（手機單指拖曳也維持 min<=max）。
   function bindRangePair(minEl, maxEl, minValId, maxValId, absMax) {
@@ -646,6 +668,7 @@ export function initCardsTab({ db, setsData, startersData, getEditingDeckId, dec
   const syncBpRange = bindRangePair(bpMinEl, bpMaxEl, '#card-bp-min-val', '#card-bp-max-val', BP_SLIDER_MAX);
   advClearEl.onclick = () => {
     effectSearchEl.value = '';
+    if (chipModeEl) chipModeEl.value = 'and'; // 批次77
     selectedChips.clear();
     chipEls.forEach((btn) => {
       btn.classList.remove('effect-chip--on');
@@ -698,6 +721,7 @@ export function initCardsTab({ db, setsData, startersData, getEditingDeckId, dec
     const id = btn.dataset.removeTag;
     const clearAdv = () => {
       effectSearchEl.value = '';
+      if (chipModeEl) chipModeEl.value = 'and'; // 批次77
       selectedChips.clear();
       chipEls.forEach((b) => { b.classList.remove('effect-chip--on'); b.setAttribute('aria-pressed', 'false'); });
       costMinEl.value = 0; costMaxEl.value = COST_SLIDER_MAX;
@@ -731,6 +755,7 @@ export function initCardsTab({ db, setsData, startersData, getEditingDeckId, dec
     else if (id === 'cost') { costMinEl.value = 0; costMaxEl.value = COST_SLIDER_MAX; syncCostRange(costMinEl); syncCostNums(); }
     else if (id === 'bp') { bpMinEl.value = 0; bpMaxEl.value = BP_SLIDER_MAX; syncBpRange(bpMinEl); }
     else if (id === 'mode') filterModeEl.value = 'and';
+    else if (id === 'effectMode' && chipModeEl) chipModeEl.value = 'and'; // 批次77
     render();
   });
   render();

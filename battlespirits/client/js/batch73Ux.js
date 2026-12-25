@@ -272,6 +272,7 @@ export function filterTagList(state={}){
   if(s.awoken)push('awoken','顯示轉醒背面');
   if(String(s.effectQuery||'').trim())push('effectQuery',`效果「${String(s.effectQuery).trim()}」`);
   for(const c of Array.isArray(s.effectChips)?s.effectChips:[])push(`effect:${c}`,`效果 ${c}`);
+  if(s.effectChipMode==='or'&&(s.effectChips||[]).length>1)push('effectMode','關鍵字間 OR（任一符合）');
   const costMin=num(s.costMin),costMax=s.costMax==null?12:num(s.costMax);
   if(costMin>0||costMax<12)push('cost',`費用 ${costMin}–${costMax>=12?'12+':costMax}`);
   const bpMin=num(s.bpMin),bpMax=s.bpMax==null?15000:num(s.bpMax);
@@ -338,4 +339,45 @@ export function lobbyTagsAudit(opts={}){
   const contentW=width-32,tagH=26,btnH=48;
   return {width,height,contentW,tagH,btnH,tagsWrap:true,
     noHorizontalOverflow:contentW<=width,tappable:btnH>=44};
+}
+
+/** 批次77：首頁雙入口可選預組。chosenId 為玩家選的預組 id
+ * （空/不存在＝隨機）；AI 永遠隨機抽另一副不同預組。rng 可注入
+ * 供測試確定性。pool 空回 null，不硬造。 */
+export function pickQuickFormatDecks(pool,chosenId='',rng=Math.random){
+  const list=Array.isArray(pool)?pool.filter((d)=>d&&d.id):[];
+  if(!list.length)return null;
+  const rand=typeof rng==='function'?rng:Math.random;
+  const pick=(arr)=>arr[Math.min(arr.length-1,Math.floor(rand()*arr.length))];
+  const chosen=list.find((d)=>d.id===chosenId)||null;
+  const myDeck=chosen||pick(list);
+  const others=list.filter((d)=>d.id!==myDeck.id);
+  const aiDeck=others.length?pick(others):myDeck;
+  return {myDeck,aiDeck,chosen:!!chosen};
+}
+export function quickDeckStorageKey(format){
+  return format==='eternal'?'bs_quick_deck_eternal':'bs_quick_deck_standard';
+}
+export function homeDeckSelectAudit(opts={}){
+  const o=opts&&typeof opts==='object'?opts:{};
+  const width=num(o.width)||390,height=num(o.height)||844;
+  const cols=width<=360?1:2,gap=10,pad=32;
+  const colW=(width-pad-(cols-1)*gap)/cols;
+  const selectH=48,fontSize=16;
+  return {width,height,cols,colW,selectH,fontSize,
+    noHorizontalOverflow:cols*colW+(cols-1)*gap<=width-pad+0.01,
+    tappable:selectH>=44&&colW>=140,iosNoZoom:fontSize>=16};
+}
+/** 批次77：直式禁限表/篩選標籤列複查稽核。禁限賽制鈕直式三等分
+ * 一列（原 1 欄三列太高）、標籤列可橫捲不換行擠壓、標籤熱區 44。 */
+export function banlistFilterPortraitAudit(opts={}){
+  const o=opts&&typeof opts==='object'?opts:{};
+  const width=num(o.width)||390,height=num(o.height)||844;
+  const contentW=width-16; // 面板 margin 8×2
+  const fmtCols=3,fmtGap=8,fmtBtnW=(contentW-24-(fmtCols-1)*fmtGap)/fmtCols;
+  const tagH=44,tagRowH=52;
+  return {width,height,contentW,fmtCols,fmtBtnW,fmtBtnH:48,tagH,tagRowH,
+    tagsScrollable:true,searchFontSize:16,
+    noHorizontalOverflow:fmtCols*fmtBtnW+(fmtCols-1)*fmtGap<=contentW-24+0.01,
+    tappable:fmtBtnW>=88&&tagH>=44};
 }

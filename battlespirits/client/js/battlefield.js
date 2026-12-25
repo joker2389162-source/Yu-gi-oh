@@ -253,3 +253,34 @@ export function groupLogByTurn(entries = [], viewer = null) {
     }))
     .reverse();
 }
+
+// ---- 批次77：對戰紀錄時間軸（T1/T2 分回合＋卡名標籤）----
+// 借鏡參考站時間軸概念：回合組標 T{n} 短標籤、每列把涉及卡名抽成
+// 標籤（主卡/目標卡，帶方別），掃讀時先看標籤再看內文。純函式、
+// 防禦同 logLine（uid 不查名、nameOf 拋錯吞掉），永不弄崩盤面。
+export function logCardTags(entry, nameOf = () => null, viewer = null) {
+  if (!entry || typeof entry !== 'object') return [];
+  const tags = [];
+  const main = safeLogName(nameOf, entry.cardId);
+  if (main) tags.push(`${logCardSidePrefix(entry.player, viewer)}${main}`);
+  const target = safeLogName(nameOf, entry.targetCardId)
+    || safeLogName(nameOf, entry.target)
+    || safeLogName(nameOf, entry.sourceCardId);
+  if (target) {
+    const t = `${logCardSidePrefix(entry.targetPlayer ?? entry.ownerIdx, viewer)}${target}`;
+    if (!tags.includes(t)) tags.push(t);
+  }
+  return tags;
+}
+export function logTimeline(entries = [], viewer = null, nameOf = () => null) {
+  return groupLogByTurn(entries, viewer).map((g) => ({
+    ...g,
+    tLabel: typeof g.turn === 'number' ? `T${g.turn}` : (g.label.startsWith('開局') ? '開局' : '更早'),
+    rows: g.rows.map((e) => ({
+      entry: e,
+      key: isKeyLogEntry(e),
+      text: logLine(e, nameOf, viewer),
+      tags: logCardTags(e, nameOf, viewer),
+    })),
+  }));
+}
