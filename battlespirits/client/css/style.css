@@ -2642,3 +2642,45 @@ body.in-battle .home-quick { display: none; }
   .brand { flex: 1 1 auto; min-width: 0; }
   .brand h1 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 }
+/* 批次72：直式首頁快速入口第一屏可見——頂欄壓縮（a11y/音量滑桿
+   在設定面板有鏡像控制，直式首頁先收起）、快速鈕與難度列不被推下屏 */
+@media (orientation: portrait) and (max-width: 759px) {
+  .topbar { padding: 6px 10px; gap: 6px; flex-wrap: nowrap; }
+  .a11y-controls, .sound-controls input[type="range"] { display: none; }
+  .sound-controls { gap: 2px; }
+  .sound-controls button { min-width: 40px; min-height: 40px; }
+  .settings-btn, .report-issue-btn { min-height: 40px; padding: 6px 8px; font-size: 13px; white-space: nowrap; }
+  .brand h1 { font-size: 14px; }
+  .status { padding: 5px 10px; font-size: 12px; }
+  .home-quick { margin: 8px; padding: 10px; gap: 10px; }
+  .home-quick-btn { flex: 1 1 100%; min-height: 56px; font-size: 17px; }
+  .home-quick-difficulty { flex: 1 1 100%; font-size: 15px; font-weight: 700; }
+  .home-quick-difficulty select { flex: 1; min-height: 48px; font-size: 16px; }
+}
+/* 批次72：直式卡片詳情改底部底板（68dvh 封頂、卡圖縮小置中、
+   關閉鈕 sticky），不再 92vh 佔滿全畫面看不到戰場 */
+@media (orientation: portrait) and (max-width: 759px) {
+  .card-zoom-overlay { align-items: flex-end; padding: 0; background: rgba(0,0,0,.55); }
+  .card-zoom-panel {
+    width: 100%; max-width: none; max-height: 68dvh; overflow-y: auto;
+    border-radius: 16px 16px 0 0; padding: 12px 16px calc(12px + env(safe-area-inset-bottom));
+  }
+  .card-zoom-panel .bs-card-art {
+    width: min(46vw, 180px); margin: 0 auto; display: block;
+  }
+  .card-zoom-close { position: sticky; bottom: 0; min-height: 52px; }
+}
+/* 批次72：直式召喚確認面板（hand-sheet）上移到手牌上方不蓋手牌，
+   選取卡上浮幅度縮小（-34%→-18%）避免頂進面板 */
+@media (orientation: portrait) {
+  .battlefield--portrait .hand-sheet {
+    bottom: calc(196px + env(safe-area-inset-bottom));
+    max-height: 36dvh; overflow-y: auto;
+  }
+  .battlefield--portrait .bf-fan .hand-card--selected {
+    transform: rotate(0deg) translateY(-18%) scale(1.12);
+  }
+}
+/* 批次72：攔截前 Flash 階段可攔截精靈標示（點了提示先決定 Flash） */
+.field-card--can-block-soon { outline: 2px dashed rgba(125,211,252,.9); outline-offset: 2px; }
+.fc-action--soon { background: rgba(14,60,90,.92); color: #bae6fd; }

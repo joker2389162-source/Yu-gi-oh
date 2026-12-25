@@ -49,6 +49,7 @@ import { createRoomChatDedup, storyProgressGuide, dailyStreakGuide } from './bat
 import { storySideNextLabel, rpsTieText, toastVisible } from './batch68Ux.js'; // 批次68 外傳下一關/平手回饋/toast 過期
 import { coreExpandKey, openingBoardFlags, openingZoneValue, decisionButtonLabel, turnCountGuide } from './batch69Ux.js'; // 批次69 實測摩擦修復
 import { fieldBadgePlan, fieldTagPlan, coreTrashFold, hasBattleDialog, portraitFieldLayout } from './batch70Ux.js'; // 批次70 標籤碰撞/付掉摺疊/直式場地放大
+import { blockClickAction, FLASH_FIRST_BLOCK_HINT } from './batch72Ux.js'; // 批次72 攔截點擊判定
 import { openingModeFor, pendingStates, progressSignature, isStuck, renderSafely, stuckContext, attackPhaseGuide, costPreview } from './softLock.js'; // 批次45 防卡死＋46 線上/攻擊導引/費用預覽
 import { loadRank, applyRankResult, rankTierFor, rankResultText, RANK_WIN_POINTS, RANK_LOSS_POINTS } from '../../shared/engine/rank.js';
 import { preloadDeckArt, preloadStateArt } from './cardArtPreload.js';
@@ -3953,12 +3954,18 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
       const chosen = sel?.type === 'ultimate' && sel.chosen.includes(c.uid);
       const canAttack = owner === 'me' && ctx.isMyAttackStep && isCombatType(c) && !c.exhausted;
       const canBlock = owner === 'me' && ctx.isBlockDecision && isCombatType(c) && !c.exhausted;
+      // 批次72：攔截前 Flash 階段我是防守方時，可攔截精靈先標示
+      // 「Flash 後點我攔截」，點下去給提示不開詳情（強制攔截路徑直觀化）。
+      const canBlockSoon = owner === 'me' && !ctx.spectator && !!state.pendingAttack
+        && state.activePlayerIndex !== ctx.viewer
+        && state.pendingAttack.flashPhase === 'preBlock'
+        && isCombatType(c) && !c.exhausted;
       const fxClass = [
         enterUids.has(c.uid) ? 'field-card--enter' : '',
         fx?.attackerUid === c.uid ? (owner === 'me' ? 'field-card--attack-up' : 'field-card--attack-down') : '',
         fx?.blockerUid === c.uid ? 'field-card--block' : '',
       ].filter(Boolean).join(' ');
-      return `<div class="field-card${selectable ? ' field-card--selectable' : ''}${chosen ? ' field-card--chosen' : ''}${canAttack ? ' field-card--can-attack' : ''}${canBlock ? ' field-card--can-block' : ''}${c.exhausted ? ' field-card--exhausted' : ''}${fxClass ? ' ' + fxClass : ''}" data-uid="${c.uid}" data-owner="${owner}" data-card-id="${card.id}" title="點一下放大看效果" tabindex="0" role="button" aria-label="${escHtml(fieldCardAriaLabel(card, c, { owner, canAttack, canBlock }))}">
+      return `<div class="field-card${selectable ? ' field-card--selectable' : ''}${chosen ? ' field-card--chosen' : ''}${canAttack ? ' field-card--can-attack' : ''}${canBlock ? ' field-card--can-block' : ''}${canBlockSoon ? ' field-card--can-block-soon' : ''}${c.exhausted ? ' field-card--exhausted' : ''}${fxClass ? ' ' + fxClass : ''}" data-uid="${c.uid}" data-owner="${owner}" data-card-id="${card.id}" title="點一下放大看效果" tabindex="0" role="button" aria-label="${escHtml(fieldCardAriaLabel(card, c, { owner, canAttack, canBlock }))}">
         ${cardArtHtml(card, { small: true, eager: true })}
         <div class="fc-name">${escHtml(card.nameZh || card.name)}</div>
         ${colorBadgesHtml(card.colors)}
@@ -3988,6 +3995,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
         ${(() => { const tags = fieldTagPlan(c, (c.bravedWith || []).map((b) => ({ name: safeCard(db,b.cardId).nameZh || safeCard(db,b.cardId).name, standby: !!b.standby }))); return tags.length ? `<div class="fc-tags">${tags.map((t) => `<span class="tag tag--${t.kind}" data-slot="${t.slot}" title="${escHtml(t.title)}">${escHtml(t.text)}</span>`).join('')}</div>` : ''; })()}
         ${canAttack ? '<div class="fc-action">⚔️ 點我攻擊</div>' : ''}
         ${canBlock ? '<div class="fc-action">🛡️ 點我攔截</div>' : ''}
+        ${canBlockSoon ? '<div class="fc-action fc-action--soon">🛡️ Flash 後點我攔截</div>' : ''}
         ${owner === 'me' && ctx.isMyTurnMain && card.type === 'brave' ? `<button class="combine-btn" data-uid="${c.uid}">合體</button>` : ''}
         ${owner === 'me' && ctx.isMyTurnMain && c.bravedWith?.length ? c.bravedWith.filter((b) => !b.standby).map((b) => `<button class="separate-btn" data-uid="${c.uid}" data-brave-card-id="${b.cardId}" title="把這張 Brave 分離回精靈狀態（主要步驟）">分離「${escHtml(safeCard(db,b.cardId).nameZh || safeCard(db,b.cardId).name)}」</button>`).join('') : ''}
       </div>`;
@@ -4693,12 +4701,26 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
     root.querySelector('#cancel-selection-btn')?.addEventListener('click', cb.onCancelSelection);
     root.querySelectorAll('.field-card').forEach((el) => {
       el.addEventListener('click', () => {
-        if (el.dataset.owner === 'me' && (cb.onSelectMyField && el.classList.contains('field-card--selectable'))) {
+        // 批次72：攔截判定優先於選取/詳情——攔截階段點精靈直接攔截，
+        // 攔截前 Flash 階段點可攔截精靈給提示（不開詳情擋路）。
+        const blockAction = blockClickAction({
+          mine: el.dataset.owner === 'me',
+          combat: el.classList.contains('field-card--can-block')
+            || el.classList.contains('field-card--can-block-soon'),
+          exhausted: el.classList.contains('field-card--exhausted'),
+          isBlockDecision: el.classList.contains('field-card--can-block'),
+          isDefender: el.classList.contains('field-card--can-block-soon'),
+          flashPhase: el.classList.contains('field-card--can-block-soon') ? 'preBlock' : null,
+        });
+        if (blockAction === 'block') {
+          cb.onDeclareBlock(el.dataset.uid);
+        } else if (blockAction === 'flash-first') {
+          coreFeedback = FLASH_FIRST_BLOCK_HINT;
+          renderBoard();
+        } else if (el.dataset.owner === 'me' && (cb.onSelectMyField && el.classList.contains('field-card--selectable'))) {
           cb.onSelectMyField(el.dataset.uid);
         } else if (el.classList.contains('field-card--can-attack')) {
           cb.onDeclareAttack(el.dataset.uid, null);
-        } else if (el.classList.contains('field-card--can-block')) {
-          cb.onDeclareBlock(el.dataset.uid);
         } else if (el.dataset.cardId) {
           openCardZoom(safeCard(db,el.dataset.cardId));
         }

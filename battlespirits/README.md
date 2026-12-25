@@ -1320,3 +1320,9 @@ attach/detach/move，但 UI 只在會被自動跳過的 Core 步驟綁了加核�
 - 快取更新：JS/CSS 改 no-cache+ETag（原 max-age=3600 手機吃舊版最長1小時）、版本檢查 5→2 分鐘、對局外偵測新版自動重載（同版本只試一次防迴圈）、對局中維持提示。
 - 直式場地放大/縮小切換加 transition 平滑（尊重 prefers-reduced-motion）。
 - 首頁直式導覽列：可橫捲＋右側漸層提示、active 分頁自動捲入、頂欄小螢幕換行。
+
+## 批次72（v74-improvements72）
+- 直式首頁快速入口與難度可見性：直式頂欄壓縮（a11y/音量滑桿收起，設定面板有鏡像控制）、快速對電腦鈕 56px 與電腦難度列落在第一屏（homeFoldAudit 640–932 高度守門）。
+- 直式卡片詳情面板改底部底板：68dvh 封頂、卡圖 min(46vw,180px) 置中、關閉鈕 sticky，不再 92vh 佔滿全畫面（cardDetailSheetAudit 守門）。
+- 強制攔截點精靈直接攔截：攔截決定階段點自己精靈直接攔截（優先於選取/詳情）；攔截前 Flash 階段可攔截精靈標示「🛡️ Flash 後點我攔截」，點下去提示先決定 Flash，不再只開詳情擋路（blockClickAction 判定）。
+- 直式召喚確認面板不蓋手牌：hand-sheet 上移到手牌上方（bottom 196px、36dvh 封頂可捲）、選取卡上浮 -34%→-18%（handSheetAudit 360–540 寬守門）。

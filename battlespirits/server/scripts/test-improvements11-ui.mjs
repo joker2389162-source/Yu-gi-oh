@@ -212,9 +212,9 @@ function fakeStorage() {
 
 // 8. UI 接線與版本（靜態稽核）
 {
-  assert.equal(APP_VERSION, 'v73-improvements71');
+  assert.equal(APP_VERSION, 'v74-improvements72');
   const sw = read('client/sw.js');
-  assert.match(sw, /bs-shell-v73/);
+  assert.match(sw, /bs-shell-v74/);
   assert.match(sw, /deckSim\.js/);
   assert.match(sw, /tutorialChapter3\.js/);
   assert.match(read('client/js/deckUI.js'), /deck-sim-btn/);
