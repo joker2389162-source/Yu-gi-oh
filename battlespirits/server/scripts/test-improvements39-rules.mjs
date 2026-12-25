@@ -21,7 +21,7 @@ const db = createCardDatabase({
 });
 const starters = load('starters.json').starters;
 let n = 0; const ok = (name) => { n++; console.log('ok -', name); };
-assert.equal(APP_VERSION, 'v82-improvements80'); ok('版本號 v46-improvements44');
+assert.equal(APP_VERSION, 'v83-improvements81'); ok('版本號 v46-improvements44');
 
 function newGame(opts = {}) {
   const [a, b] = starters.filter((s) => s.group === 'standard').slice(0, 2);
@@ -143,7 +143,7 @@ const plainNexus = allCards.find((c) => c.type === 'nexus');
   assert.match(ui, /soul-accept-btn/); assert.match(ui, /resolve-soul-choice/);
   const srv = read('server/src/index.js');
   assert.match(srv, /resolve-soul-choice/); assert.match(srv, /pendingSoulChoice/);
-  assert.match(read('client/sw.js'), /bs-shell-v82/);
+  assert.match(read('client/sw.js'), /bs-shell-v83/);
   ok('魂選擇UI/伺服器接線/SW v41');
 }
 console.log(`test-improvements39-rules: ${n} groups passed`);

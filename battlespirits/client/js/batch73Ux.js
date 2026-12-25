@@ -495,3 +495,61 @@ export function dailyPuzzlePortraitAudit(opts={}){
     tappable:startH>=52&&optionH>=48&&giveupH>=44,
     iosNoZoom:fontSize>=16};
 }
+
+/** 批次81：直式排行榜/段位複查稽核。排行榜表直式改固定欄寬
+ * （名次 32＋玩家 72＋段位 72 換行＋勝場 32＋勝率 40＋備註
+ * 彈性換行，六欄全保留不隱藏、免橫捲就看完整列）、
+ * 自我標籤整列、上報鈕全寬 56、段位列堆疊、階梯三欄等分、
+ * 賽季牆兩欄、結算確認鈕 48。 */
+export function leaderboardRankPortraitAudit(opts={}){
+  const o=opts&&typeof opts==='object'?opts:{};
+  const width=num(o.width)||390,height=num(o.height)||844;
+  const contentW=width-20; // tab-panel padding
+  const rankW=32,nameW=72,tierW=72,winsW=32,rateW=40;
+  const noteW=contentW-24-rankW-nameW-tierW-winsW-rateW; // 面板 padding 12×2
+  const ladderStepW=(contentW-24-12)/3;
+  const seasonColW=(contentW-24-8)/2;
+  return {width,height,contentW,nameW,rankW,tierW,winsW,rateW,noteW,
+    noteHiddenPortrait:false,selfTagBlock:true,submitBtnH:56,
+    ladderCols:3,ladderStepW,seasonCols:2,seasonColW,
+    settlementBtnH:48,rankStacked:true,
+    noHorizontalOverflow:noteW>=56,
+    tappable:ladderStepW>=88&&seasonColW>=120};
+}
+/** 批次81：直式收集冊複查稽核。系列格兩欄（批次74）加最小高
+ * 88 與長名換行、分享鈕全寬 52、徽章格兩欄、稱號列堆疊、
+ * 自選稱號 select 全寬 16px/48（iOS 不自動放大）。 */
+export function collectionPortraitAudit(opts={}){
+  const o=opts&&typeof opts==='object'?opts:{};
+  const width=num(o.width)||390,height=num(o.height)||844;
+  const contentW=width-20;
+  const setColW=(contentW-8)/2,badgeColW=(contentW-6)/2;
+  return {width,height,contentW,setColW,setCols:2,setMinH:88,
+    badgeColW,badgeCols:2,shareBtnH:52,selectH:48,fontSize:16,
+    titleStacked:true,nameWraps:true,
+    noHorizontalOverflow:setColW*2+8<=contentW&&badgeColW*2+6<=contentW,
+    tappable:setColW>=140&&badgeColW>=140,iosNoZoom:true};
+}
+/** 批次81：引導卡收合稽核。收合後只剩標題列＋步驟標題
+ * （約 76px），比展開 32dvh 大幅讓出盤面；收合鈕 44 熱區。 */
+export function guidedCollapseAudit(opts={}){
+  const o=opts&&typeof opts==='object'?opts:{};
+  const width=num(o.width)||390,height=num(o.height)||844;
+  const expandedMaxH=Math.floor(height*0.32),collapsedH=76;
+  return {width,height,expandedMaxH,collapsedH,toggleBtnH:44,
+    boardFreedPx:Math.max(0,expandedMaxH-collapsedH),
+    autoExpandOnAdvance:true,
+    noHorizontalOverflow:width-8-124>0,
+    tappable:true};
+}
+/** 批次81：雙入口重置加確認。原本一按就清 6 個記憶，誤觸
+ * 就沒了；改兩段式：第一下進入待確認（armedAt 記時），
+ * windowMs 內再按才真的重置，逾時回到未確認。純函式可測。 */
+export const RESET_CONFIRM_WINDOW_MS=5000;
+export const RESET_CONFIRM_LABEL='⚠️ 確定重置？再按一次（預組回隨機、難度回全域）';
+export function nextResetConfirm(armedAt,now=Date.now(),windowMs=RESET_CONFIRM_WINDOW_MS){
+  const armed=Number(armedAt);
+  if(Number.isFinite(armed)&&armed>0&&now-armed>=0&&now-armed<=windowMs)
+    return {confirm:true,armedAt:null};
+  return {confirm:false,armedAt:now};
+}

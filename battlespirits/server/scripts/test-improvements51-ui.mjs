@@ -16,10 +16,10 @@ import { settingsSummary, SETTINGS_GROUPS } from '../../client/js/settingsPanel.
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const read = (f) => readFileSync(join(__dirname, '../..', f), 'utf-8');
 let n = 0; const ok = (name) => { n++; console.log('ok -', name); };
-assert.equal(APP_VERSION, 'v82-improvements80');
-assert.match(read('client/sw.js'), /bs-shell-v82/);
+assert.equal(APP_VERSION, 'v83-improvements81');
+assert.match(read('client/sw.js'), /bs-shell-v83/);
 assert.ok(read('client/sw.js').includes("'./js/safeRender.js'"), 'SW 預快取 safeRender');
-ok('版本號 v82-improvements80＋SW v53');
+ok('版本號 v83-improvements81＋SW v53');
 
 // 1 safeCard：查不到/拋錯/怪輸入都回佔位卡，渲染欄位齊全
 {

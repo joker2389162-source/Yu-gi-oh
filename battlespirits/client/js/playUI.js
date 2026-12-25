@@ -50,7 +50,7 @@ import { storySideNextLabel, rpsTieText, toastVisible } from './batch68Ux.js'; /
 import { coreExpandKey, openingBoardFlags, openingZoneValue, decisionButtonLabel, turnCountGuide } from './batch69Ux.js'; // 批次69 實測摩擦修復
 import { fieldBadgePlan, fieldTagPlan, coreTrashFold, hasBattleDialog, portraitFieldLayout } from './batch70Ux.js'; // 批次70 標籤碰撞/付掉摺疊/直式場地放大
 import { blockClickAction, FLASH_FIRST_BLOCK_HINT } from './batch72Ux.js'; // 批次72 攔截點擊判定
-import { createEffectToastQueue, lobbyRoomTags, pickQuickFormatDecks, quickDeckStorageKey, quickAiDeckStorageKey, quickDifficultyStorageKey, resolveQuickDifficulty, resetQuickEntrySettings } from './batch73Ux.js'; // 批次75 toast 佇列/76 大廳標籤/77 選預組/79 雙入口難度/80 一鍵重置
+import { createEffectToastQueue, lobbyRoomTags, pickQuickFormatDecks, quickDeckStorageKey, quickAiDeckStorageKey, quickDifficultyStorageKey, resolveQuickDifficulty, resetQuickEntrySettings, nextResetConfirm, RESET_CONFIRM_LABEL, RESET_CONFIRM_WINDOW_MS } from './batch73Ux.js'; // 批次75 toast 佇列/76 大廳標籤/77 選預組/79 雙入口難度/80 一鍵重置
 import { openingModeFor, pendingStates, progressSignature, isStuck, renderSafely, stuckContext, attackPhaseGuide, costPreview } from './softLock.js'; // 批次45 防卡死＋46 線上/攻擊導引/費用預覽
 import { loadRank, applyRankResult, rankTierFor, rankResultText, RANK_WIN_POINTS, RANK_LOSS_POINTS } from '../../shared/engine/rank.js';
 import { preloadDeckArt, preloadStateArt } from './cardArtPreload.js';
@@ -824,7 +824,27 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
       }
     }
     // 批次80：雙入口設定一鍵重置（與首頁共用同一批記憶；全域難度不動）。
-    root.querySelector('#quick-entry-reset-btn')?.addEventListener('click', () => {
+    // 批次81：加兩段式確認，第一下只待確認、5 秒內再按才真的清。
+    let resetArmedAt = null;
+    root.querySelector('#quick-entry-reset-btn')?.addEventListener('click', (e) => {
+      const btn = e.currentTarget;
+      const step = nextResetConfirm(resetArmedAt);
+      resetArmedAt = step.armedAt;
+      if (!step.confirm) {
+        const original = btn.dataset.resetLabel || btn.textContent;
+        btn.dataset.resetLabel = original;
+        btn.textContent = RESET_CONFIRM_LABEL;
+        const st = root.querySelector('#quick-entry-reset-status');
+        if (st) st.textContent = '⚠️ 尚未重置：5 秒內再按一次才會清除預組/難度記憶。';
+        setTimeout(() => {
+          if (resetArmedAt && Date.now() - resetArmedAt >= RESET_CONFIRM_WINDOW_MS) {
+            resetArmedAt = null; btn.textContent = original;
+            if (st) st.textContent = '';
+          }
+        }, RESET_CONFIRM_WINDOW_MS + 50);
+        return;
+      }
+      btn.textContent = btn.dataset.resetLabel || btn.textContent;
       resetQuickEntrySettings(localStorage);
       for (const format of ['standard', 'eternal']) {
         for (const selId of [`#quick-deck-${format}`, `#quick-ai-deck-${format}`]) {

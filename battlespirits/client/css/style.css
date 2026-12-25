@@ -3078,3 +3078,52 @@ body.in-battle .home-presence { display: none; }
   .daily-puzzle-giveup { width: 100%; min-height: 48px; }
   .quick-entry-reset-btn { width: 100%; min-height: 48px; }
 }
+
+/* 批次81：引導卡可收合——收合鈕 44 熱區、收合後只留標題列
+   讓出盤面（步驟推進/提示自動展開，見 guidedTutorial.js）。 */
+.guided-collapse-btn { min-height: 44px; min-width: 64px; padding: 6px 10px;
+  border-radius: 8px; border: 1px solid rgba(255,255,255,.35);
+  background: transparent; color: #eef1f5; font-weight: 700; cursor: pointer;
+  flex: none; }
+.guided-tutorial-card--collapsed { max-height: none; padding: 8px 12px; }
+.guided-tutorial-card--collapsed .guided-title { margin: 2px 0 0; font-size: 15px; }
+@media (orientation: portrait) and (max-width: 759px) {
+  /* 批次81 直式排行榜/段位：表格固定欄寬六欄全保留免橫捲、
+     自我標籤整列、上報鈕全寬 56、段位列堆疊、賽季牆兩欄。 */
+  .leaderboard-table { table-layout: fixed; width: 100%; min-width: 316px; }
+  .leaderboard-table th, .leaderboard-table td {
+    padding: 8px 4px; white-space: normal; overflow-wrap: anywhere;
+    vertical-align: top; }
+  .leaderboard-table th:nth-child(1), .leaderboard-table td:nth-child(1) { width: 32px; }
+  .leaderboard-table th:nth-child(2), .leaderboard-table td:nth-child(2) { width: 72px; }
+  .leaderboard-table th:nth-child(3), .leaderboard-table td:nth-child(3) { width: 72px; }
+  .leaderboard-table th:nth-child(4), .leaderboard-table td:nth-child(4) { width: 32px; }
+  .leaderboard-table th:nth-child(5), .leaderboard-table td:nth-child(5) { width: 40px; }
+  .leaderboard-table .stats-name { min-width: 0; }
+  .leaderboard-self-tag { display: block; white-space: normal; }
+  #global-leaderboard-submit { width: 100%; min-height: 56px;
+    font-size: 16px; font-weight: 800; overflow-wrap: anywhere; }
+  .rank-stats-row { flex-direction: column; align-items: flex-start; gap: 2px; }
+  .rank-current { overflow-wrap: anywhere; }
+  .rank-progress { height: 16px; }
+  .rank-ladder-step { min-height: 36px; display: inline-flex;
+    align-items: center; justify-content: center; overflow-wrap: anywhere; }
+  .season-wall { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .season-settlement button { width: 100%; min-height: 48px; font-size: 15px; }
+  .leaderboard-stats, .rank-stats { padding: 12px; box-sizing: border-box; }
+  /* 批次81 直式收集冊：系列格最小高 88 長名換行、分享鈕全寬
+     52、徽章兩欄、稱號列堆疊、稱號 select 全寬 16px/48。 */
+  .collection-set { min-height: 88px; box-sizing: border-box;
+    overflow-wrap: anywhere; line-height: 1.45; }
+  .collection-bar { height: 10px; }
+  .collection-share-btn { width: 100%; min-height: 52px; font-size: 15px; }
+  .collection-share-row .hint-small { flex-basis: 100%; overflow-wrap: anywhere; }
+  .bs-badge-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+  .bs-badge { display: flex; align-items: center; min-height: 40px;
+    box-sizing: border-box; overflow-wrap: anywhere; line-height: 1.4; }
+  .bs-title-row { flex-direction: column; align-items: stretch; gap: 8px; }
+  .bs-title-row label { display: flex; flex-direction: column; gap: 4px; }
+  .bs-title-select { width: 100%; min-height: 48px; font-size: 16px;
+    box-sizing: border-box; }
+  .guided-collapse-btn { min-height: 44px; }
+}

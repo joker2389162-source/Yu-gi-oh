@@ -17,6 +17,14 @@
 
 export const GUIDED_TUTORIAL_KEY = 'bs_guided_tutorial_v1';
 
+// 批次81：引導卡可收合。收合只留標題列讓出盤面；步驟推進/
+// 提示出現/完成時自動展開，避免玩家錯過新指示（純函式可測）。
+export function nextGuidedCollapsed(current, event) {
+  if (event === 'toggle') return !current;
+  if (['advance', 'hint', 'done', 'skip'].includes(event)) return false;
+  return !!current;
+}
+
 // 步驟定義：events = 可推進本步的事件；target = 高亮選擇器（找不到不崩潰）；
 // manualLabel = 引導卡上的確認按鈕文字（送出 confirm，或 action 指定動作）；
 // check(ctx) = 狀態推導（true 代表這步已由盤面狀態證明完成）。
@@ -304,6 +312,7 @@ export function mountGuidedTutorial({ root = null, tutorial = createGuidedTutori
   host.appendChild(el);
 
   let lastHint = null;
+  let collapsed = false; // 批次81：引導卡收合狀態（本場記憶）
   let completeFired = false;
   let highlighted = null;
 
@@ -344,6 +353,7 @@ export function mountGuidedTutorial({ root = null, tutorial = createGuidedTutori
   }
 
   function render() {
+    el.classList.toggle('guided-tutorial-card--collapsed', collapsed && !tutorial.done);
     el.replaceChildren();
     const p = tutorial.progress;
     if (tutorial.done) {
@@ -377,11 +387,19 @@ export function mountGuidedTutorial({ root = null, tutorial = createGuidedTutori
     const fill = doc.createElement('span');
     fill.style.width = `${p.percent}%`;
     bar.appendChild(fill);
-    head.append(headText, bar);
+    const toggleBtn = button(collapsed ? '展開 ▴' : '收合 ▾',
+      'guided-collapse-btn', () => {
+        collapsed = nextGuidedCollapsed(collapsed, 'toggle');
+        render(); applyHighlight();
+      });
+    toggleBtn.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
+    toggleBtn.setAttribute('aria-label', collapsed ? '展開引導卡' : '收合引導卡');
+    head.append(headText, bar, toggleBtn);
 
     const title = doc.createElement('h3');
     title.className = 'guided-title';
     title.textContent = step.title;
+    if (collapsed) { el.append(head, title); return; }
     const body = doc.createElement('p');
     body.className = 'guided-instruction';
     body.textContent = step.instruction;
@@ -403,6 +421,7 @@ export function mountGuidedTutorial({ root = null, tutorial = createGuidedTutori
       }));
     }
     actions.appendChild(button('跳過這步', 'guided-btn', () => {
+      collapsed = nextGuidedCollapsed(collapsed, 'skip');
       lastHint = null;
       tutorial.skip();
       render();
@@ -414,6 +433,7 @@ export function mountGuidedTutorial({ root = null, tutorial = createGuidedTutori
 
   function notify(event, ctx = null) {
     const result = tutorial.advance(event, ctx);
+    collapsed = nextGuidedCollapsed(collapsed, result.advanced ? 'advance' : 'hint');
     lastHint = result.advanced ? null : result.hint;
     render();
     applyHighlight();
@@ -422,11 +442,13 @@ export function mountGuidedTutorial({ root = null, tutorial = createGuidedTutori
 
   function refresh(ctx = null) {
     if (ctx) tutorial.sync(ctx);
+    if (tutorial.done) collapsed = nextGuidedCollapsed(collapsed, 'done');
     render();
     applyHighlight();
   }
 
   function showHint(text) {
+    collapsed = nextGuidedCollapsed(collapsed, 'hint');
     lastHint = text;
     render();
     applyHighlight();
@@ -440,5 +462,10 @@ export function mountGuidedTutorial({ root = null, tutorial = createGuidedTutori
 
   render();
   applyHighlight();
-  return { el, tutorial, notify, refresh, showHint, close };
+  return { el, tutorial, notify, refresh, showHint, close,
+    get collapsed() { return collapsed; },
+    toggleCollapsed() {
+      collapsed = nextGuidedCollapsed(collapsed, 'toggle');
+      render(); applyHighlight(); return collapsed;
+    } };
 }

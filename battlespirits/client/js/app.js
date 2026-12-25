@@ -20,7 +20,7 @@ import { recordError, loadErrorLog, formatErrorLog } from './entryGuard.js'; // 
 import { initAccessibility } from './accessibility.js';
 import { loadNickname } from './profileCore.js'; // 批次41 首屏輕量
 import { homeQuickLabel } from './batch52Ux.js'; // 批次52 入口文案
-import { presenceSummary, banlistSections, quickDeckStorageKey, quickAiDeckStorageKey, quickDifficultyStorageKey, resolveQuickDifficulty, resetQuickEntrySettings } from './batch73Ux.js'; // 批次76 在線人數/禁限表/77 選預組/79 雙入口難度/80 一鍵重置
+import { presenceSummary, banlistSections, quickDeckStorageKey, quickAiDeckStorageKey, quickDifficultyStorageKey, resolveQuickDifficulty, resetQuickEntrySettings, nextResetConfirm, RESET_CONFIRM_LABEL, RESET_CONFIRM_WINDOW_MS } from './batch73Ux.js'; // 批次76 在線人數/禁限表/77 選預組/79 雙入口難度/80 一鍵重置
 
 // 音效控制（頂欄靜音/音量）與首次互動解鎖 AudioContext，
 // 在資料載入前就綁好，使用者第一下點擊就能解鎖。
@@ -365,7 +365,27 @@ for (const format of ['standard', 'eternal']) {
   });
 }
 // 批次80：首頁雙入口設定一鍵重置（與對戰頁共用記憶；全域難度不動）。
-document.getElementById('home-quick-reset-btn')?.addEventListener('click', () => {
+// 批次81：加兩段式確認，第一下只待確認、5 秒內再按才真的清。
+let homeResetArmedAt = null;
+document.getElementById('home-quick-reset-btn')?.addEventListener('click', (e) => {
+  const btn = e.currentTarget;
+  const step = nextResetConfirm(homeResetArmedAt);
+  homeResetArmedAt = step.armedAt;
+  if (!step.confirm) {
+    const original = btn.dataset.resetLabel || btn.textContent;
+    btn.dataset.resetLabel = original;
+    btn.textContent = RESET_CONFIRM_LABEL;
+    const st = document.getElementById('home-quick-reset-status');
+    if (st) st.textContent = '⚠️ 尚未重置：5 秒內再按一次才會清除預組/難度記憶。';
+    setTimeout(() => {
+      if (homeResetArmedAt && Date.now() - homeResetArmedAt >= RESET_CONFIRM_WINDOW_MS) {
+        homeResetArmedAt = null; btn.textContent = original;
+        if (st) st.textContent = '';
+      }
+    }, RESET_CONFIRM_WINDOW_MS + 50);
+    return;
+  }
+  btn.textContent = btn.dataset.resetLabel || btn.textContent;
   resetQuickEntrySettings(localStorage);
   for (const format of ['standard', 'eternal']) {
     for (const selId of [`home-deck-${format}`, `home-ai-deck-${format}`]) {

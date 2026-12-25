@@ -14,10 +14,10 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 const read = (f) => readFileSync(join(__dirname, '../..', f), 'utf-8');
 const load = (f) => JSON.parse(readFileSync(join(__dirname, '../../shared/data', f), 'utf-8'));
 let n = 0; const ok = (name) => { n++; console.log('ok -', name); };
-assert.equal(APP_VERSION, 'v82-improvements80');
-assert.match(read('client/sw.js'), /bs-shell-v82/);
+assert.equal(APP_VERSION, 'v83-improvements81');
+assert.match(read('client/sw.js'), /bs-shell-v83/);
 assert.ok(read('client/sw.js').includes("'./js/batch52Ux.js'"), 'SW 預快取 batch52Ux');
-ok('版本號 v82-improvements80＋SW v54');
+ok('版本號 v83-improvements81＋SW v54');
 
 // 1 配對等待狀態
 {
