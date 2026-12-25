@@ -8,7 +8,7 @@ import { NetClient, reconnectBanner, normalizeRoomCode, buildRoomInviteUrl, pars
 import { dateKeyOf, dailyPlan, loadDailyRecords, recordDailyResult, dailySummary, DAILY_DIFFICULTY_LABELS } from './dailyChallenge.js';
 import { cardArtHtml, KEYWORD_LABELS } from './cardView.js';
 import { stepHint, tutorialSeen } from './tutorial.js';
-import { mountGuidedTutorial, loadGuidedProgress, shouldAutoStartFirstGuided, markGuidedAutoStarted } from './guidedTutorial.js'; // 批次22：引導式實戰教學
+import { mountGuidedTutorial, loadGuidedProgress, shouldAutoStartFirstGuided, markGuidedAutoStarted, conceptLessonPlan } from './guidedTutorial.js'; // 批次22：引導式實戰教學
 import {
   CHAPTER2_MISSIONS, applyChapter2Scenario, pickChapter2Cards,
   loadChapter2Progress, markChapter2MissionDone,
@@ -17,7 +17,7 @@ import { CHAPTER3_LESSONS, loadChapter3Progress, openTutorialChapter3 } from './
 import { loadNickname, saveNickname } from './profile.js';
 import { addMatchRecord, makeMatchRecordId, dominantDeckColor, deckKindOf, loadMatchRecords } from './matchRecords.js';
 import { createReplayRecorder, saveReplay, MAX_REPLAYS } from './replay.js';
-import { playSound, playSoundBatch, soundsFromLogEntries, diffRecentLog } from './sound.js';
+import { playSound, playSoundBatch, soundsFromLogEntries, diffRecentLog, dynamicBgmPlan, setBgmIntensity } from './sound.js'; // 批次95 動態BGM
 import { createCoopSession, currentLeg, recordLegResult, coopSummary, saveCoopHistory, saveCoopSession, loadCoopSession, loadCoopHistory } from './coop.js';
 import { diffBoardStates, fallbackSoundsFromDiff } from './boardFx.js';
 import { EMOTES, CHAT_MAX_LENGTH, shouldShowChat, appendLobbyMessage, LOBBY_CHAT_HISTORY_LIMIT, loadMutedNicknames, saveMutedNicknames, toggleMutedNickname, isLobbyMessageMuted } from '../../shared/engine/chat.js';
@@ -61,7 +61,7 @@ import {
   STORY_STAGES, STORY_DIFFICULTY_LABELS, loadStoryProgress, isStoryStageUnlocked,
   nextStoryStage, storyStageById, storyStageIndex, storySpecialText, storySummary, storyPartProgress, storyPartOf,
   recordStoryResult, recordStoryAttempt, applyStoryScenario, checkStoryTurnLimit,
-  STORY_SIDE_STAGES, storySideStageIndex, isStorySideUnlocked, storySideProgress,
+  STORY_SIDE_STAGES, STORY_SIDE_ENV, storyChapterGroups, storySideStageIndex, isStorySideUnlocked, storySideProgress,
   evaluateStorySideGoal, recordStorySideResult,
 } from './story.js';
 import {
@@ -71,7 +71,7 @@ import {
 import { recommendOpponent, RECOMMEND_DIFFICULTY_LABELS } from './matchRecommend.js';
 import {
   starterMeta, starterThemes, filterStarters, randomStarter, groupStarters,
-  starterCounts, STARTER_COLORS, STARTER_SOURCES, STARTER_FORMATS, DIFFICULTY_LABELS,
+  starterCounts, starterCatalogNo, starterSeriesGroups, STARTER_COLORS, STARTER_SOURCES, STARTER_FORMATS, DIFFICULTY_LABELS,
 } from './starterCatalog.js'; // 批次35：預組目錄篩選/隨機/介紹
 import { applyStarterSearch, loadStarterFavorites, saveStarterFavorites, toggleStarterFavorite, gameOverActions, GAME_OVER_HINT } from './journeyUx.js'; // 批次48/50
 import {
@@ -1284,6 +1284,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
           <button id="guided-tutorial-btn" type="button">🧭 引導式實戰教學（逐步點選）${loadGuidedProgress()?.done ? '・已完成 ✅' : ''}</button>
           <button id="tutorial-ch2-btn" type="button">🎓 進階教學第二章（Flash／爆發／煌臨／合體）${loadChapter2Progress().length ? `・已完成 ${loadChapter2Progress().length}/${CHAPTER2_MISSIONS.length}` : ''}</button>
           <button id="tutorial-ch3-btn" type="button">📚 進階教學第三章（組牌／折抵／排名賽）${loadChapter3Progress().length ? `・已完成 ${loadChapter3Progress().length}/${CHAPTER3_LESSONS.length}` : ''}</button>
+          <details class="concept-lessons"><summary>🧩 教學一概念一關（依序解鎖）</summary><ol>${conceptLessonPlan({ guidedDone: !!loadGuidedProgress()?.done, guidedSteps: loadGuidedProgress()?.completedSteps || 0, chapter2Done: loadChapter2Progress().length, chapter3Done: loadChapter3Progress().length }).map((l) => `<li>${l.status === 'done' ? '✅' : l.status === 'available' ? '▶️' : '🔒'} 第 ${l.index} 關「${escHtml(l.concept)}」<span class="hint-small">（${escHtml(l.where)}・${escHtml(l.reward)}）</span></li>`).join('')}</ol></details>
           <span class="hint-small">教學對局固定用簡單 AI 放水，讓你先學流程；第一次玩建議先按上方分頁列「📖 新手教學」看引導，再打教學對局。第二章是固定情境實戰任務（手牌/場面預置），逐步講解可跳過。</span>
         </div>
         <p class="hint-small">打完的對局會自動記到「📊 戰績」分頁（只存這台裝置、不上傳），最近 ${MAX_REPLAYS} 場還可以逐步重播；中途離開的未結束對局不記錄、也不存重播。</p>
@@ -1522,7 +1523,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
       // 第三部《第九色》21~30 關，各顯示該部進度 x/10（總進度 x/30 在標題摘要）。
       const sideProg = storySideProgress(progress);
       const sideRows = `
-        <div class="story-chapter story-part-head">外傳《第九色之後》挑戰關卡（${sideProg.clearedCount}/${sideProg.total}）${sideProg.unlocked ? '' : ' 🔒 通關正傳 30 關後解鎖'}</div>
+        <div class="story-chapter story-part-head">外傳《第九色之後》挑戰關卡（${sideProg.clearedCount}/${sideProg.total}）<span class="story-env-chip" title="${escHtml(STORY_SIDE_ENV.envText)}">🌐 ${escHtml(STORY_SIDE_ENV.envLabel)}</span>${sideProg.unlocked ? '' : ' 🔒 通關正傳 30 關後解鎖'}</div>
         <div class="story-stage-row" role="group" aria-label="外傳挑戰關卡選擇">${STORY_SIDE_STAGES.map((st, i) => {
           const stUnlocked = isStorySideUnlocked(st, progress);
           const stCleared = !!progress.cleared[st.id];
@@ -1532,9 +1533,12 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
             title="${stUnlocked ? escHtml(st.title) : (i === 0 ? '通關正傳 30 關後解鎖' : '通關前一外傳關後解鎖')}">${stCleared ? '✅' : stUnlocked ? '⭐' : '🔒'} 外${i + 1}</button>`;
         }).join('')}</div>
         <p class="hint-small">外傳每關有特殊勝利條件（見下方關卡說明），只贏對局不夠、達成條件才算通關。外傳進度隨同步碼雲端備份，換裝置還原同步碼即可接續。</p>`;
+      const chapterGroups = storyChapterGroups(progress);
       const partRows = storyPartProgress(progress).map((part) => `
-        <div class="story-chapter story-part-head">${escHtml(part.label)}（${part.clearedCount}/${part.total}）${part.unlocked ? '' : ` 🔒 ${escHtml(part.unlockHint)}`}</div>
-        <div class="story-stage-row" role="group" aria-label="${escHtml(part.label)}關卡選擇">${part.stages.map(stageButton).join('')}</div>`).join('');
+        <div class="story-chapter story-part-head">${escHtml(part.label)}（${part.clearedCount}/${part.total}）<span class="story-env-chip" title="${escHtml(part.envText)}">🌐 ${escHtml(part.envLabel)}</span>${part.unlocked ? '' : ` 🔒 ${escHtml(part.unlockHint)}`}</div>
+        ${chapterGroups.filter((g) => g.partId === part.id).map((g) => `
+        <div class="story-chapter-row"><span class="story-chapter-name">${escHtml(g.chapter)}（${g.clearedCount}/${g.total}）</span>
+        <span class="story-stage-row" role="group" aria-label="${escHtml(g.chapter)}關卡選擇">${g.stages.map(stageButton).join('')}</span></div>`).join('')}`).join('');
       panel.innerHTML = `
         <div class="story-head">📖 故事模式《六色燈塔》<span class="story-progress">${escHtml(sum.text)}</span></div>
         <p class="hint-small batch67-guide" aria-live="polite">${escHtml(storyProgressGuide({ cleared: sum.clearedCount, total: sum.total, sideCleared: sideProg.clearedCount, sideTotal: sideProg.total, nextLabel: next ? `第 ${storyStageIndex(next.id) + 1} 關「${next.title}」` : '', nextSideLabel: storySideNextLabel(sideProg.nextStage, sideProg.nextStage ? storySideStageIndex(sideProg.nextStage.id) : 0) }))}</p>
@@ -1640,7 +1644,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
     // 批次35：預組依來源（官方/自製/示範）×賽制分組；可傳入篩選後清單。
     function starterOptions(prefix, list = startersData.starters) {
       return groupStarters(list).map((g) =>
-        `<optgroup label="${escHtml(g.label)}（${g.list.length} 副）">${g.list.map((s) => `<option value="${prefix}${s.id}">${escHtml(s.name)}</option>`).join('')}</optgroup>`).join('');
+        `<optgroup label="${escHtml(g.label)}（${g.list.length} 副）">${g.list.map((s) => `<option value="${prefix}${s.id}">[${escHtml(starterCatalogNo(s, startersData.starters))}] ${escHtml(s.name)}</option>`).join('')}</optgroup>`).join('');
     }
     function starterFilterBarHtml() {
       const counts = starterCounts(startersData.starters);
@@ -1649,6 +1653,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
         ...starterThemes(startersData.starters).map((t) => ({ id: t, label: t }))];
       return `<div class="starter-filter" aria-label="預組篩選">
         <span class="starter-count">🃏 預組共 ${counts.total} 副（官方 ${counts.official}・自製 ${counts.custom}・示範 ${counts.demo}）</span>
+        <span class="hint-small starter-series-line">📚 系列編目：${starterSeriesGroups(startersData.starters).map((g) => `${escHtml(g.label)} ${g.count} 副`).join('・')}</span>
         <label>賽制 <select id="starter-filter-format">${opts(STARTER_FORMATS)}</select></label>
         <label>顏色 <select id="starter-filter-color">${opts(STARTER_COLORS)}</select></label>
         <label>主題 <select id="starter-filter-theme">${opts(themes)}</select></label>
@@ -2901,6 +2906,19 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
       // 批次94 P0：攻擊/Flash 結算完成（pendingAttack 消失）顯示
       // 摘要停留，玩家看清發生什麼，可點繼續立即關閉。
       const curState = match.kind === 'online' ? match.net?.lastState : match.game?.getState?.(0);
+      // 批次95 動態 BGM：依生命/回合/符號斬殺線升溫（同級不換曲）。
+      try {
+        const viewer = match.kind === 'online' ? (match.net?.playerIndex ?? 0) : 0;
+        const me = curState?.players?.[viewer]; const opp = curState?.players?.[1 - viewer];
+        if (me && opp) {
+          const sym = (pl) => (pl.field || []).filter((c) => !c.standby)
+            .reduce((n, c) => n + (safeCard(db, c.cardId).symbolCount ?? 1), 0);
+          setBgmIntensity(dynamicBgmPlan({
+            myLife: me.life, oppLife: opp.life, turnCount: curState.turnCount ?? curState.turnNumber ?? 1,
+            mySymbols: sym(me), oppSymbols: sym(opp), winner: curState.winner,
+          }).id);
+        }
+      } catch { /* BGM 失敗不擋對局 */ }
       const hasPending = !!curState?.pendingAttack;
       if (prevPendingAttack && !hasPending && curState?.winner === null) showFlashResultHold(curState);
       prevPendingAttack = hasPending;

@@ -121,6 +121,28 @@ export const BGM_TRACKS = {
       { name: 'Gadd9', bass: 98.0, tones: [293.66, 392.0, 440.0, 493.88] },
     ],
   },
+  battleKey: {
+    id: 'battleKey', label: '對戰・關鍵時刻', bpm: 146,
+    bassWave: 'square', arpWave: 'triangle', bassGain: 0.06, arpGain: 0.11,
+    arpPattern: [0, 2, 3, 2, 0, 2, 3, 1],
+    progression: [
+      { name: 'Dm9', bass: 73.42, tones: [293.66, 349.23, 440.0, 659.25] },
+      { name: 'BbMaj7', bass: 58.27, tones: [233.08, 293.66, 349.23, 440.0] },
+      { name: 'Gm7', bass: 98.0, tones: [233.08, 293.66, 392.0, 466.16] },
+      { name: 'A7sus', bass: 55.0, tones: [277.18, 329.63, 392.0, 587.33] },
+    ],
+  },
+  battleClimax: {
+    id: 'battleClimax', label: '對戰・決勝高潮', bpm: 162,
+    bassWave: 'sawtooth', arpWave: 'square', bassGain: 0.07, arpGain: 0.07,
+    arpPattern: [0, 3, 2, 3, 1, 3, 2, 0],
+    progression: [
+      { name: 'Dm', bass: 36.71, tones: [293.66, 440.0, 587.33, 880.0] },
+      { name: 'Eb', bass: 38.89, tones: [311.13, 466.16, 622.25, 932.33] },
+      { name: 'F', bass: 43.65, tones: [349.23, 523.25, 698.46, 1046.5] },
+      { name: 'A', bass: 55.0, tones: [277.18, 440.0, 554.37, 880.0] },
+    ],
+  },
   puzzle: {
     id: 'puzzle', label: '謎題・齒輪思考', bpm: 96,
     bassWave: 'triangle', arpWave: 'triangle', bassGain: 0.13, arpGain: 0.08,
@@ -209,6 +231,7 @@ function saveBgmSceneSettings() {
 export function setBgmScene(scene, opts = {}) {
   const track = resolveBgmTrackForScene(scene);
   if (!track) return null;
+  if (!['battle', 'tournament', 'online'].includes(scene)) bgmIntensity = 'base';
   const changed = bgmSceneSettings.scene !== scene || bgmSceneSettings.track !== track;
   bgmSceneSettings = { scene, track };
   saveBgmSceneSettings();
@@ -286,6 +309,56 @@ export function isBgmEnabled() {
 // BGM 音量獨立可調（0–1），與音效音量/靜音疊加（經 masterGain）。
 export function setBgmVolume(volume) {
   return setBgmSettings({ volume }).volume;
+}
+
+// ---- 動態 BGM（批次95，學 Master Duel 三段升溫）----
+// base 對戰曲 → key 關鍵時刻 → climax 決勝高潮，依生命/回合/斬殺線
+// 自動切換（淡出淡入沿用換曲機制）；設定可關，關閉固定 base。
+export const DYNAMIC_BGM_KEY = 'bs_bgm_dynamic_v1';
+export const DYNAMIC_BGM_LEVELS = {
+  base: { id: 'base', track: 'battle', label: '平穩' },
+  key: { id: 'key', track: 'battleKey', label: '關鍵時刻' },
+  climax: { id: 'climax', track: 'battleClimax', label: '決勝高潮' },
+};
+export function dynamicBgmPlan({ myLife = 5, oppLife = 5, turnCount = 1,
+  mySymbols = 0, oppSymbols = 0, winner = null } = {}) {
+  const ml = Number(myLife), ol = Number(oppLife), t = Number(turnCount) || 1;
+  if (winner !== null && winner !== undefined) return { ...DYNAMIC_BGM_LEVELS.base, reason: '對局結束' };
+  if (ol <= 1 || ml <= 1) return { ...DYNAMIC_BGM_LEVELS.climax, reason: '任一方只剩 1 格生命' };
+  if (mySymbols >= ol && mySymbols > 0) return { ...DYNAMIC_BGM_LEVELS.climax, reason: '我方符號已達斬殺線' };
+  if (oppSymbols >= ml && oppSymbols > 0) return { ...DYNAMIC_BGM_LEVELS.climax, reason: '對手符號已達斬殺線' };
+  if (ol <= 2 || ml <= 2) return { ...DYNAMIC_BGM_LEVELS.key, reason: '生命進入危險區' };
+  if (t >= 12) return { ...DYNAMIC_BGM_LEVELS.key, reason: '長局後半' };
+  return { ...DYNAMIC_BGM_LEVELS.base, reason: '局勢平穩' };
+}
+let dynamicBgmEnabled = true;
+try {
+  if (typeof localStorage !== 'undefined') {
+    dynamicBgmEnabled = localStorage.getItem(DYNAMIC_BGM_KEY) !== '0';
+  }
+} catch { /* 預設開 */ }
+let bgmIntensity = 'base';
+export function isDynamicBgmEnabled() { return dynamicBgmEnabled; }
+export function getBgmIntensity() { return bgmIntensity; }
+export function setDynamicBgmEnabled(on) {
+  dynamicBgmEnabled = !!on;
+  try { localStorage.setItem(DYNAMIC_BGM_KEY, on ? '1' : '0'); } catch { /* 忽略 */ }
+  if (!dynamicBgmEnabled) setBgmIntensity('base', { force: true });
+  return dynamicBgmEnabled;
+}
+// 只在對戰場景生效；同等級不重複換曲（render 每幀呼叫也安全）。
+export function setBgmIntensity(level, { force = false } = {}) {
+  const plan = DYNAMIC_BGM_LEVELS[level] || DYNAMIC_BGM_LEVELS.base;
+  const effective = dynamicBgmEnabled || force ? plan : DYNAMIC_BGM_LEVELS.base;
+  if (!['battle', 'tournament', 'online'].includes(bgmSceneSettings.scene)) {
+    bgmIntensity = 'base';
+    return bgmIntensity;
+  }
+  if (bgmIntensity === effective.id && bgmSceneSettings.track === effective.track) return bgmIntensity;
+  bgmIntensity = effective.id;
+  bgmSceneSettings = { ...bgmSceneSettings, track: effective.track };
+  syncBgm();
+  return bgmIntensity;
 }
 
 // ---------------- 引擎 log → 音效事件對照 ----------------

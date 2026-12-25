@@ -491,3 +491,34 @@ export function mountGuidedTutorial({ root = null, tutorial = createGuidedTutori
       render(); applyHighlight(); return collapsed;
     } };
 }
+
+// ---- 教學一概念一關（批次95，學 Master Duel Gate＋官方課綱序）----
+// 每關只教一個概念，依序解鎖；狀態由既有進度推導（引導步數/
+// 第二章任務/第三章課程），不另存一份進度避免不一致。
+export const CONCEPT_LESSONS = [
+  { id: 'summon', concept: '召喚與費用', where: '引導式實戰教學', reward: '解鎖：看懂費用與最低核心' },
+  { id: 'reduction', concept: '輕減符號', where: '引導式實戰教學', reward: '解鎖：同色折抵觀念' },
+  { id: 'core-move', concept: '核心移動升降 Lv', where: '引導式實戰教學', reward: '解鎖：自由搬核心' },
+  { id: 'soul-core', concept: '魂核心', where: '引導式實戰教學', reward: '解鎖：魂核交換' },
+  { id: 'attack-block', concept: '攻擊與攔截', where: '引導式實戰教學', reward: '解鎖：BP 判定' },
+  { id: 'flash', concept: 'Flash 時機', where: '進階教學第二章', reward: '解鎖：反應時機' },
+  { id: 'burst-kourin', concept: '爆發與煌臨', where: '進階教學第二章', reward: '解鎖：埋伏與疊放' },
+  { id: 'deck-build', concept: '組牌與折抵構築', where: '進階教學第三章', reward: '解鎖：自己組一副' },
+];
+export function conceptLessonPlan({ guidedDone = false, guidedSteps = 0,
+  chapter2Done = 0, chapter3Done = 0 } = {}) {
+  const guidedAt = (n) => guidedDone || guidedSteps >= n;
+  const doneById = {
+    summon: guidedAt(2), reduction: guidedAt(2), 'core-move': guidedAt(4),
+    'soul-core': guidedAt(5), 'attack-block': guidedAt(8),
+    flash: chapter2Done >= 1, 'burst-kourin': chapter2Done >= 2,
+    'deck-build': chapter3Done >= 1,
+  };
+  let prevDone = true;
+  return CONCEPT_LESSONS.map((lesson, i) => {
+    const done = !!doneById[lesson.id];
+    const status = done ? 'done' : (prevDone ? 'available' : 'locked');
+    prevDone = done;
+    return { ...lesson, index: i + 1, status };
+  });
+}

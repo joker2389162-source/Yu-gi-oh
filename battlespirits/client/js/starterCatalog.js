@@ -128,3 +128,37 @@ export function starterCounts(starters) {
   }
   return counts;
 }
+
+// ---- 預組編目（批次95，學參考站歷代編號展廊）----
+// 官方預組用產品代碼（26RSD01…/SD59…）；自製/示範依賽制內序號
+// 編 C-01…/D-01…，展廊與下拉都看得到編號，方便對照與搜尋。
+export function starterCatalogNo(deck, starters = []) {
+  const m = starterMeta(deck);
+  if (m.sourceSet) return m.sourceSet;
+  const prefix = m.source === 'demo' ? 'D' : 'C';
+  const peers = (starters || []).filter((x) => {
+    const xm = starterMeta(x);
+    return xm.source === m.source && !xm.sourceSet
+      && (m.source === 'demo' || x.format === deck?.format);
+  });
+  const idx = peers.findIndex((x) => x.id === deck?.id);
+  const fmt = m.source === 'demo' ? '' : (deck?.format === 'eternal' ? 'E' : 'S');
+  return `${prefix}${fmt}-${String((idx >= 0 ? idx : peers.length) + 1).padStart(2, '0')}`;
+}
+
+/** 系列分組：官方依代碼字首（26RSD/SD），自製/示範各一組，附計數。 */
+export function starterSeriesGroups(starters) {
+  const groups = new Map();
+  for (const s of starters || []) {
+    const m = starterMeta(s);
+    let id, label;
+    if (m.sourceSet) {
+      const head = m.sourceSet.replace(/\d+$/, '');
+      id = `official-${head}`; label = `🏷️ 官方 ${head} 系列`;
+    } else if (m.source === 'demo') { id = 'demo'; label = '🎓 示範教學'; }
+    else { id = `custom-${s.format}`; label = `🛠️ 自製主題・${s.format === 'eternal' ? '永恆賽' : '標準賽'}`; }
+    if (!groups.has(id)) groups.set(id, { id, label, list: [] });
+    groups.get(id).list.push(s);
+  }
+  return [...groups.values()].map((g) => ({ ...g, count: g.list.length }));
+}

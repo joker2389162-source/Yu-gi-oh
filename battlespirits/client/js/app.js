@@ -12,7 +12,7 @@ import { fontColorGuide, animSpeedGuide } from './batch66Ux.js'; // 批次66 字
 import { loadDatabase } from './dataLoader.js';
 import { deckStore } from './deckStore.js';
 import { initCardsTab } from './cardsUI.js';
-import { initSoundControls, setBgmScene, getSoundSettings, setSoundSettings, isBgmEnabled, setBgmEnabled, getBgmSettings, setBgmVolume } from './sound.js';
+import { initSoundControls, setBgmScene, getSoundSettings, setSoundSettings, isBgmEnabled, setBgmEnabled, getBgmSettings, setBgmVolume, isDynamicBgmEnabled, setDynamicBgmEnabled } from './sound.js';
 import { settingsSummary, volumePercent, percentVolume } from './settingsPanel.js'; // 批次49/50
 import { initPwa, APP_VERSION, setOfflinePoolStatus } from './pwa.js'; // 批次62/63 卡池即時狀態＋張數
 import { buildDiagnosticReport, recoveryHint } from './diagnostics.js'; // 批次26
@@ -103,6 +103,7 @@ const a11y = initAccessibility({
     if ($('settings-reveal-fx')) $('settings-reveal-fx').value = a.revealFx || 'always';
     if ($('settings-muted')) $('settings-muted').checked = !!getSoundSettings().muted;
     if ($('settings-bgm')) $('settings-bgm').checked = isBgmEnabled();
+    if ($('settings-dynamic-bgm')) $('settings-dynamic-bgm').checked = isDynamicBgmEnabled();
     // 批次50 音量鏡像：面板滑桿/百分比跟著 sound.js 單一來源走。
     const sv = volumePercent(getSoundSettings().volume);
     const bv = volumePercent(getBgmSettings().volume, 35);
@@ -158,6 +159,7 @@ const a11y = initAccessibility({
   $('settings-reveal-fx')?.addEventListener('change', (e) => { a11y?.update?.({ revealFx: e.target.value }); syncSettingsPanel(); });
   $('settings-muted')?.addEventListener('change', (e) => { setSoundSettings({ muted: e.target.checked }); syncSettingsPanel(); });
   $('settings-bgm')?.addEventListener('change', (e) => { setBgmEnabled(e.target.checked); syncSettingsPanel(); });
+  $('settings-dynamic-bgm')?.addEventListener('change', (e) => { setDynamicBgmEnabled(e.target.checked); syncSettingsPanel(); });
   // 批次50：面板拉音量＝頂欄同義（拉高自動取消靜音/開啟 BGM，與頂欄行為一致）；
   // 頂欄拉音量時若面板開著也即時鏡像回來，避免兩邊數字不一致。
   $('settings-sound-volume')?.addEventListener('input', (e) => {

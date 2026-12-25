@@ -363,10 +363,32 @@ export const STORY_SIDE_STAGES = [
 // 第二部 story-11~20《第八色》、第三部 story-21~30《第九色》；
 // 後一部需通關前一部（依序解鎖保證）。unlockHint 為鎖定時 UI 提示。
 export const STORY_PARTS = [
-  { id: 'part-1', label: '第一部《六色燈塔》', shortLabel: '第一部', startIndex: 0, endIndex: 9, unlockHint: null },
-  { id: 'part-2', label: '第二部《第八色》', shortLabel: '第二部', startIndex: 10, endIndex: 19, unlockHint: '通關第一部後解鎖' },
-  { id: 'part-3', label: '第三部《第九色》', shortLabel: '第三部', startIndex: 20, endIndex: 29, unlockHint: '通關第二部後解鎖' },
+  { id: 'part-1', label: '第一部《六色燈塔》', shortLabel: '第一部', startIndex: 0, endIndex: 9, unlockHint: null,
+    env: 'standard', envLabel: '標準環境', envText: '對手以標準預組為主，先熟悉六色基本功' },
+  { id: 'part-2', label: '第二部《第八色》', shortLabel: '第二部', startIndex: 10, endIndex: 19, unlockHint: '通關第一部後解鎖',
+    env: 'eternal', envLabel: '永恆環境', envText: '對手改用永恆預組，卡池全開、節奏更快' },
+  { id: 'part-3', label: '第三部《第九色》', shortLabel: '第三部', startIndex: 20, endIndex: 29, unlockHint: '通關第二部後解鎖',
+    env: 'eternal-hard', envLabel: '永恆・高壓環境', envText: '永恆預組＋特殊條件遞增，考驗完整構築' },
 ];
+export const STORY_SIDE_ENV = { env: 'eternal-goal', envLabel: '永恆・特殊勝利環境', envText: '每關另有特殊勝利條件，只贏不算通關' };
+
+/** 篇章分組（批次95）：正傳依 chapter 欄位分章，附環境與通關數。 */
+export function storyChapterGroups(progress = loadStoryProgress()) {
+  const groups = [];
+  for (const part of STORY_PARTS) {
+    const stages = STORY_STAGES.slice(part.startIndex, part.endIndex + 1);
+    let cur = null;
+    for (const st of stages) {
+      if (!cur || cur.chapter !== st.chapter) {
+        cur = { chapter: st.chapter, partId: part.id, envLabel: part.envLabel, stages: [], clearedCount: 0 };
+        groups.push(cur);
+      }
+      cur.stages.push(st);
+      if (progress?.cleared?.[st.id]) cur.clearedCount++;
+    }
+  }
+  return groups.map((g) => ({ ...g, total: g.stages.length, completed: g.clearedCount >= g.stages.length }));
+}
 
 // 通關稱號（與 achievements.js 的 story-1/5/10/15/20/25/30 成就對應，
 // UI 顯示用；結局稱號為 30 關「第九色的命名者」）。
