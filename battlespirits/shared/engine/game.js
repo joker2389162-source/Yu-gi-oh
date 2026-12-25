@@ -13506,6 +13506,9 @@ export class Game {
       handCount: p.hand.length,
       field: p.field.map((c) => ({ ...c, bp: this.effectiveBp(c) })),
       burstZoneCount: p.burstZone.length,
+      // 批次89：自己的爆發埋伏卡可點開確認（hideHand=false 才給；
+      // 線上 getState(i) 只揭露本人、對手拿到空陣列，觀戰另剝除）。
+      burstZoneCards: hideHand ? [] : p.burstZone.map((b) => ({ uid: b.uid, cardId: b.cardId })),
       soulStateZone: [...p.soulStateZone],
       mirageZone: [...p.mirageZone],
       counter: p.counter || 0,

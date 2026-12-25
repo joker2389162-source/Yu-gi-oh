@@ -91,7 +91,7 @@ const css = readFileSync(new URL('../../client/css/style.css', import.meta.url),
   const safe = coreVanishWarningPlan({ cores: 3, minCores: 1 });
   assert.equal(safe.willVanish, false);
   assert.equal(safe.confirmText, '');
-  assert.match(playUI, /confirmCoreVanish/, '共用確認接線');
+  assert.match(playUI, /guardCoreVanish/, '共用確認接線（批次89 自製對話框）');
   assert.match(playUI, /fc-core-maintain/, '維持數即時標示');
   assert.match(playUI, /core-minimum-badge/, '維持下限徽章');
   assert.ok((playUI.match(/vanishAttrs/g) || []).length >= 4, '移回/搬移/魂核三路徑都帶警告');
@@ -102,8 +102,8 @@ const css = readFileSync(new URL('../../client/css/style.css', import.meta.url),
 {
   const pwa = readFileSync(new URL('../../client/js/pwa.js', import.meta.url), 'utf8');
   const sw = readFileSync(new URL('../../client/sw.js', import.meta.url), 'utf8');
-  assert.match(pwa, /v90-improvements88/);
-  assert.match(sw, /bs-shell-v90/);
+  assert.match(pwa, /v91-improvements89/);
+  assert.match(sw, /bs-shell-v91/);
   ok('版號 v90');
 }
 console.log(`test-improvements88-ui: ${groups} groups passed`);

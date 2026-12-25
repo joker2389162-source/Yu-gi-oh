@@ -32,6 +32,7 @@ export function maskStateForSpectator(state) {
       ...p,
       hand: (p.hand || []).map(() => null),
       handCount: p.handCount ?? (p.hand || []).length,
+      burstZoneCards: [], // 批次89：爆發埋伏卡面觀戰保密，只留張數
     })),
     pendingEffectChoice: state.pendingEffectChoice
       ? {

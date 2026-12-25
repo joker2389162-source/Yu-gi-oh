@@ -3634,3 +3634,38 @@ html[data-anim-speed="off"] .card-reveal-fx--burst .card-reveal-card { animation
 .core-expand-btn--at-minimum { border: 2px solid #ff8a65 !important; }
 .core-minimum-badge { margin-left: 4px; padding: 1px 6px; border-radius: 999px;
   background: #c62828; color: #fff; font-size: 10px; font-weight: 900; }
+
+/* 批次89：核心消滅自製確認對話框＋爆發區查看自己埋伏卡。
+   取消鈕預設聚焦、危險鈕紅色、按鈕 ≥52px 直式好按。 */
+.core-vanish-overlay, .burst-peek-overlay {
+  position: fixed; inset: 0; z-index: 460; background: rgba(0,0,0,.8);
+  display: flex; align-items: center; justify-content: center; padding: 16px; }
+.core-vanish-panel, .burst-peek-panel {
+  background: var(--panel); border-radius: 14px; padding: 18px; width: 100%;
+  max-width: 440px; max-height: 92dvh; overflow-y: auto; text-align: left;
+  border: 2px solid #ff8a65; }
+.core-vanish-panel h3 { margin: 0 0 8px; color: #ffb199; font-size: 20px; }
+.core-vanish-panel p { line-height: 1.6; font-size: 16px; }
+.core-vanish-actions { display: flex; flex-direction: column; gap: 10px; margin-top: 16px; }
+.core-vanish-cancel, .core-vanish-confirm {
+  min-height: 52px; font-size: 16px; font-weight: 800; border-radius: 12px; }
+.core-vanish-cancel { background: #26355e; color: #fff; border: 2px solid #ffd968; }
+.core-vanish-confirm { background: #b71c1c; color: #fff; border: 2px solid #ff8a65; }
+.burst-peek-panel { border-color: #d9b45b; }
+.burst-peek-list { line-height: 1.7; padding-left: 1.4em; }
+.burst-peek-card-btn { min-height: 48px; width: 100%; text-align: left;
+  font-size: 16px; font-weight: 700; }
+.burst-peek-close { width: 100%; min-height: 48px; margin-top: 12px;
+  font-size: 16px; font-weight: 700; }
+.bf-burst[data-burst-owner] { cursor: pointer; }
+.bf-burst[data-burst-owner]:focus-visible { outline: 3px solid #ffd968; outline-offset: 2px; }
+/* 批次89：直式魔法/爆發放大卡複查——卡寬 vw 封頂、標題/標籤
+   不溢出、整體不蓋滿畫面，決定按鈕區仍可見。 */
+@media (orientation: portrait) {
+  .card-reveal-fx { width: min(240px, 62vw); top: 44%; }
+  .card-reveal-card { width: min(168px, 44vw); }
+  .card-reveal-title { font-size: 15px; max-width: 92vw; }
+  .card-reveal-labels span { font-size: 12.5px; max-width: 92vw; }
+  .card-reveal-fx--burst-set { width: min(150px, 44vw); }
+  .core-vanish-panel, .burst-peek-panel { max-width: 92vw; }
+}

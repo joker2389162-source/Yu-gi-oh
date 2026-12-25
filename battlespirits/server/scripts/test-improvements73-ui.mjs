@@ -8,10 +8,10 @@ import { effectChoiceAudit, gameOverAudit, onlinePortraitAudit } from '../../cli
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const read = (f) => readFileSync(join(__dirname, '../..', f), 'utf-8');
 let n = 0; const ok = (name) => { n++; console.log('ok -', name); };
-assert.equal(APP_VERSION, 'v90-improvements88');
-assert.match(read('client/sw.js'), /bs-shell-v90/);
+assert.equal(APP_VERSION, 'v91-improvements89');
+assert.match(read('client/sw.js'), /bs-shell-v91/);
 assert.ok(read('client/sw.js').includes("'./js/batch73Ux.js'"), 'SW 預快取 batch73Ux');
-ok('版本號 v90-improvements88＋SW v75');
+ok('版本號 v91-improvements89＋SW v75');
 
 // 1 flaky 根治：test53 鏡像對局注入 seeded rng，不再 Math.random
 {

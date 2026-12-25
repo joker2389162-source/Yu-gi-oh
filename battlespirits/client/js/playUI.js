@@ -50,7 +50,7 @@ import { storySideNextLabel, rpsTieText, toastVisible } from './batch68Ux.js'; /
 import { coreExpandKey, openingBoardFlags, openingZoneValue, decisionButtonLabel, turnCountGuide } from './batch69Ux.js'; // 批次69 實測摩擦修復
 import { fieldBadgePlan, fieldTagPlan, coreTrashFold, hasBattleDialog, portraitFieldLayout } from './batch70Ux.js'; // 批次70 標籤碰撞/付掉摺疊/直式場地放大
 import { blockClickAction, FLASH_FIRST_BLOCK_HINT } from './batch72Ux.js'; // 批次72 攔截點擊判定
-import { createEffectToastQueue, lobbyRoomTags, pickQuickFormatDecks, quickDeckStorageKey, quickAiDeckStorageKey, quickDifficultyStorageKey, resolveQuickDifficulty, resetQuickEntrySettings, nextResetConfirm, RESET_CONFIRM_LABEL, RESET_CONFIRM_WINDOW_MS, tournamentFocusRound, corePipPlan, reservePipPlan, coreFlightPlan, coreFlightGeometry, lifeHitPlan, combatLinkPlan, combatLinkGeometry, portraitHandAudit, payFlightPlan, coreSpendFlightPlan, kourinCoreFlightPlan, targetLinkPlan, portraitFieldAudit, cardFlightPlan, touchTargetLinkPlan, destroyFxPlan, summonEnterPlan, opponentFieldPortraitAudit, magicCastPlan, burstRevealPlan, turnBannerPlan, burstTrashPortraitAudit, coreVanishWarningPlan } from './batch73Ux.js'; // 批次75 toast 佇列/76 大廳標籤/77 選預組/79 雙入口難度/80 一鍵重置/83 賽程定位
+import { createEffectToastQueue, lobbyRoomTags, pickQuickFormatDecks, quickDeckStorageKey, quickAiDeckStorageKey, quickDifficultyStorageKey, resolveQuickDifficulty, resetQuickEntrySettings, nextResetConfirm, RESET_CONFIRM_LABEL, RESET_CONFIRM_WINDOW_MS, tournamentFocusRound, corePipPlan, reservePipPlan, coreFlightPlan, coreFlightGeometry, lifeHitPlan, combatLinkPlan, combatLinkGeometry, portraitHandAudit, payFlightPlan, coreSpendFlightPlan, kourinCoreFlightPlan, targetLinkPlan, portraitFieldAudit, cardFlightPlan, touchTargetLinkPlan, destroyFxPlan, summonEnterPlan, opponentFieldPortraitAudit, magicCastPlan, burstRevealPlan, turnBannerPlan, burstTrashPortraitAudit, coreVanishWarningPlan, coreVanishDialogPlan, burstPeekPlan, effectVanishNoticePlan, magicBurstZoomPortraitAudit } from './batch73Ux.js'; // 批次75 toast 佇列/76 大廳標籤/77 選預組/79 雙入口難度/80 一鍵重置/83 賽程定位
 import { openingModeFor, pendingStates, progressSignature, isStuck, renderSafely, stuckContext, attackPhaseGuide, costPreview } from './softLock.js'; // 批次45 防卡死＋46 線上/攻擊導引/費用預覽
 import { loadRank, applyRankResult, rankTierFor, rankResultText, RANK_WIN_POINTS, RANK_LOSS_POINTS } from '../../shared/engine/rank.js';
 import { preloadDeckArt, preloadStateArt } from './cardArtPreload.js';
@@ -508,6 +508,16 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
       pendingRevealFx = pendingRevealFx.slice(-3);
       const banner = turnBannerPlan({ prev: fxPrevState, next: state, viewer, newEntries: entries });
       if (banner.show) pendingTurnBanner = { plan: banner, at: Date.now() };
+      // 批次89：效果移除核心致消滅提示——進效果 toast 佇列依序播，
+      // 講清楚為什麼那張卡進棄牌區（手動移動已確認不重複跳）。
+      const vanishNotices = effectVanishNoticePlan({ viewer,
+        entries: entries.map((e) => e?.type === 'vanish'
+          ? { ...e, cardName: safeCard(dbRef, e.cardId)?.nameZh || safeCard(dbRef, e.cardId)?.name }
+          : e) });
+      if (vanishNotices.count) {
+        effectToastQueue.enqueue(vanishNotices.notices.map((n) => (
+          { key: `vanish${++effectToastSeq}`, text: n.text })), Date.now());
+      }
     }
     fxPrevState = snapshotFxState(state);
     fxPrevViewer = viewer;
@@ -4399,6 +4409,62 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
     overlay.querySelector('.trash-view-close')?.focus?.();
   }
 
+  // 批次89：核心消滅自製確認對話框（不用原生 confirm）。
+  // 取消預設聚焦、點背景/Esc 都取消，危險鈕紅色大按鈕。
+  function openCoreVanishDialog(confirmText, onConfirm) {
+    document.querySelector('.core-vanish-overlay')?.remove();
+    const plan = coreVanishDialogPlan({ confirmText });
+    const overlay = document.createElement('div');
+    overlay.className = 'core-vanish-overlay';
+    overlay.setAttribute('role', plan.role);
+    overlay.setAttribute('aria-modal', 'true');
+    overlay.setAttribute('aria-label', plan.title);
+    overlay.innerHTML = `<div class="core-vanish-panel">
+      <h3>${escHtml(plan.title)}</h3>
+      <p>${escHtml(plan.body)}</p>
+      <div class="core-vanish-actions">
+        <button type="button" class="core-vanish-cancel">${escHtml(plan.cancelLabel)}</button>
+        <button type="button" class="core-vanish-confirm">${escHtml(plan.confirmLabel)}</button>
+      </div></div>`;
+    overlay.addEventListener('click', (e) => {
+      if (e.target.closest('.core-vanish-confirm')) { overlay.remove(); onConfirm?.(); return; }
+      if (e.target === overlay || e.target.closest('.core-vanish-cancel')) overlay.remove();
+    });
+    overlay.addEventListener('keydown', (e) => { if (e.key === 'Escape') overlay.remove(); });
+    document.body.appendChild(overlay);
+    overlay.querySelector('.core-vanish-cancel')?.focus?.();
+  }
+  // 批次89：點爆發區看自己埋伏卡；對手/觀戰只顯示覆蓋保密。
+  function openBurstPeek(owner) {
+    document.querySelector('.burst-peek-overlay')?.remove();
+    const st = lastBoardState; if (!st) return;
+    const idx = owner === 'me' ? lastBoardViewer : (lastBoardViewer === 0 ? 1 : 0);
+    const p = st.players[idx];
+    const plan = burstPeekPlan({ mine: owner === 'me', spectator: !!st.spectating,
+      count: p.burstZoneCount || 0,
+      cards: (p.burstZoneCards || []).map((b) => ({ ...b,
+        name: safeCard(db, b.cardId)?.nameZh || safeCard(db, b.cardId)?.name })) });
+    const overlay = document.createElement('div');
+    overlay.className = 'burst-peek-overlay';
+    overlay.setAttribute('role', 'dialog');
+    overlay.setAttribute('aria-modal', 'true');
+    overlay.setAttribute('aria-label', plan.title);
+    overlay.innerHTML = `<div class="burst-peek-panel">
+      <h3>${escHtml(plan.title)}（${plan.count} 張）</h3>
+      ${plan.canPeek && plan.entries.length
+        ? `<ol class="burst-peek-list">${plan.entries.map((c) => `<li><button type="button" class="burst-peek-card-btn" data-card-id="${escHtml(c.cardId)}" aria-label="看 ${escHtml(c.name)} 的效果">💥 ${escHtml(c.name)} 🔍</button></li>`).join('')}</ol><p class="hint-small">${escHtml(plan.hintText)}</p>`
+        : `<p>${escHtml(plan.count ? plan.hiddenText : plan.emptyText)}</p>`}
+      <button type="button" class="burst-peek-close">關閉</button></div>`;
+    overlay.addEventListener('click', (e) => {
+      const cardBtn = e.target.closest('.burst-peek-card-btn');
+      if (cardBtn) { openCardZoom(safeCard(db, cardBtn.dataset.cardId)); return; }
+      if (e.target === overlay || e.target.closest('.burst-peek-close')) overlay.remove();
+    });
+    overlay.addEventListener('keydown', (e) => { if (e.key === 'Escape') overlay.remove(); });
+    document.body.appendChild(overlay);
+    overlay.querySelector('.burst-peek-close')?.focus?.();
+  }
+
   // 批次28：規則速查（八步驟能做什麼＋盤面資訊位置，資料源 rulesAudit.js）。
   function openRulesQuickRef() {
     document.querySelector('.rules-quick-overlay')?.remove();
@@ -4660,7 +4726,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
     };
     const deckTrashHtml = (p, owner) => `
       <div class="bf-zone bf-deck" title="牌庫"><span class="bf-label">牌庫</span><strong>🂠 ${p.deckCount}</strong></div>
-      <div class="bf-zone bf-burst${(p.burstZoneCount || 0) ? ' bf-burst--set' : ''}" title="爆發區（覆蓋設置，條件達成可發動）" aria-label="${escHtml(burstTrashPortraitAudit({ burstCount: p.burstZoneCount || 0 }).burstLabel)}"><span class="bf-label bf-label--full">爆發區</span><span class="bf-label bf-label--short" aria-hidden="true">爆發</span><span class="bf-burst-back" aria-hidden="true">BS</span><strong>${p.burstZoneCount || 0}</strong></div>
+      <div class="bf-zone bf-burst${(p.burstZoneCount || 0) ? ' bf-burst--set' : ''}" data-burst-owner="${owner}" role="button" tabindex="0" title="${owner === 'me' ? '爆發區（點開看自己埋伏的卡）' : '對手爆發區（覆蓋設置，卡面保密）'}" aria-label="${escHtml(burstTrashPortraitAudit({ burstCount: p.burstZoneCount || 0 }).burstLabel)}${owner === 'me' ? '，點開看自己埋伏卡' : '，覆蓋保密'}"><span class="bf-label bf-label--full">爆發區</span><span class="bf-label bf-label--short" aria-hidden="true">爆發</span><span class="bf-burst-back" aria-hidden="true">BS</span><strong>${p.burstZoneCount || 0}</strong></div>
       <div class="bf-zone bf-trash" title="棄牌區（付掉核心 ◆ 數）"><span class="bf-label bf-label--full">棄牌區</span><span class="bf-label bf-label--short" aria-hidden="true">棄牌</span><strong>${p.cardTrash?.length ?? 0}</strong>${coreTrashFold(p, isPortraitViewport(viewportSize())).folded ? `<span class="bf-core-trash-fold" title="付掉的核心數（摺疊顯示）">${coreTrashFold(p, true).chipText}</span>` : `<span class="bf-sub">${coreTrashFold(p, false).trashSub}</span>`}<button type="button" class="trash-view-btn" data-owner="${owner}">看內容</button></div>
       <div class="bf-zone bf-opphand" title="${owner === 'opp' ? '對手手牌' : '你的手牌'}"><span class="bf-label">手牌</span><strong>${p.handCount ?? p.hand.length}</strong></div>`;
 
@@ -5160,6 +5226,13 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
     });
     root.querySelector('#bf-rotate-dismiss')?.addEventListener('click', () => { rotateOverlayDismissed = true; renderBoard(); });
     root.querySelectorAll('.trash-view-btn').forEach((btn) => btn.addEventListener('click', (e) => { e.stopPropagation(); openTrashViewer(btn.dataset.owner); }));
+    // 批次89：點爆發區看自己埋伏卡（對手只顯示覆蓋保密）。
+    root.querySelectorAll('.bf-burst[data-burst-owner]').forEach((el) => {
+      el.addEventListener('click', (e) => { e.stopPropagation(); openBurstPeek(el.dataset.burstOwner); });
+      el.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openBurstPeek(el.dataset.burstOwner); }
+      });
+    });
     root.querySelector('#rules-quick-btn')?.addEventListener('click', () => { menuOpen = false; openRulesQuickRef(); });
     root.querySelector('#hand-sheet-close')?.addEventListener('click', () => { selectedHand = null; renderBoard(); });
     root.querySelectorAll('.bf-fan .hand-card[data-card-id]').forEach((el) => {
@@ -5302,21 +5375,21 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
     root.querySelectorAll('.core-plus-btn').forEach((btn) => {
       btn.addEventListener('click', (e) => { e.stopPropagation(); cb.onAttachCore?.(btn.dataset.uid); });
     });
-    const confirmCoreVanish = (btn) => !btn.dataset.vanish
-      || confirm(btn.dataset.vanishConfirm
-        || '核心不足 Lv1，這張卡會消滅進入棄牌區，確定要移動嗎？');
+    // 批次89：會消滅先跳自製對話框，確認才執行（不用原生 confirm）。
+    const guardCoreVanish = (btn, action) => {
+      if (!btn.dataset.vanish) { action(); return; }
+      openCoreVanishDialog(btn.dataset.vanishConfirm, action);
+    };
     root.querySelectorAll('.core-minus-btn').forEach((btn) => {
       btn.addEventListener('click', (e) => {
         e.stopPropagation();
-        if (!confirmCoreVanish(btn)) return;
-        cb.onDetachCore?.(btn.dataset.uid);
+        guardCoreVanish(btn, () => cb.onDetachCore?.(btn.dataset.uid));
       });
     });
     root.querySelectorAll('.core-move-btn').forEach((btn) => {
       btn.addEventListener('click', (e) => {
         e.stopPropagation();
-        if (!confirmCoreVanish(btn)) return;
-        cb.onStartCoreMove?.(btn.dataset.uid);
+        guardCoreVanish(btn, () => cb.onStartCoreMove?.(btn.dataset.uid));
       });
     });
     root.querySelectorAll('.soul-swap-btn').forEach((btn) => {
@@ -5331,8 +5404,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
     root.querySelectorAll('.soul-detach-btn').forEach((btn) => {
       btn.addEventListener('click', (e) => {
         e.stopPropagation();
-        if (!confirmCoreVanish(btn)) return;
-        cb.onDetachSoulCore?.(btn.dataset.uid);
+        guardCoreVanish(btn, () => cb.onDetachSoulCore?.(btn.dataset.uid));
       });
     });
     root.querySelectorAll('.kourin-btn').forEach((btn) => {

@@ -1163,3 +1163,71 @@ export function coreVanishWarningPlan(opts={}){
       ?`「${name}」核心不足 Lv1 維持（需 ◆${minCores}，移動後剩 ◆${next}），這張卡會消滅進入棄牌區，確定要移動嗎？`
       :''};
 }
+
+/** 批次89：核心消滅自製確認對話框（不用原生 confirm——iOS
+ * 內建瀏覽器原生框樣式不一致、按鈕小且無法標危險色）。
+ * 取消鈕預設聚焦，誤觸 Enter/點背景都保留核心。 */
+export function coreVanishDialogPlan(opts={}){
+  const o=opts&&typeof opts==='object'?opts:{};
+  const name=String(o.cardName||'這張卡').trim()||'這張卡';
+  const body=String(o.confirmText||'').trim()
+    ||`「${name}」核心不足 Lv1 維持，這張卡會消滅進入棄牌區，確定要移動嗎？`;
+  return{title:'⚠️ 這張卡會消滅',body,cardName:name,
+    confirmLabel:'確定移動（會消滅）',cancelLabel:'取消，保留核心',
+    danger:true,defaultFocus:'cancel',backdropCancels:true,
+    escapeCancels:true,buttonMinPx:52,role:'alertdialog'};
+}
+/** 批次89：點爆發區看自己埋伏卡。自己的可看卡名/效果；
+ * 對手/觀戰只給覆蓋提示，entries 一律清空不外洩。 */
+export function burstPeekPlan(opts={}){
+  const o=opts&&typeof opts==='object'?opts:{};
+  const mine=o.mine===true&&o.spectator!==true;
+  const count=Math.max(0,Math.floor(num(o.count)));
+  const cards=mine&&Array.isArray(o.cards)?o.cards
+    .filter((c)=>c&&c.cardId)
+    .map((c)=>({uid:c.uid||null,cardId:c.cardId,
+      name:String(c.name||c.cardId)})):[];
+  return{mine,count,canPeek:mine&&count>0,entries:cards,
+    title:mine?'💥 我的爆發區（埋伏中）':'💥 對手爆發區',
+    emptyText:mine?'目前沒有設置爆發卡。':'對手目前沒有設置爆發卡。',
+    hiddenText:'覆蓋設置中，卡面保密——條件達成發動時才會翻開。',
+    hintText:'點卡名看效果；條件達成時會跳發動詢問。',
+    buttonMinPx:48};
+}
+/** 批次89：效果移除核心致消滅提示。同批 log 先有 coreRemove/
+ * coreMove 效果、後有 vanish 才歸因效果；手動移動消滅（玩家
+ * 已確認）不重複跳。回傳要進效果 toast 佇列的文字。 */
+export function effectVanishNoticePlan(opts={}){
+  const o=opts&&typeof opts==='object'?opts:{};
+  const entries=Array.isArray(o.entries)?o.entries:[];
+  const viewer=Number.isInteger(o.viewer)?o.viewer:null;
+  const notices=[];let coreEffect=null;
+  for(const e of entries){
+    if(e?.type==='effect'&&['coreRemove','coreMove'].includes(e.action)){
+      coreEffect=e;continue;
+    }
+    if(e?.type==='vanish'&&coreEffect){
+      const name=String(e.cardName||'精靈').trim()||'精靈';
+      const mine=viewer!==null&&e.player===viewer;
+      notices.push({cardId:e.cardId||null,player:e.player??null,mine,
+        text:`💥 ${mine?'你的':'對手的'}「${name}」核心被效果移除、低於 Lv1 維持而消滅，進入棄牌區`});
+    }
+  }
+  return{notices,count:notices.length};
+}
+/** 批次89：直式魔法/爆發放大卡複查。放大卡寬以 vw 封頂、
+ * 標題/標籤不溢出、整體高度不蓋滿直式畫面（Flash/攔截
+ * 按鈕區仍可見可按，pointer-events:none）。 */
+export function magicBurstZoomPortraitAudit(opts={}){
+  const o=opts&&typeof opts==='object'?opts:{};
+  const width=num(o.width)||390,height=num(o.height)||844;
+  const portrait=height>=width;
+  const cardW=portrait?Math.min(168,Math.floor(width*0.44)):168;
+  const cardH=Math.round(cardW*88/63);
+  const boxW=portrait?Math.min(240,Math.floor(width*0.62)):240;
+  const totalH=cardH+34+30+16;
+  return{width,height,portrait,cardW,cardH,boxW,totalH,
+    fitsWidth:boxW<=width-16,titleMaxVw:92,labelsWrap:true,
+    coversDecisionButtons:false,pointerEventsNone:true,
+    heightShare:Math.round(totalH/height*100)/100};
+}
