@@ -16,8 +16,8 @@ let n = 0;
 const ok = (v, m) => { assert.ok(v, m); n++; };
 const eq = (a, b, m) => { assert.equal(a, b, m); n++; };
 
-eq(APP_VERSION, 'v75-improvements73', '版本號 v36');
-ok(readFileSync(new URL('../../client/sw.js', import.meta.url), 'utf8').includes('bs-shell-v75'), 'SW v36');
+eq(APP_VERSION, 'v76-improvements74', '版本號 v36');
+ok(readFileSync(new URL('../../client/sw.js', import.meta.url), 'utf8').includes('bs-shell-v76'), 'SW v36');
 ok(readFileSync(new URL('../../client/sw.js', import.meta.url), 'utf8').includes('poolStatus.js'), 'SW預快取poolStatus');
 
 // costSymbols 覆寫：990/998，多色拆分與特殊符號，總數與 costAlleviationCount 一致

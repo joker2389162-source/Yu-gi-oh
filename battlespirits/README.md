@@ -1332,3 +1332,10 @@ attach/detach/move，但 UI 只在會被自動跳過的 Core 步驟綁了加核�
 - 直式效果選擇/指定目標面板不蓋場：含 effect-choice 時對話框區放寬 34dvh、候選鈕兩欄格狀 44px、標題 sticky、半透明深底（effectChoiceAudit 守門）。
 - 直式結算畫面完整可見：含 game-over 時對話框區放寬 62dvh（原本被直式 118px 封頂壓住）、按鈕全寬堆疊 52px（gameOverAudit 守門）。
 - 直式線上房間/配對畫面：主按鈕全寬 48px、輸入框 16px（iOS 不自動放大）、房號/密碼全寬、配對等待列堆疊（onlinePortraitAudit 守門）。
+
+## 批次74（v76-improvements74）
+- 直式牌組編輯：輸入 16px/48px（iOS 不自動放大）、操作鈕兩欄 48px、卡列增減鈕 44px、卡名換行、清單列 48px（deckEditorPortraitAudit）。
+- 直式卡表搜尋：搜尋列 sticky、篩選 16px/48px、卡格 3 欄、加入鈕 44px 全欄寬、效果 chips 44px、收藏冊 2 欄（cardsPortraitAudit）。
+- 直式故事/教學：關卡鈕每列 5 顆 48px、開始鈕全寬 56px、出戰 select 全寬 16px、教學底板 88dvh＋導覽 sticky（storyTutorialPortraitAudit）。
+- 直式戰績/成就：成就格 2 欄（原 1 欄捲很久）、統計卡 2 欄、段位階梯等分、表格首欄 sticky、回放鈕 48px（statsPortraitAudit）。
+- P0（真機截圖）：Flash/攔截決定按鈕（不攔截/不用 Flash）flex order 置頂＋sticky bottom 常駐可見不需捲動，面板精簡（流程 hint 直式隱藏、步驟單行、直式對話框放寬 46dvh）；效果 toast 改只顯示最新一條單行小膠囊，不再整排蓋對手精靈（decisionButtonAudit）。

@@ -63,3 +63,65 @@ export function onlinePortraitAudit(opts={}){
     actionsWithinTwoScreens:actionsBottom<=height*2,
     queueBtnH:48};
 }
+// 批次74：直式牌組編輯/卡表搜尋/故事教學/戰績成就畫面幾何稽核
+// （CSS 估算，非真機量測）。
+const dims=(o)=>{const x=o&&typeof o==='object'?o:{};return{width:num(x.width)||390,height:num(x.height)||844};};
+/** 直式牌組編輯：編輯頭輸入 16px/48 高（iOS 不放大）、操作鈕兩欄
+ * 48 高、卡列增減鈕 44、卡名可換行不截斷、清單列 48。內容寬
+ * = 視窗 - tab-panel padding 20，兩欄鈕各 (寬-8)/2 無橫向溢出。 */
+export function deckEditorPortraitAudit(opts={}){
+  const {width,height}=dims(opts);const contentW=width-20;
+  const actionBtnW=(contentW-8)/2;
+  return {width,height,contentW,actionBtnW,actionBtnH:48,rowBtn:44,
+    inputFontPx:16,inputH:48,listRowH:48,
+    noHorizontalOverflow:actionBtnW*2+8<=contentW,
+    nameWraps:true};
+}
+/** 直式卡表搜尋：搜尋列 sticky 頂部、篩選 select 16px/48、卡格
+ * 3 欄（欄寬=(內容寬-12)/3）、加入鈕 44 全欄寬、效果 chips 44。 */
+export function cardsPortraitAudit(opts={}){
+  const {width,height}=dims(opts);const contentW=width-20;
+  const colW=(contentW-12)/3;
+  return {width,height,contentW,colW,cols:3,addBtnH:44,chipH:44,
+    selectFontPx:16,selectH:48,searchSticky:true,
+    noHorizontalOverflow:colW*3+12<=contentW,
+    cardNameReadable:colW>=100};
+}
+/** 直式故事/教學：關卡鈕每列 5 顆（flex 18%＋gap6，390 寬每顆約
+ * 62px>=44）、開始鈕全寬 56、出戰 select 16px/48 全寬；教學底板
+ * 88dvh 封頂、導覽列 sticky 底部常駐。 */
+export function storyTutorialPortraitAudit(opts={}){
+  const {width,height}=dims(opts);const contentW=width-20;
+  const stageBtnW=(contentW-24)/5;
+  return {width,height,contentW,stageBtnW,stageBtnH:48,perRow:5,
+    startBtnH:56,selectFontPx:16,selectH:48,
+    tutPanelMaxH:Math.round(height*0.88),tutNavSticky:true,
+    stageBtnTappable:stageBtnW>=44};
+}
+/** 直式戰績/成就：成就格 2 欄（原 minmax210 直式只剩 1 欄、25 個
+ * 要捲很久）、統計卡 2 欄、段位階梯 flex 等分換行、表格橫捲但
+ * 首欄 sticky、回放鈕 48。 */
+export function statsPortraitAudit(opts={}){
+  const {width,height}=dims(opts);const contentW=width-20;
+  const achColW=(contentW-8)/2;
+  return {width,height,contentW,achColW,achCols:2,statCols:2,
+    replayBtnH:48,tableFirstColSticky:true,
+    noHorizontalOverflow:achColW*2+8<=contentW,
+    achievementReadable:achColW>=150};
+}
+/** P0 決定按鈕常駐可見（真機截圖：攔截面板寫「或按下方按鈕」
+ * 但不攔截鈕在捲動區下方找不到）：批次74 起不攔截/不用 Flash
+ * 鈕 flex order 置頂＋sticky bottom，面板精簡（流程 hint 直式隱藏、
+ * 步驟列單行），決定鈕在面板可視區第一屏內、不需捲動。 */
+export function decisionButtonAudit(opts={}){
+  const {width,height}=dims(opts);
+  const portrait=height>=width;
+  const panelMaxH=Math.round(height*(portrait?0.46:0.42));
+  // 精簡後面板頭：標題行 24＋步驟列 28＋說明 20＋padding 16
+  const headerH=portrait?88:96;
+  const btnH=52;
+  return {width,height,portrait,panelMaxH,headerH,btnH,
+    decisionBtnBottom:headerH+btnH,
+    visibleWithoutScroll:headerH+btnH<=panelMaxH,
+    stickyBottom:true,orderFirst:true};
+}

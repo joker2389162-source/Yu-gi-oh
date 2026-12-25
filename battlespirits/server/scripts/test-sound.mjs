@@ -213,8 +213,13 @@ const ok = (name) => { passed++; console.log('ok -', name); };
   }
   assert.ok(css.includes('prefers-reduced-motion'), '尊重 prefers-reduced-motion');
   assert.ok(css.includes('.sound-controls'), '音效控制樣式');
-  // 動畫只用 transform/opacity：檢查 fx keyframes 區塊不含 box-shadow/width/height 動畫
-  const fxCss = css.slice(css.indexOf('對戰動畫'));
+  // 動畫只用 transform/opacity：檢查 fx keyframes 區塊不含 box-shadow/width/height 動畫。
+  // 只切「對戰動畫」區塊本身（到下一個 /* ---- ... ---- */ 章節標題前為止），
+  // 不切到檔尾——檔尾會隨後續批次持續新增其他無關 CSS（含非動畫用途的
+  // box-shadow，例如單純裝飾用的靜態陰影），切到 EOF 會誤判。
+  const fxStart = css.indexOf('對戰動畫');
+  const fxEnd = css.indexOf('/* ----', fxStart + 1);
+  const fxCss = css.slice(fxStart, fxEnd > fxStart ? fxEnd : undefined);
   assert.ok(!/box-shadow/.test(fxCss), '動畫不用 box-shadow');
   ok('接線靜態稽核（開關/localStorage/解鎖/去重/reduced-motion/無外部音檔）');
 }

@@ -2747,3 +2747,101 @@ body.in-battle .home-quick { display: none; }
   .lobby-chat-send input { font-size: 16px; min-height: 48px; }
   .lobby-chat-send button { min-height: 48px; }
 }
+
+/* 批次74：直式牌組編輯——輸入 16px 不放大、操作鈕兩欄 48px、
+   卡列增減鈕 44px、卡名換行不截斷、清單列 48px */
+@media (orientation: portrait) and (max-width: 759px) {
+  .deck-editor-head input, .deck-editor-head select {
+    font-size: 16px; min-height: 48px; box-sizing: border-box;
+  }
+  .deck-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .deck-actions button { min-height: 48px; font-size: 15px; font-weight: 700; }
+  .deck-card-row button { width: 44px; height: 44px; font-size: 16px; }
+  .deck-card-row .dc-name { overflow-wrap: anywhere; line-height: 1.4; }
+  .deck-list-item { min-height: 48px; }
+  .deck-list-item button { min-height: 44px; }
+  .curve-chart { height: 80px; }
+  .deck-legality { padding: 8px 10px; overflow-wrap: anywhere; }
+}
+/* 批次74：直式卡表搜尋——搜尋列 sticky、篩選 16px/48px、
+   卡格 3 欄卡名可讀、加入鈕 44px、chips 44px */
+@media (orientation: portrait) and (max-width: 759px) {
+  .toolbar { position: sticky; top: 0; z-index: 6; background: var(--bg, #14171d); padding: 6px 0; }
+  .toolbar select { font-size: 16px; min-height: 48px; flex: 1 1 42%; }
+  .bs-card-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+  .bs-add-btn { width: 100%; min-height: 44px; font-size: 14px; font-weight: 700; }
+  .effect-chip { min-height: 44px; }
+  .collection-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+/* 批次74：直式故事/教學——關卡鈕每列 5 顆 48px、開始鈕全寬 56px、
+   出戰 select 全寬 16px、教學底板 88dvh＋導覽 sticky */
+@media (orientation: portrait) and (max-width: 759px) {
+  .story-stage-row { gap: 6px; }
+  .story-stage-btn { flex: 1 1 18%; min-width: 0; min-height: 48px; font-size: 15px; }
+  .story-detail select, #story-my-deck {
+    width: 100%; box-sizing: border-box; font-size: 16px; min-height: 48px; margin-top: 4px;
+  }
+  #story-start-btn { width: 100%; min-height: 56px; font-size: 17px; font-weight: 800; margin-top: 8px; }
+  .story-intro, .story-guide { overflow-wrap: anywhere; line-height: 1.6; }
+  .tut-panel { max-height: 88dvh; }
+  .tut-nav { position: sticky; bottom: 0; background: var(--panel); padding: 8px 0 calc(4px + env(safe-area-inset-bottom)); }
+  .mission-nav button { min-height: 52px; }
+}
+/* 批次74：直式戰績/成就——成就格 2 欄、統計卡 2 欄、段位階梯
+   等分、表格首欄 sticky、回放鈕 48px */
+@media (orientation: portrait) and (max-width: 759px) {
+  .achievements-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+  .achievement-card { padding: 8px; gap: 6px; }
+  .stats-summary { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .stats-card { flex: none; }
+  .rank-ladder-step { flex: 1 1 30%; text-align: center; padding: 6px 2px; }
+  .stats-table th:first-child, .stats-table td:first-child {
+    position: sticky; left: 0; background: var(--panel); z-index: 1;
+  }
+  .replay-controls .replay-btn { min-height: 48px; flex: 1 1 30%; }
+  .leaderboard-stats, .rank-stats { overflow-wrap: anywhere; }
+}
+
+/* 批次74 P0：Flash/攔截決定按鈕常駐可見（真機截圖：面板寫
+   「或按下方按鈕」但不攔截鈕在捲動區下方，玩家找不到）。
+   決定鈕 flex order 置頂＋sticky bottom，面板精簡，直橫式皆然。 */
+.battlefield .combat-box, .battlefield .flash-box {
+  display: flex; flex-direction: column; gap: 6px;
+}
+.battlefield .block-choices { display: flex; flex-direction: column; gap: 6px; }
+.battlefield .block-choices > p { order: 0; margin: 0; }
+.battlefield .block-choice-btn--pass {
+  order: 1; position: sticky; bottom: 0; z-index: 3;
+  min-height: 52px; font-size: 16px; font-weight: 800;
+  background: linear-gradient(135deg, #ffb84d, #ff8a5c); color: #2a1400;
+  border: none; border-radius: 10px; box-shadow: 0 -4px 14px rgba(0,0,0,.45);
+}
+.battlefield .block-choice-btn:not(.block-choice-btn--pass) { order: 2; min-height: 48px; }
+.battlefield #pass-flash-btn {
+  order: -1; position: sticky; bottom: 0; z-index: 3;
+  min-height: 52px; font-size: 16px; font-weight: 800; width: 100%;
+  background: linear-gradient(135deg, #ffb84d, #ff8a5c); color: #2a1400;
+  border: none; border-radius: 10px; box-shadow: 0 -4px 14px rgba(0,0,0,.45);
+}
+.battlefield #pass-flash-rest-btn { order: 0; min-height: 48px; width: 100%; }
+.battlefield .attack-guide { flex-wrap: nowrap; overflow-x: auto; justify-content: flex-start; scrollbar-width: none; }
+.battlefield .attack-guide-step { white-space: nowrap; flex: 0 0 auto; }
+@media (orientation: portrait) {
+  .battlefield--portrait .bf-dialogs:has(.combat-box),
+  .battlefield--portrait .bf-dialogs:has(.flash-box) { max-height: 46dvh; }
+  .battlefield--portrait .bf-topstack:has(.combat-box),
+  .battlefield--portrait .bf-topstack:has(.flash-box) { max-height: 54dvh; }
+  .battlefield--portrait .attack-guide .hint-small { display: none; }
+  .battlefield--portrait .combat-box, .battlefield--portrait .flash-box { font-size: 14px; }
+}
+/* 批次74 P0：效果 toast 不蓋場上精靈——只顯示最新一條、單行
+   小膠囊、深底小字、pointer-events none，不整排半透明大框 */
+.battlefield .effect-log {
+  align-self: center; width: fit-content; max-width: 92%;
+  margin: 4px auto; padding: 4px 12px; border-radius: 999px;
+  background: rgba(10,24,16,.88); border: 1px solid rgba(76,175,80,.5);
+  font-size: 12.5px; line-height: 1.4; pointer-events: none;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.battlefield .effect-log > div:not(:last-child) { display: none; }
+.battlefield .effect-log > div { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
