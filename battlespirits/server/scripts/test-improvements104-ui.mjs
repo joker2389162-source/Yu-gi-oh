@@ -42,8 +42,8 @@ let groups=0; const ok=(n)=>{groups++;console.log('ok',n);};
   ok('Flash節奏/安全區CSS');
 }
 {
-  assert.match(read('../../client/js/pwa.js'),/v107-improvements105/);
-  assert.match(read('../../client/sw.js'),/bs-shell-v107/);
+  assert.match(read('../../client/js/pwa.js'),/v108-improvements106/);
+  assert.match(read('../../client/sw.js'),/bs-shell-v108/);
   assert.match(read('../../README.md'),/改進批次 104/);
   ok('版號 v106/README');
 }

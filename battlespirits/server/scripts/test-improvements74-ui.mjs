@@ -8,10 +8,10 @@ import { deckEditorPortraitAudit, cardsPortraitAudit, storyTutorialPortraitAudit
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const read = (f) => readFileSync(join(__dirname, '../..', f), 'utf-8');
 let n = 0; const ok = (name) => { n++; console.log('ok -', name); };
-assert.equal(APP_VERSION, 'v107-improvements105');
-assert.match(read('client/sw.js'), /bs-shell-v107/);
+assert.equal(APP_VERSION, 'v108-improvements106');
+assert.match(read('client/sw.js'), /bs-shell-v108/);
 assert.ok(!read('client/sw.js').includes('batch74Ux'), '批次74稽核併入batch73Ux不增殼層模組');
-ok('版本號 v107-improvements105＋SW v76');
+ok('版本號 v108-improvements106＋SW v76');
 const css = read('client/css/style.css');
 const sizes = [[390, 844], [360, 640], [540, 1171]];
 {

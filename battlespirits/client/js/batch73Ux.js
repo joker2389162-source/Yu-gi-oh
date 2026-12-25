@@ -2165,3 +2165,67 @@ export function portraitPolishAudit105(opts={}){
     chipNoTruncate:chip.noTruncate,noNewOverlay:true,
     outcomeInButton:true,nextLevelInline:true,minTouchPx:44};
 }
+
+/** 批次106 持續打磨（場地可讀性/決策節奏/直式不擠，素材自製）：
+ * 1) 指定攻擊結果預覽：指定攻擊鈕直接標 BP 勝負（同攔截預覽
+ *    語言），打之前看清後果；BP 不明不亂標。 */
+export function designatedAttackPreviewPlan106(opts={}){
+  const o=opts&&typeof opts==='object'?opts:{};
+  const atk=Number(o.attackerBp),tgt=Number(o.targetBp);
+  if(!Number.isFinite(atk)||!Number.isFinite(tgt))
+    return {show:false,outcome:'unknown',text:'',className:'',title:''};
+  const outcome=atk>tgt?'win':atk===tgt?'draw':'lose';
+  const text=outcome==='win'?'✅ 贏・破壞對方'
+    :outcome==='draw'?'⚖️ 相殺・雙方破壞':'❌ 輸・自己被破壞';
+  return {show:true,outcome,text,
+    className:`block-outcome block-outcome--${outcome}`,
+    title:`以目前 BP 比較（攻擊 ${atk} vs 對方 ${tgt}）；Flash 效果可能改變結果`};
+}
+/** 2) 手牌缺核標示：費用徽章在儲備不足時標「缺◆n」紅字，
+ *    不用自己心算還差幾顆；非自己出牌/Flash 時機不標（觀戰不標）。 */
+export function handCostShortPlan106(opts={}){
+  const o=opts&&typeof opts==='object'?opts:{};
+  const cost=Math.max(0,Math.floor(Number(o.costTotal)||0));
+  const reserve=Math.max(0,Math.floor(Number(o.reserve)||0));
+  const active=!!(o.isMyTurnMain||o.isFlashPriority)&&!o.spectator;
+  const short=Math.max(0,cost-reserve);
+  if(!active||short===0)
+    return {show:false,short:0,text:'',className:'hc-cost-badge',
+      title:'實付核心'};
+  return {show:true,short,text:`缺◆${short}`,
+    className:'hc-cost-badge hc-cost-badge--short',
+    title:`實付 ${cost} 顆、儲備 ${reserve} 顆，還缺 ${short} 顆（可先從場上卡移核心回儲備）`};
+}
+/** 3) 攻擊步驟斬殺線一行提示：可攻精靈未攔截最多扣幾點生命
+ *    vs 對手剩餘生命，夠斬殺標紅；只在自己攻擊步驟顯示一行，
+ *    貼既有攻擊控制區不新增浮層。符號含合體 Brave。 */
+export function attackLethalPlan106(opts={}){
+  const o=opts&&typeof opts==='object'?opts:{};
+  const attackers=Array.isArray(o.attackers)?o.attackers:[];
+  const oppLife=Math.max(0,Math.floor(Number(o.oppLife)||0));
+  if(!o.isMyAttackStep||o.spectator||!attackers.length)
+    return {show:false,lethal:false,totalSymbols:0,text:'',className:''};
+  const totalSymbols=attackers.reduce((n,a)=>
+    n+Math.max(0,Math.floor(Number(a&&a.symbolCount)||0))
+     +Math.max(0,Math.floor(Number(a&&a.bravedSymbols)||0)),0);
+  const lethal=totalSymbols>=oppLife&&oppLife>0;
+  return {show:true,lethal,totalSymbols,oppLife,
+    text:`⚔️ 可攻 ${attackers.length} 隻・未攔截最多扣 ${totalSymbols} 生命（對手剩 ${oppLife}）${lethal?'・🔥 斬殺線！':''}`,
+    className:`attack-lethal${lethal?' attack-lethal--lethal':''}`,
+    title:'未攔截時依攻擊精靈符號數扣對手生命；攔截/Flash 可能改變結果'};
+}
+/** 4) 直式不擠幾何守門（稽核非實測）：三項都貼既有元素
+ *    （攻擊鈕內/費用徽章/攻擊控制區一行），不新增浮層。 */
+export function portraitPolishAudit106(opts={}){
+  const o=opts&&typeof opts==='object'?opts:{};
+  const width=num(o.width)||390,height=num(o.height)||844;
+  const portrait=height>width;
+  const railPx=portrait?64:96;
+  const centerPx=width-railPx*2-16;
+  const lethal=attackLethalPlan106({isMyAttackStep:true,oppLife:5,
+    attackers:[{symbolCount:1},{symbolCount:2,bravedSymbols:1}]});
+  return {width,height,portrait,railPx,centerPx,
+    centerReadable:centerPx>=220,noNewOverlay:true,
+    previewInButton:true,shortInBadge:true,lethalOneLine:true,
+    lethalText:lethal.text,minTouchPx:44};
+}

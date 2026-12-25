@@ -4424,3 +4424,9 @@ body.in-battle .pwa-banner-btn { display: none; }
   .block-outcome{font-size:11px}
   .fc-core-next{font-size:10px}
 }
+
+/* 批次106：缺核徽章/斬殺線一行（貼既有元素不新增浮層） */
+.hc-cost-badge--short{background:#7a1f1f;color:#ffd7d7;border-color:#ff8a8a}
+.attack-lethal{font-size:13px;font-weight:700;text-align:center;padding:4px 8px;margin:2px auto;max-width:92vw;color:#ffe9b0;background:rgba(20,16,8,.72);border:1px solid rgba(255,210,110,.45);border-radius:10px}
+.attack-lethal--lethal{color:#fff;background:rgba(122,31,31,.85);border-color:#ff8a8a}
+@media (max-width:430px){.attack-lethal{font-size:12px}}
