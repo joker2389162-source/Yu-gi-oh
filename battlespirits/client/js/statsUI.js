@@ -48,6 +48,7 @@ import { statsGuide } from './batch57Ux.js'; // 批次57 戰績總覽引導
 import { achievementGuideArgs } from './batch58Ux.js'; // 批次58 成就接線補完
 import { weeklyPassGuide, seasonGuide } from './batch59Ux.js'; // 批次59 每週/賽季引導
 import { leaderboardGuide } from './batch60Ux.js'; // 批次60 排行榜引導
+import { replayGuide } from './batch62Ux.js'; // 批次62 回放引導
 import { weekDaysLeft } from './weeklyPass.js';
 import {
   buildLocalLeaderboard, // 批次21：本機排行榜排序
@@ -225,6 +226,7 @@ export function initStatsTab({ db = null } = {}) {
           vs ${escHtml(openReplay.deckNames?.[topIdx] || playerLabel(openReplay, topIdx))}
           ・結果：${playerLabel(openReplay, openReplay.winner)} 獲勝${openReplay.endReason === 'opponent-left' ? '（對手離開棄權）' : ''}
           ${openReplay.partial ? '・⚠️ 斷線重連接回的對局，事件可能缺漏' : ''}</p>
+        <p class="hint-small batch62-guide">${escHtml(replayGuide({ hasOpen: true, frameIdx, total, playing: playTimer !== null }))}</p>
         <div class="replay-status">第 ${frame.turnNumber} 回合・${frame.stepLabel}・輪到 ${playerLabel(openReplay, frame.activePlayerIndex)}
           ${frame.pendingAttack ? `・⚔️ ${escHtml(uidName(frame.pendingAttack.attackerUid) || '攻擊者')} 攻擊中${frame.pendingAttack.blockerUid ? `，${escHtml(uidName(frame.pendingAttack.blockerUid) || '攔截者')} 攔截` : ''}` : ''}
           ${frame.winner !== null ? `・🏆 ${playerLabel(openReplay, frame.winner)} 獲勝` : (isLast && openReplay.endReason === 'opponent-left' ? '・對手在此離開' : '')}
@@ -629,6 +631,7 @@ export function initStatsTab({ db = null } = {}) {
   function replayShareSectionHtml() {
     return `<div class="replay-share">
       <h4>🎞️ 重播分享代碼</h4>
+      <p class="hint-small batch62-guide">${escHtml(replayGuide({ replayCount: replayIdSet().size }))}</p>
       <p class="hint-small">把別人分享的整串代碼（BSREPLAY1. 開頭，可能很長，屬正常）貼上來匯入，就能在這裡看他的對局重播；匯入後會出現在下方最近對局。想分享自己的：在最近對局點「▶ 重播」，再按「複製分享代碼」。</p>
       <textarea id="replay-import-code" rows="3" placeholder="貼上 BSREPLAY1. 開頭的重播代碼" aria-label="重播分享代碼"></textarea>
       <div class="deck-sync-row">

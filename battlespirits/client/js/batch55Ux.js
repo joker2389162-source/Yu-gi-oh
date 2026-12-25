@@ -61,7 +61,8 @@ export const FLASH_SKIP_REST_LABEL = '本次攻擊都不用 Flash（後續自動
 // ---- 3 新手首局難度引導 ----
 // 首局已預設簡單 AI（批次40），但畫面沒告訴新手「為什麼是簡單、
 // 打完怎麼調」。引導文案依戰績/是否選過難度分三段。
-export function firstGameGuide({ matchCount = 0, difficultyChosen = false, difficulty = 'easy' } = {}) {
+export function firstGameGuide(_opts = {}) {
+  const { matchCount = 0, difficultyChosen = false, difficulty = 'easy' } = _opts || {};
   if (matchCount === 0 && !difficultyChosen) {
     return {
       show: true, stage: 'first',
@@ -81,7 +82,8 @@ export function firstGameGuide({ matchCount = 0, difficultyChosen = false, diffi
 // 兩階段載入（標準卡包→完整卡池）文案分段講明「現在能做什麼、
 // 還在等什麼」，避免玩家以為卡住或資料不完整（批次41 實測
 // 數字跳動疑慮）。
-export function loadingGuide({ phase = 'standard', standardCount = 0, totalCount = 0 } = {}) {
+export function loadingGuide(_opts = {}) {
+  const { phase = 'standard', standardCount = 0, totalCount = 0 } = _opts || {};
   if (phase === 'boot') return '⏳ 載入中…先準備標準賽卡包，馬上就能查卡與對戰。';
   if (phase === 'standard') {
     return `✅ 標準賽卡包已載入${standardCount ? `（${standardCount.toLocaleString()} 張）` : ''}，可先搜尋／組牌／快速對戰；完整卡池背景載入中，永恆賽預組與全部卡表稍候自動補齊，不用重新整理。`;

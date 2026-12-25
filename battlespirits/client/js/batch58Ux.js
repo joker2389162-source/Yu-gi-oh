@@ -15,7 +15,8 @@ export function achievementGuideArgs(result) {
 // ---- 2 觀戰大廳即時體驗 ----
 // 大廳連線狀態文案：未連上/連線中/已連上（含更新時間）/斷線，
 // 避免玩家盯著舊列表以為沒人、或斷線了還以為即時。
-export function lobbyLiveGuide({ state = 'idle', online = 0, activeGames = 0, spectators = 0, updatedAt = null, now = Date.now() } = {}) {
+export function lobbyLiveGuide(_opts = {}) {
+  const { state = 'idle', online = 0, activeGames = 0, spectators = 0, updatedAt = null, now = Date.now() } = _opts || {};
   if (state === 'connecting') return '🏠 大廳連線中…連上後會即時顯示公開房與可觀戰對局。';
   if (state === 'disconnected') return '🏠 大廳已斷線：下方列表是舊資料，確認伺服器位址後重新整理或改位址重連。';
   if (state !== 'live') return '🏠 連線到伺服器後顯示即時大廳（公開房／可觀戰對局／在線人數）。';
@@ -26,7 +27,8 @@ export function lobbyLiveGuide({ state = 'idle', online = 0, activeGames = 0, sp
 
 // ---- 3 收藏冊體驗複查 ----
 // 依完成度給下一步：沒開始怎麼標、接近完成的系列先補哪個、全完成。
-export function collectionGuide({ ownedTotal = 0, total = 0, completeSets = 0, closestSet = null } = {}) {
+export function collectionGuide(_opts = {}) {
+  const { ownedTotal = 0, total = 0, completeSets = 0, closestSet = null } = _opts || {};
   if (!total) return '📚 卡池載入完成後顯示系列收集進度。';
   if (!ownedTotal) {
     return '📚 還沒標記已擁有：在下方卡片點 ⬜ 標記你有的卡，收集冊會算各系列完成度（分母是卡池收錄張數）；星號收藏與已擁有是分開的。';

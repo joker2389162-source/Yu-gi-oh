@@ -57,10 +57,11 @@ export function auditGuideTexts(samples = []) {
  * 離線/PWA 引導：依連線、安裝狀態、完整卡池是否已載入，
  * 說明現在離線能做什麼、不能做什麼（線上對戰/同步需網路）。
  */
-export function offlineGuide({
+export function offlineGuide(_opts = {}) {
+  const {
   online = true, standalone = false, hasPrompt = false,
   iosSafari = false, dismissed = false, poolComplete = true,
-} = {}) {
+} = _opts || {};
   if (!online) {
     return poolComplete
       ? '📴 目前離線：組牌、打電腦、故事與教學都能玩；線上對戰與同步碼備份要等恢復網路。'
@@ -76,7 +77,8 @@ export function offlineGuide({
  * 雙人同機引導：依兩位玩家名字/是否同副牌組，提醒交接遮罩與手牌保密。
  * names 經 sanitize 後傳入亦可，函式內再做基本清理。
  */
-export function passPlayGuide({ names = [], sameDeck = false } = {}) {
+export function passPlayGuide(_opts = {}) {
+  const { names = [], sameDeck = false } = _opts || {};
   const clean = [0, 1].map((i) => {
     const raw = Array.isArray(names) ? names[i] : null;
     const s = typeof raw === 'string' ? raw.trim().slice(0, 12) : '';
@@ -90,9 +92,10 @@ export function passPlayGuide({ names = [], sameDeck = false } = {}) {
  * 2v2 合作引導：依接力進度（未開始/第1場後/已結束）與比分，
  * 說明下一步與安慰分關鍵（把 AI 生命壓低）。
  */
-export function coopGuide({
+export function coopGuide(_opts = {}) {
+  const {
   status = 'new', solo = false, teamScore = 0, aiScore = 0, outcome = null,
-} = {}) {
+} = _opts || {};
   const who = solo ? '你一人操控兩副牌組' : '兩位玩家各打一場';
   if (status === 'finished') {
     const head = outcome === 'win' ? '🏆 團隊勝！' : outcome === 'draw' ? '🤝 平手。' : '團隊敗。';

@@ -58,7 +58,8 @@ export function kourinDetailLines(card, { reserve = 0 } = {}) {
 // ---- 3 每日挑戰/活動體驗複查 ----
 // 每日與每週面板各講各的，玩家不知道「今天先打哪個、打完還剩
 // 什麼」。彙總下一步建議一行。
-export function dailyEventGuide({ todayStatus = 'pending', streak = 0, weeklyCleared = false, weeklyDaysLeft = null } = {}) {
+export function dailyEventGuide(_opts = {}) {
+  const { todayStatus = 'pending', streak = 0, weeklyCleared = false, weeklyDaysLeft = null } = _opts || {};
   const parts = [];
   if (todayStatus === 'pending') parts.push('📅 今日挑戰還沒打（第一場計連勝）');
   else if (todayStatus === 'win') parts.push(`✅ 今日挑戰已勝利${streak > 1 ? `，連勝 ${streak} 天` : ''}，可再練一場不計連勝`);
@@ -71,7 +72,8 @@ export function dailyEventGuide({ todayStatus = 'pending', streak = 0, weeklyCle
 // ---- 4 好友/房間體驗複查 ----
 // 好友碼、房號、邀請連結三條路徑分散，玩家常分不清。依狀態給
 // 一行下一步。
-export function friendRoomGuide({ friendCount = 0, hasInviteCode = false, online = false } = {}) {
+export function friendRoomGuide(_opts = {}) {
+  const { friendCount = 0, hasInviteCode = false, online = false } = _opts || {};
   if (hasInviteCode) return '🔗 已帶入邀請房號：選好牌組按「加入房號房」即可；若是密碼房，先在密碼欄填朋友給的密碼。';
   if (friendCount === 0) return '👥 還沒有好友：複製自己的好友碼傳給朋友，或輸入朋友的好友碼加好友；想直接對戰也可建立房號房傳邀請連結。';
   if (!online) return `👥 已有 ${friendCount} 位好友（在線狀態未連線）：可建立房號房傳邀請連結給朋友加入，不計段位分。`;

@@ -2425,3 +2425,9 @@ body.in-battle .home-quick { display: none; }
 
 /* 批次61：離線引導列（不擋操作、四版面不截斷） */
 .pwa-offline-guide { position: fixed; left: 12px; right: 12px; bottom: 12px; z-index: 390; max-width: min(560px, 92vw); margin: 0 auto; padding: 10px 14px; border-radius: 10px; border: 1px solid var(--accent-2); background: var(--panel-2); color: var(--text); font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; pointer-events: none; }
+
+/* 批次62：回放/謎題引導不截斷、謎題選項熱區 */
+.batch62-guide { overflow-wrap: anywhere; }
+.daily-puzzle-option { min-height: 44px; overflow-wrap: anywhere; }
+.daily-puzzle-giveup { min-height: 44px; }
+.replay-controls .replay-btn { min-height: 44px; }

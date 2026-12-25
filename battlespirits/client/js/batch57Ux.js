@@ -4,7 +4,8 @@
 // 戰績頁區塊很多沒有總覽。依狀態給一行下一步引導。
 
 // ---- 1 錦標賽體驗複查 ----
-export function tournamentGuide({ hasTournament = false, champion = null, eliminated = false, roundName = '', championCount = 0 } = {}) {
+export function tournamentGuide(_opts = {}) {
+  const { hasTournament = false, champion = null, eliminated = false, roundName = '', championCount = 0 } = _opts || {};
   if (!hasTournament) {
     return `🏟️ 選一副標準賽預組按「開賽」：你打八強→四強→決賽共 3 場，其他場次 AI 模擬${championCount ? `；歷屆冠軍已記錄 ${championCount} 屆` : ''}。中途離開進度會保留，回來繼續打。`;
   }
@@ -15,7 +16,8 @@ export function tournamentGuide({ hasTournament = false, champion = null, elimin
 }
 
 // ---- 2 觀戰體驗複查 ----
-export function spectateGuide({ spectatableCount = 0, publicCount = 0, hasPasswordRooms = false } = {}) {
+export function spectateGuide(_opts = {}) {
+  const { spectatableCount = 0, publicCount = 0, hasPasswordRooms = false } = _opts || {};
   if (spectatableCount > 0) {
     return `👀 目前有 ${spectatableCount} 場進行中可觀戰：在下方列表點「👀 觀戰」直接看${hasPasswordRooms ? '（🔒 的要先輸入房間密碼）' : ''}；觀戰唯讀、手牌隱藏，可送彈幕。`;
   }
@@ -26,7 +28,8 @@ export function spectateGuide({ spectatableCount = 0, publicCount = 0, hasPasswo
 }
 
 // ---- 3 牌組分享/匯入體驗 ----
-export function deckShareGuide({ deckCount = 0, qrSupported = false, poolComplete = true } = {}) {
+export function deckShareGuide(_opts = {}) {
+  const { deckCount = 0, qrSupported = false, poolComplete = true } = _opts || {};
   if (deckCount === 0) {
     return '🃏 還沒有自己的牌組：可先「複製為我的卡組」從預組開始，或貼上朋友給的牌組代碼匯入；匯入後會自動健檢並列修正建議。';
   }
@@ -37,7 +40,8 @@ export function deckShareGuide({ deckCount = 0, qrSupported = false, poolComplet
 }
 
 // ---- 4 戰績/成就頁體驗 ----
-export function statsGuide({ total = 0, wins = 0, winRate = null, unlocked = 0, achievementTotal = 0, nextClosest = null } = {}) {
+export function statsGuide(_opts = {}) {
+  const { total = 0, wins = 0, winRate = null, unlocked = 0, achievementTotal = 0, nextClosest = null } = _opts || {};
   if (!total) {
     const ach0 = achievementTotal ? `成就已解鎖 ${unlocked}/${achievementTotal}${nextClosest ? `，最接近「${nextClosest.title}」還差 ${nextClosest.remaining} ${nextClosest.unit}` : ''}；` : '';
     return `📊 還沒有戰績：${ach0}打完一場快速對電腦就會開始記錄勝負、段位與成就；換裝置可用同步碼還原。`;

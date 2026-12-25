@@ -59,7 +59,8 @@ export function portraitFlashOverlap({ width = 390, height = 844 } = {}) {
 // ---- 3 排行榜體驗複查 ----
 // 依本機榜/全域榜狀態給下一步：還沒上報、自己名次、離上一名差幾分、
 // 榜上人數太少、好友還沒加入。rows 為 buildGlobalLeaderboardRows 形狀。
-export function leaderboardGuide({ localRows = [], globalRows = null, selfRank = null, submitted = false } = {}) {
+export function leaderboardGuide(_opts = {}) {
+  const { localRows = [], globalRows = null, selfRank = null, submitted = false } = _opts || {};
   const local = Array.isArray(localRows) ? localRows : [];
   const friends = local.filter((r) => r && !r.isSelf).length;
   if (!submitted || !Array.isArray(globalRows)) {
@@ -85,11 +86,12 @@ export function leaderboardGuide({ localRows = [], globalRows = null, selfRank =
 // ---- 4 推播/提醒體驗複查 ----
 // 依支援度/權限/開關/今日狀態給一行下一步，分清伺服器推播（關站也收到）
 // 與本機通知（開站才提醒），避免玩家以為開了就一定會響。
-export function pushReminderGuide({
+export function pushReminderGuide(_opts = {}) {
+  const {
   support = 'supported', permission = 'default',
   pushEnabled = false, localEnabled = false,
   time = '20:00', todayDone = false,
-} = {}) {
+} = _opts || {};
   if (todayDone && (pushEnabled || localEnabled)) {
     return `✅ 今日挑戰已完成，今天 ${time} 不會再提醒；明天未完成才會在 ${time} 提醒。`;
   }

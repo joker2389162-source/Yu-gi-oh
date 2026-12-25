@@ -57,15 +57,16 @@ export const TUTORIAL_WALKTHROUGH = [
 // ---- 3 故事模式關卡導覽摘要 ----
 // 關卡詳情一行摘要：狀態（未解鎖/可挑戰/已通關＋最佳回合/嘗試次數）
 // 與下一步 CTA，讓玩家不用讀完整段劇情就知道現在能做什麼。
-export function storyStageGuide({ stage = null, unlocked = false, cleared = null,
-  isSide = false, stageNumber = null } = {}) {
+export function storyStageGuide(_opts = {}) {
+  const { stage = null, unlocked = false, cleared = null,
+  isSide = false, stageNumber = null } = _opts || {};
   if (!stage) return null;
   const label = isSide ? `外傳第 ${stageNumber} 關` : `第 ${stageNumber} 關`;
   const statusText = !unlocked
-    ? '🔒 尚未解鎖：先通關前一關'
+    ? '🔒 尚未解鎖：先通關前一關。'
     : cleared
-      ? `✅ 已通關${cleared.turns ? `・最佳 ${cleared.turns} 回合` : ''}${cleared.attempts > 1 ? `・挑戰 ${cleared.attempts} 次` : ''}`
-      : '📖 可挑戰';
+      ? `✅ 已通關${cleared.turns ? `・最佳 ${cleared.turns} 回合` : ''}${cleared.attempts > 1 ? `・挑戰 ${cleared.attempts} 次` : ''}。`
+      : '📖 可挑戰。';
   const ctaText = !unlocked ? '🔒 通關前一關後解鎖'
     : cleared ? `🔁 重打${label}` : `⚔️ 挑戰${label}`;
   return { label, statusText, ctaText };
@@ -91,6 +92,7 @@ export function payBreakdown({ cost = 0, alleviation = 0, minCores = 0, reserve 
 export function attackerLabel(card) {
   return card?.nameZh || card?.name || '攻擊精靈';
 }
-export function flashTargetGuide({ sourceName = '', remaining = 1 } = {}) {
+export function flashTargetGuide(_opts = {}) {
+  const { sourceName = '', remaining = 1 } = _opts || {};
   return `⚡ Flash 效果${sourceName ? `「${sourceName}」` : ''}：點下方發光的目標完成結算（還需選 ${remaining} 個）；選完自動回到攻擊結算，不用再按其他按鈕。`;
 }

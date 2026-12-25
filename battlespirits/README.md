@@ -1263,3 +1263,9 @@ attach/detach/move，但 UI 只在會被自動跳過的 Core 步驟綁了加核�
 - 離線/PWA 體驗複查：offlineGuide 依連線/安裝/完整卡池狀態說明離線能玩什麼；安裝引導卡顯示離線說明，離線/恢復連線時顯示不擋操作的引導列（8 秒消失，pointer-events 白名單登記）。
 - 雙人同機體驗複查：passPlayGuide 依玩家名字與是否同副牌組（鏡像提醒）即時更新於同機設定頁。
 - 2v2 合作體驗複查：coopGuide 依接力進度與比分給下一步（領先守住/平分拚勝/落後必須贏與安慰分關鍵），即時更新於合作設定頁。
+
+## 批次62（v64-improvements62）
+- 離線卡池狀態即時傳入：pwa.js 新增 setOfflinePoolComplete，app.js 精簡包先行傳未完整、完整卡池載完傳完整；離線引導列與安裝卡即時更新，不再預設誤稱完整卡池可用。
+- 文案稽核取樣自動化：batch62Ux.js discoverGuideNames/sampleGuideFunction 掃全 client/js 的 *Guide 自動取樣稽核，新 Guide 自動納入；歷批 Guide 全面 null 安全（seasonGuide 缺 peakTier 守衛、故事狀態文案補標點）。
+- 回放體驗複查：replayGuide 依無重播/保留場數/播放位置/結尾給下一步，接戰績頁分享區與播放器。
+- 謎題體驗複查：puzzleGuide 依今日完成/嘗試次數/放棄/連勝給下一步，接每日謎題；選項與放棄鈕熱區 44px。

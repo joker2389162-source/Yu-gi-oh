@@ -11,7 +11,7 @@ import { deckStore } from './deckStore.js';
 import { initCardsTab } from './cardsUI.js';
 import { initSoundControls, setBgmScene, getSoundSettings, setSoundSettings, isBgmEnabled, setBgmEnabled, getBgmSettings, setBgmVolume } from './sound.js';
 import { settingsSummary, volumePercent, percentVolume } from './settingsPanel.js'; // 批次49/50
-import { initPwa, APP_VERSION } from './pwa.js';
+import { initPwa, APP_VERSION, setOfflinePoolComplete } from './pwa.js'; // 批次62 卡池即時狀態
 import { buildDiagnosticReport, recoveryHint } from './diagnostics.js'; // 批次26
 import { recordError, loadErrorLog, formatErrorLog } from './entryGuard.js'; // 批次47
 import { initAccessibility } from './accessibility.js';
@@ -327,6 +327,7 @@ async function main() {
       // 對戰進行中不重畫 play 頁，避免打斷對局（db 已原地合併，效果照常）。
       // 尚未載入的延後分頁不用重畫，init 時直接拿到完整 db。
       onFullPoolLoaded: () => {
+        setOfflinePoolComplete(true); // 批次62：離線引導即時更新為完整卡池
         statusEl.remove();
         if (cardsUIRef) cardsUIRef.refreshPool();
         if (deckUIRef) deckUIRef.renderEditor();
@@ -340,6 +341,7 @@ async function main() {
       },
     });
     dbState = { db, startersData, setsData };
+    setOfflinePoolComplete(db.isComplete()); // 批次62：精簡包先行時離線引導不誤稱完整
     if (db.isComplete()) {
       statusEl.remove();
     } else {

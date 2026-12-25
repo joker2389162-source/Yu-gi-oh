@@ -91,7 +91,7 @@ export function weeklyPassGuide(progress, { daysLeft = null } = {}) {
 // ---- 4 賽季結算體驗 ----
 // 依賽季摘要給下一步：待確認結算優先、月底倒數、離下一段位獎勵差幾分。
 export function seasonGuide(summary) {
-  if (!summary) return '🗓️ 賽季資料載入中…';
+  if (!summary || !summary.peakTier) return '🗓️ 賽季資料載入中…';
   if (summary.pending) {
     return '🎉 上月賽季已結算發放（見下方橫幅），按「知道了」確認；本月新賽季已開始累計最高段位。';
   }

@@ -23,6 +23,7 @@
 
 import { dateKeyOf, isDateKey, shiftDateKey, hashString, mulberry32 } from './dailyChallenge.js';
 import { playSound } from './sound.js';
+import { puzzleGuide } from './batch62Ux.js'; // 批次62 謎題引導
 
 export const DAILY_PUZZLE_KEY = 'bs_daily_puzzle_v1';
 
@@ -594,6 +595,7 @@ export function renderDailyPuzzle(container, ctx = {}) {
     container.innerHTML = `
       <div class="daily-puzzle">
         <h3>🧩 每日謎題殘局（${escHtml(dateKey)}）</h3>
+        <p class="hint-small batch62-guide">${escHtml(puzzleGuide({ todaySolved: solved, revealed, attempts: stats.todayAttempts, streak: stats.streak, solvedTotal: stats.solvedTotal }))}</p>
         <p class="hint-small">連勝 ${stats.streak} 天・累計完成 ${stats.solvedTotal} 題${solved ? '・✅ 今日已完成' : ''}・今日嘗試 ${stats.todayAttempts} 次</p>
         <h4>${escHtml(puzzle.title)}（${escHtml(puzzle.difficulty)}）</h4>
         <p>${escHtml(puzzle.intro)}</p>
