@@ -4411,3 +4411,16 @@ body.in-battle .pwa-banner-btn { display: none; }
 .battlefield .bf-hand{padding-left:env(safe-area-inset-left);padding-right:env(safe-area-inset-right)}
 .battlefield .field-card .fc-core-pips{flex-wrap:wrap-reverse;overflow:visible}
 .bf-reserve-pips{flex-wrap:wrap;overflow:visible}
+
+/* 批次105：攔截結果預覽/回合晶片短文案/核心下一級（貼既有元素不新增浮層） */
+.block-outcome{font-size:12px;font-weight:700;white-space:nowrap}
+.block-outcome--win{color:#7ee2a0}
+.block-outcome--draw{color:#ffd97a}
+.block-outcome--lose{color:#ff9a9a}
+.bf-turn-chip{white-space:nowrap;overflow:visible;text-overflow:clip}
+.fc-core-next{font-size:11px;color:#ffe9a8;white-space:nowrap}
+.fc-core-next--max{color:#9ad1ff}
+@media (max-width:480px){
+  .block-outcome{font-size:11px}
+  .fc-core-next{font-size:10px}
+}

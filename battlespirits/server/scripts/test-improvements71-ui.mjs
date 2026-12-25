@@ -8,10 +8,10 @@ import { smallInfoBarAudit, updateAction, tabsScrollHint } from '../../client/js
 const root = join(dirname(fileURLToPath(import.meta.url)), '../..');
 const read = (f) => readFileSync(join(root, f), 'utf-8');
 let n=0; const ok=(name)=>{n++;console.log('ok -',name);};
-assert.equal(APP_VERSION,'v106-improvements104');
-assert.match(read('client/sw.js'),/bs-shell-v106/);
+assert.equal(APP_VERSION,'v107-improvements105');
+assert.match(read('client/sw.js'),/bs-shell-v107/);
 assert.ok(read('client/sw.js').includes("'./js/batch71Ux.js'"));
-ok('版本號 v106-improvements104＋SW v73 預快取 batch71Ux');
+ok('版本號 v107-improvements105＋SW v73 預快取 batch71Ux');
 {
   assert.deepEqual(smallInfoBarAudit(360).truncated,[],'360 無截斷');
   assert.deepEqual(smallInfoBarAudit(390).truncated,[]);

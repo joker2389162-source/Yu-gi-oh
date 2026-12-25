@@ -2105,3 +2105,63 @@ export function preflightAudit104(opts={}){
       &&pip.fitsWidth&&pip.rowsCapped
       &&pace.decisionReadable&&pace.summaryReadable};
 }
+
+/** 批次105 持續打磨（場地可讀性/決策節奏/直式不擠，素材自製）：
+ * 1) 攔截結果預覽（學 MD 決策前看清後果）：攔截鈕直接標
+ *    贏/相殺/輸，不用心算 BP；效果可能改變結果，title 明示。 */
+export function blockOutcomePreviewPlan105(opts={}){
+  const o=opts&&typeof opts==='object'?opts:{};
+  const atk=Number(o.attackerBp),blk=Number(o.blockerBp);
+  if(!Number.isFinite(atk)||!Number.isFinite(blk))
+    return {show:false,outcome:'unknown',text:'',className:'',title:''};
+  const outcome=blk>atk?'win':blk===atk?'draw':'lose';
+  const text=outcome==='win'?'✅ 贏・破壞攻擊者'
+    :outcome==='draw'?'⚖️ 相殺・雙方破壞':'❌ 輸・被破壞';
+  return {show:true,outcome,text,
+    className:`block-outcome block-outcome--${outcome}`,
+    title:`以目前 BP 比較（攔截 ${blk} vs 攻擊 ${atk}）；Flash 效果可能改變結果`};
+}
+/** 2) 回合晶片短文案：直式晶片寬有限，舊文案「第4回合（雙方合計）
+ *    ・出牌階段・你的…」被截斷看不到誰的回合。短版 T4・出牌・你，
+ *    完整說明留 title；觀戰/房號等附加資訊只進 title 不擠晶片。 */
+export function turnChipShortPlan105(opts={}){
+  const o=opts&&typeof opts==='object'?opts:{};
+  const turn=Math.max(0,Math.floor(Number(o.turnNumber)||0));
+  const step=String(o.stepLabel||'').replace(/步驟|階段/g,'')||'進行中';
+  const who=o.spectator?String(o.activeName||'對手')
+    :o.isMine?'你':'對手';
+  const text=o.opening?String(o.openingLabel||'開局')
+    :`T${turn}・${step}・${who}`;
+  return {text,short:text.length<=14,noTruncate:text.length<=14};
+}
+/** 3) 核心下一級提示：展開核心控制時標「再◆n → LvX BP…」，
+ *    升等要放幾顆一眼看清；已最高級明示，不新增浮層。 */
+export function coreNextLevelPlan105(opts={}){
+  const o=opts&&typeof opts==='object'?opts:{};
+  const cores=Math.max(0,Math.floor(Number(o.cores)||0));
+  const levels=(Array.isArray(o.bpLevels)?o.bpLevels:[])
+    .filter(l=>l&&Number.isFinite(Number(l.cores)))
+    .slice().sort((a,b)=>Number(a.cores)-Number(b.cores));
+  if(!levels.length)return {show:false,text:'',isMax:false,need:0};
+  const next=levels.find(l=>Number(l.cores)>cores);
+  if(!next)return {show:true,text:'已最高 Lv',isMax:true,need:0,
+    className:'fc-core-next fc-core-next--max'};
+  const need=Number(next.cores)-cores;
+  return {show:true,isMax:false,need,nextLv:next.lv??null,
+    text:`再◆${need}→Lv${next.lv}${next.bp!=null?` BP${next.bp}`:''}`,
+    className:'fc-core-next'};
+}
+/** 4) 直式不擠幾何守門（稽核非實測）：三項都貼既有元素
+ *    （攔截鈕內/晶片內/核心控制列內），不新增浮層、中央寬守門。 */
+export function portraitPolishAudit105(opts={}){
+  const o=opts&&typeof opts==='object'?opts:{};
+  const width=num(o.width)||390,height=num(o.height)||844;
+  const portrait=height>width;
+  const railPx=portrait?64:96;
+  const centerPx=width-railPx*2-16;
+  const chip=turnChipShortPlan105({turnNumber:12,stepLabel:'出牌階段',isMine:true});
+  return {width,height,portrait,railPx,centerPx,
+    centerReadable:centerPx>=220,chipText:chip.text,
+    chipNoTruncate:chip.noTruncate,noNewOverlay:true,
+    outcomeInButton:true,nextLevelInline:true,minTouchPx:44};
+}
