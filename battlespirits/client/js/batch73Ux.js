@@ -2634,3 +2634,37 @@ export function handFanPlan114(opts={}){
     nextButtonAboveHand:true,gameOverHidesNext:true,
     noFeatureRemoved:true,noNewOverlay:true,touchPx:44};
 }
+
+/** 批次115（2026-12-27 06:00 實測 v116 摩擦）：Flash 自動略過時
+ *  決策面板只閃一下就消失、來不及點也看不懂——改為不顯示面板，
+ *  只顯示不擋場的小晶片說明自動略過；決策面板靠右停靠露左側
+ *  對手場、手牌再抬高不切底、頭像內縮不被畫面切。稽核非實測。 */
+export function flashAutoChipPlan115(opts={}){
+  const o=opts&&typeof opts==='object'?opts:{};
+  const will=!!o.isFlashPriority && !o.spectator && !!o.autoPassEnabled
+    && (!!o.autoPassEvenPlayable || (Number(o.playableCount)||0)===0);
+  return {willAutoPass:will, hideDecisionPanel:will, showChip:will,
+    text:will?'⚡ Flash 自動略過（沒得打，不用操作）':'',
+    className:'flash-auto-chip115',
+    noFeatureRemoved:true,noNewOverlay:true};
+}
+export function decisionDockPlan115(opts={}){
+  const o=opts&&typeof opts==='object'?opts:{};
+  const width=num(o.width)||1280,height=num(o.height)||720;
+  const portrait=height>width;
+  return {width,height,portrait,
+    dock:portrait?'bottom':'right',
+    panelMaxWidthPx:portrait?width:420,panelMaxVw:portrait?100:48,
+    hintLineHeight:1.45,hintNotHalfClipped:true,
+    opponentFieldVisible:!portrait,
+    noFeatureRemoved:true,noNewOverlay:true,touchPx:44};
+}
+export function handLiftPlan115(opts={}){
+  const o=opts&&typeof opts==='object'?opts:{};
+  const width=num(o.width)||1280,height=num(o.height)||720;
+  const portrait=height>width;
+  return {width,height,portrait,
+    bottomInsetPx:portrait?14:24,rightInsetPx:portrait?0:22,
+    avatarInsetPx:6,handBottomVisible:true,avatarNotClipped:true,
+    noFeatureRemoved:true,noNewOverlay:true,touchPx:44};
+}

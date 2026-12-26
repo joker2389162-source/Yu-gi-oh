@@ -4623,3 +4623,17 @@ html{scroll-behavior:smooth}
   .battlefield--portrait>.bf-next{bottom:calc(150px + env(safe-area-inset-bottom))}
   .battlefield--portrait>.bf-turn-chip{max-width:52vw}
 }
+
+/* 批次115（06:00 實測 v116 摩擦）：Flash 自動略過小晶片不閃面板；
+   決策面板橫式靠右停靠（420px/48vw）露左側對手精靈、提示行高
+   不切半行；手牌抬高 bottom 24px 不切底；頭像內縮 6px 不被切。 */
+.flash-auto-chip115{position:absolute;right:max(12px,env(safe-area-inset-right));top:calc(52px + env(safe-area-inset-top));z-index:30;background:rgba(20,16,8,.88);border:1px solid var(--accent-2,#ffb84d);border-radius:999px;padding:6px 12px;font-size:13px;pointer-events:none}
+.battlefield .flash-box,.battlefield .combat-box{width:min(420px,48vw);margin-left:auto;margin-right:max(10px,env(safe-area-inset-right))}
+.battlefield .decision-hint{line-height:1.45;display:block}
+.battlefield .bf-hand{right:max(22px,env(safe-area-inset-right));bottom:calc(24px + env(safe-area-inset-bottom))}
+.battlefield .bf-avatar--opp{top:calc(6px + env(safe-area-inset-top))}
+.battlefield .bf-avatar--me{bottom:calc(6px + env(safe-area-inset-bottom))}
+@media (orientation:portrait){
+  .battlefield--portrait .flash-box,.battlefield--portrait .combat-box{width:100%;margin-right:0}
+  .battlefield--portrait .bf-hand{right:auto;bottom:calc(14px + env(safe-area-inset-bottom))}
+}

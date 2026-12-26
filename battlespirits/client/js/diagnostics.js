@@ -53,6 +53,7 @@ export const POINTER_NONE_DECORATIVE = [
   '.hc-playable-badge', // 手牌可打徽章（唯讀文字，批次103）
   '.fc-rest108', // 疲勞復甦晶片（唯讀文字，批次108）
   '.fc-cost109', // 費用黑圈徽章（唯讀文字，批次109）
+  '.flash-auto-chip115', // Flash 自動略過說明小晶片（唯讀文字，批次115）
 ];
 
 // 解析 CSS（去註解、攤平 @media 內容）成 [{selectors:[...], body}]。
