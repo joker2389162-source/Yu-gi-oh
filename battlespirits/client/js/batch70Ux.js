@@ -12,8 +12,16 @@ const num = (v) => { const n = Number(v); return Number.isFinite(n) ? n : 0; };
  */
 export function fieldBadgePlan(opts = {}) {
   const o = opts && typeof opts === 'object' ? opts : {};
+  // 批次110：Lv 青字與 BP 黃字拆成兩顆徽章（官方卡下式）；
+  // 未帶 lvText/bpText 時從 main「Lv2 6000」解析相容舊呼叫端。
+  let lvText = String(o.lvText ?? ''), bpText = String(o.bpText ?? '');
+  if (!lvText && !bpText) {
+    const m = /^Lv(\d+)\s+(.+)$/.exec(String(o.main ?? ''));
+    if (m) { lvText = `Lv${m[1]}`; bpText = m[2]; } else bpText = String(o.main ?? '');
+  }
   const badges = [
-    { kind: 'bp', text: String(o.main ?? ''), title: '目前 Lv 與 BP' },
+    { kind: 'lv', text: lvText, title: '目前 Lv' },
+    { kind: 'bp', text: bpText, title: '目前 BP' },
     { kind: 'cores', text: String(o.cores ?? ''), title: '身上的核心' },
   ];
   if (o.exhausted) badges.push({ kind: 'exhausted', text: '疲勞', title: '疲勞（橫置）：本回合不能攻擊/攔截' });

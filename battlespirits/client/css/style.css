@@ -4510,11 +4510,11 @@ body.in-battle .pwa-banner-btn { display: none; }
 .fc-cost109{position:absolute;top:-9px;left:-7px;z-index:9;width:22px;height:22px;border-radius:50%;
   background:#0a0a0c;color:#fff;border:1.5px solid rgba(255,255,255,.85);
   font-size:13px;font-weight:900;line-height:20px;text-align:center;pointer-events:none;
-  box-shadow:0 2px 6px rgba(0,0,0,.65)}
+  filter:drop-shadow(0 2px 3px rgba(0,0,0,.65))}
 .battlefield .fc-badge--cores{position:absolute;left:-7px;bottom:16px;z-index:9;
   width:22px;height:22px;border-radius:50%;background:#1565d8;color:#fff;
   font-size:12px;font-weight:900;line-height:22px;text-align:center;padding:0;
-  box-shadow:0 2px 6px rgba(0,0,0,.65)}
+  filter:drop-shadow(0 2px 3px rgba(0,0,0,.65))}
 .battlefield .fc-badge--bp{color:#ffd83d;font-size:15px}
 .battlefield .fc-name{bottom:20px}
 /* 疲勞橫置：整卡橫躺（官方），標示跟著轉 */
@@ -4535,3 +4535,24 @@ body.in-battle .pwa-banner-btn { display: none; }
   .battlefield .fc-badge--cores{width:19px;height:19px;line-height:19px;font-size:11px;left:-6px;bottom:15px}
 }
 @media (prefers-reduced-motion:reduce){.bf-avatar--active{animation:none}}
+/* 批次110 官方同構圖收尾：Lv 青字/BP 黃字拆色、頭像避安全區、
+   手牌右下不蓋頭像/直式不蓋直欄、疲勞整卡橫置不壓鄰卡 */
+.battlefield .fc-badges{display:flex;align-items:baseline;justify-content:center;gap:5px}
+.battlefield .fc-badge--lv,.battlefield .fc-lv{color:#35e0d4;font-size:14px;font-weight:900;
+  text-shadow:0 1px 2px #000;background:none;border:none}
+.battlefield .fc-badge--bp,.battlefield .fc-bp{color:#ffd83d;font-size:16px;font-weight:900;
+  text-shadow:0 1px 2px #000;background:none;border:none}
+.bf-avatar--opp{top:calc(2px + env(safe-area-inset-top))}
+.bf-avatar--me{bottom:env(safe-area-inset-bottom)}
+.battlefield .bf-hand{max-width:46vw}
+.battlefield .field-card--exhausted{transform-origin:50% 50%;z-index:1}
+@media (orientation:portrait){
+  .battlefield--portrait .bf-hand{max-width:calc(100vw - 140px)}
+  .battlefield--portrait .fc-badge--lv{font-size:12px}
+  .battlefield--portrait .fc-badge--bp{font-size:14px}
+  .bf-avatar{width:96px;height:44px}
+  .bf-avatar--me{width:96px;height:44px}
+}
+/* 批次110 P0 真界放/Lv 反應：真界放徽章紫光、Lv 徽章青光，一眼看見跳階 */
+.battlefield .fc-shin-kaihou{box-shadow:none;filter:drop-shadow(0 0 6px rgba(186,104,255,.95))}
+.battlefield .fc-badge--lv{filter:drop-shadow(0 0 4px rgba(53,224,212,.8))}

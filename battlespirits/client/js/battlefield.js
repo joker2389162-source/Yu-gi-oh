@@ -78,6 +78,7 @@ const LOG_TYPE_LABELS = {
   'brave-combine': 'Brave 合體',
   'brave-separate': 'Brave 分離',
   'swap-soul-core': '魂核心交換',
+  'level-change': '等級變化', // 批次110 P0 真界放/Lv 反應
   'effect-accepted': '發動可選效果',
   'battle-ended-by-effect': '效果結束戰鬥',
   'brave-bounce': 'Brave 回手牌',
@@ -175,6 +176,9 @@ export function logLine(entry, nameOf = () => null, viewer = null) {
   if (Number.isFinite(amount) && amount && ['attach-core', 'detach-core', 'move-core'].includes(type)) {
     parts.push(`◆×${amount}`);
   } else if (Number.isFinite(amount) && amount) parts.push(`BP${amount > 0 ? '+' : ''}${amount}`);
+  if (type === 'level-change' && entry.fromLv != null && entry.toLv != null) {
+    parts.push(`Lv${entry.fromLv}→Lv${entry.toLv}${entry.shinKaihou ? '《真界放》' : ''}${entry.bp ? ` BP${entry.bp}` : ''}`);
+  }
   if (typeof entry.step === 'string' && entry.step) parts.push(entry.step);
   return parts.join(' ');
 }
@@ -291,7 +295,7 @@ const LOG_SUMMON_TYPES = new Set([
   'encore-return', 'play',
 ]);
 const LOG_CORE_TYPES = new Set([
-  'attach-core', 'detach-core', 'move-core', 'swap-soul-core',
+  'attach-core', 'detach-core', 'move-core', 'swap-soul-core', 'level-change',
   'pay-cost-from-field', 'cost-alleviated',
 ]);
 const LOG_EFFECT_TYPES = new Set([

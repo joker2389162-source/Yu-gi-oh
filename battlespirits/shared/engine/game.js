@@ -1773,11 +1773,13 @@ export class Game {
     }
     // 一般核心優先；指定魂核心、或一般核心不夠時，魂核心隨之放上卡
     // （批次29 統一入口；target 已有魂核心時位置不變）。
+    const _lvBefore = this._levelSnapshot(target); // 批次110 P0
     const { usedSoul: usesSoul } = this.spendReserve(p, amount,
       { target: target.soulCore ? null : target, soul: !!opts.soul });
     for (let i = 0; i < amount; i++) target.cores.push(1);
     this._exhaustOnCoreMove(playerIdx, target);
     this.log.push({ type: 'attach-core', player: playerIdx, target: targetUid, targetCardId: target.cardId, targetPlayer: playerIdx, amount, soul: !!usesSoul }); // 批次50 targetCardId 供 Log 顯示卡名
+    this._logLevelChange(playerIdx, target, _lvBefore);
   }
 
   // ---- 把場上卡片身上的能量移回儲備區（官方規則校正：能量數量是可增可減的
@@ -1795,6 +1797,7 @@ export class Game {
     if (source.cores.length < amount) throw new Error('這張卡身上的能量不足');
     // 預設先移一般核心、魂核心留在卡上；指定魂核心或整張核心全移走時魂核心回儲備。
     const movesSoul = !!source.soulCore && (opts.soul || amount >= source.cores.length);
+    const _lvBefore = this._levelSnapshot(source); // 批次110 P0
     source.cores.splice(0, amount);
     p.reserve += amount;
     if (movesSoul) {
@@ -1803,6 +1806,7 @@ export class Game {
     }
     this._exhaustOnCoreMove(playerIdx, source);
     this.log.push({ type: 'detach-core', player: playerIdx, source: sourceUid, sourceCardId: source.cardId, amount, soul: movesSoul });
+    this._logLevelChange(playerIdx, source, _lvBefore);
     this._vanishIfBelowMinLevel(playerIdx, sourceUid);
   }
 
@@ -1825,6 +1829,7 @@ export class Game {
     if (source.cores.length < amount) throw new Error('這張卡身上的能量不足');
     if (opts.soul && !source.soulCore) throw new Error('魂核心不在這張卡上');
     const movesSoul = !!source.soulCore && (opts.soul || amount >= source.cores.length);
+    const _lvBeforeS = this._levelSnapshot(source), _lvBeforeT = this._levelSnapshot(target); // 批次110 P0
     source.cores.splice(0, amount);
     for (let i = 0; i < amount; i++) target.cores.push(1);
     if (movesSoul) {
@@ -1835,6 +1840,8 @@ export class Game {
     this._exhaustOnCoreMove(playerIdx, source);
     this._exhaustOnCoreMove(playerIdx, target);
     this.log.push({ type: 'move-core', player: playerIdx, source: sourceUid, sourceCardId: source.cardId, target: targetUid, targetCardId: target.cardId, targetPlayer: playerIdx, amount, soul: movesSoul });
+    this._logLevelChange(playerIdx, source, _lvBeforeS);
+    this._logLevelChange(playerIdx, target, _lvBeforeT);
     this._vanishIfBelowMinLevel(playerIdx, sourceUid);
   }
 
@@ -1855,9 +1862,11 @@ export class Game {
       if (!holder) throw new Error('魂核心已在儲備區');
       if (this._coreMoveBlocked(playerIdx, holder)) throw new Error('效果限制：不能移動核心');
       if (p.reserve < 1) throw new Error('儲備沒有一般核心可交換（可用「−」直接移回）');
+      const _lvBefore = this._levelSnapshot(holder); // 批次110 P0
       holder.soulCore = false;
       this._setSoulCoreLocation(p, 'reserve');
       this.log.push({ type: 'swap-soul-core', player: playerIdx, source: holder.uid, sourceCardId: holder.cardId, target: null });
+      this._logLevelChange(playerIdx, holder, _lvBefore);
       return;
     }
     const target = p.field.find((c) => c.uid === targetUid);
@@ -1866,10 +1875,29 @@ export class Game {
     if (target === holder) throw new Error('魂核心已在這張卡上');
     if (target.cores.length < 1) throw new Error('目標卡上沒有核心可交換');
     if (this._coreMoveBlocked(playerIdx, holder || target)) throw new Error('效果限制：不能移動核心');
+    const _lvBeforeH = holder ? this._levelSnapshot(holder) : null; // 批次110 P0
+    const _lvBeforeT = this._levelSnapshot(target);
     if (holder) holder.soulCore = false;
     target.soulCore = true;
     this._setSoulCoreLocation(p, target.uid);
     this.log.push({ type: 'swap-soul-core', player: playerIdx, source: holder?.uid || null, sourceCardId: holder?.cardId || null, target: targetUid, targetCardId: target.cardId, targetPlayer: playerIdx });
+    if (holder) this._logLevelChange(playerIdx, holder, _lvBeforeH);
+    this._logLevelChange(playerIdx, target, _lvBeforeT);
+  }
+
+  // 批次110 P0：核心移動/魂交換造成 Lv 變化或進入真界放狀態時寫 log，
+  // UI 有反應（原本只有核心數變、Lv 徽章不動，玩家以為沒反應）。
+  _levelSnapshot(inst) {
+    return { lv: this.levelOf(inst), shin: this.isShinKaihouState(inst), bp: this.effectiveBp(inst) };
+  }
+  _logLevelChange(playerIdx, inst, before) {
+    if (!inst || !before || !this.players[playerIdx]?.field.includes(inst)) return;
+    const after = this._levelSnapshot(inst);
+    if (after.lv === before.lv && after.shin === before.shin) return;
+    this.log.push({ type: 'level-change', player: playerIdx, target: inst.uid,
+      targetCardId: inst.cardId, targetPlayer: playerIdx,
+      fromLv: before.lv, toLv: after.lv, bp: after.bp,
+      shinKaihou: after.shin && !before.shin });
   }
 
   // 官方真實機制「BP/コア」：卡片印刷面上直接記載多階段的「貼滿N個核心時BP
@@ -13504,7 +13532,7 @@ export class Game {
       deckCount: p.deck.length,
       hand: hideHand ? p.hand.map(() => null) : [...p.hand],
       handCount: p.hand.length,
-      field: p.field.map((c) => ({ ...c, bp: this.effectiveBp(c) })),
+      field: p.field.map((c) => ({ ...c, bp: this.effectiveBp(c), lv: this.levelOf(c), shinKaihou: this.isShinKaihouState(c) })), // 批次110 P0：UI 徽章用引擎 Lv/真界放狀態，不再自己猜
       burstZoneCount: p.burstZone.length,
       // 批次89：自己的爆發埋伏卡可點開確認（hideHand=false 才給；
       // 線上 getState(i) 只揭露本人、對手拿到空陣列，觀戰另剝除）。

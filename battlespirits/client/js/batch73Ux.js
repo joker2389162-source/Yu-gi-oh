@@ -2462,3 +2462,40 @@ export function switchLayoutPlan109(opts={}){
     centerPx:width-(portrait?64:96)*2-16,
     centerReadable:width-(portrait?64:96)*2-16>=220};
 }
+
+/** 批次110 官方同構圖收尾（Switch《連結鬥士》，佈局照官方素材自製）：
+ *  Lv 青字/BP 黃字拆色（批次109 仍是同一顆黃字徽章）、頭像框上下
+ *  中央寬六角（對手藍/自己紅）避安全區、手牌橫式右下扇/直式置中
+ *  不蓋左右直欄、疲勞整卡橫置（使用者疲勞樣式設定優先）、直式同構圖。
+ *  純幾何稽核，非實測。 */
+export function switchLayoutPlan110(opts={}){
+  const base=switchLayoutPlan109(opts);
+  const {width,height,portrait}=base;
+  const railPx=portrait?64:96;
+  const handMaxWidthPx=portrait?Math.max(180,width-railPx*2-12)
+    :Math.round(width*0.46);
+  return {...base,
+    lvCyanSeparate:true,bpYellowSeparate:true,lvBpSplitBadges:true,
+    avatarSafeArea:true,handMaxWidthPx,
+    handClearsRails:portrait?handMaxWidthPx<=width-railPx*2:true,
+    handClearsAvatar:portrait?true:handMaxWidthPx<width/2,
+    exhaustedWholeCardSideways:true,exhaustStyleSettingRespected:true,
+    portraitSameComposition:portrait,
+    centerPx:width-railPx*2-16,
+    centerReadable:width-railPx*2-16>=220};
+}
+
+/** 批次110 方向（使用者「以這個為藍本去更改，再把我們有的東西加進去」
+ *  指參考站 bs.quensonwai.com）：整體流程/大廳/構築以參考站為藍本
+ *  （標準/永恆雙入口＋在線人數、篩選多選、禁限表、房間標籤、
+ *  紀錄時間軸、預組展廊），對戰場地學 Switch 官方同構圖，
+ *  再疊我們已有的（全中文卡名可搜、vs AI、故事/段位、核心消滅
+ *  警告、攔截/斬殺預覽、Flash 提示三檔）。佈局概念借鏡、素材自製。 */
+export function blueprintPlan110(){
+  return {referenceSiteBlueprint:true,fieldSwitchOfficial:true,
+    lobbyDualEntry:true,filterMultiSelect:true,banlistPage:true,
+    roomTags:true,logTimeline:true,presetGallery:true,
+    oursChineseSearch:true,oursVsAi:true,oursStoryRank:true,
+    oursVanishWarning:true,oursOutcomePreview:true,oursFlashPromptModes:true,
+    assetsSelfDrawn:true};
+}
