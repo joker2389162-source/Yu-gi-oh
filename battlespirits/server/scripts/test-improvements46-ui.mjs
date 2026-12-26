@@ -9,8 +9,8 @@ import { stuckContext, attackPhaseGuide, costPreview, isStuck }
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const read = (f) => readFileSync(join(__dirname, '../..', f), 'utf-8');
 let n = 0; const ok = (name) => { n++; console.log('ok -', name); };
-assert.equal(APP_VERSION, 'v112-improvements110'); ok('版本號 v112-improvements110');
-assert.match(read('client/sw.js'), /bs-shell-v112/); ok('SW v48');
+assert.equal(APP_VERSION, 'v113-improvements111'); ok('版本號 v113-improvements111');
+assert.match(read('client/sw.js'), /bs-shell-v113/); ok('SW v48');
 
 // 1 線上卡住文案：逃生門含重連、排位提醒；本機維持原逃生門
 {

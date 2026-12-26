@@ -13,10 +13,10 @@ import { panelOverlapAudit } from '../../client/js/batch59Ux.js';
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const read = (f) => readFileSync(join(__dirname, '../..', f), 'utf-8');
 let n = 0; const ok = (name) => { n++; console.log('ok -', name); };
-assert.equal(APP_VERSION, 'v112-improvements110');
-assert.match(read('client/sw.js'), /bs-shell-v112/);
+assert.equal(APP_VERSION, 'v113-improvements111');
+assert.match(read('client/sw.js'), /bs-shell-v113/);
 assert.ok(read('client/sw.js').includes("'./js/batch60Ux.js'"), 'SW 預快取 batch60Ux');
-ok('版本號 v112-improvements110＋SW v62');
+ok('版本號 v113-improvements111＋SW v62');
 
 // 1 拖曳 session 跨 render 跟手保留
 {

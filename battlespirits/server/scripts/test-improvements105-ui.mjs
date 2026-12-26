@@ -51,8 +51,8 @@ let groups=0; const ok=(n)=>{groups++;console.log('ok',n);};
   ok('直式不擠稽核/接線');
 }
 {
-  assert.match(read('../../client/js/pwa.js'),/v112-improvements110/);
-  assert.match(read('../../client/sw.js'),/bs-shell-v112/);
+  assert.match(read('../../client/js/pwa.js'),/v113-improvements111/);
+  assert.match(read('../../client/sw.js'),/bs-shell-v113/);
   assert.match(read('../../README.md'),/改進批次 105/);
   ok('版號 v107/README');
 }

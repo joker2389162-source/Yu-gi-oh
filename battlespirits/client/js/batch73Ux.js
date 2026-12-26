@@ -2499,3 +2499,25 @@ export function blueprintPlan110(){
     oursVanishWarning:true,oursOutcomePreview:true,oursFlashPromptModes:true,
     assetsSelfDrawn:true};
 }
+
+/** 批次111 藍本改造第一步（參考站 bs.quensonwai.com 為藍本＋我們功能
+ *  疊加，佈局概念借鏡素材自製）：首頁收斂成參考站式雙大入口
+ *  （Standard/Eternal＋在線人數）為主，指定預組/AI預組/難度六個
+ *  下拉收進「進階」details 預設收合（不展開也能開打，功能全保留），
+ *  流程一行講清選賽制→開打/大廳配對建房/左卡池右牌組構築。
+ *  大廳（房間標籤/配對/建房）與構築（篩選多選/預組展廊）沿用
+ *  批次75–79 已落地藍本，本批只收斂首頁不動其接線。純函式稽核。 */
+export function blueprintHomePlan111(opts={}){
+  const o=opts&&typeof opts==='object'?opts:{};
+  const width=num(o.width)||1280,height=num(o.height)||720;
+  const portrait=height>width;
+  return {width,height,portrait,
+    dualEntryPrimary:true,presenceVisible:true,
+    advancedCollapsedByDefault:true,advancedSelectCount:6,
+    quickPveKept:true,tutorialKept:true,resetKept:true,
+    flowStrip:true,lobbyFlowNamed:true,deckFlowNamed:true,
+    oursVsAiKept:true,oursChineseSearchKept:true,
+    noFeatureRemoved:true,noNewOverlay:true,
+    entryColumns:portrait?1:2,
+    summaryTouchPx:44};
+}
