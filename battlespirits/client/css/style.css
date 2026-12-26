@@ -4563,3 +4563,27 @@ body.in-battle .pwa-banner-btn { display: none; }
 .home-advanced>summary{min-height:44px;display:flex;align-items:center;cursor:pointer;font-weight:700}
 .home-advanced .home-deck-pick{display:inline-flex;margin:4px 8px 4px 0}
 @media (max-width:640px){.home-flow{font-size:.75rem}.home-advanced .home-deck-pick{display:flex;width:100%}}
+
+/* 批次112 藍本深化：大廳分區標題＋構築流程一行（參考站構圖） */
+.lobby-section-title{font-weight:800;font-size:14px;margin:10px 0 2px;padding:6px 8px;border-radius:8px;background:var(--panel-2)}
+.deck-flow{font-size:13px;color:var(--text-dim);margin:0 0 10px;line-height:1.5}
+@media (max-width:640px){.lobby-section-title{font-size:13px}.deck-flow{font-size:12px}}
+
+/* 批次112 藍本深化＋流暢度 */
+.lobby-panel{display:grid;grid-template-columns:1fr 1fr;gap:12px;align-items:start}
+.lobby-panel>.lobby-title,.lobby-panel>p{grid-column:1/-1}
+.deck-summary-strip{position:sticky;top:0;z-index:5;background:var(--panel-2);border:1px solid var(--border);border-radius:10px;padding:8px 10px;font-weight:700;font-size:14px;margin:8px 0}
+.lobby-rooms,.deck-card-list,.lobby-chat-log{content-visibility:auto;contain-intrinsic-size:auto 240px}
+button{-webkit-tap-highlight-color:transparent}
+button:active{transform:scale(.97)}
+.bf-spirit,.hand-card,.core-pip{will-change:transform}
+@media (min-width:641px){
+  .card-zoom-overlay{justify-content:flex-end;padding:0}
+  .card-zoom-panel{height:100dvh;max-height:100dvh;border-radius:14px 0 0 14px;width:min(400px,92vw)}
+}
+@media (max-width:640px){
+  .lobby-panel{grid-template-columns:1fr}
+  .card-zoom-overlay{align-items:flex-end;padding:0}
+  .card-zoom-panel{border-radius:16px 16px 0 0;max-width:100vw;max-height:88dvh}
+}
+@media (prefers-reduced-motion:reduce){button:active{transform:none}}

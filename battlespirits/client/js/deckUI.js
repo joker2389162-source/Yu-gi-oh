@@ -29,6 +29,7 @@ const escHtml = (v) => String(v ?? '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp
 export function initDeckTab({ db, deckStore, startersData, setEditingDeckId, getEditingDeckId, cardsUIRef }) {
   const root = document.getElementById('tab-deck');
   root.innerHTML = `
+    <p class="deck-flow" aria-label="構築流程">🗂️ 構築：左邊選／複製預組 → 右邊編輯（卡池篩選多選在「🔍 卡片資料庫」，中文名可搜）→ 健檢合法後到「⚔️ 對戰」開打</p>
     <div class="deck-layout">
       <div class="deck-list-panel">
         <h3>我的卡組</h3>
@@ -487,6 +488,7 @@ export function initDeckTab({ db, deckStore, startersData, setEditingDeckId, get
           ${Object.values(FORMATS).map((f) => `<option value="${f.id}" ${f.id === deck.format ? 'selected' : ''}>${f.label}</option>`).join('')}
         </select>
       </div>
+      <div class="deck-summary-strip" role="status" aria-label="牌組摘要">${(() => { const a = analyzeDeck(deck, db); const types = Object.entries(a.types).sort((x, y) => y[1] - x[1]).map(([t, n]) => `${TYPE_LABELS[t] || t} ${n}`).join('・'); return `📋 ${escHtml(deck.name)}｜主卡組 ${total} 張${types ? `｜${types}` : ''}｜${result.valid ? '✅ 合法' : '❌ 不合法'}`; })()}</div>
       <p class="deck-desc">${FORMATS[deck.format]?.desc || ''}</p>
       ${missingCardIds(deck).length ? `<div class="deck-status waiting">⏳ 完整卡池背景載入中：這副牌組有 ${missingCardIds(deck).length} 種卡尚未載入，暫時顯示不出卡名、合法性也還不能判定；載入完成後會自動更新，不會缺卡開局。</div>` : ''}
       <div class="deck-status ${result.valid ? 'ok' : 'bad'}" role="status" aria-live="polite">

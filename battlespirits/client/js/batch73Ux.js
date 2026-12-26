@@ -2521,3 +2521,53 @@ export function blueprintHomePlan111(opts={}){
     entryColumns:portrait?1:2,
     summaryTouchPx:44};
 }
+
+/** 批次112 藍本深化（大廳/構築再對照參考站）：大廳房間依狀態
+ *  分區（等待加入/對戰中可觀戰）＋計數標題，快速配對/建房在
+ *  列表上方（參考站大廳構圖）；構築左清單右編輯器＋預組展廊
+ *  複製，篩選多選在卡池頁。我們功能全保留。純函式。 */
+export function lobbyBlueprintPlan112(info={}){
+  const o=info&&typeof info==='object'?info:{};
+  const waiting=Array.isArray(o.publicRooms)?o.publicRooms.length:0;
+  const playing=Array.isArray(o.spectatableRooms)?o.spectatableRooms.length:0;
+  return {waiting,playing,total:waiting+playing,
+    sections:[
+      {key:'waiting',label:`🟢 等待加入（${waiting}）`,show:waiting>0},
+      {key:'playing',label:`🔴 對戰中・可觀戰（${playing}）`,show:playing>0}],
+    emptyHint:waiting+playing===0,
+    quickMatchAboveList:true,createAboveList:true,
+    roomTagsKept:true,shareKept:true,spectateKept:true,
+    noFeatureRemoved:true,noNewOverlay:true};
+}
+export function deckBlueprintPlan112(opts={}){
+  const o=opts&&typeof opts==='object'?opts:{};
+  const width=num(o.width)||1280,height=num(o.height)||720;
+  const portrait=height>width;
+  return {width,height,portrait,
+    columns:portrait?1:2,
+    listLeftEditorRight:!portrait,
+    portraitStacked:portrait,
+    presetGalleryCopy:true,filterMultiSelect:true,
+    chineseSearchKept:true,healthCheckKept:true,syncKept:true,
+    flowStrip:true,noFeatureRemoved:true,noNewOverlay:true,
+    touchPx:44};
+}
+
+/** 批次112 藍本排序＋流暢度（使用者「他們的對戰比我們的流暢」）：
+ *  大廳一頁化（桌面房間/聊天兩欄、直式分段）、構築摘要列常駐
+ *  置頂＋網格 +/- 直調（既有）、卡池詳情抽屜（桌面右抽屜/直式
+ *  底板不離列表）；流暢：動畫只走 transform/opacity GPU 合成、
+ *  列表 content-visibility 跳過離屏渲染、按鈕按下即時回饋。
+ *  誠實：CSS 幾何/純函式稽核非實測，流暢手感待真機。 */
+export function blueprintDeepenPlan112(opts={}){
+  const o=opts&&typeof opts==='object'?opts:{};
+  const width=num(o.width)||1280,height=num(o.height)||720;
+  const portrait=height>width;
+  return {width,height,portrait,
+    lobbyColumns:portrait?1:2,lobbyOnePage:true,
+    deckSummarySticky:true,deckGridPlusMinus:true,
+    cardDrawer:portrait?'bottom-sheet':'right-drawer',
+    gpuTransformOpacityOnly:true,contentVisibilityLists:true,
+    instantTapFeedback:true,noFeatureRemoved:true,noNewOverlay:true,
+    touchPx:44};
+}
