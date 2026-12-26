@@ -15,8 +15,8 @@ let n = 0;
 const ok = (v, m) => { assert.ok(v, m); n++; };
 const eq = (a, b, m) => { assert.equal(a, b, m); n++; };
 
-eq(APP_VERSION, 'v115-improvements113', '版本號 v35');
-ok(readFileSync(new URL('../../client/sw.js', import.meta.url), 'utf8').includes('bs-shell-v115'), 'SW v35');
+eq(APP_VERSION, 'v116-improvements114', '版本號 v35');
+ok(readFileSync(new URL('../../client/sw.js', import.meta.url), 'utf8').includes('bs-shell-v116'), 'SW v35');
 
 // 卡圖全查結論
 const audit = load('card-pool-audit.json');

@@ -12,8 +12,8 @@ import { aiRunMainStep, aiRunCoreStep, aiPickAttacker, aiRunFlashWindows, aiAuto
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const read = (f) => readFileSync(join(__dirname, '../..', f), 'utf-8');
 let n = 0; const ok = (name) => { n++; console.log('ok -', name); };
-assert.equal(APP_VERSION, 'v115-improvements113'); ok('版本號 v115-improvements113');
-assert.match(read('client/sw.js'), /bs-shell-v115/); ok('SW v47');
+assert.equal(APP_VERSION, 'v116-improvements114'); ok('版本號 v116-improvements114');
+assert.match(read('client/sw.js'), /bs-shell-v116/); ok('SW v47');
 
 // 1 開局路徑全表：每種入口 full/fixed 明確，fixed 必有明示文案
 {

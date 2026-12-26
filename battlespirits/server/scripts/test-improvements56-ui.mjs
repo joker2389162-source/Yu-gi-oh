@@ -8,10 +8,10 @@ import { flashSkipCancelState, FLASH_SKIP_CANCEL_LABEL, kourinKindOf, kourinCond
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const read = (f) => readFileSync(join(__dirname, '../..', f), 'utf-8');
 let n = 0; const ok = (name) => { n++; console.log('ok -', name); };
-assert.equal(APP_VERSION, 'v115-improvements113');
-assert.match(read('client/sw.js'), /bs-shell-v115/);
+assert.equal(APP_VERSION, 'v116-improvements114');
+assert.match(read('client/sw.js'), /bs-shell-v116/);
 assert.ok(read('client/sw.js').includes("'./js/batch56Ux.js'"), 'SW 預快取 batch56Ux');
-ok('版本號 v115-improvements113＋SW v58');
+ok('版本號 v116-improvements114＋SW v58');
 
 // 1 Flash 合併略過可取消
 {

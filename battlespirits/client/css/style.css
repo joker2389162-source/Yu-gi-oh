@@ -4603,3 +4603,23 @@ html{scroll-behavior:smooth}
   button,.hand-card,.bf-spirit{transition:none}
   html{scroll-behavior:auto}
 }
+
+/* 批次114（22:00 實測 v115 摩擦）：決策面板收窄不整片蓋對手精靈/
+   內文右緣不切；手牌扇右下留邊下半不切、主按鈕在手牌上方；
+   激突不攔截停用樣式；結算後殘留「等對手行動」鈕隱藏；
+   回合橫幅不壓左上數字（縮短＋左上區下移避開）。 */
+.battlefield .flash-box,.battlefield .combat-box{width:min(460px,62vw);max-width:calc(100vw - env(safe-area-inset-left) - env(safe-area-inset-right) - 16px);box-sizing:border-box;overflow-x:hidden}
+.battlefield .flash-box *, .battlefield .combat-box *{overflow-wrap:anywhere;box-sizing:border-box}
+.battlefield .bf-hand{right:max(18px,env(safe-area-inset-right));bottom:calc(14px + env(safe-area-inset-bottom));max-width:42vw;padding-right:6px}
+.battlefield .bf-fan{padding-right:8px;padding-bottom:6px}
+.battlefield>.bf-next{bottom:calc(118px + env(safe-area-inset-bottom))}
+.bf-next--gameover{display:none!important}
+.block-choice-btn--must-block{opacity:.55;cursor:not-allowed;filter:grayscale(.4)}
+.battlefield>.bf-turn-chip{max-width:34vw}
+.battlefield .bf-corner--tl{margin-top:30px}
+@media (orientation:portrait){
+  .battlefield--portrait .flash-box,.battlefield--portrait .combat-box{width:100%;max-width:100%}
+  .battlefield--portrait .bf-hand{right:auto;max-width:calc(100vw - 140px)}
+  .battlefield--portrait>.bf-next{bottom:calc(150px + env(safe-area-inset-bottom))}
+  .battlefield--portrait>.bf-turn-chip{max-width:52vw}
+}

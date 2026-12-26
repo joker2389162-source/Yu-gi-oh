@@ -2599,3 +2599,38 @@ export function rematchBannerPlan113(opts={}){
     oneTapRematch:!o.spectator,hintVisible:true,
     noFeatureRemoved:true,noNewOverlay:true};
 }
+
+/** 批次114（2026-12-26 22:00 實測 v115 摩擦）：激突必須攔截時
+ *  「不攔截」直接停用並寫明原因，不再可點後跳原生 alert；
+ *  決策面板收窄不整片蓋對手精靈、手牌扇右下留邊不切。
+ *  純函式/CSS 稽核非實測，待下次定時實測驗證。 */
+export function mustBlockPlan114(opts={}){
+  const o=opts&&typeof opts==='object'?opts:{};
+  const must=!!o.hasClash && (Number(o.blockers)||0)>0;
+  return {mustBlock:must, noBlockDisabled:must,
+    label:must?'激突：必須攔截（不能不攔截）':null,
+    title:must?'攻擊精靈有【激突】且你有可攔截精靈，依規則必須攔截':'',
+    className:must?'block-choice-btn block-choice-btn--pass block-choice-btn--must-block':null,
+    noNativeAlert:true,noFeatureRemoved:true,noNewOverlay:true};
+}
+export function decisionPanelPlan114(opts={}){
+  const o=opts&&typeof opts==='object'?opts:{};
+  const width=num(o.width)||1280,height=num(o.height)||720;
+  const portrait=height>width;
+  return {width,height,portrait,
+    panelMaxWidthPx:portrait?width:460,
+    panelMaxVw:portrait?100:62,
+    textWrapAnywhere:true,boxSizingBorderBox:true,
+    opponentFieldVisible:!portrait,
+    noFeatureRemoved:true,noNewOverlay:true,touchPx:44};
+}
+export function handFanPlan114(opts={}){
+  const o=opts&&typeof opts==='object'?opts:{};
+  const width=num(o.width)||1280,height=num(o.height)||720;
+  const portrait=height>width;
+  return {width,height,portrait,
+    rightInsetPx:portrait?0:18,bottomInsetPx:14,
+    maxWidthVw:portrait?100:42,
+    nextButtonAboveHand:true,gameOverHidesNext:true,
+    noFeatureRemoved:true,noNewOverlay:true,touchPx:44};
+}
