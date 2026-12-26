@@ -2571,3 +2571,31 @@ export function blueprintDeepenPlan112(opts={}){
     instantTapFeedback:true,noFeatureRemoved:true,noNewOverlay:true,
     touchPx:44};
 }
+
+/** 批次113 流暢度深化＋藍本剩餘（使用者「他們的對戰比我們的流暢」）：
+ *  轉場/面板進場只走 transform/opacity、點擊回饋即時、捲動被動；
+ *  賽制說明一行講清標準/永恆差異；勝負橫幅主按鈕一鍵再來。
+ *  誠實：純函式/CSS 稽核非實測，流暢手感待真機。 */
+export function fluencyPlan113(opts={}){
+  const o=opts&&typeof opts==='object'?opts:{};
+  const width=num(o.width)||1280,height=num(o.height)||720;
+  const portrait=height>width;
+  return {width,height,portrait,
+    sectionTransitionMs:160,panelEntranceMs:180,
+    gpuTransformOpacityOnly:true,instantTapFeedback:true,
+    passiveScroll:true,contentVisibilityLists:true,
+    reducedMotionRespected:true,noFeatureRemoved:true,
+    noNewOverlay:true,touchPx:44};
+}
+export function formatGuidePlan113(){
+  return {standard:'現行輪替卡池＋官方禁限，有第二主要步驟，新手推薦',
+    eternal:'歷年全卡池，無第二主要步驟，老玩家完整環境',
+    oneLineEach:true,beginnerHint:true,noFeatureRemoved:true};
+}
+export function rematchBannerPlan113(opts={}){
+  const o=opts&&typeof opts==='object'?opts:{};
+  return {primaryAction:o.spectator?'quit':'rematch',
+    primaryMinHeightPx:52,autofocusOnWinChange:true,
+    oneTapRematch:!o.spectator,hintVisible:true,
+    noFeatureRemoved:true,noNewOverlay:true};
+}

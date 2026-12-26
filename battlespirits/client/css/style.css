@@ -4587,3 +4587,19 @@ button:active{transform:scale(.97)}
   .card-zoom-panel{border-radius:16px 16px 0 0;max-width:100vw;max-height:88dvh}
 }
 @media (prefers-reduced-motion:reduce){button:active{transform:none}}
+
+/* 批次113 流暢度深化：轉場/進場只走 transform/opacity GPU 合成 */
+@keyframes bs-fade-slide{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+main section, .lobby-panel, .deck-summary-strip{animation:bs-fade-slide .16s ease-out}
+.flash-box,.combat-box,.card-zoom-panel,.game-over{animation:bs-fade-slide .18s ease-out}
+button{transition:transform .08s ease-out,opacity .12s ease-out}
+.hand-card,.bf-spirit{transition:transform .15s ease-out}
+html{scroll-behavior:smooth}
+.lobby-rooms,.deck-card-list,.lobby-chat-log,.card-grid{overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
+.battlefield .game-over button.game-over-btn--primary{min-height:52px;font-size:19px;padding:12px 28px;border-radius:12px}
+.home-format-desc{line-height:1.45}
+@media (prefers-reduced-motion:reduce){
+  main section,.lobby-panel,.deck-summary-strip,.flash-box,.combat-box,.card-zoom-panel,.game-over{animation:none}
+  button,.hand-card,.bf-spirit{transition:none}
+  html{scroll-behavior:auto}
+}

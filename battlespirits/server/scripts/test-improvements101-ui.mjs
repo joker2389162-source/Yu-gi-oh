@@ -32,8 +32,8 @@ let groups=0; const ok=(n)=>{groups++;console.log('ok',n);};
   ok('頂部安全區/效能 will-change 收斂');
 }
 {
-  assert.match(read('../../client/js/pwa.js'),/v114-improvements112/);
-  assert.match(read('../../client/sw.js'),/bs-shell-v114/);
+  assert.match(read('../../client/js/pwa.js'),/v115-improvements113/);
+  assert.match(read('../../client/sw.js'),/bs-shell-v115/);
   const readme=read('../../README.md');
   assert.match(readme,/改進批次 101/); assert.match(readme,/06:00 實測檢查清單/);
   ok('版號 v103/README 清單');

@@ -52,8 +52,8 @@ let groups=0; const ok=(n)=>{groups++;console.log('ok',n);};
   ok('直式可讀性稽核/CSS');
 }
 {
-  assert.match(read('../../client/js/pwa.js'),/v114-improvements112/);
-  assert.match(read('../../client/sw.js'),/bs-shell-v114/);
+  assert.match(read('../../client/js/pwa.js'),/v115-improvements113/);
+  assert.match(read('../../client/sw.js'),/bs-shell-v115/);
   assert.match(read('../../README.md'),/改進批次 103/);
   ok('版號 v105/README');
 }
