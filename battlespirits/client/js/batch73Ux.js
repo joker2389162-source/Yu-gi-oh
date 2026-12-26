@@ -2360,3 +2360,105 @@ export function portraitPolishAudit108(opts={}){
     threatOneLine:true,playableOneLine:true,restChipAbsolute:true,
     threatText:threat.text,minTouchPx:44};
 }
+
+/** 批次109 持續打磨（場地可讀性/決策節奏/直式不擠，素材自製）：
+ *  1) 攻擊前對手攔截者預覽 2) 結束回合前防守預覽
+ *  3) 打不起時最便宜手牌還缺幾核 4) 直式守門。
+ *  三項都併入既有那一行（斬殺線/主要步驟可打），不新增浮層。 */
+/** 1) 攻擊前對手攔截者：自己攻擊步驟標對手可攔截幾隻、最高 BP，
+ *    決定先打哪隻/要不要全打；0 隻明示無人可攔截（效果除外）。 */
+export function oppBlockersPlan109(opts={}){
+  const o=opts&&typeof opts==='object'?opts:{};
+  if(!o.isMyAttackStep||o.spectator)
+    return {show:false,count:0,maxBp:null,text:'',className:'',title:''};
+  const bps=(Array.isArray(o.blockerBps)?o.blockerBps:[])
+    .map(Number).filter(Number.isFinite);
+  const count=Math.max(0,Math.floor(Number(o.count)||0))||bps.length;
+  const maxBp=bps.length?Math.max(...bps):null;
+  return {show:true,count,maxBp,
+    text:count?`🛡️ 對手可攔截 ${count} 隻${maxBp!=null?`（最高 BP ${maxBp}）`:''}`
+      :'🛡️ 對手無人可攔截',
+    className:`opp-blockers109${count?'':' opp-blockers109--open'}`,
+    title:'對手未疲勞的戰鬥精靈可攔截你的攻擊；Flash/效果可能改變攔截者與 BP'};
+}
+/** 2) 結束回合前防守預覽：第二主要步驟（結束回合前）標自己可攔截
+ *    幾隻、疲勞幾隻下回合復甦，決定要不要留攔截者/移核心。
+ *    0 隻可攔截紅字提醒對手攻擊只能靠 Flash/生命擋。 */
+export function endTurnDefensePlan109(opts={}){
+  const o=opts&&typeof opts==='object'?opts:{};
+  if(o.step!=='main2'||!o.isMine||o.spectator)
+    return {show:false,blockers:0,text:'',className:'',title:''};
+  const blockers=Math.max(0,Math.floor(Number(o.blockers)||0));
+  const exhausted=Math.max(0,Math.floor(Number(o.exhausted)||0));
+  const playable=Math.max(0,Math.floor(Number(o.playableCount)||0));
+  const bps=(Array.isArray(o.blockerBps)?o.blockerBps:[])
+    .map(Number).filter(Number.isFinite);
+  const maxBp=bps.length?Math.max(...bps):null;
+  const parts=[blockers
+    ?`🌙 結束回合後你可攔截 ${blockers} 隻${maxBp!=null?`（最高 BP ${maxBp}）`:''}`
+    :'🌙 結束回合後你無人可攔截，對手攻擊只能靠 Flash/生命擋'];
+  if(exhausted)parts.push(`疲勞 ${exhausted} 隻下回合復甦`);
+  if(playable)parts.push(`手牌還可打 ${playable} 張`);
+  return {show:true,blockers,exhausted,playable,maxBp,
+    text:parts.join('・'),
+    className:`end-defense109${blockers?'':' end-defense109--open'}`,
+    title:'未疲勞戰鬥精靈可在對手回合攔截；疲勞精靈下個自己回合刷新步驟回復'};
+}
+/** 3) 最便宜手牌缺核：主要步驟一張都打不起時，標最便宜那張還缺
+ *    幾顆核心，決定移核心回儲備值不值得；打得起時不顯示
+ *    （批次108 可打張數那行已涵蓋），兩行互斥不疊。 */
+export function cheapestHandPlan109(opts={}){
+  const o=opts&&typeof opts==='object'?opts:{};
+  if(!o.isMyTurnMain||o.spectator)
+    return {show:false,short:0,text:'',className:'',title:''};
+  const costs=(Array.isArray(o.costs)?o.costs:[])
+    .map(Number).filter((n)=>Number.isFinite(n)&&n>=0);
+  if(!costs.length)return {show:false,short:0,text:'',className:'',title:''};
+  const reserve=Math.max(0,Math.floor(Number(o.reserve)||0));
+  const cheapest=Math.min(...costs);
+  const short=Math.max(0,cheapest-reserve);
+  if(!short)return {show:false,short:0,cheapest,text:'',className:'',title:''};
+  return {show:true,short,cheapest,reserve,
+    text:`手牌最便宜實付 ◆${cheapest}，再 ◆${short} 就打得起（儲備 ◆${reserve}）`,
+    className:'cheapest-hand109',
+    title:'以目前儲備核心估算實付費用；可先從場上卡移核心回儲備，條件/煌臨另計'};
+}
+/** 4) 直式不擠幾何守門（稽核非實測）：三項併入既有那一行
+ *    （攻擊斬殺線/主要步驟可打互斥替換），不新增浮層。 */
+export function portraitPolishAudit109(opts={}){
+  const o=opts&&typeof opts==='object'?opts:{};
+  const width=num(o.width)||390,height=num(o.height)||844;
+  const portrait=height>width;
+  const railPx=portrait?64:96;
+  const centerPx=width-railPx*2-16;
+  const ob=oppBlockersPlan109({isMyAttackStep:true,blockerBps:[3000,8000]});
+  return {width,height,portrait,railPx,centerPx,
+    centerReadable:centerPx>=220,noNewOverlay:true,
+    blockersMergedIntoLethalLine:true,endDefenseReplacesPlayableLine:true,
+    cheapestMutuallyExclusive:true,blockersText:ob.text,minTouchPx:44};
+}
+/** 5) P0 官方同構圖（使用者指示「設計成跟這個一模一樣」，指 Switch
+ *    《連結鬥士》畫面；佈局照官方、素材自己畫不複製）：深色六角紋
+ *    全屏、頭像上下中央寬六角框（對手藍/自己紅）、精靈中央格狀
+ *    疲勞橫置、費用左上黑圈、核心數左下藍圈、Lv青/BP黃卡下、
+ *    兩側區域極簡大數字+小藍點列無標籤盒、手牌右下扇形、
+ *    回合橫幅左上紅底斜切、對手卡背上方偏左扇形。
+ *    直式同構圖縮放：頭像/橫幅縮小、手牌置中不蓋右欄。 */
+export function switchLayoutPlan109(opts={}){
+  const o=opts&&typeof opts==='object'?opts:{};
+  const width=num(o.width)||1280,height=num(o.height)||720;
+  const portrait=height>width;
+  return {width,height,portrait,
+    hexTable:true,avatarTopBottomCenter:true,
+    avatarWideHex:true,oppAvatarBlue:true,meAvatarRed:true,
+    fieldCenterGrid:true,exhaustedSideways:true,
+    costBlackCircleTopLeft:true,coreBlueCircleBottomLeft:true,
+    lvCyanBpYellowBelow:true,zoneBigNumberDotRow:true,
+    zoneLabelHidden:true,handFanBottomRight:!portrait,
+    handFanBottomCenter:portrait,turnBannerTopLeftRed:true,
+    oppHandbacksTop:true,noNewOverlay:true,
+    avatarWidthPx:portrait?96:Math.min(190,Math.max(120,Math.round(width*.18))),
+    railPx:portrait?64:96,
+    centerPx:width-(portrait?64:96)*2-16,
+    centerReadable:width-(portrait?64:96)*2-16>=220};
+}

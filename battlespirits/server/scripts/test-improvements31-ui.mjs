@@ -8,9 +8,9 @@ import { APP_VERSION } from '../../client/js/pwa.js';
 let n = 0; const eq = (a, b, m) => { assert.equal(a, b, m); n++; };
 const ok = (v, m) => { assert.ok(v, m); n++; };
 
-eq(APP_VERSION, 'v110-improvements108', '版本號 v34');
+eq(APP_VERSION, 'v111-improvements109', '版本號 v34');
 const sw = readFileSync(new URL('../../client/sw.js', import.meta.url), 'utf8');
-ok(sw.includes('bs-shell-v110'), 'SW v34');
+ok(sw.includes('bs-shell-v111'), 'SW v34');
 
 const demo = { id: 'DEMO-001', set: 'DEMO-SET', name: '白之新兵', type: 'spirit', colors: ['white'], bp: 1000 };
 const real = { id: 'BS01-001', set: 'BS01', name: 'x', type: 'spirit', colors: ['red'], bp: 1000, image: 'https://www.battlespirits.com/images/cardlist/BS01-001.webp' };

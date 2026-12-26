@@ -4456,3 +4456,82 @@ body.in-battle .pwa-banner-btn { display: none; }
 .main-playable108--has{color:#ffe9b0}
 .fc-rest108{position:absolute;top:2px;right:2px;z-index:3;font-size:10px;font-weight:700;line-height:1.2;padding:1px 4px;border-radius:999px;color:#dbeafe;background:rgba(15,23,42,.78);border:1px solid rgba(147,197,253,.55);pointer-events:none}
 @media (max-width:430px){.opp-threat108,.main-playable108{font-size:11px}.fc-rest108{font-size:9px;padding:0 3px}}
+/* 批次109：對手攔截者/結束回合防守/最便宜缺核（併入既有那一行不新增浮層） */
+.opp-blockers109,.end-defense109,.cheapest-hand109{font-size:12px;font-weight:700;text-align:center;padding:2px 6px;margin:2px auto;max-width:92vw;color:#d8e6ff;white-space:normal;overflow:visible;text-overflow:clip;line-height:1.35}
+.opp-blockers109--open{color:#b7f0c0}
+.end-defense109--open{color:#ffb3b3}
+.cheapest-hand109{color:#ffe9b0}
+@media (max-width:430px){.opp-blockers109,.end-defense109,.cheapest-hand109{font-size:11px}}
+/* 批次109 P0 官方同構圖（使用者「跟這個一模一樣」指 Switch《連結鬥士》；
+   佈局照官方、素材自己畫）：深色六角紋全屏/寬六角頭像/中央格狀/
+   費用黑圈左上/核心藍圈左下/Lv青BP黃卡下/兩側大數字+小藍點/
+   手牌右下扇/回合橫幅左上紅底/對手卡背上方。直式同構圖縮放。 */
+.battlefield{background:
+  repeating-linear-gradient(60deg,rgba(255,255,255,.035) 0 1px,transparent 1px 30px),
+  repeating-linear-gradient(-60deg,rgba(255,255,255,.035) 0 1px,transparent 1px 30px),
+  repeating-linear-gradient(0deg,rgba(0,0,0,.16) 0 1px,transparent 1px 30px),
+  radial-gradient(ellipse 95% 70% at 50% 45%,#3a3e45 0%,#26292f 55%,#14161a 100%)}
+.bf-half::before,.bf-half::after{display:none}
+.bf-emblem{display:none}
+/* 回合橫幅：左上紅底斜切（官方 PLAYER Turn 式） */
+.battlefield>.bf-turn-chip{position:absolute;top:calc(0px + env(safe-area-inset-top));left:max(0px,env(safe-area-inset-left));z-index:26;
+  background:linear-gradient(90deg,#c62828,#8e1414);color:#fff;border:none;border-radius:0;
+  clip-path:polygon(0 0,100% 0,92% 100%,0 100%);
+  padding:5px 22px 5px 12px;font-size:14px;font-weight:900;font-style:italic;letter-spacing:.03em;
+  text-shadow:0 1px 2px rgba(0,0,0,.7);max-width:46vw;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* 頭像：上下中央寬六角框，對手藍、自己紅 */
+.bf-avatar{width:clamp(120px,18vw,190px);height:64px;
+  clip-path:polygon(12% 0,88% 0,100% 50%,88% 100%,12% 100%,0 50%)}
+.bf-avatar--opp{background:linear-gradient(165deg,#274b8f,#101c38);color:#dbeafe}
+.bf-avatar--me{background:linear-gradient(165deg,#8f2727,#380f0f);color:#ffe1e1;width:clamp(120px,18vw,190px);height:64px;opacity:.96}
+.bf-avatar--active{animation:bf-avatar-pulse 1.6s ease-in-out infinite}
+/* 對手卡背：上方偏左扇形（官方左上扇） */
+.bf-opp-handbacks{left:24%;transform:none;gap:0}
+.bf-opp-handbacks .bf-cardback{margin-left:-14px;transform:rotate(-6deg);transform-origin:50% 120%}
+.bf-opp-handbacks .bf-cardback:first-child{margin-left:0}
+.bf-opp-handbacks .bf-cardback:nth-child(2n){transform:rotate(3deg)}
+.bf-opp-handbacks .bf-cardback:nth-child(3n){transform:rotate(9deg)}
+/* 手牌：右下扇形（官方） */
+.battlefield .bf-hand{left:auto;right:max(10px,env(safe-area-inset-right));transform:none}
+.battlefield .bf-fan{justify-content:flex-end}
+/* 兩側區域：極簡灰條、大數字、小藍點列、標籤視覺隱藏（DOM/aria 保留） */
+.battlefield .bf-zone{background:rgba(125,133,145,.26);border:none;border-radius:3px;padding:3px 8px}
+.battlefield .bf-zone .bf-label-en{font-size:0;line-height:0}
+.battlefield .bf-zone .bf-label-en strong{font-size:24px;line-height:1.1;color:#fff}
+.battlefield .bf-zone strong{font-size:24px;line-height:1.1;color:#fff;text-shadow:0 1px 3px rgba(0,0,0,.8)}
+.battlefield .bf-crystals{display:flex;gap:3px;margin-top:1px}
+.battlefield .bf-crystal{width:9px;height:9px;border-radius:50%;clip-path:none;
+  background:radial-gradient(circle at 35% 30%,#d8f4ff,#29b6f6 60%,#0277bd)}
+.battlefield .bf-crystal--empty{background:rgba(255,255,255,.16)}
+.battlefield .bf-reserve-pips .core-pip{width:9px;height:9px}
+.battlefield .bf-reserve-pips .core-pip--soul{width:13px;height:13px}
+.battlefield .bf-symbol-chip{opacity:.85}
+/* 精靈標示：費用黑圈左上、核心數藍圈左下、Lv青/BP黃卡下 */
+.fc-cost109{position:absolute;top:-9px;left:-7px;z-index:9;width:22px;height:22px;border-radius:50%;
+  background:#0a0a0c;color:#fff;border:1.5px solid rgba(255,255,255,.85);
+  font-size:13px;font-weight:900;line-height:20px;text-align:center;pointer-events:none;
+  box-shadow:0 2px 6px rgba(0,0,0,.65)}
+.battlefield .fc-badge--cores{position:absolute;left:-7px;bottom:16px;z-index:9;
+  width:22px;height:22px;border-radius:50%;background:#1565d8;color:#fff;
+  font-size:12px;font-weight:900;line-height:22px;text-align:center;padding:0;
+  box-shadow:0 2px 6px rgba(0,0,0,.65)}
+.battlefield .fc-badge--bp{color:#ffd83d;font-size:15px}
+.battlefield .fc-name{bottom:20px}
+/* 疲勞橫置：整卡橫躺（官方），標示跟著轉 */
+.battlefield .field-card--exhausted{transform:rotate(90deg) scale(.8);opacity:.88}
+.battlefield .field-card--exhausted .bs-card-art{transform:none;filter:grayscale(.45)}
+@media (orientation:portrait){
+  .battlefield>.bf-turn-chip{font-size:12px;padding:4px 16px 4px 10px;max-width:62vw}
+  .bf-avatar{width:96px;height:44px}
+  .bf-avatar--me{width:96px;height:44px}
+  .bf-opp-handbacks{left:16%}
+  .bf-opp-handbacks .bf-cardback{width:26px;height:36px;margin-left:-11px}
+  /* 直式手牌置中不蓋右直欄，同構圖縮放不擠 */
+  .battlefield--portrait .bf-hand{left:50%;right:auto;transform:translateX(-50%)}
+  .battlefield--portrait .bf-fan{justify-content:center}
+  .battlefield--portrait .bf-zone strong{font-size:19px}
+  .battlefield--portrait .bf-zone .bf-label-en strong{font-size:19px}
+  .fc-cost109{width:19px;height:19px;line-height:17px;font-size:11px;top:-8px;left:-6px}
+  .battlefield .fc-badge--cores{width:19px;height:19px;line-height:19px;font-size:11px;left:-6px;bottom:15px}
+}
+@media (prefers-reduced-motion:reduce){.bf-avatar--active{animation:none}}
