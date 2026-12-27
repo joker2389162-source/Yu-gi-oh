@@ -10,8 +10,8 @@ import { buildDiagnosticReport } from '../../client/js/diagnostics.js';
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const read = (f) => readFileSync(join(__dirname, '../..', f), 'utf-8');
 let n = 0; const ok = (name) => { n++; console.log('ok -', name); };
-assert.equal(APP_VERSION, 'v117-improvements115'); ok('版本號 v117-improvements115');
-assert.match(read('client/sw.js'), /bs-shell-v117/);
+assert.equal(APP_VERSION, 'v118-improvements116'); ok('版本號 v118-improvements116');
+assert.match(read('client/sw.js'), /bs-shell-v118/);
 assert.ok(read('client/sw.js').includes('entryGuard.js'), 'SW 預快取 entryGuard');
 ok('SW v49＋預快取');
 

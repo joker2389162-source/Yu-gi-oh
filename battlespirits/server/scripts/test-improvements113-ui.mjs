@@ -39,8 +39,8 @@ let groups=0; const ok=(n)=>{groups++;console.log('ok',n);};
   assert.match(css,/prefers-reduced-motion:reduce/,'減少動態尊重');
   assert.match(css,/game-over-btn--primary\{min-height:52px/,'主按鈕放大');
   assert.match(css,/overscroll-behavior:contain/,'捲動不串連');
-  assert.match(read('../../client/js/pwa.js'),/v117-improvements115/);
-  assert.match(read('../../client/sw.js'),/bs-shell-v117/);
+  assert.match(read('../../client/js/pwa.js'),/v118-improvements116/);
+  assert.match(read('../../client/sw.js'),/bs-shell-v118/);
   ok('CSS流暢度與版號');
 }
 console.log(`test-improvements113-ui ${groups} groups passed`);

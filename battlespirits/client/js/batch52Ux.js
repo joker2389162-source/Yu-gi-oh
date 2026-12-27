@@ -84,7 +84,7 @@ export function fieldBadgeText(card, inst) {
   // 魂核心真界放（引擎 Lv2/BP 跳階）徽章仍顯示 Lv1，像沒反應。
   // 優先用引擎快照帶的 lv（涵蓋 Lv 修正/視為），真界放魂核心至少 Lv2。
   if (Number.isFinite(Number(inst?.lv)) && Number(inst.lv) > 0) lv = Number(inst.lv);
-  else if (inst?.soulCore && /\[Lv2\]《真界放》/.test(card?.text || '')) lv = Math.max(lv, 2);
+  else if (inst?.soulCore && /[\[［]Lv2[\]］]\s*《真界放》/.test(`${card?.text || ''} ${card?.textZh || ''}`)) lv = Math.max(lv, 2); // 批次116 全形中文相容
   // 批次110 官方同構圖收尾：Lv 與 BP 拆開（Lv 青字/BP 黃字，官方卡下式），
   // main 保留合併字串相容舊呼叫端/測試。
   const hasBp = Number.isFinite(bp) && bp > 0;

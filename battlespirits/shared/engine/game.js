@@ -2015,7 +2015,9 @@ export class Game {
   // 即 Lv2（官方綜合規則3-2-5-5/3-3-3-4）；以一般核心達 Lv2 門檻亦
   // 為真界放狀態。
   hasShinKaihou(card) {
-    return /\[Lv2\]《真界放》/.test(card.text || '');
+    // 批次116 P0：中文效果文用全形「［Lv2］《真界放》」（text-zh 覆寫 115 張），
+    // 只認半形日文格式時中文文案卡魂核心不跳 Lv2。同時看 text+textZh、半/全形括號。
+    return /[\[［]Lv2[\]］]\s*《真界放》/.test(`${card.text || ''} ${card.textZh || ''}`);
   }
 
   isShinKaihouState(instance) {
@@ -11541,7 +11543,8 @@ export class Game {
   }
 
   _hasKeisho(card) {
-    return /《継召》/.test(card.text || '');
+    // 批次116：中文譯名《繼召》（text-zh 72 張）同類問題，一併相容。
+    return /《[継繼]召》/.test(`${card.text || ''} ${card.textZh || ''}`);
   }
 
   _costAlleviationAmount(playerIdx, card) {
