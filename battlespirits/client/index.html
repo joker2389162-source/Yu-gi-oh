@@ -73,7 +73,7 @@
     </div>
     <!-- PWA 安裝引導（批次21）：pwa.js 依狀態顯示/隱藏（已安裝或
          瀏覽器不支援安裝時 hidden）；點了觸發系統安裝窗，iOS 開說明卡。 -->
-    <button id="pwa-install-top-btn" type="button" class="pwa-install-top-btn" hidden>📱 加入主畫面</button>
+    <button id="pwa-install-top-btn" type="button" class="pwa-install-top-btn" hidden title="把遊戲加入主畫面，離線也能打 AI">📱 加入主畫面</button>
     <!-- 批次26：錯誤回報一鍵複製診斷（版本/所在頁/連線/裝置），app.js 接線 -->
     <button id="settings-btn" type="button" class="settings-btn" aria-expanded="false" title="動畫/音效/提示設定一頁看懂">⚙️ 設定</button>
     <button id="report-issue-btn" type="button" class="report-issue-btn" title="複製診斷資訊，貼給開發者回報問題">🐞 回報問題</button>
@@ -136,8 +136,8 @@
   <!-- 批次51：首頁快速入口——快速對電腦原本要先進對戰分頁才看得到，
        新玩家找不到。首頁直接給兩個大按鈕（app.js 接線，沿用既有開局）。 -->
   <div class="home-quick" aria-label="快速開始">
-    <button id="home-quick-pve-btn" type="button" class="home-quick-btn home-quick-btn--primary">⚔️ 快速對電腦</button>
-    <button id="home-quick-tutorial-btn" type="button" class="home-quick-btn">🎮 第一次玩：教學對局</button>
+    <button id="home-quick-pve-btn" type="button" class="home-quick-btn home-quick-btn--primary" title="沿用上次預組或隨機預組，快速開始對電腦對局">⚔️ 快速對電腦</button>
+    <button id="home-quick-tutorial-btn" type="button" class="home-quick-btn" title="第一次玩先打教學對局學流程">🎮 第一次玩：教學對局</button>
     <label class="home-quick-difficulty">電腦難度
       <select id="home-ai-difficulty" aria-label="快速對電腦的電腦難度">
         <option value="easy">簡單（新手推薦）</option>
@@ -151,11 +151,11 @@
          首頁概念）。點入口直接以該賽制預組快速對電腦；人數由
          /api/presence 即時取得，取不到誠實顯示無法取得。 -->
     <div class="home-format" aria-label="依賽制快速開始">
-      <button id="home-format-standard-btn" type="button" class="home-format-btn home-format-btn--standard">
+      <button id="home-format-standard-btn" type="button" class="home-format-btn home-format-btn--standard" title="標準賽：現行輪替卡池，快速對電腦">
         <span class="home-format-name">🟦 Standard 標準賽</span>
         <span class="home-format-desc">現行輪替卡池＋官方禁限表，有第二主要步驟，新手推薦</span>
       </button>
-      <button id="home-format-eternal-btn" type="button" class="home-format-btn home-format-btn--eternal">
+      <button id="home-format-eternal-btn" type="button" class="home-format-btn home-format-btn--eternal" title="永恆賽：歷年全卡池，快速對電腦">
         <span class="home-format-name">🟪 Eternal 永恆賽</span>
         <span class="home-format-desc">歷年全卡池，無第二主要步驟，老玩家完整環境</span>
       </button>
@@ -191,7 +191,7 @@
           <option value="hard">困難</option>
         </select></label>
       <!-- 批次80：雙入口設定一鍵重置（預組回隨機、難度回全域） -->
-      <button id="home-quick-reset-btn" type="button" class="quick-entry-reset-btn">↩️ 重置雙入口設定</button>
+      <button id="home-quick-reset-btn" type="button" class="quick-entry-reset-btn" title="重置標準/永恆雙入口的預組與難度記憶">↩️ 重置雙入口設定</button>
       <span class="hint-small quick-entry-reset-status" id="home-quick-reset-status" role="status" aria-live="polite"></span>
       </details>
     </div>
@@ -199,16 +199,16 @@
   </div>
 
   <nav class="tabs">
-    <button class="tab-btn active" data-tab="cards">🔍 卡片資料庫</button>
-    <button class="tab-btn" data-tab="deck">🗂️ 卡組編輯</button>
-    <button class="tab-btn" data-tab="play">⚔️ 對戰</button>
-    <button class="tab-btn" data-tab="stats">📊 戰績</button>
-    <button class="tab-btn" id="tutorial-btn" type="button">📖 新手教學</button>
-    <button class="tab-btn" id="onboarding-btn" type="button">🧭 導覽</button>
-    <button class="tab-btn" id="batch13-btn" type="button" aria-expanded="false">🏟️ 線上錦標賽／推播</button>
-    <button class="tab-btn" id="friends-btn" type="button" aria-expanded="false">👥 好友</button>
-    <button class="tab-btn" id="puzzle-btn" type="button" aria-expanded="false">🧩 每日謎題</button>
-    <button class="tab-btn" id="banlist-btn" type="button" aria-expanded="false">🚫 禁限表</button>
+    <button class="tab-btn active" data-tab="cards" title="搜尋卡片資料庫">🔍 卡片資料庫</button>
+    <button class="tab-btn" data-tab="deck" title="建立與編輯卡組">🗂️ 卡組編輯</button>
+    <button class="tab-btn" data-tab="play" title="對戰：打 AI、故事、連線">⚔️ 對戰</button>
+    <button class="tab-btn" data-tab="stats" title="戰績與成就">📊 戰績</button>
+    <button class="tab-btn" id="tutorial-btn" type="button" title="新手教學：規則圖文講解">📖 新手教學</button>
+    <button class="tab-btn" id="onboarding-btn" type="button" title="重看站內功能導覽">🧭 導覽</button>
+    <button class="tab-btn" id="batch13-btn" type="button" aria-expanded="false" title="線上錦標賽與推播設定">🏟️ 線上錦標賽／推播</button>
+    <button class="tab-btn" id="friends-btn" type="button" aria-expanded="false" title="好友列表與挑戰">👥 好友</button>
+    <button class="tab-btn" id="puzzle-btn" type="button" aria-expanded="false" title="每日謎題">🧩 每日謎題</button>
+    <button class="tab-btn" id="banlist-btn" type="button" aria-expanded="false" title="禁止・限制卡表">🚫 禁限表</button>
   </nav>
 
   <section id="batch13-panel" class="batch13-panel" hidden>

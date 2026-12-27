@@ -51,9 +51,9 @@ let groups=0; const ok=(n)=>{groups++;console.log('ok',n);};
 }
 {
   // 06:00 實測摩擦 P0
-  assert.equal(LEAVE_GUARD_WINDOW_MS,6000,'防呆警告停留 6 秒');
+  assert.equal(LEAVE_GUARD_WINDOW_MS,20000,'批次118 防呆警告停留 20 秒');
   const g=leaveStepGuardPlan102({enabled:true,canAdvance:true,isMyTurn:true,step:'main',playableCount:2,turnNumber:4});
-  assert.match(g.confirmLabel,/6 秒內再按一次/);
+  assert.match(g.confirmLabel,/20 秒內再按一次/);
   const css=read('../../client/css/style.css');
   assert.match(css,/fc-core-controls--collapsed\{bottom:auto;top:-16px/,'核心晶片移卡上方不蓋 BP');
   assert.match(css,/\.bf-avatar--me\{z-index:3/,'頭像在手牌後方');
@@ -61,12 +61,12 @@ let groups=0; const ok=(n)=>{groups++;console.log('ok',n);};
   assert.match(css,/flash-box,\.battlefield \.combat-box\{max-height:30dvh;width:min\(540px,74vw\)/,'決策面板瘦身');
   const a=portraitPolishAudit107({width:844,height:390});
   assert.ok(a.coreChipAboveCard&&a.handFanNotCut&&a.avatarBehindHand&&a.soulNotDuplicated&&a.decisionPanelSlim);
-  assert.equal(a.leaveGuardWindowMs,6000);
+  assert.equal(a.leaveGuardWindowMs,20000);
   ok('06:00 實測摩擦 P0');
 }
 {
-  assert.match(read('../../client/js/pwa.js'),/v119-improvements117/);
-  assert.match(read('../../client/sw.js'),/bs-shell-v119/);
+  assert.match(read('../../client/js/pwa.js'),/v120-improvements118/);
+  assert.match(read('../../client/sw.js'),/bs-shell-v120/);
   assert.match(read('../../README.md'),/改進批次 107/);
   ok('版號 v109/README');
 }

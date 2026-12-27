@@ -4726,3 +4726,94 @@ html{scroll-behavior:smooth}
   }
 }
 .battlefield .fc-core-controls .fc-core-next{font-size:11px;line-height:1.3;text-align:center}
+
+/* 批次118（2026-12-28 06:00 實測 v119 摩擦，橫式 1536x743；
+   直式裝置離線未實測，以下直式為 CSS 稽核）：
+   2) 核心面板仍蓋精靈下半——根因批次54 --fc-controls-w 上限
+      248px 規則 specificity 高於 117，面板 wraps 約150px 高。
+      量測上限已放寬 320（batch54Ux），此處同 specificity 覆寫：
+      兩列約88px、bottom:-92 整塊落在卡下方避開徽章列。
+   3) 攔截面板要捲動才看得到攔截鈕：動作區 sticky 面板底部，
+      攔截/不攔截同時可見；Flash 主鈕、效果/爆發/檢索跳過同理。
+   4) 效果大卡費用被切/關閉鈕下緣被切：卡圖封頂 52dvh、
+      關閉鈕 sticky 底部、內距含 safe-area。
+   5) 對手頭像頂部被切——根因提示堆疊置中壓住頭像上半（z10>5），
+      非 top 值問題：頭像 top10、提示堆疊下移 74px 避開；
+      手牌 6 張蓋「你」頭像/貼右欄、主按鈕蓋 Deck：卡寬112、
+      重疊44、right156，主按鈕 right156/bottom176。
+   6) 離開守門確認 20 秒（batch73Ux）＋脈衝外框更醒目。
+   8) 檢索排序跳過鈕半出界：檢索卡圖封頂 18dvh＋跳過 sticky。
+   稽核非實測，待 22:00 實測與真機確認。 */
+.battlefield .field .fc-core-controls:not(.fc-core-controls--collapsed){
+  bottom:-92px;width:min(320px,86vw);max-width:min(320px,86vw);
+  background:rgba(16,13,10,.88);padding:5px;gap:4px;z-index:30;
+  align-content:center;
+}
+.battlefield .field .field-card:has(.fc-core-controls:not(.fc-core-controls--collapsed)){
+  margin-bottom:max(var(--fc-reserve-bottom,96px),96px);z-index:25;
+}
+.battlefield .fc-core-controls .fc-core-maintain{flex:1 1 42%;order:1}
+.battlefield .fc-core-controls .fc-core-next{flex:1 1 42%;order:2}
+.battlefield .fc-core-controls .core-collapse-btn{order:0}
+.battlefield .fc-core-controls button{order:3;min-width:40px;min-height:40px}
+.battlefield .fc-core-controls .fc-core-count{order:3;align-self:center}
+.battlefield .combat-box .block-choices{
+  position:sticky;bottom:-10px;z-index:2;
+  margin:4px -10px -10px;padding:6px 10px calc(8px + env(safe-area-inset-bottom));
+  background:rgba(18,14,10,.97);border-top:1px solid rgba(255,184,77,.55);
+}
+.battlefield .combat-box .attack-guide{display:none}
+.battlefield .flash-box #pass-flash-btn,
+.battlefield .effect-choice-box #skip-effect-btn,
+.battlefield .burst-box #skip-burst-btn{
+  position:sticky;bottom:0;z-index:2;width:100%;
+  margin-top:6px;border-top:2px solid rgba(255,184,77,.7);
+}
+.battlefield .effect-search-grid .effect-search-card .bs-card-art{
+  max-height:18dvh;width:auto;max-width:100%;margin:0 auto;display:block;
+}
+.card-zoom-overlay{padding:calc(10px + env(safe-area-inset-top)) 10px calc(10px + env(safe-area-inset-bottom))}
+.card-zoom-panel{padding:12px 14px calc(12px + env(safe-area-inset-bottom));scroll-padding-bottom:64px}
+.card-zoom-panel .bs-card-art{
+  max-height:52dvh;width:auto;max-width:100%;margin:0 auto;display:block;
+}
+.card-zoom-close{
+  position:sticky;bottom:0;z-index:2;min-height:52px;
+  border-top:2px solid rgba(255,184,77,.7);
+}
+.battlefield .bf-avatar--opp{top:calc(10px + env(safe-area-inset-top))}
+.battlefield .bf-avatar--me{bottom:calc(10px + env(safe-area-inset-bottom))}
+.battlefield:not(.battlefield--portrait) .bf-topstack:not(:has(.flash-box,.combat-box,.effect-choice-box,.burst-box,.selection-box)){
+  top:calc(74px + env(safe-area-inset-top));
+}
+.battlefield--portrait .bf-topstack:not(:has(.flash-box,.combat-box,.effect-choice-box,.burst-box,.selection-box)){
+  top:calc(52px + env(safe-area-inset-top));
+}
+@media (orientation:landscape){
+  .battlefield:not(.battlefield--portrait) .bf-hand{
+    right:calc(156px + env(safe-area-inset-right));
+    max-width:calc(100vw - 320px);
+  }
+  .battlefield:not(.battlefield--portrait) .bf-fan .hand-card{
+    width:clamp(64px,min(16dvh,7.5vw),112px);
+  }
+  .battlefield:not(.battlefield--portrait) .bf-fan .hand-card + .hand-card{
+    margin-left:-44px;
+  }
+  .battlefield:not(.battlefield--portrait) > .bf-next{
+    right:calc(156px + env(safe-area-inset-right));
+    bottom:calc(176px + env(safe-area-inset-bottom));
+  }
+  .battlefield:not(.battlefield--portrait) .ai-skip-btn{
+    right:calc(156px + env(safe-area-inset-right));
+    bottom:calc(232px + env(safe-area-inset-bottom));
+  }
+}
+.bf-next--guard{
+  outline:3px solid #fff;outline-offset:2px;
+  animation:bf-guard-pulse118 1s ease-in-out infinite;
+}
+@keyframes bf-guard-pulse118{
+  0%,100%{filter:brightness(1)}50%{filter:brightness(1.35)}
+}
+@media (prefers-reduced-motion:reduce){.bf-next--guard{animation:none}}

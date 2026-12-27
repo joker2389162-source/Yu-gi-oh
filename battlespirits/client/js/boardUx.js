@@ -348,12 +348,18 @@ export function coreMovePreview(card, cores, delta, { soulCore = false } = {}) {
   let bp = bpForCores(card, Math.max(0, next));
   // 批次68：[Lv2]《真界放》魂核心在卡上即 Lv2（引擎 effectiveBp 同規則），
   // 預覽提示原本只看核心數，BP 比卡面少算一階（提示3000 vs 卡面5000）。
-  if (soulCore && /[\[［]Lv2[\]］]\s*《真界放》/.test(`${card?.text || ''} ${card?.textZh || ''}`)) { // 批次116 全形中文相容
+  // 批次118：減核把最後一顆（魂核心）移走時魂核心離場、真界放
+  // 失效，預覽不能再算 Lv2（曾標「變 Lv2」與實際消滅矛盾）。
+  const soulCoreAfter = soulCore && next >= 1;
+  const shinKaihou = soulCoreAfter
+    && /[\[［]Lv2[\]］]\s*《真界放》/.test(`${card?.text || ''} ${card?.textZh || ''}`); // 批次116 全形中文相容
+  if (shinKaihou) {
     level = Math.max(level, 2);
     const lv2 = (card.bpLevels || []).find((l) => l.lv === 2);
     if (lv2?.bp != null) bp = Math.max(bp ?? 0, lv2.bp);
   }
-  return { cores: next, minCores: min, level, bp, willVanish: next < min };
+  return { cores: next, minCores: min, level, bp, willVanish: next < min,
+    soulCoreAfter, shinKaihou };
 }
 // 魂核心狀態文字：location 'reserve'|'trash'|'life'|'exile'|holder uid。
 export function soulCoreStatusLabel(location, holderName = null) {

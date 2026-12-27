@@ -109,8 +109,8 @@ const css = readFileSync(new URL('../../client/css/style.css', import.meta.url),
 {
   const pwa = readFileSync(new URL('../../client/js/pwa.js', import.meta.url), 'utf8');
   const sw = readFileSync(new URL('../../client/sw.js', import.meta.url), 'utf8');
-  assert.match(pwa, /v119-improvements117/);
-  assert.match(sw, /bs-shell-v119/);
+  assert.match(pwa, /v120-improvements118/);
+  assert.match(sw, /bs-shell-v120/);
   ok('版號 v93');
 }
 console.log(`test-improvements91-ui: ${groups} groups passed`);

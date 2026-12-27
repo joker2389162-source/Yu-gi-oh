@@ -76,8 +76,8 @@ const plain={...zhCard,id:'PLAIN',text:'［Lv2］『攻擊時』抽1張牌。真
   ok('全卡池真界放稽核');
 }
 {
-  assert.match(read('../../client/js/pwa.js'),/v119-improvements117/);
-  assert.match(read('../../client/sw.js'),/bs-shell-v119/);
+  assert.match(read('../../client/js/pwa.js'),/v120-improvements118/);
+  assert.match(read('../../client/sw.js'),/bs-shell-v120/);
   ok('版號 v118');
 }
 console.log(`test-improvements116-ui ${groups} groups passed`);

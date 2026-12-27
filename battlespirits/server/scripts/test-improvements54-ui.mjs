@@ -18,10 +18,10 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 const read = (f) => readFileSync(join(__dirname, '../..', f), 'utf-8');
 const load = (f) => JSON.parse(readFileSync(join(__dirname, '../../shared/data', f), 'utf-8'));
 let n = 0; const ok = (name) => { n++; console.log('ok -', name); };
-assert.equal(APP_VERSION, 'v119-improvements117');
-assert.match(read('client/sw.js'), /bs-shell-v119/);
+assert.equal(APP_VERSION, 'v120-improvements118');
+assert.match(read('client/sw.js'), /bs-shell-v120/);
 assert.ok(read('client/sw.js').includes("'./js/batch54Ux.js'"), 'SW 預快取 batch54Ux');
-ok('版本號 v119-improvements117＋SW v57');
+ok('版本號 v120-improvements118＋SW v57');
 
 // 1 擁擠實際卡寬量測分級（四版面）
 {
@@ -29,8 +29,8 @@ ok('版本號 v119-improvements117＋SW v57');
   for (const [label, w, h] of views) {
     for (const count of [1, 2, 4, 6, 8]) {
       const l = measuredCoreLayout({ count, viewportW: w, viewportH: h });
-      assert.ok(l.controlsWidthPx <= Math.min(248, w * 0.72) + 1, `${label} ${count}張展開列不超上限`);
-      assert.ok(l.controlsWidthPx >= 132 || l.controlsWidthPx >= w * 0.72 - 1, `${label} 展開列可操作下限`);
+      assert.ok(l.controlsWidthPx <= Math.min(320, w * 0.86) + 1, `${label} ${count}張展開列不超上限（批次118 放寬兩列不蓋卡）`);
+      assert.ok(l.controlsWidthPx >= 132 || l.controlsWidthPx >= w * 0.86 - 1, `${label} 展開列可操作下限`);
       assert.ok(l.cardWidthPx >= 52 && l.cardWidthPx <= 128, `${label} 卡寬量測合理 ${l.cardWidthPx}`);
     }
     const few = measuredCoreLayout({ count: 2, viewportW: w, viewportH: h });

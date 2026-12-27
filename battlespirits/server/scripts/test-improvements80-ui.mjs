@@ -13,9 +13,9 @@ import {
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const read = (f) => readFileSync(join(__dirname, '../..', f), 'utf-8');
 let n = 0; const ok = (name) => { n++; console.log('ok -', name); };
-assert.equal(APP_VERSION, 'v119-improvements117');
-assert.match(read('client/sw.js'), /bs-shell-v119/);
-ok('版本號 v119-improvements117＋SW v82');
+assert.equal(APP_VERSION, 'v120-improvements118');
+assert.match(read('client/sw.js'), /bs-shell-v120/);
+ok('版本號 v120-improvements118＋SW v82');
 const css = read('client/css/style.css');
 const portrait = [[390, 844], [360, 640], [540, 1171]];
 const landscape = [[844, 390], [1440, 900]];

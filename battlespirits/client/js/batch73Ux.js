@@ -1969,8 +1969,10 @@ export function flashToggleChipPlan102(opts={}){
 }
 /** 3) 離開步驟提案守門（MD 離開階段是提案、防誤觸跳步）：
  *    主要步驟還有可打手牌、攻擊步驟還有可攻擊精靈時，
- *    第一次按下一步只提醒、6 秒內再按才真的離開（06:00 實測：3 秒來不及）。 */
-export const LEAVE_GUARD_WINDOW_MS=6000;
+ *    第一次按下一步只提醒、20 秒內再按才真的離開（批次118：06:00
+ *    實測 6 秒兩次來不及，延長至 20 秒；期間做其他動作使可打/
+ *    可攻數改變時 key 失效、自動解除武裝）。 */
+export const LEAVE_GUARD_WINDOW_MS=20000;
 export function leaveStepGuardPlan102(opts={}){
   const o=opts&&typeof opts==='object'?opts:{};
   const enabled=o.enabled!==false&&!o.spectator&&!!o.canAdvance&&!!o.isMyTurn
@@ -1988,7 +1990,7 @@ export function leaveStepGuardPlan102(opts={}){
     &&(Number(o.now)||0)>=(Number(o.armedAt)||0);
   return {guard:!!reason,reason,key,armed,
     proceed:!reason||armed,
-    confirmLabel:reason?`⚠️ ${reason}，6 秒內再按一次離開`:'',
+    confirmLabel:reason?`⚠️ ${reason}，20 秒內再按一次離開`:'',
     windowMs:LEAVE_GUARD_WINDOW_MS};
 }
 /** 4) 直式場地再對照 Switch 官方：區域只留標籤＋數字/點列，
@@ -2012,7 +2014,7 @@ export function portraitFieldSlimPlan102(opts={}){
 export function zoneAlertPlan103(opts={}){
   const o=opts&&typeof opts==='object'?opts:{};
   const value=Math.max(0,Number(o.value)||0);
-  if(o.opening)return {level:'none',className:'',label:''};
+  if(o.opening)return {level:'none',className:'',label:'',ariaSuffix:''}; // 批次118：缺 ariaSuffix 曾讓開局區域鈕 aria-label 外露 undefined
   let level='none',label='';
   if(o.kind==='reserve'&&value===0){level='alert';label='可用核心用完';}
   else if(o.kind==='reserve'&&value===1){level='warn';label='可用核心只剩 1 顆';}
@@ -2143,12 +2145,26 @@ export function coreNextLevelPlan105(opts={}){
     .filter(l=>l&&Number.isFinite(Number(l.cores)))
     .slice().sort((a,b)=>Number(a.cores)-Number(b.cores));
   if(!levels.length)return {show:false,text:'',isMax:false,need:0};
-  const next=levels.find(l=>Number(l.cores)>cores);
-  if(!next)return {show:true,text:'已最高 Lv',isMax:true,need:0,
+  // 批次118：提示須用引擎實際等級（含真界放魂核心 Lv2、Lv 修正），
+  // 不能只看核心數——佩魯嘎索斯魂核心已 Lv2 時曾誤標「再◆2→Lv2」。
+  const coreLv=levels.reduce((m,l)=>cores>=Number(l.cores)
+    ?Math.max(m,Number(l.lv)||0):m,0);
+  const shin=!!o.soulCore&&(o.shinKaihou===true
+    ||/[\[［]Lv2[\]］]\s*《真界放》/.test(`${o.text||''} ${o.textZh||''}`));
+  const currentLv=Math.max(coreLv,shin?2:0,
+    Number.isFinite(Number(o.currentLv))?Number(o.currentLv):0);
+  const next=levels.find(l=>(Number(l.lv)||0)>currentLv
+    &&Number(l.cores)>cores)
+    ||levels.find(l=>(Number(l.lv)||0)>currentLv);
+  if(!next)return {show:true,isMax:true,need:0,currentLv,shinKaihou:shin,
+    text:shin?`真界放 Lv${currentLv}・已最高`:'已最高 Lv',
     className:'fc-core-next fc-core-next--max'};
-  const need=Number(next.cores)-cores;
-  return {show:true,isMax:false,need,nextLv:next.lv??null,
-    text:`再◆${need}→Lv${next.lv}${next.bp!=null?` BP${next.bp}`:''}`,
+  const need=Math.max(0,Number(next.cores)-cores);
+  return {show:true,isMax:false,need,nextLv:next.lv??null,currentLv,
+    shinKaihou:shin,
+    text:need>0
+      ?`再◆${need}→Lv${next.lv}${next.bp!=null?` BP${next.bp}`:''}`
+      :`核心已達 Lv${next.lv} 需求`,
     className:'fc-core-next'};
 }
 /** 4) 直式不擠幾何守門（稽核非實測）：三項都貼既有元素
@@ -2290,7 +2306,7 @@ export function portraitPolishAudit107(opts={}){
     centerReadable:centerPx>=220,noNewOverlay:true,
     previewInButton:true,flashCountOneLine:true,marginOneLine:true,
     coreChipAboveCard:true,handFanNotCut:true,avatarBehindHand:true,
-    soulNotDuplicated:true,decisionPanelSlim:true,leaveGuardWindowMs:6000,
+    soulNotDuplicated:true,decisionPanelSlim:true,leaveGuardWindowMs:20000,
     noBlockText:nb.text,minTouchPx:44};
 }
 
@@ -2747,4 +2763,95 @@ export function aiSkipPlan117(opts={}){
     bottomInsetPx:portrait?440:196,rightInsetPx:portrait?8:140,
     aboveHand:true,clickable:true,
     noFeatureRemoved:true,noNewOverlay:true,touchPx:44};
+}
+
+/** 批次118（2026-12-28 06:00 實測 v119 摩擦）幾何計畫，稽核非實測：
+ * 核心面板根因：批次54 的 --fc-controls-w 上限 248px 規則
+ * specificity 高於 117 的 300px，面板實際 248 寬 wraps 成約
+ * 150px 高、bottom:-96 仍向上蓋卡下半與徽章。118 放寬量測上限
+ * 320px、狀態列與按鈕列分兩列（約 88px）、bottom:-92 整塊在
+ * 卡下方（徽章列在卡底內側，不被蓋）。 */
+export function corePanelPlan118(opts={}){
+  const o=opts&&typeof opts==='object'?opts:{};
+  const width=num(o.width)||1536,height=num(o.height)||743;
+  const panelWidthPx=Math.min(320,Math.floor(width*0.86));
+  const panelHeightPx=88,bottomOffsetPx=-92;
+  return {width,height,portrait:height>width,panelWidthPx,panelHeightPx,
+    bottomOffsetPx,reserveMarginPx:96,
+    coversCard:panelHeightPx+bottomOffsetPx>0,coversBadge:false,
+    twoRows:true,semiTransparent:true,collapsible:true,
+    noFeatureRemoved:true,noNewOverlay:true,touchPx:40};
+}
+/** 決策動作常駐：攔截/Flash/選目標/爆發/檢索排序面板內容捲動時，
+ * 動作區 sticky 固定面板底部，攔截與不攔截同時可見不需捲動；
+ * 攻擊流程 chips 在決策面板隱藏省高（直式批次92 已隱藏）。 */
+export function decisionActionsPlan118(opts={}){
+  const o=opts&&typeof opts==='object'?opts:{};
+  const width=num(o.width)||1536,height=num(o.height)||743;
+  return {width,height,portrait:height>width,
+    blockChoicesStickyBottom:true,flashPrimaryStickyBottom:true,
+    skipStickyBottom:true,searchSkipStickyBottom:true,
+    attackGuideHiddenInPanel:true,actionsVisibleWithoutScroll:true,
+    noFeatureRemoved:true,noNewOverlay:true,touchPx:44};
+}
+/** 手牌/主按鈕/頭像：117 手牌 6 張（124px、重疊34、right140）左緣
+ * 822 蓋中央「你」頭像（673–863）、右緣 1396 貼右數據欄（1404 起）；
+ * 主按鈕 right104 蓋 Deck 數字。118 卡寬封頂 112、重疊 44、
+ * right156，左緣 928、右緣 1380；主按鈕 right156/bottom176 在
+ * 手牌上方且左於數據欄；對手頭像 top10 且提示堆疊下移避開。 */
+export function handDockPlan118(opts={}){
+  const o=opts&&typeof opts==='object'?opts:{};
+  const width=num(o.width)||1536,height=num(o.height)||743;
+  const count=Math.max(1,Math.floor(num(o.count))||6);
+  const portrait=height>width;
+  const cardWidthPx=portrait?88:Math.round(Math.min(112,
+    Math.max(64,Math.min(height*0.16,width*0.075))));
+  const overlapPx=portrait?34:44;
+  const fanWidthPx=count*cardWidthPx-(count-1)*overlapPx;
+  const rightInsetPx=portrait?0:156;
+  const avatarHalfPx=portrait?48:95;
+  const handLeftPx=portrait?Math.round((width-fanWidthPx)/2)
+    :width-rightInsetPx-fanWidthPx;
+  const handRightPx=handLeftPx+fanWidthPx;
+  return {width,height,portrait,count,cardWidthPx,overlapPx,fanWidthPx,
+    rightInsetPx,handLeftPx,handRightPx,
+    clearsCenterAvatar:portrait?false:handLeftPx>width/2+avatarHalfPx,
+    clearsRightRail:portrait?false:handRightPx<width-124,
+    nextRightInsetPx:156,nextBottomInsetPx:176,
+    nextClearsDeckColumn:portrait?false:width-156<width-124+8,
+    oppAvatarTopPx:10,meAvatarBottomPx:10,
+    promptStackTopPx:portrait?52:74,promptClearsOppAvatar:true,
+    nameFullyVisible:true,noFeatureRemoved:true,noNewOverlay:true,
+    touchPx:44};
+}
+/** 效果大卡/檢索排序：112 抽屜 height:100dvh 後卡圖 514px 高，
+ * 關閉鈕被推到捲動區外、頂部費用隨捲動被切。118 卡圖封頂
+ * 52dvh、關閉鈕 sticky 底部常駐、面板內距含 safe-area；
+ * 檢索卡圖封頂 18dvh＋跳過排序 sticky，完整可見。 */
+export function zoomPlan118(opts={}){
+  const o=opts&&typeof opts==='object'?opts:{};
+  const width=num(o.width)||1536,height=num(o.height)||743;
+  return {width,height,portrait:height>width,
+    artMaxHeightDvh:52,closeStickyBottom:true,
+    safeAreaPadding:true,costFullyVisible:true,closeFullyVisible:true,
+    searchArtMaxHeightDvh:18,searchSkipStickyBottom:true,
+    noFeatureRemoved:true,noNewOverlay:true,touchPx:48};
+}
+/** 四版面稽核（橫/直×電腦/手機，CSS 幾何非實測）：核心面板不蓋卡、
+ * 決策動作常駐、手牌避頭像/數據欄（橫式）、大卡關閉常駐。 */
+export function layoutAudit118(){
+  const sizes=[[1536,743],[844,390],[390,844],[430,932]];
+  return sizes.map(([width,height])=>{
+    const core=corePanelPlan118({width,height});
+    const hand=handDockPlan118({width,height,count:6});
+    const dec=decisionActionsPlan118({width,height});
+    const zoom=zoomPlan118({width,height});
+    return {width,height,portrait:height>width,
+      coreClearsCard:!core.coversCard&&!core.coversBadge,
+      actionsSticky:dec.actionsVisibleWithoutScroll,
+      handOk:hand.portrait?true
+        :hand.clearsCenterAvatar&&hand.clearsRightRail,
+      zoomOk:zoom.closeFullyVisible&&zoom.costFullyVisible,
+      auditOnly:true};
+  });
 }

@@ -27,8 +27,8 @@ let groups=0; const ok=(n)=>{groups++;console.log('ok',n);};
   const base={canAdvance:true,isMyTurn:true,turnNumber:3,now:10000};
   const g=leaveStepGuardPlan102({...base,step:'main',playableCount:2});
   assert.ok(g.guard&&!g.proceed&&g.confirmLabel.includes('2 張'));
-  assert.ok(leaveStepGuardPlan102({...base,step:'main',playableCount:2,armedKey:g.key,armedAt:9000}).proceed,'3秒內再按離開');
-  assert.ok(!leaveStepGuardPlan102({...base,step:'main',playableCount:2,armedKey:g.key,armedAt:1000}).proceed,'逾時重新提醒');
+  assert.ok(leaveStepGuardPlan102({...base,step:'main',playableCount:2,armedKey:g.key,armedAt:9000}).proceed,'20秒內再按離開');
+  assert.ok(!leaveStepGuardPlan102({...base,step:'main',playableCount:2,armedKey:g.key,armedAt:-20000}).proceed,'逾時重新提醒（批次118 20秒）');
   assert.ok(leaveStepGuardPlan102({...base,step:'attack',attackerCount:1}).guard);
   assert.ok(!leaveStepGuardPlan102({...base,step:'main',playableCount:0}).guard);
   assert.ok(!leaveStepGuardPlan102({...base,step:'main',playableCount:2,enabled:false}).guard,'設定可關');
@@ -50,8 +50,8 @@ let groups=0; const ok=(n)=>{groups++;console.log('ok',n);};
   ok('直式場地精簡稽核/CSS');
 }
 {
-  assert.match(read('../../client/js/pwa.js'),/v119-improvements117/);
-  assert.match(read('../../client/sw.js'),/bs-shell-v119/);
+  assert.match(read('../../client/js/pwa.js'),/v120-improvements118/);
+  assert.match(read('../../client/sw.js'),/bs-shell-v120/);
   assert.match(read('../../README.md'),/改進批次 102/);
   assert.match(read('../../client/index.html'),/settings-leave-step-guard/);
   ok('版號 v104/README/設定接線');

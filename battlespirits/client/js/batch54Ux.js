@@ -29,9 +29,11 @@ export function measuredCoreLayout({ count = 0, viewportW = 390, viewportH = 844
     : innerWidthPx;
   const ratio = slotWidthPx / cardWidthPx;
   const level = n === 0 || ratio >= 1 ? 'roomy' : ratio >= 0.72 ? 'crowded' : 'dense';
-  const controlsWidthPx = Math.round(Math.min(248, w * 0.72,
-    Math.max(132, slotWidthPx * 2)));
-  const reserveBottomPx = level === 'dense' ? 104 : level === 'crowded' ? 88 : 64;
+  // 批次118：上限 248 讓核心面板 wraps 成約 150px 高向上蓋卡；
+  // 放寬 320 兩列約 88px，預留底距 96 整塊落在卡下方。
+  const controlsWidthPx = Math.round(Math.min(320, w * 0.86,
+    Math.max(160, slotWidthPx * 2.6)));
+  const reserveBottomPx = level === 'dense' ? 104 : 96;
   return {
     count: n, portrait, level,
     className: level === 'roomy' ? '' : `field--${level}`,

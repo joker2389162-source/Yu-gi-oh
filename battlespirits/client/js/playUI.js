@@ -50,7 +50,7 @@ import { storySideNextLabel, rpsTieText, toastVisible } from './batch68Ux.js'; /
 import { coreExpandKey, openingBoardFlags, openingZoneValue, decisionButtonLabel, turnCountGuide } from './batch69Ux.js'; // 批次69 實測摩擦修復
 import { fieldBadgePlan, fieldTagPlan, coreTrashFold, hasBattleDialog, portraitFieldLayout } from './batch70Ux.js'; // 批次70 標籤碰撞/付掉摺疊/直式場地放大
 import { blockClickAction, FLASH_FIRST_BLOCK_HINT } from './batch72Ux.js'; // 批次72 攔截點擊判定
-import { createEffectToastQueue, lobbyRoomTags, pickQuickFormatDecks, quickDeckStorageKey, quickAiDeckStorageKey, quickDifficultyStorageKey, resolveQuickDifficulty, resetQuickEntrySettings, nextResetConfirm, RESET_CONFIRM_LABEL, RESET_CONFIRM_WINDOW_MS, tournamentFocusRound, corePipPlan, reservePipPlan, coreFlightPlan, coreFlightGeometry, lifeHitPlan, combatLinkPlan, combatLinkGeometry, portraitHandAudit, payFlightPlan, coreSpendFlightPlan, kourinCoreFlightPlan, targetLinkPlan, portraitFieldAudit, cardFlightPlan, touchTargetLinkPlan, destroyFxPlan, summonEnterPlan, opponentFieldPortraitAudit, magicCastPlan, burstRevealPlan, turnBannerPlan, burstTrashPortraitAudit, coreVanishWarningPlan, coreVanishDialogPlan, burstPeekPlan, effectVanishNoticePlan, magicBurstZoomPortraitAudit, trashZonePeekPlan, lifeZoneInfoPlan, reserveZoneInfoPlan, deckZoneInfoPlan, flashDecisionDelegationPlan, cornerCrowdPortraitAudit, multiCoreNamePlan, flashPromptModePlan, effectTextSegments, opponentEffectCornerPlan, revealFxGatePlan, symbolTrashCountPlan, stepRailPlan, roomSharePlan, vsDeckCyclePlan, flashPacePlan, flashResultSummaryPlan, flashSummarySig, avatarFramePlan97, decisionUiPlan97, fxPacePlan97, decisionCuePlan99, fieldLongPressPlan99, decisionWaitBarPlan100, priorityLampPlan100, ownBurstGhostPlan102, flashToggleChipPlan102, leaveStepGuardPlan102, zoneAlertPlan103, handPlayableBadgePlan103, decisionPaceLabelPlan103, blockOutcomePreviewPlan105, turnChipShortPlan105, coreNextLevelPlan105, designatedAttackPreviewPlan106, handCostShortPlan106, attackLethalPlan106, noBlockLifePreviewPlan107, flashPlayableCountPlan107, defenseMarginPlan107, oppThreatPlan108, mainPlayablePlan108, exhaustedRefreshPlan108, oppBlockersPlan109, endTurnDefensePlan109, cheapestHandPlan109, lobbyBlueprintPlan112, mustBlockPlan114, flashAutoChipPlan115 } from './batch73Ux.js'; // 批次97 頭像框/決策精簡/動畫節奏 // 批次94 房間分享/VS選牌 // 批次75 toast 佇列/76 大廳標籤/77 選預組/79 雙入口難度/80 一鍵重置/83 賽程定位
+import { createEffectToastQueue, lobbyRoomTags, pickQuickFormatDecks, quickDeckStorageKey, quickAiDeckStorageKey, quickDifficultyStorageKey, resolveQuickDifficulty, resetQuickEntrySettings, nextResetConfirm, RESET_CONFIRM_LABEL, RESET_CONFIRM_WINDOW_MS, tournamentFocusRound, corePipPlan, reservePipPlan, coreFlightPlan, coreFlightGeometry, lifeHitPlan, combatLinkPlan, combatLinkGeometry, portraitHandAudit, payFlightPlan, coreSpendFlightPlan, kourinCoreFlightPlan, targetLinkPlan, portraitFieldAudit, cardFlightPlan, touchTargetLinkPlan, destroyFxPlan, summonEnterPlan, opponentFieldPortraitAudit, magicCastPlan, burstRevealPlan, turnBannerPlan, burstTrashPortraitAudit, coreVanishWarningPlan, coreVanishDialogPlan, burstPeekPlan, effectVanishNoticePlan, magicBurstZoomPortraitAudit, trashZonePeekPlan, lifeZoneInfoPlan, reserveZoneInfoPlan, deckZoneInfoPlan, flashDecisionDelegationPlan, cornerCrowdPortraitAudit, multiCoreNamePlan, flashPromptModePlan, effectTextSegments, opponentEffectCornerPlan, revealFxGatePlan, symbolTrashCountPlan, stepRailPlan, roomSharePlan, vsDeckCyclePlan, flashPacePlan, flashResultSummaryPlan, flashSummarySig, avatarFramePlan97, decisionUiPlan97, fxPacePlan97, decisionCuePlan99, fieldLongPressPlan99, decisionWaitBarPlan100, priorityLampPlan100, ownBurstGhostPlan102, flashToggleChipPlan102, leaveStepGuardPlan102, LEAVE_GUARD_WINDOW_MS, zoneAlertPlan103, handPlayableBadgePlan103, decisionPaceLabelPlan103, blockOutcomePreviewPlan105, turnChipShortPlan105, coreNextLevelPlan105, designatedAttackPreviewPlan106, handCostShortPlan106, attackLethalPlan106, noBlockLifePreviewPlan107, flashPlayableCountPlan107, defenseMarginPlan107, oppThreatPlan108, mainPlayablePlan108, exhaustedRefreshPlan108, oppBlockersPlan109, endTurnDefensePlan109, cheapestHandPlan109, lobbyBlueprintPlan112, mustBlockPlan114, flashAutoChipPlan115 } from './batch73Ux.js'; // 批次97 頭像框/決策精簡/動畫節奏 // 批次94 房間分享/VS選牌 // 批次75 toast 佇列/76 大廳標籤/77 選預組/79 雙入口難度/80 一鍵重置/83 賽程定位
 import { openingModeFor, pendingStates, progressSignature, isStuck, renderSafely, stuckContext, attackPhaseGuide, costPreview } from './softLock.js'; // 批次45 防卡死＋46 線上/攻擊導引/費用預覽
 import { loadRank, applyRankResult, rankTierFor, rankResultText, RANK_WIN_POINTS, RANK_LOSS_POINTS } from '../../shared/engine/rank.js';
 import { preloadDeckArt, preloadStateArt } from './cardArtPreload.js';
@@ -5007,6 +5007,17 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
           const cores = (c.cores || []).length;
           const minus = coreMovePreview(card, cores, -1, { soulCore: !!c.soulCore });
           const plus = coreMovePreview(card, cores, 1, { soulCore: !!c.soulCore });
+          // 批次118：文案用引擎實際等級（含真界放），同級寫「維持」
+          // 不寫「變」，會消滅明示，不與徽章 Lv 矛盾。
+          const curLv = Number.isFinite(Number(c.lv)) && Number(c.lv) > 0
+            ? Number(c.lv)
+            : coreMovePreview(card, cores, 0, { soulCore: !!c.soulCore }).level;
+          const minusLabel = minus.willVanish ? '會消滅'
+            : minus.level === curLv ? `維持 Lv${minus.level}${minus.shinKaihou ? '（真界放）' : ''}`
+            : `變 Lv${minus.level}`;
+          const plusLabel = plus.level === curLv
+            ? `維持 Lv${plus.level}${plus.shinKaihou ? '（真界放）' : ''}`
+            : `變 Lv${plus.level}`;
           const vanish = coreVanishWarningPlan({ cores, minCores: minus.minCores,
             cardName: card.nameZh || card.name });
           const vanishAttrs = vanish.willVanish
@@ -5019,10 +5030,10 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
           return `<div class="fc-core-controls" role="group" aria-label="核心移動">
             <button type="button" class="core-collapse-btn" data-uid="${c.uid}" aria-expanded="true" title="收合核心移動">▾</button>
             <span class="fc-core-maintain${vanish.willVanish ? ' fc-core-maintain--vanish' : ''}" role="status">${escHtml(vanish.statusText)}</span>
-            ${(() => { const nx = coreNextLevelPlan105({ cores, bpLevels: card.bpLevels }); return nx.show ? `<span class="${nx.className}" role="status">${escHtml(nx.text)}</span>` : ''; })()}
-            <button type="button" class="core-minus-btn${vanish.willVanish ? ' core-btn--vanish' : ''}" data-uid="${c.uid}" ${vanishAttrs} ${cores < 1 ? 'disabled' : ''} aria-label="移1顆核心回儲備（變 Lv${minus.level}${minus.bp != null ? ` BP${minus.bp}` : ''}）" title="移1顆回儲備 → Lv${minus.level}${minus.bp != null ? ` BP${minus.bp}` : ''}${minus.willVanish ? '（會消滅！）' : ''}">−</button>
+            ${(() => { const nx = coreNextLevelPlan105({ cores, bpLevels: card.bpLevels, currentLv: curLv, soulCore: !!c.soulCore, shinKaihou: c.shinKaihou, text: card.text, textZh: card.textZh }); return nx.show ? `<span class="${nx.className}" role="status">${escHtml(nx.text)}</span>` : ''; })()}
+            <button type="button" class="core-minus-btn${vanish.willVanish ? ' core-btn--vanish' : ''}" data-uid="${c.uid}" ${vanishAttrs} ${cores < 1 ? 'disabled' : ''} aria-label="移1顆核心回儲備（${minusLabel}${!minus.willVanish && minus.bp != null ? ` BP${minus.bp}` : ''}）" title="移1顆回儲備 → ${minusLabel}${!minus.willVanish && minus.bp != null ? ` BP${minus.bp}` : ''}${minus.willVanish ? '（會消滅！）' : ''}">−</button>
             <span class="fc-core-count">◆${cores}</span>
-            <button type="button" class="core-plus-btn" data-uid="${c.uid}" ${(me.reserve - ((me.soulCoreLocation || 'reserve') === 'reserve' ? 1 : 0)) < 1 ? 'disabled' : ''} aria-label="從儲備放1顆一般核心（變 Lv${plus.level}${plus.bp != null ? ` BP${plus.bp}` : ''}）" title="${(me.reserve - ((me.soulCoreLocation || 'reserve') === 'reserve' ? 1 : 0)) < 1 ? '儲備只剩魂核心：用「🔴＋」把魂核心放上來，或先移回一般核心' : `從儲備放1顆一般核心 → Lv${plus.level}${plus.bp != null ? ` BP${plus.bp}` : ''}`}">＋</button>
+            <button type="button" class="core-plus-btn" data-uid="${c.uid}" ${(me.reserve - ((me.soulCoreLocation || 'reserve') === 'reserve' ? 1 : 0)) < 1 ? 'disabled' : ''} aria-label="從儲備放1顆一般核心（${plusLabel}${plus.bp != null ? ` BP${plus.bp}` : ''}）" title="${(me.reserve - ((me.soulCoreLocation || 'reserve') === 'reserve' ? 1 : 0)) < 1 ? '儲備只剩魂核心：用「🔴＋」把魂核心放上來，或先移回一般核心' : `從儲備放1顆一般核心 → ${plusLabel}${plus.bp != null ? ` BP${plus.bp}` : ''}`}">＋</button>
             <button type="button" class="core-move-btn${vanish.willVanish ? ' core-btn--vanish' : ''}" data-uid="${c.uid}"${vanishAttrs} ${cores < 1 ? 'disabled' : ''} title="搬1顆核心到自己另一張卡。${escHtml(vanish.statusText)}">搬→</button>
             ${c.soulCore
               ? `<button type="button" class="soul-swap-btn" data-uid="" title="魂核心與儲備一般核心交換（數量不變）">魂回儲備</button>`
@@ -5514,13 +5525,16 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
     root.querySelector('#next-step-btn')?.addEventListener('click', (e) => {
       const btn = e.currentTarget;
       if (btn.disabled) return; // 重複點擊保護：避免連按跳過自己攻擊步驟
-      // 批次102 離開步驟守門：第一次只提醒（6 秒內再按才離開，06:00 實測 3 秒來不及），防誤觸跳過可打/可攻。
+      // 批次102 離開步驟守門＋批次118 延長 20 秒（06:00 實測 6 秒
+      // 兩次來不及）：第一次只提醒，20 秒內再按才離開；期間做其他
+      // 動作使可打/可攻數改變時 key 失效、自動解除。
       const guardKey = btn.dataset.leaveGuardKey || '';
-      if (guardKey && !(leaveGuardArm.key === guardKey && Date.now() - leaveGuardArm.at <= 6000)) {
+      if (guardKey && !(leaveGuardArm.key === guardKey && Date.now() - leaveGuardArm.at <= LEAVE_GUARD_WINDOW_MS)) {
         leaveGuardArm = { key: guardKey, at: Date.now() };
         btn.textContent = btn.dataset.leaveGuardLabel || '⚠️ 再按一次離開';
         btn.classList.add('bf-next--guard');
-        setTimeout(() => { if (btn.isConnected) renderBoard(); }, 6100);
+        btn.setAttribute('aria-live', 'assertive');
+        setTimeout(() => { if (btn.isConnected) renderBoard(); }, LEAVE_GUARD_WINDOW_MS + 100);
         return;
       }
       leaveGuardArm = { key: '', at: 0 };

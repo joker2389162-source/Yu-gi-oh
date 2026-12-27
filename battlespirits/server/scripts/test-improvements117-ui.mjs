@@ -38,12 +38,12 @@ let groups=0; const ok=(n)=>{groups++;console.log('ok',n);};
 {
   const css=read('../../client/css/style.css');
   assert.match(css,/bf-topstack:has\(\.flash-box,\.combat-box,\.effect-choice-box,\.burst-box,\.selection-box\)/,'決策整欄停靠含全部面板');
-  assert.match(css,/\.battlefield:not\(\.battlefield--portrait\) \.bf-hand\{\s*\n?\s*left:auto;right:calc\(140px/,'手牌取消 left 衝突停靠右下');
+  assert.match(css,/\.battlefield:not\(\.battlefield--portrait\) \.bf-hand\{\s*\n?\s*left:auto;right:calc\(140px/,'手牌取消 left 衝突停靠右下（118 再內縮 156）');
   assert.match(css,/translateY\(calc\(-4% \+ var\(--fan-y,0px\) \* 0\.35\)\)/,'扇形下沉縮小不切卡名');
-  assert.match(css,/bottom:-96px;width:min\(300px,78vw\)/,'核心面板落在卡下方');
+  assert.match(css,/bottom:-92px;width:min\(320px,86vw\)/,'核心面板落在卡下方（118 兩列）');
   assert.match(css,/\.ai-skip-btn\{z-index:98/,'跳過鈕提層');
-  assert.match(read('../../client/js/pwa.js'),/v119-improvements117/);
-  assert.match(read('../../client/sw.js'),/bs-shell-v119/);
+  assert.match(read('../../client/js/pwa.js'),/v120-improvements118/);
+  assert.match(read('../../client/sw.js'),/bs-shell-v120/);
   ok('CSS 與版號');
 }
 console.log(`test-improvements117-ui ${groups} groups passed`);
