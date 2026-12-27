@@ -4637,3 +4637,92 @@ html{scroll-behavior:smooth}
   .battlefield--portrait .flash-box,.battlefield--portrait .combat-box{width:100%;margin-right:0}
   .battlefield--portrait .bf-hand{right:auto;bottom:calc(14px + env(safe-area-inset-bottom))}
 }
+
+/* 批次117（2026-12-27 22:00 實測 v118 摩擦，橫式 1536x743）：
+   1) 決策面板仍居中蓋對手精靈——根因：115 只在置中的
+      .bf-topstack（left:50%+translateX(-50%)）內 margin-left:auto，
+      面板仍在畫面中央；效果選目標/爆發/選擇面板更未納入。
+      改：橫式有決策面板時整欄停靠右側，避開右上區域盒（124px）
+      與右中結束回合鈕，左/中央對手精靈完整露出。
+   2) 手牌切底/被頭像與 Trash 遮——根因：115 同時設 left:50% 與
+      right:22px，盒子撐寬再 translateX(-50%) 偏左，扇形下沉切卡名。
+      改：取消 left/transform、停靠右下避開右下 Deck/Trash 盒、
+      卡寬依高度封頂 124px、下沉量縮至 35%。
+   3) 核心移動面板蓋精靈與 Lv 徽章——面板約 150px 高 bottom:-62。
+      改：加寬 300px 成兩列（約 92px）、bottom:-96 落在卡下方、半透明。
+   4) 面板文字重疊/截斷：overflow-wrap:anywhere、按鈕換行不截斷。
+   5)「跳過 AI 演出」z18 被手牌 z20 蓋住：提 z98、移到手牌上方。
+   稽核非實測，待下次定時實測與真機驗證。 */
+@media (orientation:landscape){
+  .battlefield:not(.battlefield--portrait) .bf-topstack:has(.flash-box,.combat-box,.effect-choice-box,.burst-box,.selection-box){
+    left:auto;right:calc(clamp(10px,9vw,140px) + env(safe-area-inset-right));
+    transform:none;width:min(400px,36vw);align-items:stretch;
+    top:calc(52px + env(safe-area-inset-top));max-height:calc(100dvh - 64px);
+  }
+  .battlefield:not(.battlefield--portrait) .bf-topstack:has(.effect-search-card){
+    width:min(520px,54vw);
+  }
+  .battlefield:not(.battlefield--portrait) .bf-topstack .flash-box,
+  .battlefield:not(.battlefield--portrait) .bf-topstack .combat-box,
+  .battlefield:not(.battlefield--portrait) .bf-topstack .effect-choice-box,
+  .battlefield:not(.battlefield--portrait) .bf-topstack .burst-box,
+  .battlefield:not(.battlefield--portrait) .bf-topstack .selection-box{
+    width:100%;max-width:100%;margin-left:0;margin-right:0;box-sizing:border-box;
+    background:rgba(18,14,10,.88);max-height:56dvh;overflow-y:auto;
+    overflow-wrap:anywhere;line-height:1.45;
+  }
+  .battlefield:not(.battlefield--portrait) .bf-hand{
+    left:auto;right:calc(140px + env(safe-area-inset-right));transform:none;
+    bottom:calc(8px + env(safe-area-inset-bottom));
+    max-width:calc(100vw - 300px);
+  }
+  .battlefield:not(.battlefield--portrait) .bf-fan .hand-card{
+    width:clamp(64px,min(18dvh,8.5vw),124px);
+    transform:rotate(var(--fan-rot,0deg)) translateY(calc(-4% + var(--fan-y,0px) * 0.35));
+  }
+  .battlefield:not(.battlefield--portrait) .bf-fan .hand-card:hover{
+    transform:rotate(0deg) translateY(-10%) scale(1.08);
+  }
+  .battlefield:not(.battlefield--portrait) .bf-fan .hand-card--selected{
+    transform:rotate(0deg) translateY(-38%) scale(1.16);
+  }
+  .battlefield:not(.battlefield--portrait) .ai-skip-btn{
+    right:calc(140px + env(safe-area-inset-right));
+    bottom:calc(196px + env(safe-area-inset-bottom));
+  }
+}
+.battlefield .flash-box p,.battlefield .combat-box p,
+.battlefield .effect-choice-box p,.battlefield .burst-box p,
+.battlefield .selection-box p{overflow-wrap:anywhere;line-height:1.45}
+.battlefield .flash-box button,.battlefield .combat-box button,
+.battlefield .effect-choice-box button,.battlefield .burst-box button,
+.battlefield .selection-box button{white-space:normal;overflow-wrap:anywhere}
+.flash-result-hold{overflow-wrap:anywhere;line-height:1.45}
+.battlefield .fc-core-controls:not(.fc-core-controls--collapsed),
+.battlefield .field--crowded .fc-core-controls:not(.fc-core-controls--collapsed),
+.battlefield .field--dense .fc-core-controls:not(.fc-core-controls--collapsed){
+  bottom:-96px;width:min(300px,78vw);max-width:min(300px,78vw);
+  background:rgba(16,13,10,.9);padding:5px;gap:4px;z-index:30;
+}
+.battlefield .field-card:has(.fc-core-controls:not(.fc-core-controls--collapsed)),
+.battlefield .field--crowded .field-card:has(.fc-core-controls:not(.fc-core-controls--collapsed)),
+.battlefield .field--dense .field-card:has(.fc-core-controls:not(.fc-core-controls--collapsed)){
+  margin-bottom:100px;z-index:25;
+}
+.battlefield .fc-core-controls:not(.fc-core-controls--collapsed) button{
+  min-width:40px;min-height:40px;padding:2px 6px;font-size:12px;
+}
+.battlefield .fc-core-controls .core-collapse-btn{min-width:32px}
+.battlefield .fc-core-maintain{font-size:11px;line-height:1.3;text-align:center}
+.ai-skip-btn{z-index:98;pointer-events:auto}
+@media (orientation:portrait){
+  .battlefield--portrait .bf-hand{
+    left:50%;right:auto;transform:translateX(-50%);
+    bottom:calc(14px + env(safe-area-inset-bottom));
+  }
+  .battlefield--portrait .ai-skip-btn{
+    right:max(8px,env(safe-area-inset-right));
+    bottom:calc(440px + env(safe-area-inset-bottom));
+  }
+}
+.battlefield .fc-core-controls .fc-core-next{font-size:11px;line-height:1.3;text-align:center}

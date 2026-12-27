@@ -342,6 +342,16 @@ const EFFECT_ACTION_LABELS_ZH = {
   bottomDeck: '回牌庫底', topDeck: '回牌庫頂', bpModify: 'BP 修正',
   mill: '牌庫送棄牌區', draw: '抽牌', coreRemove: '移除核心',
   discardOpponentHand: '棄手牌', discardOwnHand: '棄手牌', search: '搜尋選卡',
+  // 批次117：補齊全部 action 中文標籤，未知也不外露英文內部字樣
+  unblockable: '不可攔截', trashToHand: '棄牌區回收', summonFree: '免費召喚',
+  summonPaid: '付費召喚', coreToOwnSpirit: '放核心', deployFree: '免費配置',
+  coreFromTrash: '付掉區核心移動', coreFromReserve: '儲備核心移動',
+  bpSet: 'BP 設定', forcedAttack: '強制攻擊', effectLoss: '失去效果',
+  symbolSet: '符號設定', combatLock: '攻防封鎖', lifeBlockTarget: '生命封鎖指定',
+  costUpNamed: '費用修正指定', designateTarget: '指定對象',
+  exileTrash: '除外棄牌區卡片', braveDestroy: '破壞合體卡', heal: '回復生命',
+  lifeDamage: '生命傷害', coreGain: '獲得核心', coreMove: '移動核心',
+  stand: '回復', rest: '疲勞', clash: '強制攔截', chooseEffect: '選擇效果',
 };
 export function describeLogEntry(entry, { nameOf = (id) => id, uidName = () => null, myIndex = null } = {}) {
   if (!entry || typeof entry.type !== 'string') return '';
@@ -392,7 +402,7 @@ export function describeLogEntry(entry, { nameOf = (id) => id, uidName = () => n
         entry.count ? `×${entry.count}` : '',
         entry.amount ? `BP${entry.amount > 0 ? '+' : ''}${entry.amount}` : '',
       ].filter(Boolean).join(' ');
-      return `✨ ${pre}${card(entry.cardId)} 效果（${EFFECT_ACTION_LABELS_ZH[entry.action] || entry.action || ''}）${target}${extra ? ' ' + extra : ''}`;
+      return `✨ ${pre}${card(entry.cardId)} 效果（${EFFECT_ACTION_LABELS_ZH[entry.action] || '效果'}）${target}${extra ? ' ' + extra : ''}`;
     }
     case 'effect-skipped': return `${pre}略過 ${card(entry.cardId)} 的效果`;
     case 'attach-core': return `${pre}放置核心到 ${byUid(entry.target)}${entry.amount ? ` ×${entry.amount}` : ''}`;

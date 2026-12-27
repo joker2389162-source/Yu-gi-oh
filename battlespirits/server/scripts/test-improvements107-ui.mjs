@@ -65,8 +65,8 @@ let groups=0; const ok=(n)=>{groups++;console.log('ok',n);};
   ok('06:00 實測摩擦 P0');
 }
 {
-  assert.match(read('../../client/js/pwa.js'),/v118-improvements116/);
-  assert.match(read('../../client/sw.js'),/bs-shell-v118/);
+  assert.match(read('../../client/js/pwa.js'),/v119-improvements117/);
+  assert.match(read('../../client/sw.js'),/bs-shell-v119/);
   assert.match(read('../../README.md'),/改進批次 107/);
   ok('版號 v109/README');
 }

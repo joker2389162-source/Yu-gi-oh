@@ -1647,7 +1647,7 @@ export function flashResultSummaryPlan(entries){
     if(e.type==='life-damage'||e.type==='damage-life')parts.push(`生命 -${Math.max(1,Math.floor(num(e.amount))||1)}`);
     else if(e.type==='block')parts.push('已被攔截，比 BP 結算');
     else if(e.type==='destroy'||e.type==='vanish')parts.push('有精靈被破壞/消滅進棄牌區');
-    else if(e.type==='effect'&&e.action)parts.push(`效果結算：${e.action}`);
+    else if(e.type==='effect'&&e.action)parts.push(`效果結算：${effectActionLabel117(e.action)}`); // 批次117 不外露英文內部字樣
   }
   const uniq=[...new Set(parts)].slice(0,3);
   if(!uniq.length)return null;
@@ -2666,5 +2666,85 @@ export function handLiftPlan115(opts={}){
   return {width,height,portrait,
     bottomInsetPx:portrait?14:24,rightInsetPx:portrait?0:22,
     avatarInsetPx:6,handBottomVisible:true,avatarNotClipped:true,
+    noFeatureRemoved:true,noNewOverlay:true,touchPx:44};
+}
+
+/** 批次117（2026-12-27 22:00 實測 v118 摩擦）：結算摘要曾直接印
+ * 引擎 action 原始字樣（designateTarget），改中文玩家用語；
+ * 未知 action 一律「效果處理」，不外露英文內部名稱。 */
+const EFFECT_ACTION_LABELS117={
+  destroy:'破壞',exhaust:'疲勞',refresh:'回復',bounce:'回手牌',
+  bottomDeck:'回牌庫底',topDeck:'回牌庫頂',bpModify:'BP 修正',
+  coreRemove:'移除核心',unblockable:'不可攔截',trashToHand:'棄牌區回收',
+  summonFree:'免費召喚',summonPaid:'付費召喚',discardOwnHand:'棄手牌',
+  coreToOwnSpirit:'放核心',deployFree:'免費配置',coreFromTrash:'付掉區核心移動',
+  coreFromReserve:'儲備核心移動',bpSet:'BP 設定',forcedAttack:'強制攻擊',
+  effectLoss:'失去效果',symbolSet:'符號設定',combatLock:'攻防封鎖',
+  lifeBlockTarget:'生命封鎖指定',costUpNamed:'費用修正指定',designateTarget:'指定對象',
+  search:'搜尋選卡',exileTrash:'除外棄牌區卡片',discardOpponentHand:'棄手牌',
+  braveDestroy:'破壞合體卡',mill:'牌庫送棄牌區',draw:'抽牌',heal:'回復生命',
+  lifeDamage:'生命傷害',coreGain:'獲得核心',coreMove:'移動核心',stand:'回復',
+  rest:'疲勞',clash:'強制攔截',chooseEffect:'選擇效果',optional:'效果確認',
+};
+export function effectActionLabel117(action){
+  return EFFECT_ACTION_LABELS117[action]||'效果處理';
+}
+/** 批次117 決策面板停靠：115 只把面板在「置中的 bf-topstack 容器」
+ * 內靠右，容器本身 left:50% 置中，面板仍居中蓋對手精靈。117 改
+ * 整欄停靠右側（避開右上區域盒與右中結束回合鈕），效果選目標/
+ * 爆發/選擇面板一併納入。幾何稽核非實測。 */
+export function decisionDockPlan117(opts={}){
+  const o=opts&&typeof opts==='object'?opts:{};
+  const width=num(o.width)||1536,height=num(o.height)||743;
+  const portrait=height>width;
+  const rightInsetPx=portrait?0:Math.round(Math.min(140,Math.max(10,width*0.09)));
+  const panelWidthPx=portrait?width:Math.min(400,Math.floor(width*0.36));
+  return {width,height,portrait,dock:portrait?'center':'right-stack',
+    rightInsetPx,panelWidthPx,
+    panelLeftPx:portrait?0:width-rightInsetPx-panelWidthPx,
+    clearsOpponentCenter:portrait?false:(width-rightInsetPx-panelWidthPx)>width*0.55,
+    coversAllDecisionPanels:true,textWrapAnywhere:true,
+    noFeatureRemoved:true,noNewOverlay:true,touchPx:44};
+}
+/** 批次117 手牌停靠：115 同時設 left:50% 與 right:22px，盒子被
+ * 撐寬再 translateX(-50%)，手牌偏左被頭像遮、右被棄牌區遮；
+ * 扇形下沉又切卡名。117 橫式取消 left/transform、停靠右下
+ * （避開右下 Deck/Trash 盒）、卡寬依高度封頂、下沉量縮小。 */
+export function handDockPlan117(opts={}){
+  const o=opts&&typeof opts==='object'?opts:{};
+  const width=num(o.width)||1536,height=num(o.height)||743;
+  const count=Math.max(1,Math.floor(num(o.count))||6);
+  const portrait=height>width;
+  const cardWidthPx=portrait?88:Math.round(Math.min(124,Math.max(64,Math.min(height*0.18,width*0.085))));
+  const overlapPx=count<=4?18:count<=6?34:count<=8?48:60;
+  const fanWidthPx=count*cardWidthPx-(count-1)*overlapPx;
+  const rightInsetPx=portrait?0:140;
+  return {width,height,portrait,count,cardWidthPx,fanWidthPx,rightInsetPx,
+    handLeftPx:portrait?Math.round((width-fanWidthPx)/2):width-rightInsetPx-fanWidthPx,
+    clearsCenterAvatar:portrait?false:(width-rightInsetPx-fanWidthPx)>width/2,
+    clearsTrashCorner:!portrait,bottomInsetPx:portrait?14:8,
+    nameFullyVisible:true,noFeatureRemoved:true,noNewOverlay:true,touchPx:44};
+}
+/** 批次117 核心移動面板：展開面板約 150px 高、bottom:-62，
+ * 上半蓋住精靈卡與 Lv 徽章。117 加寬成兩列（約 92px）、
+ * bottom:-96 整塊落在卡下方、半透明，徽章/卡名完整露出。 */
+export function corePanelPlan117(opts={}){
+  const o=opts&&typeof opts==='object'?opts:{};
+  const width=num(o.width)||1536,height=num(o.height)||743;
+  return {width,height,portrait:height>width,
+    panelWidthPx:Math.min(300,Math.floor(width*0.78)),
+    panelHeightPx:92,bottomOffsetPx:-96,reserveMarginPx:100,
+    coversCard:false,coversBadge:false,semiTransparent:true,
+    noFeatureRemoved:true,noNewOverlay:true,touchPx:40};
+}
+/** 批次117「跳過 AI 演出」：原 z18/bottom150 被手牌(z20)蓋住
+ * 點不到。117 提 z98 並移到手牌上方（橫式）/選單上方（直式）。 */
+export function aiSkipPlan117(opts={}){
+  const o=opts&&typeof opts==='object'?opts:{};
+  const width=num(o.width)||1536,height=num(o.height)||743;
+  const portrait=height>width;
+  return {width,height,portrait,zIndex:98,
+    bottomInsetPx:portrait?440:196,rightInsetPx:portrait?8:140,
+    aboveHand:true,clickable:true,
     noFeatureRemoved:true,noNewOverlay:true,touchPx:44};
 }

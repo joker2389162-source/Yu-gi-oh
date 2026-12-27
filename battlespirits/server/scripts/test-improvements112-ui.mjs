@@ -36,8 +36,8 @@ let groups=0; const ok=(n)=>{groups++;console.log('ok',n);};
   assert.match(deck,/starter-import-btn/,'預組複製保留');
   const css=read('../../client/css/style.css');
   assert.match(css,/\.lobby-section-title\{/); assert.match(css,/\.deck-flow\{/);
-  assert.match(read('../../client/js/pwa.js'),/v118-improvements116/);
-  assert.match(read('../../client/sw.js'),/bs-shell-v118/);
+  assert.match(read('../../client/js/pwa.js'),/v119-improvements117/);
+  assert.match(read('../../client/sw.js'),/bs-shell-v119/);
   ok('接線與版號');
 }
 {

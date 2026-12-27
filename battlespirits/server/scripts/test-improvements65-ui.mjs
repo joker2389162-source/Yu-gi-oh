@@ -12,10 +12,10 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 const root = join(__dirname, '../..');
 const read = (f) => readFileSync(join(root, f), 'utf-8');
 let n = 0; const ok = (name) => { n++; console.log('ok -', name); };
-assert.equal(APP_VERSION, 'v118-improvements116');
-assert.match(read('client/sw.js'), /bs-shell-v118/);
+assert.equal(APP_VERSION, 'v119-improvements117');
+assert.match(read('client/sw.js'), /bs-shell-v119/);
 assert.ok(read('client/sw.js').includes("'./js/batch65Ux.js'"), 'SW 預快取 batch65Ux');
-ok('版本號 v118-improvements116＋SW v67');
+ok('版本號 v119-improvements117＋SW v67');
 
 // 1 聊天未讀精確計算
 {

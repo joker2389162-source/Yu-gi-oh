@@ -329,7 +329,7 @@ export function initPlayTab({ db, deckStore, startersData }) {
     const name = (safeCard(db, l.cardId)?.nameZh || safeCard(db, l.cardId)?.name) || l.cardId;
     const target = l.target && !/^u\d+$/.test(l.target) && db.hasCard?.(l.target)
       ? ' → ' + ((safeCard(db, l.target)?.nameZh || safeCard(db, l.target)?.name) || '') : '';
-    return `✨ ${name} 效果：${EFFECT_ACTION_LABELS[l.action] || l.action}${target}${l.count ? ' ×' + l.count : ''}${l.amount ? ' BP' + (l.amount > 0 ? '+' : '') + l.amount : ''}`;
+    return `✨ ${name} 效果：${EFFECT_ACTION_LABELS[l.action] || '效果處理'}${target}${l.count ? ' ×' + l.count : ''}${l.amount ? ' BP' + (l.amount > 0 ? '+' : '') + l.amount : ''}`;
   }
   function currentEffectToast(state) {
     const recent = state.recentLog || [];
@@ -958,7 +958,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
           const seg = effectTextSegments(c?.textZh || c?.text || '', { pendingAttack: true })
             .segments.find((x) => x.active)
             || effectTextSegments(c?.textZh || c?.text || '', {}).segments[0];
-          return `<div class="opp-effect-corner-item"><strong>${escHtml(it.title)}</strong>${it.action ? `<span>${escHtml(EFFECT_ACTION_LABELS[it.action] || it.action)}</span>` : ''}${seg ? `<p>${escHtml(seg.text.slice(0, 90))}${seg.text.length > 90 ? '…' : ''}</p>` : ''}</div>`;
+          return `<div class="opp-effect-corner-item"><strong>${escHtml(it.title)}</strong>${it.action ? `<span>${escHtml(EFFECT_ACTION_LABELS[it.action] || '效果處理')}</span>` : ''}${seg ? `<p>${escHtml(seg.text.slice(0, 90))}${seg.text.length > 90 ? '…' : ''}</p>` : ''}</div>`;
         }).join('');
         document.body.appendChild(el);
         setTimeout(() => el.remove(), reduced ? 1200 : oppCorner.plan.durationMs);
