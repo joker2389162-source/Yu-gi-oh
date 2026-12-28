@@ -42,8 +42,8 @@ let groups=0; const ok=(n)=>{groups++;console.log('ok',n);};
   assert.match(css,/translateY\(calc\(-4% \+ var\(--fan-y,0px\) \* 0\.35\)\)/,'扇形下沉縮小不切卡名');
   assert.match(css,/bottom:-92px;width:min\(320px,86vw\)/,'核心面板落在卡下方（118 兩列）');
   assert.match(css,/\.ai-skip-btn\{z-index:98/,'跳過鈕提層');
-  assert.match(read('../../client/js/pwa.js'),/v120-improvements118/);
-  assert.match(read('../../client/sw.js'),/bs-shell-v120/);
+  assert.match(read('../../client/js/pwa.js'),/v121-improvements119/);
+  assert.match(read('../../client/sw.js'),/bs-shell-v121/);
   ok('CSS 與版號');
 }
 console.log(`test-improvements117-ui ${groups} groups passed`);

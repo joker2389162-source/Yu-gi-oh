@@ -29,6 +29,7 @@ import { ensureOwnFriendIdentity } from './friends.js';
 import { colorBadgesHtml, battleKeyAction, boardAriaSummary, handCardAriaLabel, fieldCardAriaLabel, loadAccessibility, ANIM_SPEEDS } from './accessibility.js';
 import { recordSeasonRating } from './season.js';
 import { actionPrompt, handCardStatus, nextStepLabel, shouldAutoAdvance, isOpeningPending, AUTO_STEP_MESSAGES, STEP_PLAIN_LABELS, combatSummary, nextMission, TUTORIAL_MISSIONS, opponentThinking, aiNeedsDrive, boardViewFlags, coreMovePreview, soulCoreStatusLabel, effectChoiceKind, SEARCH_DESTINATION_LABELS } from './boardUx.js';
+import { syncPixiField, pixiEnabled, setPixiEnabled } from './pixiField.js'; // 批次119 PixiJS唯讀場地
 import { fanTransform, fanOverlap, lifeCrystals, shouldShowRotateOverlay, isPortraitViewport, logLine, opponentSummary, groupLogByTurn, isKeyLogEntry, logTimeline, LOG_FILTERS, filterLogTimeline } from './battlefield.js';
 import { recordError, loadErrorLog, formatErrorLog } from './entryGuard.js'; // 批次47 入口稽核＋錯誤緩衝
 import { queueWaitState, fieldBadgeText } from './batch52Ux.js'; // 批次52 配對等待
@@ -2968,6 +2969,11 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
       const hasPending = !!curState?.pendingAttack;
       if (prevPendingAttack && !hasPending && curState?.winner === null) showFlashResultHold(curState);
       prevPendingAttack = hasPending;
+      // 批次119：PixiJS 唯讀場地同步（失敗自動退 DOM，不擋對局）
+      if (curState) {
+        const viewer = match.kind === 'online' ? (match.net?.playerIndex ?? 0) : (match.passHolder ?? 0);
+        syncPixiField(root, curState, viewer, (id) => safeCard(db, id));
+      }
     }
     return res.ok;
   }
@@ -5270,6 +5276,7 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
         <div class="bf-corner bf-corner--tr">${reserveHtml(opp, 'opp')}${lifeHtml(opp, 'opp')}</div>
         <div class="bf-corner bf-corner--bl">
           <button type="button" id="bf-log-btn" class="bf-log-btn" title="對局紀錄">📜 紀錄</button>
+          <button type="button" id="bf-pixi-btn" class="bf-log-btn bf-pixi-btn" aria-pressed="${pixiEnabled(typeof localStorage !== 'undefined' ? localStorage : null)}" title="場地渲染：PixiJS（流暢）/ DOM（相容）切換，失敗自動退回 DOM">🎨 ${pixiEnabled(typeof localStorage !== 'undefined' ? localStorage : null) ? 'Pixi開' : 'DOM場地'}</button>
           ${lifeHtml(me, 'me')}${reserveHtml(me, 'me')}
         </div>
         <div class="bf-corner bf-corner--br">${deckTrashHtml(me, 'me')}</div>
@@ -5571,6 +5578,9 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
     root.querySelector('#rematch-btn')?.addEventListener('click', (e) => guardStart(e.currentTarget, () => cb.onRematch?.()));
     root.querySelector('#rematch-decline-btn')?.addEventListener('click', (e) => guardStart(e.currentTarget, () => cb.onRematchDecline?.(), '⏳ 處理中…'));
     root.querySelector('#bf-log-btn')?.addEventListener('click', () => { logOpen = !logOpen; renderBoard(); });
+    root.querySelector('#bf-pixi-btn')?.addEventListener('click', () => {
+      setPixiEnabled(localStorage, !pixiEnabled(localStorage)); renderBoard();
+    });
     root.querySelector('#bf-log-close')?.addEventListener('click', () => { logOpen = false; renderBoard(); });
     root.querySelectorAll('[data-log-filter]').forEach((b) => b.addEventListener('click', () => { logFilter = b.dataset.logFilter; renderBoard(); }));
     root.querySelector('#bf-menu-btn')?.addEventListener('click', () => { menuOpen = !menuOpen; renderBoard(); });

@@ -1,0 +1,223 @@
+// 批次119（PixiJS B 路線階段1）：唯讀場地渲染層。
+// 只畫場地狀態（精靈/據點卡圖、核心、Lv/BP、生命/儲備），互動仍走
+// 既有 DOM（canvas pointer-events:none，DOM 卡位即點擊區，座標由量測
+// DOM rect 對齊，直/橫式同一套）。PixiJS 由 CDN 延遲載入（開啟才抓
+// 約 625KB、gzip 更小），載入/初始化/紋理任一失敗自動退回 DOM 場地，
+// 遊戲照常可玩。卡圖走 wsrv.nl 代理（階段0驗證：官方圖無 CORS，
+// 代理帶 ACAO:* 可作 WebGL 紋理），失敗 fallback 自製卡面。
+export const PIXI_CDN_URL = 'https://cdnjs.cloudflare.com/ajax/libs/pixi.js/8.2.6/pixi.min.js';
+export const PIXI_TOGGLE_KEY = 'bs_pixi_field';
+export const PIXI_LOAD_TIMEOUT_MS = 8000;
+
+export function pixiProxyArtUrl(cardId, width = 384) {
+  const id = String(cardId || '').trim();
+  if (!/^[A-Za-z0-9-]+$/.test(id)) return null; // DEMO/異常 id 不走代理
+  return `https://wsrv.nl/?url=www.battlespirits.com/images/cardlist/${id}.webp&w=${width}`;
+}
+// 預設開（使用者要感受流暢度），玩家可切回 DOM；儲存值 '0' 才關。
+export function pixiEnabled(storage) {
+  try { return storage?.getItem(PIXI_TOGGLE_KEY) !== '0'; } catch { return true; }
+}
+export function setPixiEnabled(storage, on) {
+  try { storage?.setItem(PIXI_TOGGLE_KEY, on ? '1' : '0'); } catch { /* 隱私模式忽略 */ }
+  return !!on;
+}
+// 純函式：由量測 rect＋引擎實例產出繪製計畫（測試守門）。
+export function planPixiCards(entries = []) {
+  return entries.filter((e) => e && e.rect && e.rect.width > 8 && e.rect.height > 8)
+    .map((e) => {
+      const cores = Array.isArray(e.inst?.cores) ? e.inst.cores.length : 0;
+      const soul = !!e.inst?.soulCore;
+      return {
+        uid: e.inst?.uid ?? e.uid ?? null,
+        cardId: e.card?.id || e.inst?.cardId || null,
+        name: e.card?.nameZh || e.card?.name || '',
+        x: e.rect.x, y: e.rect.y, w: e.rect.width, h: e.rect.height,
+        exhausted: !!e.inst?.exhausted, standby: !!e.inst?.standby,
+        cores, soul, shinKaihou: !!e.inst?.shinKaihou,
+        lv: Number.isFinite(Number(e.inst?.lv)) ? Number(e.inst.lv) : null,
+        bp: Number.isFinite(Number(e.inst?.bp)) ? Number(e.inst.bp) : null,
+        artUrl: pixiProxyArtUrl(e.card?.id || e.inst?.cardId),
+        // 核心逐顆：一般核藍、魂核紅大顆，超過 8 顆顯示 +N
+        pips: [
+          ...(soul ? ['soul'] : []),
+          ...Array.from({ length: Math.min(Math.max(cores - (soul ? 1 : 0), 0), 7) }, () => 'core'),
+        ],
+        pipOverflow: Math.max(cores - 8, 0),
+      };
+    });
+}
+export function planPixiZones(state, viewer = 0) {
+  const p = state?.players || [];
+  const zone = (pl) => pl ? {
+    life: pl.life ?? 0, reserve: pl.reserve ?? 0,
+    deck: pl.deckCount ?? pl.deck?.length ?? 0,
+    trash: pl.trash?.length ?? 0, hand: pl.handCount ?? pl.hand?.length ?? 0,
+  } : null;
+  return { me: zone(p[viewer]), opp: zone(p[1 - viewer]) };
+}
+// 直/橫式縮放：canvas 內部解析度上限 2x，避免手機過熱/記憶體爆。
+export function pixiResolution(devicePixelRatio) {
+  const d = Number(devicePixelRatio) || 1;
+  return Math.min(Math.max(d, 1), 2);
+}
+
+// ---- runtime（瀏覽器才跑；Node 測試只用上面的純函式）----
+let app = null; let appPromise = null; let failed = false;
+let syncToken = 0; const textureCache = new Map(); const texturePending = new Set();
+
+function loadPixiScript(doc, timeoutMs = PIXI_LOAD_TIMEOUT_MS) {
+  if (globalThis.PIXI) return Promise.resolve(globalThis.PIXI);
+  return new Promise((resolve, reject) => {
+    const s = doc.createElement('script');
+    const timer = setTimeout(() => { s.remove(); reject(new Error('pixi-load-timeout')); }, timeoutMs);
+    s.src = PIXI_CDN_URL; s.async = true; s.crossOrigin = 'anonymous';
+    s.onload = () => { clearTimeout(timer); globalThis.PIXI ? resolve(globalThis.PIXI) : reject(new Error('pixi-missing')); };
+    s.onerror = () => { clearTimeout(timer); reject(new Error('pixi-load-error')); };
+    doc.head.appendChild(s);
+  });
+}
+async function ensureApp(battlefield) {
+  if (failed) throw new Error('pixi-disabled-after-failure');
+  if (app) return app;
+  if (!appPromise) {
+    appPromise = (async () => {
+      const PIXI = await loadPixiScript(battlefield.ownerDocument);
+      const a = new PIXI.Application();
+      await a.init({
+        width: Math.max(battlefield.clientWidth, 1),
+        height: Math.max(battlefield.clientHeight, 1),
+        backgroundAlpha: 0, antialias: true,
+        resolution: pixiResolution(globalThis.devicePixelRatio),
+        autoDensity: true,
+      });
+      a.canvas.className = 'pixi-field-canvas';
+      a.canvas.setAttribute('aria-hidden', 'true');
+      return a;
+    })().catch((e) => { failed = true; appPromise = null; throw e; });
+  }
+  app = await appPromise;
+  return app;
+}
+function drawFallbackFace(PIXI, plan) {
+  const c = new PIXI.Container();
+  const g = new PIXI.Graphics()
+    .roundRect(0, 0, plan.w, plan.h, 6)
+    .fill({ color: 0x1c2733 }).stroke({ color: 0xd8b25a, width: 2 });
+  c.addChild(g);
+  const t = new PIXI.Text({
+    text: plan.name || plan.cardId || '?',
+    style: { fontSize: Math.max(10, plan.w * 0.13), fill: 0xffffff, fontWeight: 'bold',
+      wordWrap: true, wordWrapWidth: plan.w - 8, align: 'center' },
+  });
+  t.anchor.set(0.5, 0.5); t.position.set(plan.w / 2, plan.h / 2);
+  c.addChild(t);
+  return c;
+}
+function drawPlan(PIXI, a, plans, zones, size, onTextureReady) {
+  a.stage.removeChildren().forEach((ch) => ch.destroy({ children: true }));
+  for (const plan of plans) {
+    const c = new PIXI.Container();
+    c.position.set(plan.x, plan.y);
+    const tex = plan.artUrl ? textureCache.get(plan.artUrl) : null;
+    if (tex) {
+      const sp = new PIXI.Sprite(tex);
+      sp.width = plan.w; sp.height = plan.h;
+      if (plan.exhausted) {
+        sp.anchor.set(0.5); sp.position.set(plan.w / 2, plan.h / 2);
+        sp.rotation = Math.PI / 2; sp.scale.x *= 0.8; sp.scale.y *= 0.8; sp.alpha = 0.75;
+      }
+      if (plan.standby) sp.alpha = 0.55;
+      c.addChild(sp);
+    } else {
+      c.addChild(drawFallbackFace(PIXI, plan));
+      if (plan.artUrl && !texturePending.has(plan.artUrl)) {
+        texturePending.add(plan.artUrl);
+        PIXI.Assets.load(plan.artUrl)
+          .then((t) => { textureCache.set(plan.artUrl, t); onTextureReady(); })
+          .catch(() => { textureCache.set(plan.artUrl, null); }) // 代理失敗：維持自製卡面
+          .finally(() => texturePending.delete(plan.artUrl));
+      }
+    }
+    // Lv/BP 晶片（引擎值，不自己算）
+    if (plan.lv != null || plan.bp != null) {
+      const label = `${plan.lv != null ? `Lv${plan.lv}` : ''}${plan.bp != null ? ` BP${plan.bp}` : ''}${plan.shinKaihou ? ' 真界放' : ''}`;
+      const t = new PIXI.Text({ text: label, style: {
+        fontSize: Math.max(9, plan.w * 0.11), fill: plan.shinKaihou ? 0xd9a7ff : 0xffe08a,
+        fontWeight: 'bold', stroke: { color: 0x000000, width: 3 } } });
+      t.position.set(3, plan.h - t.height - 2);
+      c.addChild(t);
+    }
+    // 核心逐顆（底部一列，魂核紅大顆）
+    plan.pips.forEach((kind, i) => {
+      const r = kind === 'soul' ? 7 : 5;
+      const g = new PIXI.Graphics().circle(0, 0, r)
+        .fill({ color: kind === 'soul' ? 0xe23b3b : 0x7fd4ff })
+        .stroke({ color: 0xffffff, width: 1 });
+      g.position.set(10 + i * 15, plan.h - 22);
+      c.addChild(g);
+    });
+    if (plan.pipOverflow) {
+      const t = new PIXI.Text({ text: `+${plan.pipOverflow}`,
+        style: { fontSize: 10, fill: 0xffffff, fontWeight: 'bold' } });
+      t.position.set(10 + plan.pips.length * 15, plan.h - 28);
+      c.addChild(t);
+    }
+    a.stage.addChild(c);
+  }
+  // 生命/儲備（唯讀小字，靠頭像側，不蓋決策面板）
+  const zoneText = (z, x, y) => {
+    if (!z) return;
+    const t = new PIXI.Text({ text: `♥${z.life} ◆${z.reserve}`,
+      style: { fontSize: 13, fill: 0xffffff, fontWeight: 'bold',
+        stroke: { color: 0x000000, width: 3 } } });
+    t.position.set(x, y); a.stage.addChild(t);
+  };
+  zoneText(zones.opp, size.w / 2 + 64, 10);
+  zoneText(zones.me, size.w / 2 + 64, size.h - 28);
+}
+// 主入口：renderBoard 後呼叫。失敗永遠不 throw（退回 DOM）。
+export async function syncPixiField(root, state, viewer, cardOf) {
+  const token = ++syncToken;
+  try {
+    const battlefield = root?.querySelector?.('.battlefield');
+    if (!battlefield || !state) return { ok: false, reason: 'no-battlefield' };
+    if (!pixiEnabled(globalThis.localStorage)) {
+      battlefield.classList.remove('pixi-on');
+      battlefield.querySelector('.pixi-field-canvas')?.remove();
+      return { ok: false, reason: 'disabled' };
+    }
+    const a = await ensureApp(battlefield);
+    if (token !== syncToken || !battlefield.isConnected) return { ok: false, reason: 'stale' };
+    const bfRect = battlefield.getBoundingClientRect();
+    a.renderer.resize(Math.max(battlefield.clientWidth, 1), Math.max(battlefield.clientHeight, 1));
+    if (a.canvas.parentElement !== battlefield) battlefield.appendChild(a.canvas);
+    const instByUid = new Map();
+    for (const pl of state.players || []) for (const c of pl.field || []) instByUid.set(c.uid, c);
+    const entries = [...battlefield.querySelectorAll('.field-card[data-uid]')].map((el) => {
+      const r = el.getBoundingClientRect();
+      const inst = instByUid.get(el.dataset.uid) || instByUid.get(Number(el.dataset.uid));
+      return { uid: el.dataset.uid, inst,
+        card: cardOf ? cardOf(el.dataset.cardId) : null,
+        rect: { x: r.left - bfRect.left, y: r.top - bfRect.top, width: r.width, height: r.height } };
+    });
+    const plans = planPixiCards(entries);
+    const zones = planPixiZones(state, viewer);
+    const size = { w: battlefield.clientWidth, h: battlefield.clientHeight };
+    const redraw = () => { if (token === syncToken && battlefield.isConnected) {
+      drawPlan(globalThis.PIXI, a, plans, zones, size, redraw); } };
+    drawPlan(globalThis.PIXI, a, plans, zones, size, redraw);
+    battlefield.classList.add('pixi-on'); // 畫好才藏 DOM 卡圖，失敗前 DOM 全程可見
+    return { ok: true, cards: plans.length };
+  } catch (e) {
+    try {
+      const bf = root?.querySelector?.('.battlefield');
+      bf?.classList.remove('pixi-on');
+      bf?.querySelector('.pixi-field-canvas')?.remove();
+    } catch { /* DOM fallback 本來就在 */ }
+    return { ok: false, reason: String(e?.message || e) };
+  }
+}
+export function pixiFieldStatus() {
+  return { failed, loaded: !!globalThis.PIXI, textures: textureCache.size };
+}

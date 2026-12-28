@@ -108,8 +108,8 @@ let groups=0; const ok=(n)=>{groups++;console.log('ok',n);};
   ok('幾何計畫/CSS 稽核（非實測）');
 }
 {
-  assert.match(read('../../client/js/pwa.js'),/v120-improvements118/);
-  assert.match(read('../../client/sw.js'),/bs-shell-v120/);
+  assert.match(read('../../client/js/pwa.js'),/v121-improvements119/);
+  assert.match(read('../../client/sw.js'),/bs-shell-v121/);
   ok('版號 v120');
 }
 console.log(`test-improvements118-ui ${groups} groups passed`);

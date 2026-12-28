@@ -4817,3 +4817,20 @@ html{scroll-behavior:smooth}
   0%,100%{filter:brightness(1)}50%{filter:brightness(1.35)}
 }
 @media (prefers-reduced-motion:reduce){.bf-next--guard{animation:none}}
+
+/* 批次119 PixiJS 唯讀場地：canvas 疊場地、點擊穿透回 DOM；
+   pixi-on 時藏 DOM 卡圖/名/徽章/核心列（版面與點擊區不變），
+   核心控制鈕與攻擊提示維持 DOM 可見可按。失敗不加 pixi-on＝DOM 原樣。 */
+.pixi-field-canvas {
+  position: absolute; inset: 0; z-index: 4; pointer-events: none;
+}
+.battlefield.pixi-on .field-card .bs-card-art,
+.battlefield.pixi-on .field-card .fc-name,
+.battlefield.pixi-on .field-card .fc-badges,
+.battlefield.pixi-on .field-card .fc-core-pips,
+.battlefield.pixi-on .field-card .fc-cost109,
+.battlefield.pixi-on .field-card .color-badges { visibility: hidden; }
+.bf-pixi-btn { min-height: 32px; }
+@media (prefers-reduced-motion: reduce) {
+  .pixi-field-canvas { animation: none; transition: none; }
+}
