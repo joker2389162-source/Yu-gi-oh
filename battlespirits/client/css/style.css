@@ -4467,9 +4467,9 @@ body.in-battle .pwa-banner-btn { display: none; }
    費用黑圈左上/核心藍圈左下/Lv青BP黃卡下/兩側大數字+小藍點/
    手牌右下扇/回合橫幅左上紅底/對手卡背上方。直式同構圖縮放。 */
 .battlefield{background:
-  repeating-linear-gradient(60deg,rgba(255,255,255,.035) 0 1px,transparent 1px 30px),
-  repeating-linear-gradient(-60deg,rgba(255,255,255,.035) 0 1px,transparent 1px 30px),
-  repeating-linear-gradient(0deg,rgba(0,0,0,.16) 0 1px,transparent 1px 30px),
+  repeating-linear-gradient(60deg,rgba(255,255,255,.012) 0 1px,transparent 1px 44px),
+  repeating-linear-gradient(-60deg,rgba(255,255,255,.012) 0 1px,transparent 1px 44px),
+  repeating-linear-gradient(0deg,rgba(0,0,0,.08) 0 1px,transparent 1px 44px),
   radial-gradient(ellipse 95% 70% at 50% 45%,#3a3e45 0%,#26292f 55%,#14161a 100%)}
 .bf-half::before,.bf-half::after{display:none}
 .bf-emblem{display:none}
@@ -4823,7 +4823,9 @@ html{scroll-behavior:smooth}
    核心控制鈕與攻擊提示維持 DOM 可見可按。失敗不加 pixi-on＝DOM 原樣。 */
 .pixi-field-canvas {
   position: absolute; inset: 0; z-index: 4; pointer-events: none;
+  visibility: hidden; /* 批次120：卡圖未到不蓋 DOM，避免佔位框 */
 }
+.battlefield.pixi-on .pixi-field-canvas { visibility: visible; }
 .battlefield.pixi-on .field-card .bs-card-art,
 .battlefield.pixi-on .field-card .fc-name,
 .battlefield.pixi-on .field-card .fc-badges,

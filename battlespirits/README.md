@@ -1503,3 +1503,6 @@ v100 里程碑品質複查：核心流程全走查清單（開局/召喚/核心/
 - PixiJS 唯讀場地渲染層（精靈/據點/核心/Lv/BP/生命/儲備），互動仍走 DOM；🎨 按鈕可切回 DOM 場地，Pixi 載入/紋理失敗自動退回 DOM。
 - 場地卡圖走 wsrv.nl 代理紋理（官方圖無 CORS），失敗 fallback 自製卡面；SW 快取代理圖。
 - 版本 v121-improvements119、SW bs-shell-v121。
+
+## 批次120（v122-improvements120）
+- Pixi 卡圖紋理修復（手動 Image 載入、就緒才藏 DOM、失敗退 DOM）、場地斜線調淡。

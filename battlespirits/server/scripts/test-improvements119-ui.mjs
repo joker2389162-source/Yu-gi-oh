@@ -66,16 +66,16 @@ let groups = 0; const ok = (n) => { groups++; console.log('ok', n); };
   assert.match(play, /id="bf-pixi-btn"/);
   assert.match(play, /setPixiEnabled\(localStorage, !pixiEnabled\(localStorage\)\)/);
   const pixi = read('../../client/js/pixiField.js');
-  assert.match(pixi, /classList\.add\('pixi-on'\)/, '畫好才藏 DOM（失敗自動退回）');
+  assert.match(pixi, /classList\.toggle\('pixi-on', pixiArtReady/, '卡圖全到才藏 DOM（批次120）');
   assert.match(pixi, /catch \(e\)/, 'sync 不 throw');
   assert.doesNotMatch(pixi, /from '.*engine/, '不改規則引擎');
   const css = read('../../client/css/style.css');
   assert.match(css, /\.pixi-field-canvas \{[^}]*pointer-events: none/);
   assert.match(css, /\.battlefield\.pixi-on \.field-card \.bs-card-art/);
   const sw = read('../../client/sw.js');
-  assert.match(sw, /bs-shell-v121/); // pixiField 不進 precache（殼層預算80滿），runtime cache
+  assert.match(sw, /bs-shell-v122/); // pixiField 不進 precache（殼層預算80滿），runtime cache
   assert.match(sw, /wsrv\.nl/);
-  assert.match(read('../../client/js/pwa.js'), /v121-improvements119/);
+  assert.match(read('../../client/js/pwa.js'), /v122-improvements120/);
   ok('接線/CSS/SW/版本');
 }
 console.log(`test-improvements119-ui: ${groups} groups passed`);

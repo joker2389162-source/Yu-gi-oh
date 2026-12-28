@@ -65,6 +65,25 @@ export function pixiResolution(devicePixelRatio) {
 // ---- runtime（瀏覽器才跑；Node 測試只用上面的純函式）----
 let app = null; let appPromise = null; let failed = false;
 let syncToken = 0; const textureCache = new Map(); const texturePending = new Set();
+let latestRedraw = null; // 批次120：紋理晚到時用最新一幀重繪（舊 closure 會 stale）
+
+// 批次120 P0 根因：wsrv URL 無 .webp 副檔名結尾，Pixi Assets.load 以
+// 副檔名判型失敗；改手動 Image(crossOrigin=anonymous)+Texture.from，
+// 逾時/失敗重試一次，仍失敗回報讓上層自動退 DOM（不留佔位框）。
+export function loadArtTexture(PIXI, url, ImageCtor = globalThis.Image, timeoutMs = 6000) {
+  const attempt = () => new Promise((resolve, reject) => {
+    const img = new ImageCtor();
+    const timer = setTimeout(() => reject(new Error('art-timeout')), timeoutMs);
+    img.crossOrigin = 'anonymous';
+    img.onload = () => { clearTimeout(timer); try { resolve(PIXI.Texture.from(img)); } catch (e) { reject(e); } };
+    img.onerror = () => { clearTimeout(timer); reject(new Error('art-load-error')); };
+    img.src = url;
+  });
+  return attempt().catch(() => attempt());
+}
+export function pixiArtReady(plans, cache = textureCache) {
+  return plans.every((pl) => !pl.artUrl || cache.get(pl.artUrl));
+}
 
 function loadPixiScript(doc, timeoutMs = PIXI_LOAD_TIMEOUT_MS) {
   if (globalThis.PIXI) return Promise.resolve(globalThis.PIXI);
@@ -133,9 +152,9 @@ function drawPlan(PIXI, a, plans, zones, size, onTextureReady) {
       c.addChild(drawFallbackFace(PIXI, plan));
       if (plan.artUrl && !texturePending.has(plan.artUrl)) {
         texturePending.add(plan.artUrl);
-        PIXI.Assets.load(plan.artUrl)
-          .then((t) => { textureCache.set(plan.artUrl, t); onTextureReady(); })
-          .catch(() => { textureCache.set(plan.artUrl, null); }) // 代理失敗：維持自製卡面
+        loadArtTexture(PIXI, plan.artUrl)
+          .then((t) => { textureCache.set(plan.artUrl, t); (latestRedraw || onTextureReady)(); })
+          .catch(() => { onTextureReady(new Error('art-failed')); }) // 上層自動退 DOM
           .finally(() => texturePending.delete(plan.artUrl));
       }
     }
@@ -204,10 +223,20 @@ export async function syncPixiField(root, state, viewer, cardOf) {
     const plans = planPixiCards(entries);
     const zones = planPixiZones(state, viewer);
     const size = { w: battlefield.clientWidth, h: battlefield.clientHeight };
-    const redraw = () => { if (token === syncToken && battlefield.isConnected) {
-      drawPlan(globalThis.PIXI, a, plans, zones, size, redraw); } };
-    drawPlan(globalThis.PIXI, a, plans, zones, size, redraw);
-    battlefield.classList.add('pixi-on'); // 畫好才藏 DOM 卡圖，失敗前 DOM 全程可見
+    const redraw = (err) => {
+      if (err) { // 紋理確定失敗：本 session 退 DOM，DOM 卡圖原樣顯示
+        failed = true;
+        battlefield.classList.remove('pixi-on');
+        battlefield.querySelector('.pixi-field-canvas')?.remove();
+        return;
+      }
+      if (token !== syncToken || !battlefield.isConnected) return;
+      drawPlan(globalThis.PIXI, a, plans, zones, size, redraw);
+      // 卡圖全到才藏 DOM 卡圖；未到前 canvas 不透明蓋場（佔位框問題）
+      battlefield.classList.toggle('pixi-on', pixiArtReady(plans));
+    };
+    latestRedraw = redraw;
+    redraw();
     return { ok: true, cards: plans.length };
   } catch (e) {
     try {
