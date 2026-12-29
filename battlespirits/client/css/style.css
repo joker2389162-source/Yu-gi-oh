@@ -4836,3 +4836,50 @@ html{scroll-behavior:smooth}
 @media (prefers-reduced-motion: reduce) {
   .pixi-field-canvas { animation: none; transition: none; }
 }
+
+/* 批次121（2026-12-29 22:00 定時實測 v122 摩擦）：
+   1) 疲勞卡圖壓扁根因在 Pixi 量測（見 pixiField.js）；DOM 側
+      「💤復甦」晶片內移不被卡緣裁切，pixi-on 時疲勞卡提到
+      canvas 之上讓晶片完整可見（DOM 卡圖仍藏、點擊區不變）。
+   2) 提示橫幅/toast 靠邊、縮小、同時最多兩條、不擋點擊；
+      結算面板半透明縮小不整排蓋死。
+   3) 召喚動畫減弱位移/縮放，卡圖全程可見不壓線不跳版。
+   4) 手牌保證露出可點寬、名稱標籤在視口內。
+   5) Flash/攔截面板收窄靠邊避開右側 Reserve/Life、文字換行。 */
+.battlefield .field-card--exhausted .fc-rest108{top:6px;right:6px;z-index:6}
+.battlefield.pixi-on .field-card--exhausted{z-index:5}
+.battlefield .bf-automsg,.battlefield .bf-core-feedback,
+.battlefield .effect-log,.battlefield .tutorial-hint-bar{
+  align-self:flex-start;margin-left:8px;max-width:min(520px,68vw);
+  padding:3px 10px;font-size:12px;line-height:1.35;border-radius:999px;
+  pointer-events:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.battlefield .tutorial-hint-bar button{pointer-events:auto}
+/* 同時最多兩條：有效果 toast 時藏自動步驟訊息；決策面板在時
+   藏核心回饋與自動訊息，不疊三條蓋對手精靈 */
+.battlefield .bf-topstack:has(.effect-log) .bf-automsg{display:none}
+.battlefield .bf-topstack:has(.flash-box,.combat-box) .bf-automsg,
+.battlefield .bf-topstack:has(.flash-box,.combat-box) .bf-core-feedback{display:none}
+.battlefield .game-over{
+  background:rgba(12,16,24,.86);backdrop-filter:blur(3px);
+  width:min(520px,84vw);max-height:54dvh;margin-left:auto;margin-right:auto;
+  padding:12px 16px calc(12px + env(safe-area-inset-bottom))}
+@keyframes fx-enter{
+  0%{opacity:.35;transform:translateY(18px) scale(.92);filter:brightness(1.35)}
+  60%{opacity:1;transform:translateY(-3px) scale(1.02);filter:brightness(1.12)}
+  100%{opacity:1;transform:translateY(0) scale(1);filter:none}}
+@keyframes fx-enter-opp{
+  0%{opacity:.35;transform:translateY(-18px) scale(.92);filter:brightness(1.35)}
+  60%{opacity:1;transform:translateY(3px) scale(1.02);filter:brightness(1.12)}
+  100%{opacity:1;transform:translateY(0) scale(1);filter:none}}
+.battlefield .field-card .bs-card-art{height:auto;object-position:center}
+.battlefield .bf-fan{padding-bottom:14px}
+.battlefield .bf-fan .hc-name{bottom:2px;left:2px;right:2px}
+@media (orientation:landscape){
+  .battlefield:not(.battlefield--portrait) .bf-fan .hand-card + .hand-card{
+    margin-left:var(--fan-overlap,-24px)}
+  .battlefield:not(.battlefield--portrait) .bf-topstack:has(.flash-box,.combat-box,.effect-choice-box,.burst-box,.selection-box){
+    right:calc(148px + env(safe-area-inset-right));width:min(360px,36vw)}
+}
+.battlefield .combat-pairing{white-space:normal;overflow-wrap:anywhere;line-height:1.4}
+.battlefield .flash-box .decision-title,.battlefield .combat-box .decision-title{
+  white-space:normal;overflow-wrap:anywhere}

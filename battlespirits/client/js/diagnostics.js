@@ -55,6 +55,8 @@ export const POINTER_NONE_DECORATIVE = [
   '.fc-cost109', // 費用黑圈徽章（唯讀文字，批次109）
   '.flash-auto-chip115', // Flash 自動略過說明小晶片（唯讀文字，批次115）
   '.pixi-field-canvas', // PixiJS 唯讀場地 canvas（本身無子元素，點擊穿透回 DOM，批次119）
+  '.battlefield .bf-automsg', // 自動步驟訊息膠囊（唯讀文字，批次121）
+  '.battlefield .bf-core-feedback', // 核心操作回饋膠囊（唯讀文字，批次121）
 ];
 
 // 解析 CSS（去註解、攤平 @media 內容）成 [{selectors:[...], body}]。

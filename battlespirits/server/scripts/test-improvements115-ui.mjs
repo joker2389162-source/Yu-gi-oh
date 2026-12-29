@@ -34,8 +34,8 @@ let groups=0; const ok=(n)=>{groups++;console.log('ok',n);};
   assert.match(css,/flash-auto-chip115/,'晶片樣式');
   assert.match(css,/width:min\(420px,48vw\)/,'面板靠右收窄');
   assert.match(css,/bottom:calc\(24px \+ env\(safe-area-inset-bottom\)\)/,'手牌抬高');
-  assert.match(read('../../client/js/pwa.js'),/v122-improvements120/);
-  assert.match(read('../../client/sw.js'),/bs-shell-v122/);
+  assert.match(read('../../client/js/pwa.js'),/v123-improvements121/);
+  assert.match(read('../../client/sw.js'),/bs-shell-v123/);
   ok('CSS 與版號');
 }
 console.log(`test-improvements115-ui ${groups} groups passed`);

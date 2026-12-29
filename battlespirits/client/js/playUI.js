@@ -314,14 +314,14 @@ export function initPlayTab({ db, deckStore, startersData }) {
     if (!prev || prev.text !== text) {
       toastShownAt.set(key, { text, at: now });
       if (toastExpireTimer) clearTimeout(toastExpireTimer);
-      toastExpireTimer = setTimeout(() => { try { renderBoard(); } catch { /* 對局已離開 */ } }, 6200);
+      toastExpireTimer = setTimeout(() => { try { renderBoard(); } catch { /* 對局已離開 */ } }, 3700); // 批次121 縮短停留
       return text;
     }
-    return toastVisible({ text, shownAt: prev.at, now }) ? text : null;
+    return toastVisible({ text, shownAt: prev.at, now, ttlMs: 3500 }) ? text : null; // 批次121
   }
   // 批次75：效果 toast 佇列——連續效果依序顯示（每條 1.6 秒），
   // 不再只剩最新一條、也不整排蓋場；新效果以 recentLog 差異入列。
-  const effectToastQueue = createEffectToastQueue({ showMs: 1600, maxQueue: 6 });
+  const effectToastQueue = createEffectToastQueue({ showMs: 1200, maxQueue: 6 }); // 批次121 縮短停留
   let effectToastPrevLog = null;
   let effectToastSeq = 0;
   let effectToastTimer = null;
@@ -5670,8 +5670,9 @@ let lastBoardCallbacks = null; // 批次28：棄牌區「從棄卻區使用」�
       const cancelPress = () => { if (pressTimer) clearTimeout(pressTimer); pressTimer = null; };
       const selectThisHand = () => {
         const idx = Number(el.dataset.idx);
-        selectedHand = selectedHand && selectedHand.index === idx
-          ? null : { index: idx, cardId: el.dataset.cardId };
+        // 批次121：點手牌一律選取＋開操作面板，不 toggle 關閉
+        // （舊 toggle 在狀態殘留時第一次點只抬起不開面板）。
+        selectedHand = { index: idx, cardId: el.dataset.cardId };
         el.classList.toggle('hand-card--selected', !!selectedHand);
         cb.onSelectHand?.();
         renderBoard({ force: true });

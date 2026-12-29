@@ -20,11 +20,13 @@ export function fanTransform(i, n) {
 // 扇形手牌重疊量（px，負值 margin）：手牌越多重疊越多，
 // 保證一排塞得進戰場中央寬度；點選抬起後看得清。
 export function fanOverlap(n) {
+  // 批次121：舊值 -48/-60 配最小卡寬 64px 只露出 4–16px，
+  // 整張手牌被蓋住點不到。收斂重疊，保證每張至少露出約 26px。
   if (!n || n <= 1) return 0;
-  if (n <= 4) return -18;
-  if (n <= 6) return -34;
-  if (n <= 8) return -48;
-  return -60;
+  if (n <= 4) return -14;
+  if (n <= 6) return -24;
+  if (n <= 8) return -32;
+  return -38;
 }
 
 // 生命水晶格：固定至少 3x2=6 格（官方佈局），生命超過 6 時格子跟著長。

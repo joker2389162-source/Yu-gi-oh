@@ -49,8 +49,8 @@ const read=(r)=>readFileSync(new URL(r,import.meta.url),'utf8');
   const css=read('../../client/css/style.css');
   assert.match(css,/批次99/); assert.match(css,/\.decision-lamp--mine/);
   assert.match(css,/decision-wait-fill 60s/);
-  assert.match(read('../../client/js/pwa.js'),/v122-improvements120/);
-  assert.match(read('../../client/sw.js'),/bs-shell-v122/);
+  assert.match(read('../../client/js/pwa.js'),/v123-improvements121/);
+  assert.match(read('../../client/sw.js'),/bs-shell-v123/);
   ok('接線/CSS/版本 v101');
 }
 console.log(`test-improvements99-ui: ${groups} groups passed`);

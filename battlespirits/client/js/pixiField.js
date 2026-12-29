@@ -28,11 +28,18 @@ export function planPixiCards(entries = []) {
     .map((e) => {
       const cores = Array.isArray(e.inst?.cores) ? e.inst.cores.length : 0;
       const soul = !!e.inst?.soulCore;
+      // 批次121 P0：DOM 疲勞卡整卡 rotate(90deg) scale(.8)，量到的
+      // rect 是橫向外框；舊版把直式卡圖塞進橫框再轉一次，壓成窄條。
+      // 改用未變形的 layout 尺寸（直式）＋rect 中心定位，繪製時只
+      // 旋轉一次、保持長寬比。召喚/攻擊動畫中的 rect 同理不採信尺寸。
+      const w = e.layoutW > 8 ? e.layoutW : e.rect.width;
+      const h = e.layoutH > 8 ? e.layoutH : e.rect.height;
       return {
         uid: e.inst?.uid ?? e.uid ?? null,
         cardId: e.card?.id || e.inst?.cardId || null,
         name: e.card?.nameZh || e.card?.name || '',
-        x: e.rect.x, y: e.rect.y, w: e.rect.width, h: e.rect.height,
+        x: e.rect.x + e.rect.width / 2 - w / 2,
+        y: e.rect.y + e.rect.height / 2 - h / 2, w, h,
         exhausted: !!e.inst?.exhausted, standby: !!e.inst?.standby,
         cores, soul, shinKaihou: !!e.inst?.shinKaihou,
         lv: Number.isFinite(Number(e.inst?.lv)) ? Number(e.inst.lv) : null,
@@ -66,6 +73,7 @@ export function pixiResolution(devicePixelRatio) {
 let app = null; let appPromise = null; let failed = false;
 let syncToken = 0; const textureCache = new Map(); const texturePending = new Set();
 let latestRedraw = null; // 批次120：紋理晚到時用最新一幀重繪（舊 closure 會 stale）
+let lastAnimatedResyncKey = ''; // 批次121：同一批動畫只重同步一次，防迴圈
 
 // 批次120 P0 根因：wsrv URL 無 .webp 副檔名結尾，Pixi Assets.load 以
 // 副檔名判型失敗；改手動 Image(crossOrigin=anonymous)+Texture.from，
@@ -139,17 +147,22 @@ function drawPlan(PIXI, a, plans, zones, size, onTextureReady) {
     const c = new PIXI.Container();
     c.position.set(plan.x, plan.y);
     const tex = plan.artUrl ? textureCache.get(plan.artUrl) : null;
+    // 批次121：疲勞只旋轉一次（plan 已是直式尺寸），縮放與 DOM
+    // scale(.8) 一致、長寬比不變；fallback 卡面同樣整體旋轉。
+    const exhaustedFx = (obj) => {
+      obj.position.set(plan.w / 2, plan.h / 2);
+      obj.rotation = Math.PI / 2; obj.scale.set(0.8); obj.alpha = 0.88;
+    };
     if (tex) {
       const sp = new PIXI.Sprite(tex);
       sp.width = plan.w; sp.height = plan.h;
-      if (plan.exhausted) {
-        sp.anchor.set(0.5); sp.position.set(plan.w / 2, plan.h / 2);
-        sp.rotation = Math.PI / 2; sp.scale.x *= 0.8; sp.scale.y *= 0.8; sp.alpha = 0.75;
-      }
+      if (plan.exhausted) { sp.anchor.set(0.5); exhaustedFx(sp); sp.tint = 0xc9c9c9; }
       if (plan.standby) sp.alpha = 0.55;
       c.addChild(sp);
     } else {
-      c.addChild(drawFallbackFace(PIXI, plan));
+      const face = drawFallbackFace(PIXI, plan);
+      if (plan.exhausted) { face.pivot.set(plan.w / 2, plan.h / 2); exhaustedFx(face); }
+      c.addChild(face);
       if (plan.artUrl && !texturePending.has(plan.artUrl)) {
         texturePending.add(plan.artUrl);
         loadArtTexture(PIXI, plan.artUrl)
@@ -158,6 +171,7 @@ function drawPlan(PIXI, a, plans, zones, size, onTextureReady) {
           .finally(() => texturePending.delete(plan.artUrl));
       }
     }
+    const marks = new PIXI.Container(); c.addChild(marks);
     // Lv/BP 晶片（引擎值，不自己算）
     if (plan.lv != null || plan.bp != null) {
       const label = `${plan.lv != null ? `Lv${plan.lv}` : ''}${plan.bp != null ? ` BP${plan.bp}` : ''}${plan.shinKaihou ? ' 真界放' : ''}`;
@@ -165,7 +179,7 @@ function drawPlan(PIXI, a, plans, zones, size, onTextureReady) {
         fontSize: Math.max(9, plan.w * 0.11), fill: plan.shinKaihou ? 0xd9a7ff : 0xffe08a,
         fontWeight: 'bold', stroke: { color: 0x000000, width: 3 } } });
       t.position.set(3, plan.h - t.height - 2);
-      c.addChild(t);
+      marks.addChild(t);
     }
     // 核心逐顆（底部一列，魂核紅大顆）
     plan.pips.forEach((kind, i) => {
@@ -174,13 +188,18 @@ function drawPlan(PIXI, a, plans, zones, size, onTextureReady) {
         .fill({ color: kind === 'soul' ? 0xe23b3b : 0x7fd4ff })
         .stroke({ color: 0xffffff, width: 1 });
       g.position.set(10 + i * 15, plan.h - 22);
-      c.addChild(g);
+      marks.addChild(g);
     });
     if (plan.pipOverflow) {
       const t = new PIXI.Text({ text: `+${plan.pipOverflow}`,
         style: { fontSize: 10, fill: 0xffffff, fontWeight: 'bold' } });
       t.position.set(10 + plan.pips.length * 15, plan.h - 28);
-      c.addChild(t);
+      marks.addChild(t);
+    }
+    if (plan.exhausted) { // 標示跟卡一起橫置，不浮在直式框底
+      marks.pivot.set(plan.w / 2, plan.h / 2);
+      marks.position.set(plan.w / 2, plan.h / 2);
+      marks.rotation = Math.PI / 2; marks.scale.set(0.8);
     }
     a.stage.addChild(c);
   }
@@ -218,6 +237,12 @@ export async function syncPixiField(root, state, viewer, cardOf) {
       const inst = instByUid.get(el.dataset.uid) || instByUid.get(Number(el.dataset.uid));
       return { uid: el.dataset.uid, inst,
         card: cardOf ? cardOf(el.dataset.cardId) : null,
+        // 批次121：layout 尺寸不受疲勞旋轉/召喚攻擊動畫 transform 影響
+        layoutW: el.offsetWidth, layoutH: el.offsetHeight,
+        animated: el.classList.contains('field-card--enter')
+          || el.classList.contains('field-card--enter-opp')
+          || el.classList.contains('field-card--attack-up')
+          || el.classList.contains('field-card--attack-down'),
         rect: { x: r.left - bfRect.left, y: r.top - bfRect.top, width: r.width, height: r.height } };
     });
     const plans = planPixiCards(entries);
@@ -237,6 +262,18 @@ export async function syncPixiField(root, state, viewer, cardOf) {
     };
     latestRedraw = redraw;
     redraw();
+    // 批次121：動畫中量到的中心會偏移，動畫結束後自動重同步一次，
+    // 卡圖不留在偏移/壓縮位置（召喚後全黑只剩名字 1–2 秒的主因之一）。
+    const animKey = entries.filter((e) => e.animated).map((e) => e.uid).join(',');
+    if (!animKey) lastAnimatedResyncKey = '';
+    if (animKey && animKey !== lastAnimatedResyncKey) {
+      lastAnimatedResyncKey = animKey;
+      setTimeout(() => {
+        if (token === syncToken && battlefield.isConnected) {
+          syncPixiField(root, state, viewer, cardOf);
+        }
+      }, 680);
+    }
     return { ok: true, cards: plans.length };
   } catch (e) {
     try {

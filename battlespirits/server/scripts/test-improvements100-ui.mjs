@@ -62,8 +62,8 @@ let groups=0; const ok=(n)=>{groups++;console.log('ok',n);};
   assert.match(css,/decision-wait-bar--very-slow/);
   const html=read('../../client/index.html');
   assert.match(html,/settings-decision-wait-bar/); assert.match(html,/settings-decision-cue-sound/);
-  assert.match(read('../../client/js/pwa.js'),/v122-improvements120/);
-  assert.match(read('../../client/sw.js'),/bs-shell-v122/);
+  assert.match(read('../../client/js/pwa.js'),/v123-improvements121/);
+  assert.match(read('../../client/sw.js'),/bs-shell-v123/);
   ok('接線/CSS/版本 v102');
 }
 console.log(`test-improvements100-ui: ${groups} groups passed`);
