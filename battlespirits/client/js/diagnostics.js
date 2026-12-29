@@ -57,6 +57,9 @@ export const POINTER_NONE_DECORATIVE = [
   '.pixi-field-canvas', // PixiJS 唯讀場地 canvas（本身無子元素，點擊穿透回 DOM，批次119）
   '.battlefield .bf-automsg', // 自動步驟訊息膠囊（唯讀文字，批次121）
   '.battlefield .bf-core-feedback', // 核心操作回饋膠囊（唯讀文字，批次121）
+  '.battlefield .bf-prompt', // 提示膠囊（唯讀文字，批次122）
+  '.battlefield .bf-summary', // 回合摘要膠囊（唯讀文字，批次122）
+  '.battlefield .opp-thinking', // 對手思考中膠囊（唯讀文字，批次122）
 ];
 
 // 解析 CSS（去註解、攤平 @media 內容）成 [{selectors:[...], body}]。

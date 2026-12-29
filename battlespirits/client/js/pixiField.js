@@ -32,8 +32,15 @@ export function planPixiCards(entries = []) {
       // rect 是橫向外框；舊版把直式卡圖塞進橫框再轉一次，壓成窄條。
       // 改用未變形的 layout 尺寸（直式）＋rect 中心定位，繪製時只
       // 旋轉一次、保持長寬比。召喚/攻擊動畫中的 rect 同理不採信尺寸。
-      const w = e.layoutW > 8 ? e.layoutW : e.rect.width;
-      const h = e.layoutH > 8 ? e.layoutH : e.rect.height;
+      let w = e.layoutW > 8 ? e.layoutW : e.rect.width;
+      let h = e.layoutH > 8 ? e.layoutH : e.rect.height;
+      // 批次122：實測疲勞/攻擊卡時而巨大重疊、時而壓成細條——
+      // layout 量測在 dense flex/動畫幀可能異常。夾住尺寸並強制
+      // 卡片長寬比（63:88），異常量測不放大不壓扁。
+      w = Math.min(Math.max(w, 36), 190);
+      const ratio = h / w;
+      if (!(ratio > 1.15 && ratio < 1.75)) h = w * (88 / 63);
+      h = Math.min(Math.max(h, 50), 266);
       return {
         uid: e.inst?.uid ?? e.uid ?? null,
         cardId: e.card?.id || e.inst?.cardId || null,
@@ -151,7 +158,7 @@ function drawPlan(PIXI, a, plans, zones, size, onTextureReady) {
     // scale(.8) 一致、長寬比不變；fallback 卡面同樣整體旋轉。
     const exhaustedFx = (obj) => {
       obj.position.set(plan.w / 2, plan.h / 2);
-      obj.rotation = Math.PI / 2; obj.scale.set(0.8); obj.alpha = 0.88;
+      obj.rotation = Math.PI / 2; obj.scale.set(0.72); obj.alpha = 0.88; // 批次122 縮小不壓鄰卡
     };
     if (tex) {
       const sp = new PIXI.Sprite(tex);
@@ -199,7 +206,7 @@ function drawPlan(PIXI, a, plans, zones, size, onTextureReady) {
     if (plan.exhausted) { // 標示跟卡一起橫置，不浮在直式框底
       marks.pivot.set(plan.w / 2, plan.h / 2);
       marks.position.set(plan.w / 2, plan.h / 2);
-      marks.rotation = Math.PI / 2; marks.scale.set(0.8);
+      marks.rotation = Math.PI / 2; marks.scale.set(0.72);
     }
     a.stage.addChild(c);
   }

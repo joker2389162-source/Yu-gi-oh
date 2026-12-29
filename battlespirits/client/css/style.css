@@ -4883,3 +4883,37 @@ html{scroll-behavior:smooth}
 .battlefield .combat-pairing{white-space:normal;overflow-wrap:anywhere;line-height:1.4}
 .battlefield .flash-box .decision-title,.battlefield .combat-box .decision-title{
   white-space:normal;overflow-wrap:anywhere}
+
+/* 批次122（2026-12-30 06:00 定時實測 v123 摩擦）：
+   121 的 toast 靠邊只改了膠囊本身，容器 bf-topstack 仍置中
+   （left:50%+translateX），且 bf-prompt/bf-summary/opp-thinking
+   不在限量名單，實測仍 3 條疊中央蓋對手精靈。改容器靠左、
+   全部提示同規格、同時最多兩條；決策時藏 effect-log 不蓋
+   Reserve/Life。結算深底深字（121 改深底漏改字色）一併修。 */
+.battlefield .bf-prompt,.battlefield .bf-summary,.battlefield .opp-thinking{
+  align-self:flex-start;margin-left:8px;max-width:min(520px,68vw);
+  padding:3px 10px;font-size:12px;line-height:1.35;border-radius:999px;
+  pointer-events:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.battlefield .bf-topstack:has(.effect-log) .bf-summary,
+.battlefield .bf-topstack:has(.bf-prompt) .bf-automsg,
+.battlefield .bf-topstack:has(.bf-prompt) .bf-core-feedback,
+.battlefield .bf-topstack:has(.flash-box,.combat-box) .effect-log,
+.battlefield .bf-topstack:has(.flash-box,.combat-box) .bf-summary{display:none}
+@media (orientation:landscape){
+  .battlefield:not(.battlefield--portrait) .bf-topstack:not(:has(.flash-box,.combat-box,.effect-choice-box,.burst-box,.selection-box,.game-over,.mulligan-box)){
+    left:calc(104px + env(safe-area-inset-left));right:auto;transform:none;
+    width:min(380px,38vw);align-items:flex-start}
+  .battlefield:not(.battlefield--portrait) .bf-flash-toggle{
+    right:calc(104px + env(safe-area-inset-right))}
+}
+.battlefield .game-over{color:#f5f7fa}
+.battlefield .game-over-title{color:#ffd76a}
+.battlefield .game-over-reason,.battlefield .game-over-extra{color:#e8edf5}
+/* 攔截面板：內容捲動時決策鈕常駐底部不被下緣蓋住點不到 */
+.battlefield .combat-box{max-height:62dvh;overflow-y:auto;scroll-padding-bottom:72px}
+.battlefield .combat-box .block-choices{bottom:0;margin-bottom:0}
+.battlefield .flash-box .decision-title,.battlefield .combat-box .decision-title{
+  display:block;padding-top:2px}
+/* 手牌下緣不切、離開主要步驟鈕文字不切 */
+.battlefield .bf-fan{padding-bottom:20px}
+.battlefield>.bf-next{line-height:1.5;padding-bottom:10px}

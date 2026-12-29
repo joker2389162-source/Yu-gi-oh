@@ -8,10 +8,10 @@ import { homeFoldAudit, cardDetailSheetAudit, blockClickAction, FLASH_FIRST_BLOC
 const root = join(dirname(fileURLToPath(import.meta.url)), '../..');
 const read = (f) => readFileSync(join(root, f), 'utf-8');
 let n=0; const ok=(name)=>{n++;console.log('ok -',name);};
-assert.equal(APP_VERSION,'v123-improvements121');
-assert.match(read('client/sw.js'),/bs-shell-v123/);
+assert.equal(APP_VERSION,'v124-improvements122');
+assert.match(read('client/sw.js'),/bs-shell-v124/);
 assert.ok(read('client/sw.js').includes("'./js/batch72Ux.js'"));
-ok('版本號 v123-improvements121＋SW v74 預快取 batch72Ux');
+ok('版本號 v124-improvements122＋SW v74 預快取 batch72Ux');
 {
   for (const h of [640,740,844,932]) {
     const a=homeFoldAudit({height:h});

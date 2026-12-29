@@ -18,9 +18,9 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 const read = (f) => readFileSync(join(__dirname, '../..', f), 'utf-8');
 const load = (f) => JSON.parse(read(`shared/data/${f}`));
 let n = 0; const ok = (name) => { n++; console.log('ok -', name); };
-assert.equal(APP_VERSION, 'v123-improvements121');
-assert.match(read('client/sw.js'), /bs-shell-v123/);
-ok('版本號 v123-improvements121＋SW v52');
+assert.equal(APP_VERSION, 'v124-improvements122');
+assert.match(read('client/sw.js'), /bs-shell-v124/);
+ok('版本號 v124-improvements122＋SW v52');
 
 // 1 音量鏡像純邏輯＋接線
 {

@@ -36,8 +36,8 @@ let groups=0; const ok=(n)=>{groups++;console.log('ok',n);};
   assert.match(css,/max-width:42vw/,'手牌寬上限');
   const play=read('../../client/js/playUI.js');
   assert.match(play,/bf-next--gameover/,'結算接線');
-  assert.match(read('../../client/js/pwa.js'),/v123-improvements121/);
-  assert.match(read('../../client/sw.js'),/bs-shell-v123/);
+  assert.match(read('../../client/js/pwa.js'),/v124-improvements122/);
+  assert.match(read('../../client/sw.js'),/bs-shell-v124/);
   ok('CSS 與版號');
 }
 console.log(`test-improvements114-ui ${groups} groups passed`);
