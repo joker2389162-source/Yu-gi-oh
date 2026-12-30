@@ -73,9 +73,9 @@ let groups = 0; const ok = (n) => { groups++; console.log('ok', n); };
   assert.match(css, /\.pixi-field-canvas \{[^}]*pointer-events: none/);
   assert.match(css, /\.battlefield\.pixi-on \.field-card \.bs-card-art/);
   const sw = read('../../client/sw.js');
-  assert.match(sw, /bs-shell-v124/); // pixiField 不進 precache（殼層預算80滿），runtime cache
+  assert.match(sw, /bs-shell-v125/); // pixiField 不進 precache（殼層預算80滿），runtime cache
   assert.match(sw, /wsrv\.nl/);
-  assert.match(read('../../client/js/pwa.js'), /v124-improvements122/);
+  assert.match(read('../../client/js/pwa.js'), /v125-improvements123/);
   ok('接線/CSS/SW/版本');
 }
 console.log(`test-improvements119-ui: ${groups} groups passed`);

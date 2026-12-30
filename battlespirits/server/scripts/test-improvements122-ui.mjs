@@ -26,9 +26,9 @@ let groups = 0; const ok = (n) => { groups++; console.log('ok', n); };
   assert.match(css, /\.combat-box \.block-choices\{bottom:0/);
   assert.match(css, /\.bf-flash-toggle\{\s*\n?\s*right:calc\(104px/);
   const pixi = read('../../client/js/pixiField.js');
-  assert.match(pixi, /批次122/); assert.match(pixi, /scale\.set\(0\.72\)/);
-  assert.match(read('../../client/js/pwa.js'), /v124-improvements122/);
-  assert.match(read('../../client/sw.js'), /bs-shell-v124/);
+  assert.match(pixi, /批次122/); assert.match(pixi, /exhaustedScale/);
+  assert.match(read('../../client/js/pwa.js'), /v125-improvements123/);
+  assert.match(read('../../client/sw.js'), /bs-shell-v125/);
   ok('接線/CSS/版號');
 }
 console.log(`test-improvements122-ui: ${groups} groups passed`);

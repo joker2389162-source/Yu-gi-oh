@@ -4917,3 +4917,20 @@ html{scroll-behavior:smooth}
 /* 手牌下緣不切、離開主要步驟鈕文字不切 */
 .battlefield .bf-fan{padding-bottom:20px}
 .battlefield>.bf-next{line-height:1.5;padding-bottom:10px}
+
+/* 批次123（2026-12-30 22:00 定時實測 v124 摩擦）：
+   疲勞卡巨大化根因在 pixiField.js scale 覆寫（見該檔）；
+   CSS 側：決策面板再收窄少蓋右側對手精靈、Flash 面板內容
+   可捲且決策鈕常駐底部（說明文字不再被裁半行）、toast 同時
+   最多兩條嚴格化、Flash 切換鈕上移避開主行動鈕。 */
+.battlefield .flash-box{max-height:62dvh;overflow-y:auto;scroll-padding-bottom:72px}
+.battlefield .flash-box .block-choices{position:sticky;bottom:0;margin-bottom:0;
+  background:rgba(12,16,24,.92);padding:6px 0}
+.battlefield .bf-topstack:has(.bf-automsg) .bf-summary,
+.battlefield .bf-topstack:has(.effect-log) .bf-core-feedback{display:none}
+@media (orientation:landscape){
+  .battlefield:not(.battlefield--portrait) .bf-topstack:has(.flash-box,.combat-box,.effect-choice-box,.burst-box,.selection-box){
+    width:min(320px,32vw)}
+  .battlefield:not(.battlefield--portrait) .bf-flash-toggle{
+    bottom:calc(198px + env(safe-area-inset-bottom))}
+}

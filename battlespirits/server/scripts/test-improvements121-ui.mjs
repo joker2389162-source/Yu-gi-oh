@@ -55,8 +55,8 @@ let groups = 0; const ok = (n) => { groups++; console.log('ok', n); };
   assert.match(play, /ttlMs: 3500/);
   assert.match(play, /showMs: 1200/);
   assert.match(play, /點手牌一律選取＋開操作面板/);
-  assert.match(read('../../client/js/pwa.js'), /v124-improvements122/);
-  assert.match(read('../../client/sw.js'), /bs-shell-v124/);
+  assert.match(read('../../client/js/pwa.js'), /v125-improvements123/);
+  assert.match(read('../../client/sw.js'), /bs-shell-v125/);
   ok('接線/CSS/版號');
 }
 console.log(`test-improvements121-ui: ${groups} groups passed`);

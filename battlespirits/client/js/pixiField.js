@@ -22,9 +22,26 @@ export function setPixiEnabled(storage, on) {
   try { storage?.setItem(PIXI_TOGGLE_KEY, on ? '1' : '0'); } catch { /* 隱私模式忽略 */ }
   return !!on;
 }
+// 批次123 P0 根因（2026-12-30 22:00 實測 v124 疲勞卡巨大化）：
+// Sprite.width/height setter 是把 scale 設成 plan/紋理原尺寸
+// （紋理 w=384），舊版 exhaustedFx 再 scale.set(0.72) 直接覆寫，
+// 疲勞卡變成紋理原尺寸×0.72（約 276×387），比正常卡大 2–3 倍
+// 重疊蓋鄰卡。疲勞縮放必須乘上既有 base scale，不能覆寫。
+export const EXHAUSTED_SCALE = 0.72;
+export function exhaustedScale(baseX, baseY, factor = EXHAUSTED_SCALE) {
+  return { x: baseX * factor, y: baseY * factor };
+}
 // 純函式：由量測 rect＋引擎實例產出繪製計畫（測試守門）。
 export function planPixiCards(entries = []) {
+  // 批次123：同一 uid 只畫一次（DOM 重複節點/殘影會畫出雙影像）
+  const seenUid = new Set();
   return entries.filter((e) => e && e.rect && e.rect.width > 8 && e.rect.height > 8)
+    .filter((e) => {
+      const uid = e.inst?.uid ?? e.uid ?? null;
+      if (uid == null) return true;
+      if (seenUid.has(String(uid))) return false;
+      seenUid.add(String(uid)); return true;
+    })
     .map((e) => {
       const cores = Array.isArray(e.inst?.cores) ? e.inst.cores.length : 0;
       const soul = !!e.inst?.soulCore;
@@ -156,9 +173,13 @@ function drawPlan(PIXI, a, plans, zones, size, onTextureReady) {
     const tex = plan.artUrl ? textureCache.get(plan.artUrl) : null;
     // 批次121：疲勞只旋轉一次（plan 已是直式尺寸），縮放與 DOM
     // scale(.8) 一致、長寬比不變；fallback 卡面同樣整體旋轉。
+    // 批次123：縮放乘上物件既有 base scale（Sprite 的 base 是
+    // width/紋理尺寸，覆寫成 0.72 會巨大化；Container base=1 不受影響）
     const exhaustedFx = (obj) => {
       obj.position.set(plan.w / 2, plan.h / 2);
-      obj.rotation = Math.PI / 2; obj.scale.set(0.72); obj.alpha = 0.88; // 批次122 縮小不壓鄰卡
+      obj.rotation = Math.PI / 2;
+      const s = exhaustedScale(obj.scale.x, obj.scale.y);
+      obj.scale.set(s.x, s.y); obj.alpha = 0.88;
     };
     if (tex) {
       const sp = new PIXI.Sprite(tex);

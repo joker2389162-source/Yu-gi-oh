@@ -143,9 +143,9 @@ const toMain = (g) => { while (g.currentStep !== 'main') g.nextStep(); };
   }
   const server = readFileSync(join(__dirname, '../src/index.js'), 'utf-8');
   assert.ok(server.includes("'swap-soul-core'"), '伺服器 swap-soul-core 動作');
-  assert.equal(APP_VERSION, 'v124-improvements122');
+  assert.equal(APP_VERSION, 'v125-improvements123');
   const sw = readFileSync(join(__dirname, '../../client/sw.js'), 'utf-8');
-  assert.ok(/bs-shell-v124/.test(sw), 'SW v29');
+  assert.ok(/bs-shell-v125/.test(sw), 'SW v29');
   ok('UI/伺服器接線＋版本 v29');
 }
 
