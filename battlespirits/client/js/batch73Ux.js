@@ -1629,9 +1629,9 @@ export function stepRailPortraitAudit(opts={}){
  * 最少停留、結算摘要停留可點繼續、AI 行動間隔。off 不停留。 */
 export function flashPacePlan(speed='normal'){
   const table={
-    slow:{decisionMinMs:2200,resultHoldMs:3800,aiBeatMs:1200,label:'慢速'},
-    normal:{decisionMinMs:1500,resultHoldMs:2800,aiBeatMs:900,label:'標準'},
-    fast:{decisionMinMs:700,resultHoldMs:1400,aiBeatMs:350,label:'快速'},
+    slow:{decisionMinMs:2200,resultHoldMs:5200,aiBeatMs:1200,label:'慢速'},
+    normal:{decisionMinMs:1500,resultHoldMs:4200,aiBeatMs:900,label:'標準'},
+    fast:{decisionMinMs:700,resultHoldMs:2200,aiBeatMs:350,label:'快速'},
     off:{decisionMinMs:0,resultHoldMs:0,aiBeatMs:0,label:'關閉'},
   };
   return {speed:table[speed]?speed:'normal',...(table[speed]||table.normal)};
@@ -2854,4 +2854,18 @@ export function layoutAudit118(){
       zoomOk:zoom.closeFullyVisible&&zoom.costFullyVisible,
       auditOnly:true};
   });
+}
+
+/** 批次124：手牌操作面板有效性。舊版只比 hand[index]===cardId，
+ * 召喚後同名卡滑入原 index，面板殘留顯示同卡「核心不足」誤以為
+ * 沒召喚成功。選取時記手牌簽名（整手 id 串），手牌有任何變化
+ * （打出/抽牌/棄牌）面板自動關閉；付費取消手牌未變，面板保留。 */
+export function handSheetStillValid124(selected, hand){
+  if(!selected||!Array.isArray(hand))return false;
+  if(hand[selected.index]!==selected.cardId)return false;
+  if(selected.handSig==null)return true; // 舊狀態相容
+  return hand.map((id)=>id??'').join('|')===selected.handSig;
+}
+export function handSignature124(hand){
+  return (Array.isArray(hand)?hand:[]).map((id)=>id??'').join('|');
 }

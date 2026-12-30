@@ -4934,3 +4934,74 @@ html{scroll-behavior:smooth}
   .battlefield:not(.battlefield--portrait) .bf-flash-toggle{
     bottom:calc(198px + env(safe-area-inset-bottom))}
 }
+
+/* 批次124（2026-12-31 06:00 定時實測 v125 摩擦）：
+   1) 疲勞卡黑底/重疊根因：pixi-on 只藏 DOM 卡圖子元素，DOM 容器
+      本身深色底＋邊框仍在且 z5 在 canvas 之上，橫置足跡（h×.8）
+      比 Pixi 卡（h×.72）大又寬於 slot pitch，黑框壓鄰卡左緣。
+      改：pixi-on 容器全透明（選取/可攻擊光框保留）、DOM 與 Pixi
+      同步 scale(.74) 足跡小於 pitch、標示改直立（pixiField.js）。
+   2) Flash 切換鈕移到右上選單鈕左側，橫式與主按鈕（右下）及
+      決策面板（top52 起）幾何不重疊（版面稽核非實測）。
+   3) 攻擊/目標箭頭層 z30/31→9，低於決策面板 topstack z10，
+      紅箭頭不再蓋攻擊者名稱行；效果選目標面板加高、選項一列
+      一個，至少 4–5 個完整可見；決策面板收窄 320→300。
+   4) toast 嚴格上限兩條：補漏網的提示晶片（attack-lethal/
+      opp-blockers109/end-defense109/cheapest-hand109/
+      main-playable108）、opp-thinking、tutorial-hint-bar 組合；
+      橫式 toast 欄右移避開左側步驟列、加寬減少怪異斷行。
+   6) DOM 核心點放大（16/21px）。 */
+.battlefield.pixi-on .field-card{background:transparent}
+.battlefield.pixi-on .field-card:not(.field-card--selectable):not(.field-card--chosen):not(.field-card--can-attack):not(.field-card--can-block){border-color:transparent}
+.battlefield .field-card--exhausted{transform:rotate(90deg) scale(.74)}
+html[data-exhaust-style="card"] .battlefield .field-card--exhausted{transform:rotate(90deg) scale(.74)}
+.combat-link-overlay{z-index:9}
+.target-link-overlay{z-index:9}
+.battlefield .effect-choice-box .effect-choice-btn:not(.effect-search-card){display:block;width:100%;margin-top:6px}
+.battlefield .effect-choice-box{scrollbar-gutter:stable;
+  background-image:linear-gradient(to bottom,transparent 92%,rgba(255,215,106,.18))}
+.battlefield .attack-lethal,.battlefield .opp-blockers109,
+.battlefield .end-defense109,.battlefield .cheapest-hand109,
+.battlefield .main-playable108{
+  align-self:flex-start;text-align:left;width:fit-content;
+  max-width:min(520px,68vw);padding:4px 12px;border-radius:999px;
+  background:rgba(10,14,24,.72);word-break:normal;overflow-wrap:anywhere}
+.battlefield .bf-topstack:has(.flash-box,.combat-box,.effect-choice-box,.burst-box,.selection-box)
+  :is(.attack-lethal,.opp-blockers109,.end-defense109,.cheapest-hand109,.main-playable108,.opp-thinking,.tutorial-hint-bar),
+.battlefield .bf-topstack:has(.effect-log)
+  :is(.attack-lethal,.opp-blockers109,.end-defense109,.cheapest-hand109,.main-playable108,.opp-thinking),
+.battlefield .bf-topstack:has(.bf-prompt):has(.bf-summary)
+  :is(.attack-lethal,.opp-blockers109,.end-defense109,.cheapest-hand109,.main-playable108),
+.battlefield .bf-topstack:has(.bf-automsg):has(.bf-core-feedback)
+  :is(.attack-lethal,.opp-blockers109,.end-defense109,.cheapest-hand109,.main-playable108),
+.battlefield .bf-topstack:has(.opp-thinking):has(.bf-prompt)
+  :is(.bf-summary,.attack-lethal,.opp-blockers109,.end-defense109,.cheapest-hand109,.main-playable108),
+.battlefield .bf-topstack:has(.opp-thinking):has(.bf-summary)
+  :is(.attack-lethal,.opp-blockers109,.end-defense109,.cheapest-hand109,.main-playable108),
+.battlefield .bf-topstack:has(.tutorial-hint-bar):has(.bf-prompt)
+  :is(.bf-summary,.attack-lethal,.opp-blockers109,.end-defense109,.cheapest-hand109,.main-playable108),
+.battlefield .bf-topstack:has(.tutorial-hint-bar):has(.bf-summary)
+  :is(.attack-lethal,.opp-blockers109,.end-defense109,.cheapest-hand109,.main-playable108),
+.battlefield .bf-topstack:has(.opp-thinking) :is(.bf-automsg,.bf-core-feedback),
+.battlefield .bf-topstack:has(.tutorial-hint-bar) :is(.bf-automsg,.bf-core-feedback){display:none}
+.battlefield .fc-core-pips .core-pip{width:16px;height:16px}
+.battlefield .fc-core-pips .core-pip--soul{width:21px;height:21px}
+@media (orientation:landscape){
+  .battlefield:not(.battlefield--portrait) .bf-flash-toggle{
+    top:calc(8px + env(safe-area-inset-top));bottom:auto;
+    right:calc(192px + env(safe-area-inset-right))}
+  .battlefield:not(.battlefield--portrait) .bf-topstack:has(.flash-box,.combat-box,.effect-choice-box,.burst-box,.selection-box){
+    width:min(300px,32vw)}
+  .battlefield:not(.battlefield--portrait) .bf-topstack .effect-choice-box{
+    max-height:calc(100dvh - 76px)}
+  .battlefield:not(.battlefield--portrait) .bf-topstack:not(:has(.flash-box,.combat-box,.effect-choice-box,.burst-box,.selection-box,.game-over,.mulligan-box)){
+    left:calc(176px + env(safe-area-inset-left));top:calc(78px + env(safe-area-inset-top));
+    width:min(460px,44vw)}
+}
+@media (orientation:landscape) and (max-height:500px){
+  .battlefield:not(.battlefield--portrait) .effect-choice-box .effect-choice-btn:not(.effect-search-card){
+    min-height:44px;padding:6px 10px;font-size:14px}
+}
+@media (orientation:portrait){
+  .battlefield--portrait .bf-dialogs:has(.effect-choice-box){max-height:46dvh}
+}

@@ -27,9 +27,30 @@ export function setPixiEnabled(storage, on) {
 // （紋理 w=384），舊版 exhaustedFx 再 scale.set(0.72) 直接覆寫，
 // 疲勞卡變成紋理原尺寸×0.72（約 276×387），比正常卡大 2–3 倍
 // 重疊蓋鄰卡。疲勞縮放必須乘上既有 base scale，不能覆寫。
-export const EXHAUSTED_SCALE = 0.72;
+// 批次124：0.72→0.74 仍讓橫置寬（h×0.74≈1.03w）小於 slot pitch
+// （w＋gap8），多隻疲勞並排不互相遮擋；DOM 側同步 scale(.74)。
+export const EXHAUSTED_SCALE = 0.74;
 export function exhaustedScale(baseX, baseY, factor = EXHAUSTED_SCALE) {
   return { x: baseX * factor, y: baseY * factor };
+}
+// 批次124：Lv/BP 晶片與核心點一律直立排在卡面「視覺足跡」底部
+// （舊版 marks 跟卡旋轉 90°，晶片變直式貼左緣難讀、核心點壓 Lv 字）。
+// 疲勞足跡＝以卡中心為中心、寬 h×0.74、高 w×0.74 的橫框；直立足跡
+// ＝卡本身。核心點放大（一般 r6.5、魂 r8.5）排在 Lv 行上方一列，
+// 兩列不重疊；顆數多時間距自動收窄不溢出足跡。
+export function pixiMarkLayout(plan) {
+  const w = plan.w, h = plan.h;
+  const fw = plan.exhausted ? h * EXHAUSTED_SCALE : w;
+  const fh = plan.exhausted ? w * EXHAUSTED_SCALE : h;
+  const left = w / 2 - fw / 2, top = h / 2 - fh / 2, bottom = top + fh;
+  const pipCount = Math.max(1, plan.pips?.length || 0);
+  const pipStep = Math.min(17, Math.max(11, (fw - 20) / pipCount));
+  return {
+    footprint: { left, top, width: fw, height: fh, bottom },
+    lvX: left + 4, lvBottom: bottom - 2,
+    pipX: left + 11, pipY: bottom - 34, pipStep,
+    coreR: 6.5, soulR: 8.5,
+  };
 }
 // 純函式：由量測 rect＋引擎實例產出繪製計畫（測試守門）。
 export function planPixiCards(entries = []) {
@@ -200,34 +221,35 @@ function drawPlan(PIXI, a, plans, zones, size, onTextureReady) {
       }
     }
     const marks = new PIXI.Container(); c.addChild(marks);
-    // Lv/BP 晶片（引擎值，不自己算）
+    // 批次124：標示直立排在視覺足跡底部（不跟卡旋轉），核心點
+    // 放大排 Lv 行上方，兩列不重疊（見 pixiMarkLayout）。
+    const ml = pixiMarkLayout(plan);
     if (plan.lv != null || plan.bp != null) {
       const label = `${plan.lv != null ? `Lv${plan.lv}` : ''}${plan.bp != null ? ` BP${plan.bp}` : ''}${plan.shinKaihou ? ' 真界放' : ''}`;
       const t = new PIXI.Text({ text: label, style: {
-        fontSize: Math.max(9, plan.w * 0.11), fill: plan.shinKaihou ? 0xd9a7ff : 0xffe08a,
+        fontSize: Math.max(10, plan.w * 0.11), fill: plan.shinKaihou ? 0xd9a7ff : 0xffe08a,
         fontWeight: 'bold', stroke: { color: 0x000000, width: 3 } } });
-      t.position.set(3, plan.h - t.height - 2);
+      const bg = new PIXI.Graphics()
+        .roundRect(ml.lvX - 3, ml.lvBottom - t.height - 1, t.width + 6, t.height + 2, 4)
+        .fill({ color: 0x000000, alpha: 0.55 });
+      marks.addChild(bg);
+      t.position.set(ml.lvX, ml.lvBottom - t.height);
       marks.addChild(t);
     }
-    // 核心逐顆（底部一列，魂核紅大顆）
     plan.pips.forEach((kind, i) => {
-      const r = kind === 'soul' ? 7 : 5;
+      const r = kind === 'soul' ? ml.soulR : ml.coreR;
       const g = new PIXI.Graphics().circle(0, 0, r)
         .fill({ color: kind === 'soul' ? 0xe23b3b : 0x7fd4ff })
-        .stroke({ color: 0xffffff, width: 1 });
-      g.position.set(10 + i * 15, plan.h - 22);
+        .stroke({ color: 0xffffff, width: 1.5 });
+      g.position.set(ml.pipX + i * ml.pipStep, ml.pipY);
       marks.addChild(g);
     });
     if (plan.pipOverflow) {
       const t = new PIXI.Text({ text: `+${plan.pipOverflow}`,
-        style: { fontSize: 10, fill: 0xffffff, fontWeight: 'bold' } });
-      t.position.set(10 + plan.pips.length * 15, plan.h - 28);
+        style: { fontSize: 11, fill: 0xffffff, fontWeight: 'bold',
+          stroke: { color: 0x000000, width: 3 } } });
+      t.position.set(ml.pipX + plan.pips.length * ml.pipStep - 4, ml.pipY - 7);
       marks.addChild(t);
-    }
-    if (plan.exhausted) { // 標示跟卡一起橫置，不浮在直式框底
-      marks.pivot.set(plan.w / 2, plan.h / 2);
-      marks.position.set(plan.w / 2, plan.h / 2);
-      marks.rotation = Math.PI / 2; marks.scale.set(0.72);
     }
     a.stage.addChild(c);
   }
