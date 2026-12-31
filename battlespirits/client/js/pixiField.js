@@ -27,9 +27,10 @@ export function setPixiEnabled(storage, on) {
 // （紋理 w=384），舊版 exhaustedFx 再 scale.set(0.72) 直接覆寫，
 // 疲勞卡變成紋理原尺寸×0.72（約 276×387），比正常卡大 2–3 倍
 // 重疊蓋鄰卡。疲勞縮放必須乘上既有 base scale，不能覆寫。
-// 批次124：0.72→0.74 仍讓橫置寬（h×0.74≈1.03w）小於 slot pitch
-// （w＋gap8），多隻疲勞並排不互相遮擋；DOM 側同步 scale(.74)。
-export const EXHAUSTED_SCALE = 0.74;
+// 批次125：0.74 時橫置寬 h×0.74≈1.03w，擁擠時 slot pitch 被 flex
+// 壓縮後仍重疊遮鄰卡（12-31 22:00 v126 實測）；降到 0.68
+// （寬≈0.95w）留間隙，DOM 側同步 scale(.68)。
+export const EXHAUSTED_SCALE = 0.68;
 export function exhaustedScale(baseX, baseY, factor = EXHAUSTED_SCALE) {
   return { x: baseX * factor, y: baseY * factor };
 }

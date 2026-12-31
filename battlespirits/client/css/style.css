@@ -5005,3 +5005,33 @@ html[data-exhaust-style="card"] .battlefield .field-card--exhausted{transform:ro
 @media (orientation:portrait){
   .battlefield--portrait .bf-dialogs:has(.effect-choice-box){max-height:46dvh}
 }
+
+/* 批次125（2026-12-31 22:00 定時實測 v126 摩擦）：
+   1) 疲勞卡左半黑底仍在、相鄰重疊：pixi-on 時 DOM 整卡又被
+      rotate(90deg)（批次124），未藏的子元素（名牌/徽章外的
+      晶片、陰影、邊框）跟著旋轉壓在 Pixi 卡左半。改：pixi-on
+      時 DOM 疲勞卡不旋轉（Pixi 已旋轉一次）、非互動子元素全藏、
+      去陰影；DOM 非 Pixi 路徑 scale 同步 .68（見 pixiField.js）。
+   2) Flash 切換鈕疊在決策面板文字上（「Fla…」被藥丸蓋住）：
+      決策面板出現時切換鈕移到面板左側，不壓面板行首。
+   3) 長 toast 向右延伸到中央蓋對手卡頂：toast 欄寬收窄、
+      長句換行兩行內，不再單行拉長。
+   4) 回合橫幅蓋中央對手精靈：橫幅上移縮小、半透明。
+   5) 側欄英文標籤幾乎看不到：標籤字級/對比提高。 */
+.battlefield.pixi-on .field-card--exhausted{transform:none}
+.battlefield .field-card--exhausted{transform:rotate(90deg) scale(.68)}
+html[data-exhaust-style="card"] .battlefield .field-card--exhausted{transform:rotate(90deg) scale(.68)}
+.battlefield.pixi-on .field-card>*:not(button):not(.fc-core-controls):not(.fc-action):not(.combine-btn):not(.separate-btn):not(.fc-rest108){visibility:hidden}
+.battlefield.pixi-on .field-card .fc-rest108{visibility:visible}
+@media (orientation:landscape){
+  .battlefield:not(.battlefield--portrait):has(.bf-topstack .flash-box,.bf-topstack .combat-box,.bf-topstack .effect-choice-box,.bf-topstack .burst-box,.bf-topstack .selection-box) .bf-flash-toggle{
+    right:calc(min(300px,32vw) + 24px + env(safe-area-inset-right))}
+  .battlefield:not(.battlefield--portrait) .bf-topstack:not(:has(.flash-box,.combat-box,.effect-choice-box,.burst-box,.selection-box,.game-over,.mulligan-box)){
+    width:min(380px,38vw)}
+}
+.battlefield .bf-automsg,.battlefield .bf-core-feedback,.battlefield .effect-log{
+  white-space:normal;overflow-wrap:anywhere;max-width:min(380px,38vw)}
+.battlefield .effect-log>div{white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere}
+.turn-banner-fx{top:calc(6% + env(safe-area-inset-top));opacity:.92}
+.turn-banner-fx strong{font-size:20px}
+.battlefield .bf-label-en{font-size:11px;font-weight:800;color:rgba(255,255,255,.92);letter-spacing:.04em}

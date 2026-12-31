@@ -1516,3 +1516,5 @@ v100 里程碑品質複查：核心流程全走查清單（開局/召喚/核心/
 - 批次123（v125-improvements123）：疲勞卡巨大化根因修復（Sprite scale 覆寫改乘 base scale）、同 uid 去重防雙影像、決策面板收窄/Flash 面板可捲決策鈕常駐、toast 最多兩條嚴格化、Flash 切換鈕上移。
 
 - 改進批次 124（v126-improvements124，2026-12-31 06:00 定時實測 v125 摩擦）：疲勞卡黑底/重疊修復（pixi-on DOM 容器透明、DOM/Pixi 同步 scale .74、Lv/BP 與核心點改直立排足跡底部、核心點放大避 Lv）、Flash 切換鈕移右上不再蓋主按鈕、攻擊箭頭層降至決策面板之下、效果選目標面板加高一列一選項、決策面板收窄 300px、toast 嚴格上限兩條（含提示晶片/opp-thinking/tutorial 組合）並右移避步驟列、召喚後手牌操作面板以手牌簽名守門自動關閉、攻擊結算橫幅停留延長。新增 test-improvements124-ui。
+
+- 改進批次 125（v127-improvements125，2026-12-31 22:00 定時實測 v126 摩擦）：疲勞卡黑底/重疊修復（pixi-on 時 DOM 不再二次旋轉、非互動子元素全藏、疲勞 scale .74→.68）、Flash 切換鈕避開決策面板、長 toast 收窄換行、回合橫幅上移、側欄英文標籤字級/對比提高、combatSummary 去重。新增 test-improvements125-ui。

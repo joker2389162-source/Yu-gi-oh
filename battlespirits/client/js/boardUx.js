@@ -222,7 +222,10 @@ export function combatSummary(entries, nameOf, viewer) {
       parts.push('🛡️ 攔截成功，雙方都活著');
     }
   }
-  return parts.length ? parts.join('　') : null;
+  // 批次125：同一事件在 log 重複出現時摘要不要同一句講兩次
+  // （12-31 22:00 v126 實測 toast 內重複「攻擊命中」句）。
+  const uniq = [...new Set(parts)];
+  return uniq.length ? uniq.join('　') : null;
 }
 
 export function lifeDots(life, max = 5) {

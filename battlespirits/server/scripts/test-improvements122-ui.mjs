@@ -27,8 +27,8 @@ let groups = 0; const ok = (n) => { groups++; console.log('ok', n); };
   assert.match(css, /\.bf-flash-toggle\{\s*\n?\s*top:calc\(8px/); // 批次124 移右上
   const pixi = read('../../client/js/pixiField.js');
   assert.match(pixi, /批次122/); assert.match(pixi, /exhaustedScale/);
-  assert.match(read('../../client/js/pwa.js'), /v126-improvements124/);
-  assert.match(read('../../client/sw.js'), /bs-shell-v126/);
+  assert.match(read('../../client/js/pwa.js'), /v127-improvements125/);
+  assert.match(read('../../client/sw.js'), /bs-shell-v127/);
   ok('接線/CSS/版號');
 }
 console.log(`test-improvements122-ui: ${groups} groups passed`);
