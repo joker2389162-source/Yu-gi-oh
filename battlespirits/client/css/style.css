@@ -4496,7 +4496,7 @@ body.in-battle .pwa-banner-btn { display: none; }
 .battlefield .bf-fan{justify-content:flex-end}
 /* 兩側區域：極簡灰條、大數字、小藍點列、標籤視覺隱藏（DOM/aria 保留） */
 .battlefield .bf-zone{background:rgba(125,133,145,.26);border:none;border-radius:3px;padding:3px 8px}
-.battlefield .bf-zone .bf-label-en{font-size:0;line-height:0}
+.battlefield .bf-zone .bf-label-en{font-size:10px;line-height:1.15} /* 批次126：恢復小字標籤 */
 .battlefield .bf-zone .bf-label-en strong{font-size:24px;line-height:1.1;color:#fff}
 .battlefield .bf-zone strong{font-size:24px;line-height:1.1;color:#fff;text-shadow:0 1px 3px rgba(0,0,0,.8)}
 .battlefield .bf-crystals{display:flex;gap:3px;margin-top:1px}
@@ -5035,3 +5035,87 @@ html[data-exhaust-style="card"] .battlefield .field-card--exhausted{transform:ro
 .turn-banner-fx{top:calc(6% + env(safe-area-inset-top));opacity:.92}
 .turn-banner-fx strong{font-size:20px}
 .battlefield .bf-label-en{font-size:11px;font-weight:800;color:rgba(255,255,255,.92);letter-spacing:.04em}
+
+/* 批次126（2027-01-01 06:00 定時實測 v127 摩擦）：
+   1) 疲勞卡左半黑底：Pixi 側去 tint/alpha 暗化＋足跡亮框
+      （pixiField.js）；DOM 側 pixi-on 容器/子孫全透明無陰影，
+      非 Pixi 路徑名牌/Lv 條改透明底＋文字陰影（整卡旋轉後
+      黑條不再壓在轉到左側的卡面文字區）、卡圖 letterbox
+      黑底移除。復甦晶片貼齊橫置足跡右上緣。
+   2) Flash 自動略過藥丸（.flash-auto-chip115）絕對定位的
+      定位祖先是 bf-topstack，決策時 topstack 停靠右側，
+      藥丸 right:12 直接疊在面板上。改停到面板左側外；
+      決策面板在時所有 toast/提示藥丸一律隱藏，決策按鈕
+      永遠不被蓋；Flash 切換鈕降層到面板之下。
+   3) 回合橫幅壓成頂部單行小條，不再壓中央精靈卡頂。
+   4) 決策面板內文被切：topstack/dialogs 的 max-height＋
+      overflow:hidden 在面板外先裁一刀。橫式決策時外層
+      不裁、面板加寬、內距含捲軸槽、攻擊者/目標行換行
+      完整顯示，捲動只發生在面板內且決策鈕 sticky 常駐。
+   5) 側欄英文標籤：批次109 的 font-size:0 鎖字規則被
+      125 的 .bf-label-en{font-size:11px} 蓋不過（specificity
+      較低：.bf-zone .bf-label-en）。用同級 selector 恢復
+      10px 小字，數字同步縮小不擠壓側欄。
+   6) 小摩擦：bf-next 警告文字溢出/底行被切、決策燈藥丸
+      右緣被切、召喚 hand-sheet 蓋左側步驟列與紀錄鈕。 */
+.battlefield.pixi-on .field-card--exhausted{background:transparent;border-color:transparent}
+.battlefield.pixi-on .field-card--exhausted *:not(button):not(.fc-core-controls):not(.fc-rest108):not(.fc-action){visibility:hidden}
+.battlefield.pixi-on .field-card--exhausted .bs-card-art{background:transparent}
+.battlefield .field-card--exhausted .bs-card-art{background:transparent}
+.battlefield .field-card--exhausted .fc-name,
+.battlefield .field-card--exhausted .fc-badges{background:transparent;text-shadow:0 1px 3px #000,0 0 6px rgba(0,0,0,.85)}
+.battlefield .field-card--exhausted .fc-rest108{top:calc(24% - 9px);right:0;font-size:9px;padding:0 5px;border-left:3px solid #93c5fd}
+.battlefield .bf-topstack:has(.flash-box,.combat-box,.effect-choice-box,.burst-box,.selection-box)
+  :is(.bf-automsg,.bf-core-feedback,.bf-prompt,.bf-summary,.opp-thinking,.effect-log,.tutorial-hint-bar){display:none}
+.battlefield .effect-log{align-self:flex-start;margin-left:8px;text-align:left;
+  max-width:min(340px,34vw);white-space:normal;overflow-wrap:anywhere;box-sizing:border-box}
+.battlefield .effect-log>div{white-space:normal;overflow-wrap:anywhere}
+.turn-banner-fx{top:calc(4px + env(safe-area-inset-top));min-width:0;max-width:72vw;
+  padding:4px 16px;border-radius:999px;opacity:.9}
+.turn-banner-fx strong{display:inline-block;font-size:17px}
+.turn-banner-fx span{display:inline-block;margin:0 0 0 8px;font-size:12px}
+.battlefield .bf-zone .bf-label-en{font-size:10px;line-height:1.15;font-weight:800;
+  color:rgba(255,255,255,.92);letter-spacing:.04em;white-space:nowrap}
+.battlefield .bf-zone{padding:2px 6px}
+.battlefield .bf-zone strong{font-size:20px}
+.battlefield .bf-zone .bf-label-en strong{font-size:20px;line-height:1.1}
+.battlefield .decision-lamp,.battlefield .decision-pace{max-width:calc(100% - 4px);
+  box-sizing:border-box;white-space:normal;overflow-wrap:anywhere;vertical-align:middle}
+.battlefield>.bf-next{width:auto;min-width:104px;max-width:172px;height:auto;
+  white-space:normal;overflow-wrap:anywhere;box-sizing:border-box}
+.battlefield .bf-menu{max-height:calc(100dvh - 70px);overflow-y:auto;box-sizing:border-box}
+.battlefield .bf-menu button{flex:none;white-space:normal;overflow-wrap:anywhere}
+@media (orientation:landscape){
+  .battlefield:not(.battlefield--portrait) .bf-topstack:has(.flash-box,.combat-box,.effect-choice-box,.burst-box,.selection-box) .flash-auto-chip115{
+    right:calc(100% + 10px);top:6px;max-width:36vw;white-space:normal;
+    overflow-wrap:anywhere;box-sizing:border-box;text-align:center}
+  .battlefield:not(.battlefield--portrait):has(.bf-topstack .flash-box,.bf-topstack .combat-box,.bf-topstack .effect-choice-box,.bf-topstack .burst-box,.bf-topstack .selection-box) .bf-flash-toggle{z-index:9}
+  .battlefield:not(.battlefield--portrait) .bf-topstack:has(.flash-box,.combat-box,.effect-choice-box,.burst-box,.selection-box){
+    width:min(340px,36vw);max-height:calc(100dvh - 60px);overflow:visible}
+  .battlefield:not(.battlefield--portrait) .bf-topstack:has(.flash-box,.combat-box,.effect-choice-box,.burst-box,.selection-box) .bf-dialogs{
+    max-height:none;overflow:visible}
+  .battlefield:not(.battlefield--portrait) .bf-topstack .flash-box,
+  .battlefield:not(.battlefield--portrait) .bf-topstack .combat-box,
+  .battlefield:not(.battlefield--portrait) .bf-topstack .effect-choice-box,
+  .battlefield:not(.battlefield--portrait) .bf-topstack .burst-box,
+  .battlefield:not(.battlefield--portrait) .bf-topstack .selection-box{
+    width:100%;max-width:100%;box-sizing:border-box;padding:10px 14px 10px 12px;
+    max-height:calc(100dvh - 76px);overflow-y:auto;overflow-x:hidden;
+    scrollbar-gutter:stable;scroll-padding-bottom:76px;font-size:13.5px;line-height:1.45}
+  .battlefield:not(.battlefield--portrait) .decision-title,
+  .battlefield:not(.battlefield--portrait) .combat-pairing{
+    white-space:normal;overflow-wrap:anywhere;max-width:100%}
+  .battlefield:not(.battlefield--portrait) .effect-choice-box .effect-choice-btn{
+    min-height:44px;padding:8px 10px;box-sizing:border-box}
+  .battlefield:not(.battlefield--portrait) .effect-choice-box{
+    background-image:linear-gradient(to bottom,transparent 88%,rgba(255,215,106,.28))}
+  .battlefield:not(.battlefield--portrait) .hand-sheet{
+    left:calc(176px + env(safe-area-inset-left));bottom:calc(16dvh + env(safe-area-inset-bottom));
+    width:min(340px,34vw);max-height:64dvh;z-index:90}
+}
+@media (orientation:portrait){
+  .battlefield--portrait .bf-zone .bf-label-en{font-size:9px}
+  .battlefield--portrait .bf-zone strong{font-size:17px}
+  .battlefield--portrait .flash-auto-chip115{position:static;align-self:flex-start;
+    max-width:100%;white-space:normal;overflow-wrap:anywhere;box-sizing:border-box}
+}

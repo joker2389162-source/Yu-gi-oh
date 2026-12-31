@@ -56,8 +56,8 @@ let groups=0; const ok=(n)=>{groups++;console.log('ok',n);};
   ok('直式不擠稽核/接線');
 }
 {
-  assert.match(read('../../client/js/pwa.js'),/v127-improvements125/);
-  assert.match(read('../../client/sw.js'),/bs-shell-v127/);
+  assert.match(read('../../client/js/pwa.js'),/v128-improvements126/);
+  assert.match(read('../../client/sw.js'),/bs-shell-v128/);
   assert.match(read('../../README.md'),/改進批次 109/);
   ok('版號 v111/README');
 }
@@ -81,7 +81,7 @@ let groups=0; const ok=(n)=>{groups++;console.log('ok',n);};
   assert.match(css,/\.fc-cost109\{position:absolute;top:-9px;left:-7px/,'費用黑圈左上');
   assert.match(css,/\.battlefield \.fc-badge--cores\{position:absolute;left:-7px;bottom:16px/,'核心藍圈左下');
   assert.match(css,/\.battlefield \.bf-hand\{left:auto;right:max/,'手牌右下');
-  assert.match(css,/\.bf-zone \.bf-label-en\{font-size:0/,'區域標籤視覺隱藏');
+  assert.match(css,/\.bf-zone \.bf-label-en\{font-size:10px/,'區域標籤小字可見（批次126恢復）');
   assert.match(css,/\.battlefield \.field-card--exhausted\{transform:rotate\(90deg\)/,'疲勞橫置');
   ok('P0 官方同構圖');
 }

@@ -39,10 +39,19 @@ export function exhaustedScale(baseX, baseY, factor = EXHAUSTED_SCALE) {
 // 疲勞足跡＝以卡中心為中心、寬 h×0.74、高 w×0.74 的橫框；直立足跡
 // ＝卡本身。核心點放大（一般 r6.5、魂 r8.5）排在 Lv 行上方一列，
 // 兩列不重疊；顆數多時間距自動收窄不溢出足跡。
+// 批次126：疲勞視覺足跡（旋轉後 sprite 的實際外框）純函式，
+// 繪製亮框與標示共用同一幾何，測試守門不重疊/不裁切。
+export function exhaustedFootprint(plan) {
+  const fw = plan.h * EXHAUSTED_SCALE, fh = plan.w * EXHAUSTED_SCALE;
+  return { left: plan.w / 2 - fw / 2, top: plan.h / 2 - fh / 2,
+    width: fw, height: fh, right: plan.w / 2 + fw / 2,
+    bottom: plan.h / 2 + fh / 2 };
+}
 export function pixiMarkLayout(plan) {
   const w = plan.w, h = plan.h;
-  const fw = plan.exhausted ? h * EXHAUSTED_SCALE : w;
-  const fh = plan.exhausted ? w * EXHAUSTED_SCALE : h;
+  const fp = plan.exhausted ? exhaustedFootprint(plan) : null;
+  const fw = fp ? fp.width : w;
+  const fh = fp ? fp.height : h;
   const left = w / 2 - fw / 2, top = h / 2 - fh / 2, bottom = top + fh;
   const pipCount = Math.max(1, plan.pips?.length || 0);
   const pipStep = Math.min(17, Math.max(11, (fw - 20) / pipCount));
@@ -78,7 +87,9 @@ export function planPixiCards(entries = []) {
       // 卡片長寬比（63:88），異常量測不放大不壓扁。
       w = Math.min(Math.max(w, 36), 190);
       const ratio = h / w;
-      if (!(ratio > 1.15 && ratio < 1.75)) h = w * (88 / 63);
+      // 批次126：比例偏離卡面 63:88 超過 3% 就校正，量測含
+      // 名牌/徽章列時不再把卡圖壓扁或拉長（文字區變形發黑）。
+      if (!(Math.abs(ratio - 88 / 63) < 0.045)) h = w * (88 / 63);
       h = Math.min(Math.max(h, 50), 266);
       return {
         uid: e.inst?.uid ?? e.uid ?? null,
@@ -192,6 +203,16 @@ function drawPlan(PIXI, a, plans, zones, size, onTextureReady) {
   for (const plan of plans) {
     const c = new PIXI.Container();
     c.position.set(plan.x, plan.y);
+    if (plan.exhausted) {
+      // 批次126：足跡亮框襯底，橫置卡整張外框清楚、不與
+      // DOM 深色底混成黑半邊（框比足跡大 4px，不壓鄰卡）。
+      const fp = exhaustedFootprint(plan);
+      const plate = new PIXI.Graphics()
+        .roundRect(fp.left - 2, fp.top - 2, fp.width + 4, fp.height + 4, 7)
+        .fill({ color: 0xffffff, alpha: 0.07 })
+        .stroke({ color: 0xd8b25a, width: 1.5, alpha: 0.8 });
+      c.addChild(plate);
+    }
     const tex = plan.artUrl ? textureCache.get(plan.artUrl) : null;
     // 批次121：疲勞只旋轉一次（plan 已是直式尺寸），縮放與 DOM
     // scale(.8) 一致、長寬比不變；fallback 卡面同樣整體旋轉。
@@ -201,12 +222,12 @@ function drawPlan(PIXI, a, plans, zones, size, onTextureReady) {
       obj.position.set(plan.w / 2, plan.h / 2);
       obj.rotation = Math.PI / 2;
       const s = exhaustedScale(obj.scale.x, obj.scale.y);
-      obj.scale.set(s.x, s.y); obj.alpha = 0.88;
+      obj.scale.set(s.x, s.y); obj.alpha = 1; // 批次126：不暗化，卡面文字區完整可讀
     };
     if (tex) {
       const sp = new PIXI.Sprite(tex);
       sp.width = plan.w; sp.height = plan.h;
-      if (plan.exhausted) { sp.anchor.set(0.5); exhaustedFx(sp); sp.tint = 0xc9c9c9; }
+      if (plan.exhausted) { sp.anchor.set(0.5); exhaustedFx(sp); } // 批次126：移除灰 tint（左半文字區被染黑）
       if (plan.standby) sp.alpha = 0.55;
       c.addChild(sp);
     } else {

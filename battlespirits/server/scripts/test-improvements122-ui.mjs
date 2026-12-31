@@ -15,7 +15,7 @@ let groups = 0; const ok = (n) => { groups++; console.log('ok', n); };
   const [normal] = planPixiCards([{ rect: { x: 100, y: 50, width: 112, height: 72 },
     layoutW: 90, layoutH: 140, inst: { uid: 'u2', cardId: 'BS36-028', cores: [] },
     card: { id: 'BS36-028' } }]);
-  assert.equal(normal.w, 90); assert.equal(normal.h, 140);
+  assert.equal(normal.w, 90); assert.ok(Math.abs(normal.h-90*88/63)<0.01,'批次126比例校正63:88');
   ok('Pixi 尺寸夾限與長寬比');
 }
 {
@@ -27,8 +27,8 @@ let groups = 0; const ok = (n) => { groups++; console.log('ok', n); };
   assert.match(css, /\.bf-flash-toggle\{\s*\n?\s*top:calc\(8px/); // 批次124 移右上
   const pixi = read('../../client/js/pixiField.js');
   assert.match(pixi, /批次122/); assert.match(pixi, /exhaustedScale/);
-  assert.match(read('../../client/js/pwa.js'), /v127-improvements125/);
-  assert.match(read('../../client/sw.js'), /bs-shell-v127/);
+  assert.match(read('../../client/js/pwa.js'), /v128-improvements126/);
+  assert.match(read('../../client/sw.js'), /bs-shell-v128/);
   ok('接線/CSS/版號');
 }
 console.log(`test-improvements122-ui: ${groups} groups passed`);

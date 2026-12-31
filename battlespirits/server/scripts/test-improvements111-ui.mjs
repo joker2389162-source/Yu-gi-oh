@@ -42,8 +42,8 @@ let groups=0; const ok=(n)=>{groups++;console.log('ok',n);};
   ok('首頁收斂接線/樣式');
 }
 {
-  assert.match(read('../../client/js/pwa.js'),/v127-improvements125/);
-  assert.match(read('../../client/sw.js'),/bs-shell-v127/);
+  assert.match(read('../../client/js/pwa.js'),/v128-improvements126/);
+  assert.match(read('../../client/sw.js'),/bs-shell-v128/);
   assert.match(read('../../README.md'),/改進批次 111/);
   ok('版號 v113/README');
 }

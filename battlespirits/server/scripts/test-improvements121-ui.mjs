@@ -16,7 +16,7 @@ let groups = 0; const ok = (n) => { groups++; console.log('ok', n); };
     inst: { uid: 'u1', cardId: 'BS36-028', cores: [1], exhausted: true },
     card: { id: 'BS36-028' },
   }]);
-  assert.equal(plan.w, 90); assert.equal(plan.h, 140);
+  assert.equal(plan.w, 90); assert.ok(Math.abs(plan.h-90*88/63)<0.01,'批次126比例校正63:88');
   assert.equal(plan.x + plan.w / 2, 100 + 112 / 2, '中心對齊');
   assert.equal(plan.y + plan.h / 2, 50 + 72 / 2, '中心對齊');
   assert.ok(plan.h > plan.w, '直式長寬比保持');
@@ -55,8 +55,8 @@ let groups = 0; const ok = (n) => { groups++; console.log('ok', n); };
   assert.match(play, /ttlMs: 3500/);
   assert.match(play, /showMs: 1200/);
   assert.match(play, /點手牌一律選取＋開操作面板/);
-  assert.match(read('../../client/js/pwa.js'), /v127-improvements125/);
-  assert.match(read('../../client/sw.js'), /bs-shell-v127/);
+  assert.match(read('../../client/js/pwa.js'), /v128-improvements126/);
+  assert.match(read('../../client/sw.js'), /bs-shell-v128/);
   ok('接線/CSS/版號');
 }
 console.log(`test-improvements121-ui: ${groups} groups passed`);

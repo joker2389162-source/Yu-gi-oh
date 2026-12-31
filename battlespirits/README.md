@@ -1518,3 +1518,5 @@ v100 里程碑品質複查：核心流程全走查清單（開局/召喚/核心/
 - 改進批次 124（v126-improvements124，2026-12-31 06:00 定時實測 v125 摩擦）：疲勞卡黑底/重疊修復（pixi-on DOM 容器透明、DOM/Pixi 同步 scale .74、Lv/BP 與核心點改直立排足跡底部、核心點放大避 Lv）、Flash 切換鈕移右上不再蓋主按鈕、攻擊箭頭層降至決策面板之下、效果選目標面板加高一列一選項、決策面板收窄 300px、toast 嚴格上限兩條（含提示晶片/opp-thinking/tutorial 組合）並右移避步驟列、召喚後手牌操作面板以手牌簽名守門自動關閉、攻擊結算橫幅停留延長。新增 test-improvements124-ui。
 
 - 改進批次 125（v127-improvements125，2026-12-31 22:00 定時實測 v126 摩擦）：疲勞卡黑底/重疊修復（pixi-on 時 DOM 不再二次旋轉、非互動子元素全藏、疲勞 scale .74→.68）、Flash 切換鈕避開決策面板、長 toast 收窄換行、回合橫幅上移、側欄英文標籤字級/對比提高、combatSummary 去重。新增 test-improvements125-ui。
+
+- 改進批次 126（v128-improvements126，2027-01-01 06:00 定時實測 v127 摩擦）：疲勞卡黑底/重疊再修復（Pixi 側移除灰 tint/alpha 暗化、新增 exhaustedFootprint() 共用幾何、比例校正收緊到 63:88 的 ±3%、DOM 側 pixi-on 容器/子孫全透明、非 Pixi 路徑名牌/Lv 條改透明底＋文字陰影、復甦晶片貼齊橫置足跡右上緣）、Flash 自動略過藥丸停面板左側外＋決策面板在時所有 toast/提示藥丸隱藏＋切換鈕降層、回合橫幅改頂部單行小條、決策面板加寬 300→340px 且內文不裁（捲動限縮在面板內、決策鈕 sticky 常駐）、側欄英文標籤恢復小字可見（批次109 font-size:0 鎖定規則解除）、其餘小摩擦（bf-next 換行、decision-lamp/pace 右緣、hand-sheet 避左側步驟列）。新增 test-improvements126-ui。
