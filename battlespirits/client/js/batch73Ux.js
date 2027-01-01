@@ -1709,14 +1709,20 @@ export function chapterBanlistFilter(entries,chapterId){
 }
 
 /** 批次97：頭像框（學 Switch 官方上下中央六角框，素材自製）。
- * 只顯示名字首字＋生命，行動方金光、低生命紅警；唯讀不擋操作。 */
+ * 批次127：名牌改顯示完整名字＋生命（舊版只顯示首字，
+ * 「對手」只剩「對」被誤認截斷）；寬度依名字估算、長名縮字，
+ * 行動方金光、低生命紅警；唯讀不擋操作。 */
 export function avatarFramePlan97(opts={}){
   const o=opts&&typeof opts==='object'?opts:{};
   const side=o.side==='me'?'me':'opp';
   const name=String(o.name||(side==='me'?'你':'對手')).trim()||(side==='me'?'你':'對手');
   const life=Math.max(0,Math.floor(num(o.life))||0);
   const active=!!o.active, low=life>0&&life<=2;
-  return {side,name,initial:[...name][0]||'?',life,active,low,
+  const chars=[...name];
+  const textPx=chars.reduce((sum,ch)=>sum+(ch.codePointAt(0)>255?19:11),0);
+  const widthPx=Math.min(230,Math.max(132,textPx+52));
+  return {side,name,displayName:name,initial:chars[0]||'?',life,active,low,
+    widthPx,fontSizePx:chars.length>8?14:17,
     className:`bf-avatar bf-avatar--${side}${active?' bf-avatar--active':''}${low?' bf-avatar--low':''}`,
     label:`${name}・生命 ${life}${active?'・行動中':''}`};
 }
@@ -2868,4 +2874,98 @@ export function handSheetStillValid124(selected, hand){
 }
 export function handSignature124(hand){
   return (Array.isArray(hand)?hand:[]).map((id)=>id??'').join('|');
+}
+
+/** 批次127（2027-01-01 22:00 定時實測 v128 摩擦）純函式：
+ * 決策面板在時 toast 閘門。根因：opp-effect-corner 是 body
+ * fixed 浮層（右上 z425），不在 bf-topstack 內，批次126 的
+ * topstack 隱藏規則管不到它，直接蓋決策面板與 Life 欄。
+ * 決策期間所有 toast 類浮層一律不顯示（資訊仍在紀錄），
+ * 同時上限維持既有 CSS 兩條規則。 */
+export const DECISION_TOAST_KINDS127 = [
+  'opp-effect-corner', 'effect-log', 'bf-automsg', 'bf-core-feedback',
+  'bf-prompt', 'bf-summary', 'opp-thinking', 'tutorial-hint-bar',
+  'add-card-toast', 'conn-banner', 'recovery-hint',
+];
+export function decisionToastGate127(opts = {}) {
+  const o = opts && typeof opts === 'object' ? opts : {};
+  const kind = String(o.kind || '');
+  const hasDecision = !!o.hasDecision;
+  const isToast = DECISION_TOAST_KINDS127.includes(kind);
+  return { kind, hasDecision, isToast,
+    show: !(hasDecision && isToast),
+    reason: hasDecision && isToast ? 'decision-panel-visible' : 'no-decision',
+    maxSimultaneous: 2 };
+}
+/** 批次127：疲勞卡核心晶片錨點。DOM 槽直式 w×(88/63 w)，
+ * 疲勞足跡（旋轉後外框）寬 h×0.68≈0.95w、高 w×0.68，
+ * 足跡上緣在槽高 25.7%、下緣 74.3%（批次126 exhaustedFootprint
+ * 同幾何）。舊晶片 top:-16 錨在槽頂，懸在足跡上方約 0.36w。
+ * 回傳 CSS 百分比錨點，晶片中心貼足跡上緣右角。 */
+export function exhaustedChipAnchor127(opts = {}) {
+  const o = opts && typeof opts === 'object' ? opts : {};
+  const slotW = Math.max(36, num(o.slotW) || 100);
+  const slotH = slotW * 88 / 63;
+  const scale = 0.68;
+  const fpW = slotH * scale, fpH = slotW * scale;
+  const fpTopPct = (slotH / 2 - fpH / 2) / slotH * 100;
+  const fpBottomPct = (slotH / 2 + fpH / 2) / slotH * 100;
+  return { slotW, slotH, footprintW: fpW, footprintH: fpH,
+    footprintWidthPct: fpW / slotW * 100,
+    footprintHeightPct: fpH / slotH * 100,
+    chipTopPct: fpTopPct, chipRightPx: -6,
+    expandedTopPct: fpBottomPct,
+    restChipTopPct: fpTopPct,
+    frameWidthPct: fpW / slotW * 100,
+    frameHeightPct: fpH / slotH * 100 };
+}
+/** 批次127：☰ 選單鈕與 Flash pill 清空。根因：桌面寬版
+ * （min-width:1100）選單鈕 right:178（佔 178–222），Flash
+ * toggle right:192 同 top:8，選單壓住 pill 右端「開」字。
+ * toggle right 改 232（選單左緣 222＋10 間隙）；決策時
+ * toggle 停面板左側（批次125）不變。直式 toggle 在選單/
+ * 下一步列（bottom:156 高48）上方 bottom:212，不重疊。 */
+export function flashToggleClearance127(opts = {}) {
+  const o = opts && typeof opts === 'object' ? opts : {};
+  const width = Math.max(240, num(o.width) || 1536);
+  const portrait = !!o.portrait;
+  const menuRightPx = portrait ? 8 : (width >= 1100 ? 178 : 140);
+  const menuWidthPx = 44;
+  const toggleRightPx = portrait ? 8 : 232;
+  return { width, portrait, menuRightPx, menuWidthPx,
+    menuLeftEdgeFromRightPx: menuRightPx + menuWidthPx,
+    toggleRightPx,
+    gapPx: portrait ? null : toggleRightPx - (menuRightPx + menuWidthPx),
+    clearsMenu: portrait ? true : toggleRightPx >= menuRightPx + menuWidthPx + 8,
+    portraitToggleBottomPx: 212, portraitMenuBottomPx: 156,
+    portraitMenuHeightPx: 48 };
+}
+/** 批次127：決策面板遮對手最右精靈。面板右停靠寬340
+ * （窄橫式300）、right clamp(10,9vw,140)；對手 5 隻以上
+ * 決策時場地右 padding 加大把整列左移、卡寬依隻數收斂，
+ * 最右隻完整露出（1536 寬）或至少半張（窄橫式）。 */
+export function decisionFieldShift127(opts = {}) {
+  const o = opts && typeof opts === 'object' ? opts : {};
+  const width = Math.max(240, num(o.width) || 1536);
+  const height = Math.max(240, num(o.height) || 743);
+  const count = Math.max(0, Math.floor(num(o.oppCount)) || 0);
+  const panelW = width <= 1100 ? Math.min(300, width * 0.36)
+    : Math.min(340, width * 0.36);
+  const panelRight = Math.min(140, Math.max(10, width * 0.09));
+  const panelLeft = width - panelRight - panelW;
+  const tier = count >= 8 ? { cardW: 80, padMin: 240, padVw: 0.24, padMax: 340 }
+    : count === 7 ? { cardW: 92, padMin: 240, padVw: 0.24, padMax: 340 }
+    : count === 6 ? { cardW: 100, padMin: 220, padVw: 0.22, padMax: 300 }
+    : count === 5 ? { cardW: 104, padMin: 220, padVw: 0.22, padMax: 260 }
+    : { cardW: Math.min(128, Math.max(58, height * 0.20)), padMin: 0, padVw: 0, padMax: 0 };
+  const paddingExtraPx = count >= 5
+    ? Math.min(tier.padMax, Math.max(tier.padMin, width * tier.padVw)) : 0;
+  const shiftPx = paddingExtraPx / 2;
+  const rowW = count ? count * tier.cardW + (count - 1) * 8 : 0;
+  const rightmostPx = width / 2 + rowW / 2 - shiftPx;
+  const overlapPx = Math.max(0, rightmostPx - panelLeft);
+  return { width, height, count, panelW, panelRight, panelLeft,
+    cardW: tier.cardW, paddingExtraPx, shiftPx, rowW, rightmostPx,
+    overlapPx, clearsPanel: overlapPx === 0,
+    rightmostVisiblePx: Math.max(0, tier.cardW - overlapPx) };
 }

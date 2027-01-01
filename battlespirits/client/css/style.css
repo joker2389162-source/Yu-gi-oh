@@ -166,6 +166,8 @@ code { background: var(--panel-2); padding: 1px 5px; border-radius: 4px; }
 .field-card { background: var(--panel-2); border: 1px solid var(--border); border-radius: 6px; padding: 6px 8px; font-size: 12px; cursor: default; min-width: 100px; }
 .field-card--selectable { cursor: pointer; border-color: var(--kourin); box-shadow: 0 0 0 1px var(--kourin); }
 .field-card--chosen { border-color: var(--ultimate); box-shadow: 0 0 0 2px var(--ultimate); }
+/* 批次127：疲勞選取框改貼橫置足跡（檔尾 ::after），直式槽影先清掉 */
+.battlefield.pixi-on .field-card--exhausted:is(.field-card--selectable,.field-card--chosen,.field-card--can-attack,.field-card--can-block) { box-shadow: none; }
 .selection-box { background: rgba(77,224,200,.1); border: 1px solid var(--kourin); border-radius: 8px; padding: 10px; font-size: 13px; margin: 8px 0; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .selection-box button { padding: 6px 12px; border-radius: 6px; border: none; background: var(--kourin); color: #08201c; cursor: pointer; }
 .selection-box button:disabled { opacity: .4; cursor: not-allowed; }
@@ -5118,4 +5120,154 @@ html[data-exhaust-style="card"] .battlefield .field-card--exhausted{transform:ro
   .battlefield--portrait .bf-zone strong{font-size:17px}
   .battlefield--portrait .flash-auto-chip115{position:static;align-self:flex-start;
     max-width:100%;white-space:normal;overflow-wrap:anywhere;box-sizing:border-box}
+}
+
+/* 批次127（2027-01-01 22:00 定時實測 v128 摩擦）：
+   1) 疲勞卡左側黑底根因：DOM 槽高＝卡圖＋卡圖下方 in-flow 的
+      fc-name/fc-badges 列（批次94 改 position:relative/static），
+      整槽 rotate(90deg) 後這條槽外黑條轉到卡面左側（約槽高
+      1/4–2/5），加上疲勞 grayscale(.45)＋opacity .88 把卡面
+      文字區壓暗；Pixi sprite 本身無 tint/alpha/裁切（批次126
+      已移除）。改：名牌/徽章列改絕對定位疊回卡圖內，槽高＝
+      卡圖高，旋轉後無槽外黑條、Pixi 量測中心＝卡中心；疲勞
+      不再灰階/半透明；疲勞時隱藏 DOM 卡名列（卡圖自帶卡名，
+      aria-label 保留）。選取框改貼橫置足跡（95%×48.7%），
+      不再是直式長框上下留白。
+   2) toast 蓋決策面板根因：opp-effect-corner 是 body fixed
+      右上浮層，不在 bf-topstack 內，126 的隱藏規則管不到。
+      決策時 body:has(...) 全藏 toast 類浮層（含連線/回復橫幅），
+      playUI 生成端同步閘門（decisionToastGate127）。
+   3) ☰ 壓 Flash pill 根因：桌面寬版選單鈕 right:178 佔
+      178–222，Flash toggle right:192 同 top:8 重疊。toggle
+      改 right:232 清空；直式 toggle 移到選單列上方。
+   4) 對手名牌只剩「對」根因：avatarFramePlan97 只顯示首字，
+      非截斷。改完整名字＋生命、寬度依名長；回合橫幅改停
+      名牌左側（直式名牌下方），不再蓋名牌。
+   5) 決策面板遮對手最右精靈：對手 5 隻以上決策時場地右
+      padding 加大左移整列＋卡寬收斂（decisionFieldShift127）。
+   6) 核心晶片懸空根因：晶片 top:-16 錨直式槽頂，疲勞足跡
+      上緣在槽高 25.7%，晶片懸在足跡上方。改錨足跡上緣右角；
+      非 Pixi 旋轉路徑反向補正保持晶片直立貼足跡。 */
+.battlefield .fc-name{position:absolute;left:0;right:0;bottom:18px;z-index:7;
+  pointer-events:none}
+.battlefield .fc-badges{position:absolute;left:0;right:0;bottom:0;height:18px;
+  z-index:7;pointer-events:none}
+.battlefield .field-card--exhausted{opacity:1}
+.battlefield .field-card--exhausted .bs-card-art{filter:none}
+.battlefield .field-card--exhausted .fc-name{display:none}
+.battlefield.pixi-on .field-card--exhausted:is(.field-card--selectable,
+  .field-card--chosen,.field-card--can-attack,.field-card--can-block,
+  .field-card--target-candidate,:focus-visible){
+  border-color:transparent;outline:none}
+.battlefield.pixi-on .field-card--exhausted:is(.field-card--selectable,
+  .field-card--chosen,.field-card--can-attack,.field-card--can-block,
+  .field-card--target-candidate,:focus-visible)::after{
+  content:"";position:absolute;left:50%;top:50%;width:95%;height:48.7%;
+  transform:translate(-50%,-50%);border:3px solid var(--ultimate);
+  border-radius:8px;pointer-events:none;z-index:8;box-sizing:border-box}
+.battlefield.pixi-on .field-card--exhausted.field-card--selectable::after{
+  border-color:var(--kourin)}
+.battlefield.pixi-on .field-card--exhausted.field-card--target-candidate::after{
+  border-color:#ffd968}
+.battlefield.pixi-on .field-card--exhausted:focus-visible::after{
+  border-color:#fff}
+body:has(.battlefield .flash-box,.battlefield .combat-box,
+  .battlefield .effect-choice-box,.battlefield .burst-box,
+  .battlefield .selection-box) :is(.opp-effect-corner,.add-card-toast){
+  display:none}
+.battlefield:has(.bf-topstack .flash-box,.bf-topstack .combat-box,
+  .bf-topstack .effect-choice-box,.bf-topstack .burst-box,
+  .bf-topstack .selection-box) > :is(.conn-banner,.recovery-hint){
+  display:none}
+.battlefield .bf-avatar{width:auto;min-width:132px;
+  max-width:min(230px,44vw);height:56px;padding:4px 20px;
+  box-sizing:border-box}
+.bf-avatar-name{font-size:17px;font-weight:900;line-height:1.15;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.battlefield .bf-avatar-life{font-size:12px}
+.turn-banner-fx{top:calc(6px + env(safe-area-inset-top));
+  left:calc(50% - 112px);transform:translateX(-100%);
+  max-width:calc(50vw - 124px);white-space:normal;
+  animation:turn-banner-in127 calc(1.15s * var(--fx-scale,1)) ease-out forwards}
+@keyframes turn-banner-in127{
+  0%{opacity:0;transform:translateX(-100%) translateY(-14px) scale(.94)}
+  18%{opacity:1;transform:translateX(-100%) translateY(0) scale(1.02)}
+  30%,82%{opacity:1;transform:translateX(-100%)}
+  100%{opacity:0;transform:translateX(-100%) translateY(-8px) scale(.98)}}
+@keyframes turn-banner-in127p{
+  0%{opacity:0;transform:translateY(-10px) scale(.96)}
+  30%,82%{opacity:1;transform:none}
+  100%{opacity:0;transform:translateY(-6px) scale(.98)}}
+@media (prefers-reduced-motion:reduce){
+  .turn-banner-fx{animation:none}}
+.battlefield .field-card--exhausted .fc-core-controls--collapsed{
+  left:calc(16% - 32px);right:auto;top:calc(16% - 22px);bottom:auto;
+  transform:rotate(-90deg)}
+.battlefield.pixi-on .field-card--exhausted .fc-core-controls--collapsed{
+  left:auto;right:-6px;top:calc(25.7% - 22px);bottom:auto;transform:none}
+.battlefield.pixi-on .field-card--exhausted
+  .fc-core-controls:not(.fc-core-controls--collapsed){
+  top:calc(74.3% + 6px);bottom:auto}
+.battlefield .field-card--exhausted .fc-rest108{
+  left:calc(16% - 24px);right:auto;top:calc(21.4% - 9px);
+  transform:rotate(-90deg)}
+.battlefield.pixi-on .field-card--exhausted .fc-rest108{
+  left:auto;right:0;top:calc(24% - 9px);transform:none}
+@media (orientation:landscape){
+  .battlefield:not(.battlefield--portrait) .bf-flash-toggle{
+    right:calc(232px + env(safe-area-inset-right))}
+  .battlefield:not(.battlefield--portrait)
+    .bf-topstack:has(.flash-box,.combat-box,.effect-choice-box,
+    .burst-box,.selection-box){
+    top:calc(56px + env(safe-area-inset-top))}
+  .battlefield:not(.battlefield--portrait):has(.bf-topstack .flash-box,
+    .bf-topstack .combat-box,.bf-topstack .effect-choice-box,
+    .bf-topstack .burst-box,.bf-topstack .selection-box)
+    .bf-half--opp .field[data-field-count="5"]{
+    padding-right:calc(6% + clamp(220px,22vw,260px))}
+  .battlefield:not(.battlefield--portrait):has(.bf-topstack .flash-box,
+    .bf-topstack .combat-box,.bf-topstack .effect-choice-box,
+    .bf-topstack .burst-box,.bf-topstack .selection-box)
+    .bf-half--opp .field[data-field-count="5"] .field-card{width:104px}
+  .battlefield:not(.battlefield--portrait):has(.bf-topstack .flash-box,
+    .bf-topstack .combat-box,.bf-topstack .effect-choice-box,
+    .bf-topstack .burst-box,.bf-topstack .selection-box)
+    .bf-half--opp .field[data-field-count="6"]{
+    padding-right:calc(6% + clamp(220px,22vw,300px))}
+  .battlefield:not(.battlefield--portrait):has(.bf-topstack .flash-box,
+    .bf-topstack .combat-box,.bf-topstack .effect-choice-box,
+    .bf-topstack .burst-box,.bf-topstack .selection-box)
+    .bf-half--opp .field[data-field-count="6"] .field-card{width:100px}
+  .battlefield:not(.battlefield--portrait):has(.bf-topstack .flash-box,
+    .bf-topstack .combat-box,.bf-topstack .effect-choice-box,
+    .bf-topstack .burst-box,.bf-topstack .selection-box)
+    .bf-half--opp .field:is([data-field-count="7"],[data-field-count="8"],
+    [data-field-count="9"],[data-field-count="10"]){
+    padding-right:calc(6% + clamp(240px,24vw,340px))}
+  .battlefield:not(.battlefield--portrait):has(.bf-topstack .flash-box,
+    .bf-topstack .combat-box,.bf-topstack .effect-choice-box,
+    .bf-topstack .burst-box,.bf-topstack .selection-box)
+    .bf-half--opp .field[data-field-count="7"] .field-card{width:92px}
+  .battlefield:not(.battlefield--portrait):has(.bf-topstack .flash-box,
+    .bf-topstack .combat-box,.bf-topstack .effect-choice-box,
+    .bf-topstack .burst-box,.bf-topstack .selection-box)
+    .bf-half--opp .field:is([data-field-count="8"],[data-field-count="9"],
+    [data-field-count="10"]) .field-card{width:80px}
+}
+@media (orientation:landscape) and (max-width:1100px){
+  .battlefield:not(.battlefield--portrait)
+    .bf-topstack:has(.flash-box,.combat-box,.effect-choice-box,
+    .burst-box,.selection-box){width:min(300px,36vw)}
+}
+@media (orientation:portrait){
+  .battlefield--portrait .bf-flash-toggle{
+    right:max(8px,env(safe-area-inset-right));
+    bottom:calc(212px + env(safe-area-inset-bottom))}
+  .battlefield--portrait .bf-avatar{min-width:108px;height:48px;
+    padding:3px 16px}
+  .bf-avatar-name{font-size:15px}
+  .turn-banner-fx{left:8px;transform:none;
+    top:calc(62px + env(safe-area-inset-top));
+    max-width:calc(100vw - 16px);
+    animation-name:turn-banner-in127p}
 }

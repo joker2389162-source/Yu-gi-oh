@@ -4,8 +4,8 @@ import { readFileSync } from 'node:fs';
 const read=(p)=>readFileSync(new URL(p,import.meta.url),'utf8');
 const css=read('../../client/css/style.css');
 const pixi=read('../../client/js/pixiField.js');
-assert.match(read('../../client/js/pwa.js'),/v128-improvements126/);
-assert.match(read('../../client/sw.js'),/bs-shell-v128/);
+assert.match(read('../../client/js/pwa.js'),/v129-improvements127/);
+assert.match(read('../../client/sw.js'),/bs-shell-v129/);
 // 疲勞縮小不重疊、pixi-on DOM 不再二次旋轉、非互動子元素全藏
 assert.match(pixi,/EXHAUSTED_SCALE = 0\.68/);
 assert.match(css,/\.battlefield\.pixi-on \.field-card--exhausted\{transform:none\}/);

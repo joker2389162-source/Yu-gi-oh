@@ -60,7 +60,25 @@ export const POINTER_NONE_DECORATIVE = [
   '.battlefield .bf-prompt', // 提示膠囊（唯讀文字，批次122）
   '.battlefield .bf-summary', // 回合摘要膠囊（唯讀文字，批次122）
   '.battlefield .opp-thinking', // 對手思考中膠囊（唯讀文字，批次122）
+  '.battlefield .fc-name', // 卡名列（唯讀文字，批次127改絕對定位疊回卡圖內）
+  '.battlefield.pixi-on .field-card--exhausted:is(.field-card--selectable, .field-card--chosen,.field-card--can-attack,.field-card--can-block, .field-card--target-candidate,:focus-visible)::after', // 疲勞選取框裝飾邊框（唯讀，批次127）
 ];
+
+// 批次127：逗號切選擇器清單時要跳過括號內（:is(a,b,c) 的逗號
+// 不是選擇器分隔，否則像 :is(.a,.b)::after 這種規則會被切成
+// 好幾個不存在的假選擇器，pointer-events 稽核誤判違規。
+function splitSelectorList(prelude) {
+  const out = [];
+  let depth = 0, start = 0;
+  for (let k = 0; k < prelude.length; k++) {
+    const ch = prelude[k];
+    if (ch === '(') depth++;
+    else if (ch === ')') depth--;
+    else if (ch === ',' && depth === 0) { out.push(prelude.slice(start, k)); start = k + 1; }
+  }
+  out.push(prelude.slice(start));
+  return out;
+}
 
 // 解析 CSS（去註解、攤平 @media 內容）成 [{selectors:[...], body}]。
 // 不處理 @keyframes 內部（百分比選擇器不會有 pointer-events 需求，
@@ -88,7 +106,7 @@ export function parseCssRules(css) {
     } else if (/^@/.test(prelude)) {
       // @keyframes 等跳過
     } else if (prelude) {
-      const selectors = prelude.split(',').map((s) => s.trim().replace(/\s+/g, ' ')).filter(Boolean);
+      const selectors = splitSelectorList(prelude).map((s) => s.trim().replace(/\s+/g, ' ')).filter(Boolean);
       rules.push({ selectors, body });
     }
     i = j;
