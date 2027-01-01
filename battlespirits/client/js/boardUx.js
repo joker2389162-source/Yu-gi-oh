@@ -280,7 +280,10 @@ export function nextMission(ctx, seenIds = []) {
 // controllingIndex、線上看 viewer!==activePlayerIndex）。
 export function boardViewFlags({ viewer, activePlayerIndex, step, pendingAttack = null,
   pendingEffectChoice = null, pendingBurstHint = null, winner = null, spectator = false, isBlockViewer = false } = {}) {
-  const mine = !spectator && viewer === activePlayerIndex;
+  // 批次128：對局結束後不再算「我的步驟」——舊版只擋 canAdvance，
+  // 結算畫面仍生成「對手無人可攔截」pill、核心晶片與可攻擊框殘留。
+  const mine = !spectator && viewer === activePlayerIndex
+    && (winner === null || winner === undefined);
   // 批次28：爆發窗口未處理時不算 free（推進/出牌等先擋下，等發動或放棄）。
   const free = !pendingAttack && !pendingEffectChoice && !pendingBurstHint;
   return {
@@ -289,9 +292,9 @@ export function boardViewFlags({ viewer, activePlayerIndex, step, pendingAttack 
     // 批次27：核心自由移動＝自己的主要步驟（官方規則），不再只綁 core 步驟。
     canMoveCore: mine && ['main', 'main2'].includes(step) && free,
     isMyAttackStep: mine && step === 'attack' && free,
-    isBlockDecision: !spectator && !!pendingAttack && pendingAttack.flashPhase === 'block'
+    isBlockDecision: !spectator && (winner === null || winner === undefined) && !!pendingAttack && pendingAttack.flashPhase === 'block'
       && !pendingEffectChoice && !!isBlockViewer,
-    isFlashPriority: !spectator && !!pendingAttack
+    isFlashPriority: !spectator && (winner === null || winner === undefined) && !!pendingAttack
       && ['preBlock', 'postBlock'].includes(pendingAttack.flashPhase)
       && pendingAttack.flashPriority === viewer && !pendingEffectChoice,
     canAdvance: mine && free && (winner === null || winner === undefined),

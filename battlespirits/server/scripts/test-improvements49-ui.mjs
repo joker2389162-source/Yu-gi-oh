@@ -20,10 +20,10 @@ import { Game } from '../../shared/engine/game.js';
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const read = (f) => readFileSync(join(__dirname, '../..', f), 'utf-8');
 let n = 0; const ok = (name) => { n++; console.log('ok -', name); };
-assert.equal(APP_VERSION, 'v129-improvements127');
-assert.match(read('client/sw.js'), /bs-shell-v129/);
+assert.equal(APP_VERSION, 'v130-improvements128');
+assert.match(read('client/sw.js'), /bs-shell-v130/);
 assert.ok(read('client/sw.js').includes('settingsPanel.js'), 'SW 預快取 settingsPanel');
-ok('版本號 v129-improvements127＋SW v51');
+ok('版本號 v130-improvements128＋SW v51');
 
 // 1 開局待決：判定單一來源＋所有自動驅動擋下
 {
@@ -42,7 +42,7 @@ ok('版本號 v129-improvements127＋SW v51');
   const ui = read('client/js/playUI.js');
   assert.ok(ui.includes('if (isOpeningPending(g)) return false;'), 'aiBeat 開局守衛');
   assert.ok(ui.includes('!isOpeningPending(restored)'), '續局還原不誤驅動');
-  assert.ok(ui.includes("alert('先完成猜拳與換牌，再開始回合。')"), 'onNextStep 開局擋下');
+  assert.ok(ui.includes("showBattleToast('先完成猜拳與換牌，再開始回合。')"), 'onNextStep 開局擋下（批次128 改站內 toast）');
   assert.ok((ui.match(/開局結束且 AI 先攻時立即驅動/g) || []).length >= 3,
     '猜拳/擲幣/選先後攻後 AI 先攻立即驅動');
   assert.ok(ui.includes('if (g.pendingMulligan) return g.mulliganPlayerIdx'), '換牌決策者判定');

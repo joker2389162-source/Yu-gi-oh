@@ -50,8 +50,8 @@ class FailImage {
   assert.match(css, /\.pixi-field-canvas \{[^}]*visibility: hidden/);
   assert.match(css, /\.battlefield\.pixi-on \.pixi-field-canvas \{ visibility: visible; \}/);
   assert.ok(!css.includes('rgba(255,255,255,.035) 0 1px,transparent 1px 30px'), '斜線不再過密');
-  assert.match(read('../../client/js/pwa.js'), /v129-improvements127/);
-  assert.match(read('../../client/sw.js'), /bs-shell-v129/);
+  assert.match(read('../../client/js/pwa.js'), /v130-improvements128/);
+  assert.match(read('../../client/sw.js'), /bs-shell-v130/);
   ok('接線/斜線/版號');
 }
 console.log(`test-improvements120-ui: ${groups} groups passed`);

@@ -11,7 +11,7 @@ export function flashSkipCancelState({ skipKey = null, turnNumber = 0, attackerU
     && skipKey === `${turnNumber}:${attackerUid}`;
   return {
     active,
-    text: active ? '⚡ 已設定「本次攻擊都不用 Flash」，後續 Flash 會自動略過。' : '',
+    text: active ? '⚡ 已設定本次攻擊後續都自動略過 Flash。' : '',
     label: FLASH_SKIP_CANCEL_LABEL,
   };
 }

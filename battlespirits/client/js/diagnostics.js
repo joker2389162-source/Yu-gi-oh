@@ -62,6 +62,10 @@ export const POINTER_NONE_DECORATIVE = [
   '.battlefield .opp-thinking', // 對手思考中膠囊（唯讀文字，批次122）
   '.battlefield .fc-name', // 卡名列（唯讀文字，批次127改絕對定位疊回卡圖內）
   '.battlefield.pixi-on .field-card--exhausted:is(.field-card--selectable, .field-card--chosen,.field-card--can-attack,.field-card--can-block, .field-card--target-candidate,:focus-visible)::after', // 疲勞選取框裝飾邊框（唯讀，批次127）
+  '.battlefield.pixi-on .field-card--exhausted:is( .field-card--combat-attacker,.field-card--combat-blocker)::before', // 攻擊者/攔截者橫置足跡框（唯讀，批次128）
+  '.battlefield.pixi-on .field-card--exhausted.field-card--can-block-soon:not( .field-card--selectable):not(.field-card--chosen):not( .field-card--target-candidate)::after', // 可攔截預告虛線足跡框（唯讀，批次128）
+  '.bf-action-toast128', // 對局內錯誤 toast（唯讀文字，取代 alert，批次128）
+  '.bf-menu-icon', // 選單鈕 CSS 三條線圖示（唯讀裝飾，按鈕本身可點，批次128）
 ];
 
 // 批次127：逗號切選擇器清單時要跳過括號內（:is(a,b,c) 的逗號

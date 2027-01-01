@@ -33,8 +33,8 @@ let groups = 0; const ok = (n) => { groups++; console.log('ok', n); };
   assert.match(css, /\.flash-box\{max-height:62dvh;overflow-y:auto/);
   assert.match(css, /\.flash-box \.block-choices\{position:sticky;bottom:0/);
   assert.match(css, /width:min\(320px,32vw\)/);
-  assert.match(read('../../client/js/pwa.js'), /v129-improvements127/);
-  assert.match(read('../../client/sw.js'), /bs-shell-v129/);
+  assert.match(read('../../client/js/pwa.js'), /v130-improvements128/);
+  assert.match(read('../../client/sw.js'), /bs-shell-v130/);
   ok('接線/CSS/版號');
 }
 console.log(`test-improvements123-ui: ${groups} groups passed`);

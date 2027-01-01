@@ -4,8 +4,8 @@ import { readFileSync } from 'node:fs';
 const read = (p) => readFileSync(new URL(p, import.meta.url), 'utf8');
 const css = read('../../client/css/style.css');
 const playUI = read('../../client/js/playUI.js');
-assert.match(read('../../client/js/pwa.js'), /v129-improvements127/);
-assert.match(read('../../client/sw.js'), /bs-shell-v129/);
+assert.match(read('../../client/js/pwa.js'), /v130-improvements128/);
+assert.match(read('../../client/sw.js'), /bs-shell-v130/);
 
 const { avatarFramePlan97, decisionToastGate127, exhaustedChipAnchor127,
   flashToggleClearance127, decisionFieldShift127, DECISION_TOAST_KINDS127 } =

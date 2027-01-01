@@ -2049,7 +2049,7 @@ export function decisionPaceLabelPlan103(opts={}){
   if(!o.mine||o.spectator)return {show:false,text:'',level:'none',className:''};
   const sec=Math.max(0,(Number(o.elapsedMs)||0)/1000);
   const level=sec<10?'calm':sec<30?'thinking':sec<60?'slow':'very-slow';
-  const text=sec<10?'思考中':sec<30?'慢慢想':sec<60?'想久了':'超過 1 分鐘';
+  const text=sec<10?'思考中':sec<30?'慢慢想':sec<60?'想久了':'不急，慢慢想'; // 批次128：合法決策不顯示「超過 1 分鐘」催促字樣，改中性提示
   return {show:true,text,level,
     className:`decision-pace decision-pace--${level}`};
 }
@@ -2968,4 +2968,85 @@ export function decisionFieldShift127(opts = {}) {
     cardW: tier.cardW, paddingExtraPx, shiftPx, rowW, rightmostPx,
     overlapPx, clearsPanel: overlapPx === 0,
     rightmostVisiblePx: Math.max(0, tier.cardW - overlapPx) };
+}
+
+/** 批次128（2027-01-02 06:00 定時實測 v129 摩擦）純函式：
+ * 1) 合法決策等待判定：輪到玩家自己做決定（效果選目標/Flash/
+ *    攔截/爆發/開局猜拳換牌/魂狀態）時，看門狗不得誤報
+ *    「可能卡住了」——玩家只是在想，中央橫幅還蓋精靈與手牌。
+ *    state 形狀同引擎 getState（pending* 欄位），viewer 為觀看者。
+ *    開局猜拳：自己還沒出拳或自己是選先後攻者＝自己決策；
+ *    換牌：pendingMulligan.playerIdx（或 mulliganPlayerIdx）是自己。 */
+export function legitDecisionWait128(state = {}, viewer = 0, spectator = false) {
+  const s = state && typeof state === 'object' ? state : {};
+  if (spectator || (s.winner !== null && s.winner !== undefined)) {
+    return { mine: false, kind: null };
+  }
+  if (s.pendingEffectChoice && s.pendingEffectChoice.playerIdx === viewer) {
+    return { mine: true, kind: 'effectChoice' };
+  }
+  if (s.pendingAttack && ['preBlock', 'postBlock'].includes(s.pendingAttack.flashPhase)
+    && s.pendingAttack.flashPriority === viewer) {
+    return { mine: true, kind: 'flash' };
+  }
+  if (s.pendingAttack && s.pendingAttack.flashPhase === 'block'
+    && viewer !== s.activePlayerIndex) {
+    return { mine: true, kind: 'block' };
+  }
+  if (s.pendingBurstHint && s.pendingBurstHint.ownerIdx === viewer) {
+    return { mine: true, kind: 'burst' };
+  }
+  if (s.pendingSoulChoice && s.pendingSoulChoice.playerIdx === viewer) {
+    return { mine: true, kind: 'soulChoice' };
+  }
+  const fp = s.pendingFirstPlayer;
+  if (fp && ((fp.phase === 'choose' && fp.chooser === viewer)
+    || (fp.phase !== 'choose' && fp.choices?.[viewer] === undefined))) {
+    return { mine: true, kind: 'firstPlayer' };
+  }
+  const mulIdx = s.pendingMulligan?.playerIdx ?? s.mulliganPlayerIdx;
+  if (s.pendingMulligan && mulIdx === viewer) {
+    return { mine: true, kind: 'mulligan' };
+  }
+  return { mine: false, kind: null };
+}
+/** 批次128：卡住提示閘門。waiting（有 pending）且逾時才提示，
+ * 但自己合法決策等待中永遠不提示（想多久都行）；對局結束
+ * 也不提示。回傳 reason 供測試與診斷。 */
+export function stuckHintGate128(opts = {}) {
+  const o = opts && typeof opts === 'object' ? opts : {};
+  const thresholdMs = Math.max(1000, num(o.thresholdMs) || 45000);
+  const elapsedMs = Math.max(0, num(o.elapsedMs) || 0);
+  if (o.winner !== null && o.winner !== undefined) {
+    return { show: false, reason: 'game-over', thresholdMs, elapsedMs };
+  }
+  if (!o.waiting) return { show: false, reason: 'not-waiting', thresholdMs, elapsedMs };
+  if (o.mineDecision) {
+    return { show: false, reason: 'legit-decision-wait', thresholdMs, elapsedMs };
+  }
+  const show = elapsedMs >= thresholdMs;
+  return { show, reason: show ? 'stuck' : 'within-threshold', thresholdMs, elapsedMs };
+}
+/** 批次128：對局內錯誤改站內 toast（取代原生 alert 擋畫面）。
+ * 純函式只決定顯示與停留時間；DOM 由 playUI showBattleToast
+ * 建立單一浮層、重複訊息重置計時，pointer-events:none 不擋操作。 */
+export function battleToastPlan128(text = '') {
+  const t = String(text || '').trim();
+  return { show: !!t, text: t, className: 'bf-action-toast128',
+    ttlMs: Math.min(6000, Math.max(2600, 1600 + t.length * 60)),
+    role: 'status', ariaLive: 'polite' };
+}
+/** 批次128：結算清理清單。winner 已定時，攻擊連線/目標連線/
+ * 對手效果角落/Flash 結算停留等 body 浮層與 combat 框一律清掉，
+ * 不殘留在結算畫面；決策/提示 pill 由 boardViewFlags 的
+ * winner 閘門在生成端擋下（見 boardUx.js）。 */
+export const GAME_OVER_CLEANUP_SELECTORS128 = [
+  '.combat-link-overlay', '.target-link-overlay',
+  '.opp-effect-corner', '.flash-result-hold',
+];
+export function gameOverCleanupPlan128(opts = {}) {
+  const o = opts && typeof opts === 'object' ? opts : {};
+  const over = o.winner !== null && o.winner !== undefined;
+  return { over, selectors: over ? [...GAME_OVER_CLEANUP_SELECTORS128] : [],
+    clearCombatClasses: over, clearStuckHint: over };
 }

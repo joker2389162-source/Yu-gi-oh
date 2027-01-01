@@ -56,7 +56,9 @@ export function shouldSkipRestFlash({ skipKey = null, turnNumber = 0, attackerUi
   if (!skipKey || !isFlashPriority || winner !== null || pendingEffectChoice) return false;
   return skipKey === flashSkipKey({ turnNumber, attackerUid });
 }
-export const FLASH_SKIP_REST_LABEL = '本次攻擊都不用 Flash（後續自動略過）';
+// 批次128：與決策面板主鈕「不用 Flash，繼續」去重——同畫面只留
+// 一個「不用 Flash」按鈕，本鈕改述後續自動略過（功能不變）。
+export const FLASH_SKIP_REST_LABEL = '本次攻擊後續都自動略過';
 
 // ---- 3 新手首局難度引導 ----
 // 首局已預設簡單 AI（批次40），但畫面沒告訴新手「為什麼是簡單、

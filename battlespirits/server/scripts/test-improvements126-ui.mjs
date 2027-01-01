@@ -4,8 +4,8 @@ import { readFileSync } from 'node:fs';
 const read=(p)=>readFileSync(new URL(p,import.meta.url),'utf8');
 const css=read('../../client/css/style.css');
 const pixi=read('../../client/js/pixiField.js');
-assert.match(read('../../client/js/pwa.js'),/v129-improvements127/);
-assert.match(read('../../client/sw.js'),/bs-shell-v129/);
+assert.match(read('../../client/js/pwa.js'),/v130-improvements128/);
+assert.match(read('../../client/sw.js'),/bs-shell-v130/);
 assert.doesNotMatch(css,/\.battlefield \.bf-zone \.bf-label-en\{font-size:0/);
 // 1) 疲勞卡幾何：足跡=旋轉後 sprite 外框，寬<h、不溢出 slot pitch、
 //    標示落在足跡內；比例校正不壓扁；不暗化/無灰 tint

@@ -168,6 +168,10 @@ code { background: var(--panel-2); padding: 1px 5px; border-radius: 4px; }
 .field-card--chosen { border-color: var(--ultimate); box-shadow: 0 0 0 2px var(--ultimate); }
 /* 批次127：疲勞選取框改貼橫置足跡（檔尾 ::after），直式槽影先清掉 */
 .battlefield.pixi-on .field-card--exhausted:is(.field-card--selectable,.field-card--chosen,.field-card--can-attack,.field-card--can-block) { box-shadow: none; }
+/* 批次128：疲勞卡圖陰影在整卡旋轉後轉到卡面左側成黑條（核心點
+   落在陰影上），疲勞時卡圖與槽一律無陰影（兩條路徑皆然）。 */
+.battlefield .field-card--exhausted .bs-card-art { box-shadow: none; }
+.battlefield.pixi-on .field-card--exhausted { box-shadow: none; }
 .selection-box { background: rgba(77,224,200,.1); border: 1px solid var(--kourin); border-radius: 8px; padding: 10px; font-size: 13px; margin: 8px 0; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .selection-box button { padding: 6px 12px; border-radius: 6px; border: none; background: var(--kourin); color: #08201c; cursor: pointer; }
 .selection-box button:disabled { opacity: .4; cursor: not-allowed; }
@@ -5271,3 +5275,86 @@ body:has(.battlefield .flash-box,.battlefield .combat-box,
     max-width:calc(100vw - 16px);
     animation-name:turn-banner-in127p}
 }
+
+/* 批次128（2027-01-02 06:00 定時實測 v129 摩擦）：
+   1) 疲勞黑底＋選取框直式＋核心晶片被蓋的共同根因（stacking）：
+      .bf-half .field{position:relative;z-index:1} 自成 stacking
+      context，Pixi canvas z4 整層壓在 DOM 場地之上——DOM 晶片/
+      面板/選取框再高 z 都在 canvas 之下，被鄰卡 sprite 蓋住
+      （晶片幾乎看不見、面板左字被裁、127 的足跡框被 sprite
+      吃掉只剩直式 outline）。改：pixi-on 時 bf-field z5 提到
+      canvas 之上（仍低於 topstack z10 決策面板、手牌 z20、
+      選單 z96；四角 z5 後出現者勝）。DOM 槽在 pixi-on 本就
+      全透明＋子元素隱藏，提到上層只讓晶片/面板/框可見可點。
+   2) 疲勞黑條殘餘來源逐一清掉：卡圖陰影（0 4px 14px 深色）
+      在整卡 rotate(90deg) 後轉到卡面左側成黑條、核心點正好
+      落在陰影上（清除規則在檔首疲勞規則旁）；pixi-on 疲勞
+      槽/名牌/徽章列再明確透明/隱藏、無濾鏡，只剩卡圖本身。
+   3) 攻擊者紅框/攔截者藍框：127 足跡框清單漏了 combat
+      attacker/blocker 與 can-block-soon，它們的 outline 畫在
+      直式槽上（下半空、超出卡高）。改 outline 清掉、改用
+      ::before 貼橫置足跡（::after 保留角色 pill 不衝突）。
+   4) 核心晶片/展開面板：晶片卡 z6、展開卡 z30、晶片與面板
+      本體 z40，永遠高於鄰卡（疲勞 z5/目標 z4）可見可點；
+      決策面板在 topstack z10 的 context 內，仍在面板之上。
+   5) 對局錯誤 toast（取代原生 alert）、選單鈕 CSS 三條線
+      圖示（不依賴 ☰ 字型，雲端瀏覽器不再 tofu 方框）。
+   6) 左下 Life 切邊根因：bf-zone overflow:hidden＋標籤斜體
+      Georgia 字形外伸被裁、Life 數字 24px 塞在 10px 標籤
+      行高裡上下被切。改 zone 不裁切、左 padding 加大、數字
+      18px 與行高對齊，Reserve/Life 標籤完整露出。
+   7) 手牌重疊卡名只露前半：hover/聚焦/選取的手牌提到最上
+      層，卡名列完整可讀（扇形重疊本身不變）。 */
+.battlefield.pixi-on .bf-field{z-index:5}
+.battlefield.pixi-on .field-card--exhausted{
+  background:transparent;border-color:transparent;
+  outline:none;filter:none;opacity:1}
+.battlefield.pixi-on .field-card--exhausted .bs-card-art{
+  background:transparent;filter:none}
+.battlefield.pixi-on .field-card--exhausted .fc-name,
+.battlefield.pixi-on .field-card--exhausted .fc-badges{display:none}
+.battlefield.pixi-on .field-card--exhausted:is(
+  .field-card--combat-attacker,.field-card--combat-blocker,
+  .field-card--can-block-soon){
+  outline:none;border-color:transparent}
+.battlefield.pixi-on .field-card--exhausted:is(
+  .field-card--combat-attacker,.field-card--combat-blocker)::before{
+  content:"";position:absolute;left:50%;top:50%;width:95%;height:48.7%;
+  transform:translate(-50%,-50%);border:3px solid #ff5252;
+  border-radius:8px;pointer-events:none;z-index:8;box-sizing:border-box}
+.battlefield.pixi-on .field-card--exhausted.field-card--combat-blocker::before{
+  border-color:#40c4ff}
+.battlefield.pixi-on .field-card--exhausted.field-card--can-block-soon:not(
+  .field-card--selectable):not(.field-card--chosen):not(
+  .field-card--target-candidate)::after{
+  content:"";position:absolute;left:50%;top:50%;width:95%;height:48.7%;
+  transform:translate(-50%,-50%);border:3px dashed rgba(125,211,252,.95);
+  border-radius:8px;pointer-events:none;z-index:8;box-sizing:border-box}
+.battlefield .field-card:has(.fc-core-controls--collapsed){z-index:6}
+.battlefield .fc-core-controls--collapsed{z-index:40}
+.battlefield .field-card:has(
+  .fc-core-controls:not(.fc-core-controls--collapsed)){z-index:30}
+.battlefield .fc-core-controls:not(.fc-core-controls--collapsed){z-index:40}
+.bf-action-toast128{
+  position:fixed;left:50%;transform:translateX(-50%);
+  bottom:calc(124px + env(safe-area-inset-bottom));z-index:440;
+  max-width:min(92vw,520px);padding:10px 16px;border-radius:12px;
+  background:rgba(30,16,10,.96);color:#ffe9c9;
+  border:1px solid #d9a441;font-weight:700;font-size:14px;
+  line-height:1.45;text-align:center;pointer-events:none;
+  filter:drop-shadow(0 10px 18px rgba(0,0,0,.6));overflow-wrap:anywhere}
+.bf-menu-btn{display:flex;align-items:center;justify-content:center}
+.bf-menu-icon{display:flex;flex-direction:column;gap:5px;width:20px;
+  pointer-events:none}
+.bf-menu-icon span{display:block;height:3px;border-radius:2px;
+  background:#fff}
+.battlefield .bf-zone{padding:3px 8px 3px 10px;overflow:visible}
+.battlefield .bf-zone .bf-label-en{line-height:1.35;padding-left:1px}
+.battlefield .bf-zone .bf-label-en strong{
+  font-size:18px;line-height:1.1;vertical-align:-2px}
+@media (orientation:portrait){
+  .battlefield--portrait .bf-zone{padding:3px 4px 3px 6px}
+}
+.battlefield .bf-fan .hand-card:hover,
+.battlefield .bf-fan .hand-card:focus-visible,
+.battlefield .bf-fan .hand-card--selected{z-index:30}

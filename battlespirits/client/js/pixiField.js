@@ -57,8 +57,8 @@ export function pixiMarkLayout(plan) {
   const pipStep = Math.min(17, Math.max(11, (fw - 20) / pipCount));
   return {
     footprint: { left, top, width: fw, height: fh, bottom },
-    lvX: left + 4, lvBottom: bottom - 2,
-    pipX: left + 11, pipY: bottom - 34, pipStep,
+    lvX: left + 6, lvBottom: bottom - 3,
+    pipX: left + 14, pipY: bottom - 34, pipStep,
     coreR: 6.5, soulR: 8.5,
   };
 }
@@ -209,7 +209,7 @@ function drawPlan(PIXI, a, plans, zones, size, onTextureReady) {
       const fp = exhaustedFootprint(plan);
       const plate = new PIXI.Graphics()
         .roundRect(fp.left - 2, fp.top - 2, fp.width + 4, fp.height + 4, 7)
-        .fill({ color: 0xffffff, alpha: 0.07 })
+        .fill({ color: 0xffffff, alpha: 0.12 })
         .stroke({ color: 0xd8b25a, width: 1.5, alpha: 0.8 });
       c.addChild(plate);
     }
@@ -227,6 +227,7 @@ function drawPlan(PIXI, a, plans, zones, size, onTextureReady) {
     if (tex) {
       const sp = new PIXI.Sprite(tex);
       sp.width = plan.w; sp.height = plan.h;
+      sp.alpha = 1; // 批次128：明確不暗化（疲勞黑底防禦）
       if (plan.exhausted) { sp.anchor.set(0.5); exhaustedFx(sp); } // 批次126：移除灰 tint（左半文字區被染黑）
       if (plan.standby) sp.alpha = 0.55;
       c.addChild(sp);

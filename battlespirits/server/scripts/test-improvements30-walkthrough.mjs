@@ -140,11 +140,11 @@ function assertUiInvariants(g, label) {
   });
   eq(flagsActive.canAdvance, free && g.winner === null,
     `${label} canAdvance=${flagsActive.canAdvance}（step=${g.currentStep} free=${free}）`);
-  eq(flagsActive.isMyTurnMain, free && ['main', 'main2'].includes(g.currentStep),
+  eq(flagsActive.isMyTurnMain, free && g.winner === null && ['main', 'main2'].includes(g.currentStep), // 批次128 winner 閘門
     `${label} isMyTurnMain 對應主要步驟`);
-  eq(flagsActive.canMoveCore, free && ['main', 'main2'].includes(g.currentStep),
+  eq(flagsActive.canMoveCore, free && g.winner === null && ['main', 'main2'].includes(g.currentStep),
     `${label} canMoveCore 對應主要步驟（核心自由移動入口）`);
-  eq(flagsActive.isMyAttackStep, free && g.currentStep === 'attack',
+  eq(flagsActive.isMyAttackStep, free && g.winner === null && g.currentStep === 'attack',
     `${label} isMyAttackStep 對應攻擊步驟`);
   eq(flagsActive.isBlockDecision, false, `${label} 攻擊方不是攔截決策者`);
   const flagsDef = boardViewFlags({
@@ -154,7 +154,7 @@ function assertUiInvariants(g, label) {
   });
   eq(flagsDef.canAdvance, false, `${label} 防守方不能推進步驟`);
   eq(flagsDef.isBlockDecision,
-    !!g.pendingAttack && g.pendingAttack.flashPhase === 'block' && !g.pendingEffectChoice,
+    g.winner === null && !!g.pendingAttack && g.pendingAttack.flashPhase === 'block' && !g.pendingEffectChoice,
     `${label} 防守方 isBlockDecision 對應攔截窗口`);
   if (g.pendingAttack && ['preBlock', 'postBlock'].includes(g.pendingAttack.flashPhase)) {
     const prio = g.pendingAttack.flashPriority;
@@ -164,7 +164,7 @@ function assertUiInvariants(g, label) {
       pendingBurstHint: g.pendingBurstHint, winner: g.winner,
       isBlockViewer: prio === defender,
     });
-    eq(flagsPrio.isFlashPriority, !g.pendingEffectChoice,
+    eq(flagsPrio.isFlashPriority, g.winner === null && !g.pendingEffectChoice,
       `${label} Flash 優先權方 isFlashPriority`);
     eq(flagsPrio.canAdvance, false, `${label} Flash 窗口中不能推進（先 passFlash）`);
   }

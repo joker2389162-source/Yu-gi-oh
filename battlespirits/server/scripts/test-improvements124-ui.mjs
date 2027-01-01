@@ -75,8 +75,8 @@ let groups = 0; const ok = (n) => { groups++; console.log('ok', n); };
   const playUI = read('../../client/js/playUI.js');
   assert.match(playUI, /handSheetStillValid124\(selectedHand, me\.hand\)/);
   assert.match(playUI, /handSig: handSignature124/);
-  assert.match(read('../../client/js/pwa.js'), /v129-improvements127/);
-  assert.match(read('../../client/sw.js'), /bs-shell-v129/);
+  assert.match(read('../../client/js/pwa.js'), /v130-improvements128/);
+  assert.match(read('../../client/sw.js'), /bs-shell-v130/);
   ok('接線/CSS/版號');
 }
 console.log(`test-improvements124-ui: ${groups} groups passed`);
